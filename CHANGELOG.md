@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.10.34
+## 1.10.35
+
+- Research reads many websites at once (hub_web_research): up to 8 Google searches run together in HUB's browser, then up to 40 distinct pages are read in parallel, at most two per site, in about 30-50 seconds. Only the passages that answer the question come back, numbered for citation.
+- Chat history on the phone loads a dozen of your prompts at a time from a compact page (12 prompts in about 150-300 KB instead of 3-6 MB for one or two), and busy chats open quickly with a shorter first window.
+- When a chat runs on Fast (for example after the Claude limit), it keeps Vera's full set of tools instead of the voice call's short list, so scheduling, notes and web tools keep working. Desktop control is never used to work around a blocked tool.
+- Chats continue by themselves after a Claude or Codex quota resets, unless you turn that off for a chat.
+- The assistant can delete a Knowledge note when you ask (undoable in Knowledge); this was a live patch before.
+- Safer self-restart: HUB is restarted from outside its own process tree, so it does not stay offline after restarting itself.## 1.10.34
 
 - Library review splits crowded domains: a domain holding more than 12 notes directly lists all of them for the review, which opens subdomains by topic and moves the notes into them (a note the user filed by hand stays). A crowded domain also makes the daily review due.
 
