@@ -24,7 +24,8 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',async()
     out({type:'stream_event',event:{type:'message_start',message:{usage:{input_tokens:20,cache_read_input_tokens:95000,cache_creation_input_tokens:0,output_tokens:1}}}});
     out({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Got: '+result.result.content.map(c=>c.type==='image'?'image '+c.mimeType+' '+c.data:c.text).join(' + ')}}});
     out({type:'stream_event',event:{type:'message_delta',usage:{output_tokens:30}}});
-  }else if(prompt.includes('crash')){process.stderr.write('boom');process.exit(3);}
+  }else if(prompt.includes('hang')){setInterval(()=>{},1000);return;}
+  else if(prompt.includes('crash')){process.stderr.write('boom');process.exit(3);}
   else if(prompt.includes('out of quota')){out({type:'rate_limit_event',rate_limit_info:{rateLimitType:'five_hour',utilization:1,resetsAt:Math.floor(Date.now()/1000)+3600,status:'rejected'}});out({type:'result',subtype:'success',is_error:true,result:"You've hit your 5-hour limit · resets 3:30pm",usage:{input_tokens:1,output_tokens:0}});return;}
   else out({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Echo: '+prompt+' | args: '+args.filter(a=>a.startsWith('--')).join(',')}}});
   out({type:'result',subtype:'success',is_error:false,result:'done',usage:{input_tokens:5,output_tokens:7,cache_read_input_tokens:100}});
@@ -54,6 +55,18 @@ test('a plain turn streams text, usage and a stop, with built-in tools off and o
   assert.equal(chunks.at(-1).reason.kind,'stop');
   assert.deepEqual(chunks.filter(c=>c.type==='block-start').map(c=>c.blockType),['text']);
   assert.ok(chunks.some(c=>c.type==='block-end'&&c.block.type==='text'));
+ }finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
+});
+
+test('a CLI that produces nothing ends the turn with a clear error instead of running forever',async()=>{
+ const {adapter,dir}=await fake();
+ adapter.stallMs=300;
+ try{
+  const started=Date.now();
+  const chunks=await collect(adapter.stream({model:'sonnet',sessionId:'s-hang',messages:[user('please hang')]}));
+  assert.ok(Date.now()-started<10000);
+  assert.equal(chunks.at(-1).reason.kind,'error');
+  assert.equal(chunks.at(-1).reason.failure.code,'claude-code-stalled');
  }finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
 });
 

@@ -209,6 +209,8 @@ export class ClaudeCodeAdapter {
       context:{contextWindow:200000},defaultMaxTokens:32000,
       reasoning:{efforts:EFFORTS.map(id=>({id,name:id==="xhigh"?"Extra high":id[0]!.toUpperCase()+id.slice(1)})),defaultEffort:"medium"}};
   }
+  /** No output for this long means the CLI hung; tests shorten it. */
+  stallMs=CLAUDE_CODE_STALL_MS;
   async prepareCall(provider:string,model:string,_signal?:AbortSignal){return {model:await this.resolveModel(provider,model),stream:(options:Options)=>this.stream(options)};}
 
   async *stream(options:Options):AsyncGenerator<any>{
@@ -243,7 +245,13 @@ export class ClaudeCodeAdapter {
     let calls=0;
     while(true){
       if(options.signal?.aborted){yield* close();yield {type:"finish",reason:{kind:"aborted",failure:{message:"Stopped.",code:"aborted"}}};return;}
-      const event=await run.events.next(calls?150:undefined);
+      const event=await run.events.next(calls?150:this.stallMs);
+      if(!event&&!calls){
+        // Nothing at all from the CLI for minutes: it hung (a chat once showed
+        // "working" for 16 hours with no reply). End the turn with a clear error.
+        this.#finish(run);yield* close();
+        yield {type:"finish",reason:{kind:"error",failure:{message:"Claude Code stopped responding. Send the message again; if it repeats, check the Claude login on the PC.",code:"claude-code-stalled"}}};return;
+      }
       if(!event){
         // A batch of tool calls is complete: hand them to HUB and wait.
         yield {type:"usage",usage:run.call?callUsage(run.call):{inputTokens:0,outputTokens:0}};
@@ -382,6 +390,8 @@ export class ClaudeCodeAdapter {
   dispose(){for(const run of [...this.#runs.values()])this.#finish(run);if(this.#sweeper)clearInterval(this.#sweeper);void this.#server?.then(({server})=>server.close()).catch(()=>{});}
 }
 
+/** How long a Claude Code turn may produce no output at all before it counts as hung. */
+export const CLAUDE_CODE_STALL_MS=6*60_000;
 /** Registers Claude Code when the CLI is installed on this PC. */
 export function installClaudeCodeProvider(ctx:any,_fallbackRoute?:ClaudeCodeFallback["route"]){
   const command=findClaude();

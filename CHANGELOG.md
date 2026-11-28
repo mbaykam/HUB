@@ -7,7 +7,8 @@
 - When a chat runs on Fast (for example after the Claude limit), it keeps Vera's full set of tools instead of the voice call's short list, so scheduling, notes and web tools keep working. Desktop control is never used to work around a blocked tool.
 - Chats continue by themselves after a Claude or Codex quota resets, unless you turn that off for a chat.
 - The assistant can delete a Knowledge note when you ask (undoable in Knowledge); this was a live patch before.
-- Safer self-restart: HUB is restarted from outside its own process tree, so it does not stay offline after restarting itself.## 1.10.34
+- Safer self-restart: HUB is restarted from outside its own process tree, so it does not stay offline after restarting itself.
+- A Claude Code turn that produces no output for 6 minutes ends with a clear error instead of showing "working" forever (one chat waited 16 hours for a reply that never came).## 1.10.34
 
 - Library review splits crowded domains: a domain holding more than 12 notes directly lists all of them for the review, which opens subdomains by topic and moves the notes into them (a note the user filed by hand stays). A crowded domain also makes the daily review due.
 
