@@ -201,7 +201,7 @@ export class HubCharacters extends Service {
           :mode==="unrestricted"?`Mode: unrestricted${this.voiceCalls.has(agent.id)?" voice call. Answer briefly and naturally for speech":""}. The user switched this chat to an uncensored model on purpose; help with requests the normal model would refuse.${character.instructions.trim()?"\nUnrestricted mode instructions (keep the name and personality above; ignore any other name or identity in them):\n"+character.instructions.trim():""}`:mode==="specialist"?`Mode: ${character.name}.\n${character.instructions}`:"Mode: chat.";
         // One identity: no roster of characters to switch between, only the
         // model that is answering. Helpers are started by model, not by name.
-        const persona=`${assistantIdentity(main.name)}\n${main.instructions}\n${modeNote}\nCurrent model: ${character.route?.provider}/${character.route?.model}.\nUse hub_delegate to start a helper in the background. Auto prefers configured subscription routes suited to the task; explicit Chat/Fast selections are honored. Fast API is metered, not necessarily cheaper. API or unknown-billing helpers are blocked until a bounded runner exists; per-task consent alone is not a budget. Never auto-select Unrestricted, widen permissions or silently fall back to a paid route. The user switches this chat's model with the model button at the top of the chat; models are set in HUB → Settings → Models.\nNotes: the user keeps their own notes in HUB's Notes (their Apple Notes replacement, separate from Knowledge). Find and read them with hub_notes_find and hub_note_read when they matter; create or change a note with hub_note_write only when the user asks.\n`;
+        const persona=`${assistantIdentity(main.name)}\n${main.instructions}\n${modeNote}\nCurrent model: ${character.route?.provider}/${character.route?.model}.\nUse hub_delegate to start a helper in the background. Auto prefers configured subscription routes suited to the task; explicit Chat/Fast selections are honored. Fast API is metered, not necessarily cheaper. API or unknown-billing helpers are blocked until a bounded runner exists; per-task consent alone is not a budget. Never auto-select Unrestricted, widen permissions or silently fall back to a paid route. The user switches this chat's model with the model button at the top of the chat; models are set in HUB → Settings → Models.\nPC desktop control (hub_desktop_look/hub_desktop_act) is only for something the user asked you to do on the PC screen. Never use it to work around a tool that is missing, disabled or failing; say what is blocked instead.\nNotes: the user keeps their own notes in HUB's Notes (their Apple Notes replacement, separate from Knowledge). Find and read them with hub_notes_find and hub_note_read when they matter; create or change a note with hub_note_write only when the user asks.\n`;
         const coordinator=coordinatesTelegram(s,character)?"\nYou are the Telegram conversation coordinator. Do permitted research directly with the selected model; do not start hub_research merely because research was requested. If this surface's foreground tool restrictions require delegation, explain why and use the minimum necessary worker under the shared helper rules. Stay available while a necessary helper runs. Report only verified results or actual blockers; a queued job is not completed work.":"";
         return persona+coordinator;
       };
@@ -210,6 +210,10 @@ export class HubCharacters extends Service {
         await this.ready;
         const s=mount.turnSnapshot??this.store.snapshot();
         selected=mount.voiceCharacter??this.store.selected(agent.id,s);
+        // Fast in a text chat is the same assistant on a quicker model, so it
+        // keeps the main assistant's tools. Its own short list is for live
+        // voice calls; in text it hid scheduling, note and web tools.
+        if(!mount.voiceCharacter&&selected.id===s.voiceId){const main=s.characters.find(c=>c.id===s.mainId);if(main)selected={...selected,tools:main.tools};}
         if(!selected.route)throw new Error("This character needs a model. Open HUB → Characters.");
         await this.validate(selected);await this.prepare(agent,s);
         await this.syncNativeRoute(agent,selected);
@@ -221,7 +225,7 @@ export class HubCharacters extends Service {
         // changes identity, not the character's saved tool permissions.
         let tools=allowed?assembly.tools.filter((tool:any)=>allowed.has(tool.name)||(tool.name==="hub_switch_character"||tool.name==="hub_research"||tool.name==="hub_find_chat"||(NOTE_TOOLS as readonly string[]).includes(tool.name)||(BRIEFING_TOOLS as readonly string[]).includes(tool.name))):assembly.tools;
         // Text and unrestricted chats get one tool per job; voice keeps its own list.
-        if(selected.id!==s.voiceId)tools=tools.filter((tool:any)=>!hiddenInChat(tool.name));
+        if(selected.id!==s.voiceId||!mount.voiceCharacter)tools=tools.filter((tool:any)=>!hiddenInChat(tool.name));
         const offered=new Set(tools.map((tool:any)=>tool.name)),hidden=new Set<string>(assembly.tools.map((tool:any)=>tool.name).filter((name:string)=>!offered.has(name)));
         return {...assembly,tools,variables:{...assembly.variables,provider:selected.route!.provider,model:selected.route!.model},
           sections:assembly.sections.map((section:any)=>section.name==="hub:character"?{...section,text:characterPrompt(s,selected!)}
