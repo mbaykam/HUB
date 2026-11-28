@@ -292,9 +292,8 @@ struct HubLiveChatView: View {
         .sheet(isPresented: $photoPickerOpen) {
             HubChatPhotoPicker { result in
                 switch result {
-                case .success(.photo(let data)): Task { await stagePhoto(data) }
-                case .success(.video(let url)): Task { await stageVideo(url) }
-                case .failure: error = "Could not add this photo or video."
+                case .success(let items): Task { await stagePicked(items) }
+                case .failure: error = "Could not add these photos or videos."
                 }
             }
         }
@@ -1335,91 +1334,109 @@ struct HubLiveChatView: View {
                     }
                 }
             }
-            HStack(alignment: .bottom, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
                 HubComposerField(text: $draft, focus: $composerFocused, identifier: "hub.chat.draft", live: dictation.isActive) {
                     send(fromKeyboard: true)
                 }
                 .submitLabel(.send)
-                .padding(.leading, 12)
-                // While voice typing only the microphone (to stop) and Send stay.
-                if !dictation.isActive {
-                Menu {
-                    Button {
-                        composerFocused = false
-                        commandsOpen = true
-                    } label: { Label("Commands & skills", systemImage: "terminal") }
-                    .disabled(connectionLost)
-                    Button {
-                        composerFocused = false
-                        filePickerOpen = true
-                    } label: { Label("Files", systemImage: "paperclip") }
-                    .disabled(sending || connectionLost || attachmentBusy || deliveryUncertain)
-                    Button {
-                        composerFocused = false
-                        photoPickerOpen = true
-                    } label: { Label("Photos", systemImage: "photo") }
-                    .disabled(sending || connectionLost || attachmentBusy || deliveryUncertain)
-                    Button {
-                        composerFocused = false
-                        researchMode = .new
-                    } label: { Label("Research…", systemImage: "magnifyingglass") }
-                    .disabled(!fileDrafts.isEmpty)
-                    Button {
-                        composerFocused = false
-                        researchMode = .jobs
-                    } label: { Label("Research tasks", systemImage: "list.bullet.rectangle") }
-                    Button {
-                        composerFocused = false
-                        instructionsOpen = true
-                    } label: { Label("Instructions", systemImage: "doc.text") }
-                    Button {
-                        composerFocused = false
-                        appsOpen = true
-                    } label: { Label("Conversation outputs", systemImage: "doc.richtext") }
-                } label: {
-                    Image(systemName: "plus").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("More actions")
-                .accessibilityIdentifier("hub.chat.more")
-                }
-                HubDictationButton(dictation: dictation, identifier: "hub.chat.dictate") {
-                    if !dictation.isActive { dictationBase = draft }
-                    dictation.toggle(api: api)
-                }
-                .disabled(!dictation.isActive && connectionLost)
-                if !dictation.isActive {
-                    Button {
-                        dictation.cancel()
-                        composerFocused = false
-                        voice()
-                    } label: { Image(systemName: "waveform").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Voice")
-                    .accessibilityIdentifier("hub.chat.voice")
-                }
-                if snapshot?.running == true || awaitingAfter != nil {
-                    Button(action: stop) {
-                        Image(systemName: "stop.fill")
-                            .foregroundColor(HubWorkspacePalette.onAccent)
-                            .frame(width: 40, height: 40)
-                            .background(Circle().fill(accent))
-                            .frame(width: 44, height: 44)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+
+                // Keep controls below the field so long messages use the full width.
+                HStack(spacing: 6) {
+                    // While voice typing only the microphone (to stop) and Send stay.
+                    if !dictation.isActive {
+                        Menu {
+                            Button {
+                                composerFocused = false
+                                commandsOpen = true
+                            } label: { Label("Commands & skills", systemImage: "terminal") }
+                            .disabled(connectionLost)
+                            Button {
+                                composerFocused = false
+                                filePickerOpen = true
+                            } label: { Label("Files", systemImage: "paperclip") }
+                            .disabled(sending || connectionLost || attachmentBusy || deliveryUncertain)
+                            Button {
+                                composerFocused = false
+                                photoPickerOpen = true
+                            } label: { Label("Photos", systemImage: "photo") }
+                            .disabled(sending || connectionLost || attachmentBusy || deliveryUncertain)
+                            Button {
+                                composerFocused = false
+                                researchMode = .new
+                            } label: { Label("Research…", systemImage: "magnifyingglass") }
+                            .disabled(!fileDrafts.isEmpty)
+                            Button {
+                                composerFocused = false
+                                researchMode = .jobs
+                            } label: { Label("Research tasks", systemImage: "list.bullet.rectangle") }
+                            Button {
+                                composerFocused = false
+                                instructionsOpen = true
+                            } label: { Label("Instructions", systemImage: "doc.text") }
+                            Button {
+                                composerFocused = false
+                                appsOpen = true
+                            } label: { Label("Conversation outputs", systemImage: "doc.richtext") }
+                        } label: {
+                            Image(systemName: "plus")
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                .accessibilityElement(children: .ignore)
+                        }
+                        .accessibilityLabel("More actions")
+                        .accessibilityIdentifier("hub.chat.more")
                     }
-                    .accessibilityLabel("Stop")
-                    .accessibilityIdentifier("hub.chat.stop")
-                    .disabled(stopRequest != nil)
-                } else {
-                    Button { send() } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.body.weight(.bold))
-                            .foregroundColor(canSend ? HubWorkspacePalette.onAccent : HubWorkspacePalette.muted)
-                            .frame(width: 40, height: 40)
-                            .background(Circle().fill(canSend ? accent : accent.opacity(0.10)))
-                            .frame(width: 44, height: 44)
-                            .animation(.easeOut(duration: 0.15), value: canSend)
+                    Spacer(minLength: 0)
+                    HubDictationButton(dictation: dictation, identifier: "hub.chat.dictate") {
+                        if !dictation.isActive { dictationBase = draft }
+                        dictation.toggle(api: api)
                     }
+                    .disabled(!dictation.isActive && connectionLost)
+                    if !dictation.isActive {
+                        Button {
+                            dictation.cancel()
+                            composerFocused = false
+                            voice()
+                        } label: {
+                            Image(systemName: "waveform")
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                .accessibilityElement(children: .ignore)
+                        }
+                        .accessibilityLabel("Voice")
+                        .accessibilityIdentifier("hub.chat.voice")
+                    }
+                    if snapshot?.running == true || awaitingAfter != nil {
+                        Button(action: stop) {
+                            Image(systemName: "stop.fill")
+                                .foregroundColor(HubWorkspacePalette.onAccent)
+                                .frame(width: 40, height: 40)
+                                .background(Circle().fill(accent))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                .accessibilityElement(children: .ignore)
+                        }
+                        .accessibilityLabel("Stop")
+                        .accessibilityIdentifier("hub.chat.stop")
+                        .disabled(stopRequest != nil)
+                    } else {
+                        Button { send() } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.body.weight(.bold))
+                                .foregroundColor(canSend ? HubWorkspacePalette.onAccent : HubWorkspacePalette.muted)
+                                .frame(width: 40, height: 40)
+                                .background(Circle().fill(canSend ? accent : accent.opacity(0.10)))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                .accessibilityElement(children: .ignore)
+                                .animation(.easeOut(duration: 0.15), value: canSend)
+                        }
                         .accessibilityLabel("Send")
                         .accessibilityIdentifier("hub.chat.send")
                         .disabled(!canSend)
+                    }
                 }
             }
             .buttonStyle(.plain)
@@ -1634,13 +1651,30 @@ struct HubLiveChatView: View {
     }
 
     /// A video from Photos, made small enough to send (the assistant watches it on the PC).
-    private func stageVideo(_ source: URL) async {
-        guard !attachmentBusy, !sending, fileDrafts.count < 8, let context = attachments() else { return }
-        attachmentBusy = true
-        defer {
-            attachmentBusy = false
-            try? FileManager.default.removeItem(at: source)
+    /// Adds everything picked at once, in order, up to the 8-file draft limit.
+    private func stagePicked(_ items: [HubChatPhotoPicker.Picked]) async {
+        let room = max(0, 8 - fileDrafts.count)
+        for item in items.dropFirst(room) { if case .video(let url) = item { try? FileManager.default.removeItem(at: url) } }
+        guard !attachmentBusy, !sending, let context = attachments() else {
+            for item in items { if case .video(let url) = item { try? FileManager.default.removeItem(at: url) } }
+            return
         }
+        attachmentBusy = true
+        defer { attachmentBusy = false }
+        error = nil
+        var failed = 0
+        for item in items.prefix(room) {
+            switch item {
+            case .photo(let data): if !(await stagePhoto(data, context: context)) { failed += 1 }
+            case .video(let url): await stageVideo(url, context: context)
+            }
+        }
+        if items.count > room { error = "A message holds up to 8 files; the first \(room) were added." }
+        else if failed > 0 { error = failed == 1 ? "One photo could not be added." : "\(failed) photos could not be added." }
+    }
+
+    private func stageVideo(_ source: URL, context: HubChatAttachmentContext) async {
+        defer { try? FileManager.default.removeItem(at: source) }
         do {
             let (video, shortened) = try await HubChatPhotoPicker.compressVideo(source)
             defer { try? FileManager.default.removeItem(at: video) }
@@ -1653,17 +1687,14 @@ struct HubLiveChatView: View {
         }
     }
 
-    private func stagePhoto(_ data: Data) async {
-        guard !attachmentBusy, !sending, fileDrafts.count < 8, let context = attachments() else { return }
-        attachmentBusy = true
-        defer { attachmentBusy = false }
+    private func stagePhoto(_ data: Data, context: HubChatAttachmentContext) async -> Bool {
         do {
             let file = try await context.store.stage(data: data, name: "Photo.jpg", server: context.server,
                                                      sessionID: chat.sessionId, callID: "text-composer")
             fileDrafts.append(file)
-            error = nil
+            return true
         } catch {
-            self.error = "Could not save this photo to the draft."
+            return false
         }
     }
 
@@ -2611,7 +2642,7 @@ private struct HubChatPhotoPicker: UIViewControllerRepresentable {
         case video(URL)
     }
 
-    let completion: (Result<Picked, Error>) -> Void
+    let completion: (Result<[Picked], Error>) -> Void
     @Environment(\.dismiss) private var dismiss
 
     /// Re-encodes a video at medium quality as MP4, at most 24 MB (longer
@@ -2639,7 +2670,8 @@ private struct HubChatPhotoPicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var configuration = PHPickerConfiguration()
         configuration.filter = .any(of: [.images, .videos])
-        configuration.selectionLimit = 1
+        configuration.selectionLimit = 8
+        configuration.selection = .ordered
         let picker = PHPickerViewController(configuration: configuration)
         picker.delegate = context.coordinator
         return picker
@@ -2653,47 +2685,57 @@ private struct HubChatPhotoPicker: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, PHPickerViewControllerDelegate {
         let dismiss: () -> Void
-        let completion: (Result<Picked, Error>) -> Void
+        let completion: (Result<[Picked], Error>) -> Void
 
-        init(dismiss: @escaping () -> Void, completion: @escaping (Result<Picked, Error>) -> Void) {
+        init(dismiss: @escaping () -> Void, completion: @escaping (Result<[Picked], Error>) -> Void) {
             self.dismiss = dismiss
             self.completion = completion
         }
 
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             dismiss()
-            guard let provider = results.first?.itemProvider else { return }
+            guard !results.isEmpty else { return }
             let completion = completion
+            // Each item loads on its own queue; the picked order is kept and
+            // items that cannot be read are left out.
+            final class Box: @unchecked Sendable { var items: [Picked?]; init(_ n: Int) { items = Array(repeating: nil, count: n) } }
+            let loaded = Box(results.count), lock = NSLock(), group = DispatchGroup()
+            for (index, result) in results.enumerated() {
+                group.enter()
+                Self.load(result.itemProvider) { item in
+                    lock.lock(); loaded.items[index] = item; lock.unlock()
+                    group.leave()
+                }
+            }
+            group.notify(queue: .main) {
+                let items = loaded.items.compactMap { $0 }
+                completion(items.isEmpty ? .failure(HubAttachmentError.invalidFile) : .success(items))
+            }
+        }
+
+        private static func load(_ provider: NSItemProvider, done: @escaping (Picked?) -> Void) {
             if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
                 provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
                     // The system deletes its copy when this returns: keep our own.
-                    let result = Result<Picked, Error> {
-                        guard let url else { throw HubAttachmentError.invalidFile }
-                        let copy = FileManager.default.temporaryDirectory
-                            .appendingPathComponent("Picked-\(UUID().uuidString.prefix(8)).\(url.pathExtension.isEmpty ? "mov" : url.pathExtension)")
-                        try FileManager.default.copyItem(at: url, to: copy)
-                        return .video(copy)
-                    }
-                    DispatchQueue.main.async { completion(result) }
+                    guard let url else { return done(nil) }
+                    let copy = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("Picked-\(UUID().uuidString.prefix(8)).\(url.pathExtension.isEmpty ? "mov" : url.pathExtension)")
+                    done((try? FileManager.default.copyItem(at: url, to: copy)) == nil ? nil : .video(copy))
                 }
                 return
             }
             provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
-                let result = Result {
-                    guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                          let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                            kCGImageSourceCreateThumbnailFromImageAlways: true,
-                            kCGImageSourceCreateThumbnailWithTransform: true,
-                            kCGImageSourceThumbnailMaxPixelSize: 2400,
-                          ] as CFDictionary) else { throw HubAttachmentError.invalidFile }
-                    let data = NSMutableData()
-                    guard let encoder = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
-                    else { throw HubAttachmentError.invalidFile }
-                    CGImageDestinationAddImage(encoder, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
-                    guard CGImageDestinationFinalize(encoder) else { throw HubAttachmentError.invalidFile }
-                    return Picked.photo(data as Data)
-                }
-                DispatchQueue.main.async { completion(result) }
+                guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 2400,
+                      ] as CFDictionary) else { return done(nil) }
+                let data = NSMutableData()
+                guard let encoder = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
+                else { return done(nil) }
+                CGImageDestinationAddImage(encoder, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+                done(CGImageDestinationFinalize(encoder) ? .photo(data as Data) : nil)
             }
         }
     }
