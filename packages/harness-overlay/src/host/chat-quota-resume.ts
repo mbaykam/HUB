@@ -82,7 +82,8 @@ export function toolCheckpoint(events:readonly ResumeEvent[]):{safe:boolean;comp
 export class ChatQuotaResume {
   private records=new Map<string,ResumeRecord>();private serial:Promise<unknown>=Promise.resolve();private unavailable=false;
   readonly ready:Promise<void>;
-  constructor(readonly file:string,readonly port:ResumePort,readonly now=()=>Date.now()){
+  /** defaultEnabled: a chat nobody set continues after its quota resets (HUB turns this on; the per-chat switch can still turn it off). */
+  constructor(readonly file:string,readonly port:ResumePort,readonly now=()=>Date.now(),readonly defaultEnabled=false){
     this.ready=this.load();void this.ready.catch(()=>{});
   }
   private async load(){
@@ -100,7 +101,7 @@ export class ChatQuotaResume {
   }
   private async save(){try{await mkdir(dirname(this.file),{recursive:true});const temp=this.file+"."+randomUUID()+".tmp";await writeFile(temp,JSON.stringify({version:1,records:[...this.records.values()]}),{mode:0o600});await rename(temp,this.file);}catch(e){this.unavailable=true;throw e;}}
   private run<T>(fn:()=>Promise<T>):Promise<T>{const next=this.serial.then(async()=>{await this.ready;if(this.unavailable)throw Error("Quota resume persistence unavailable");return fn();});this.serial=next.catch(()=>{});return next;}
-  private record(id:string){return this.records.get(id)??{sessionId:id,revision:0,enabled:false};}
+  private record(id:string){return this.records.get(id)??{sessionId:id,revision:0,enabled:this.defaultEnabled};}
   read(id:string){return this.run(async()=>structuredClone(this.record(id)));}
   private async transition(record:ResumeRecord,state:ResumeState,reason?:ResumeReason){
     const c=record.checkpoint!;c.state=state;c.reason=reason;record.revision++;this.records.set(record.sessionId,record);await this.save();
@@ -120,7 +121,7 @@ export class ChatQuotaResume {
     return structuredClone(r);
   });}
   observeEnd(id:string,endSeq:number){return this.run(async()=>{
-    const r=this.records.get(id);if(!r?.enabled)return;
+    const r=this.records.get(id)??(this.defaultEnabled?this.record(id):undefined);if(!r?.enabled)return;
     const s=await this.port.inspect(id);if(!s||!s.eligible||s.archived)return;
     const end=s.events.find(e=>e.seq===endSeq&&e.type==="turn/end");if(!end)return;
     let reset=quotaReset(end.data?.reason,s.route);
@@ -246,7 +247,7 @@ export function installChatQuotaResume(ctx:any,characters:any):()=>void{
   const inspect=async(id:string)=>{await characters.ready;const found=await ctx.sessionController.resolveAgent(id);return "error"in found?undefined:inspection(found.agent);};
   const engine=new ChatQuotaResume(root,{inspect,prompt:r=>ctx.sessionController.prompt(r),usage:r=>readSubscriptionReset(ctx,r),publish:async(id,data)=>{
     const a=ctx.agents.get(id);if(a)await a.session.append("hub/quota-resume",data);
-  }});
+  }},undefined,true);
   const attach=(agent:any)=>{
     if(attached.has(agent.id)||agent.session.header.origin==="subagent")return;
     const off=agent.ctx.on("system-prompt/assemble",async(_assembly:any,_context:any,next:()=>Promise<any>)=>{

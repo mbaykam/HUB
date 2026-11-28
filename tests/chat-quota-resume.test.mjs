@@ -147,11 +147,26 @@ test('installer registers authenticated bounded endpoint and actual created hook
   assert.equal((await request('POST',{origin:'https://evil.invalid'},'{}')).status,403);
   assert.equal((await request('GET',{},'','../bad')).status,400);
   assert.equal((await request('POST',{},JSON.stringify({sessionId:'chat',revision:0,enabled:true,provider:'openrouter'}))).status,400);
-  const initial=await request('GET');assert.equal(initial.status,200);assert.equal(initial.value.enabled,false);assert.equal(initial.value.eligible,true);
-  const on=await request('POST',{},JSON.stringify({sessionId:'chat',revision:0,enabled:true}));assert.equal(on.status,200);assert.equal(on.value.enabled,true);
+  // HUB continues chats after a quota reset unless the user turns it off for a chat.
+  const initial=await request('GET');assert.equal(initial.status,200);assert.equal(initial.value.enabled,true);assert.equal(initial.value.eligible,true);
+  const offChat=await request('POST',{},JSON.stringify({sessionId:'chat',revision:0,enabled:false}));assert.equal(offChat.status,200);assert.equal(offChat.value.enabled,false);
+  const on=await request('POST',{},JSON.stringify({sessionId:'chat',revision:offChat.value.revision,enabled:true}));assert.equal(on.status,200);assert.equal(on.value.enabled,true);
   assert.equal((await request('POST',{},JSON.stringify({sessionId:'chat',revision:0,enabled:false}))).status,409);
   const cancelled=await request('POST',{},JSON.stringify({sessionId:'chat',revision:on.value.revision,action:'cancel'}));assert.equal(cancelled.status,200);assert.equal(cancelled.value.enabled,true);
   ctx.workspaceRegistry.archivedSessionIds.push('chat');assert.equal((await request('GET')).value.eligible,false);
   assert.equal((await request('POST',{},JSON.stringify({sessionId:'chat',revision:on.value.revision,enabled:true}))).status,409,'actual workspace archive registry blocks opt-in');
  }finally{off();if(old===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=old;await rm(home,{recursive:true,force:true});}
+});
+
+test('a chat nobody configured is armed by default when HUB enables continuation by default', async () => {
+  const { ChatQuotaResume } = await import('../packages/harness-overlay/src/host/chat-quota-resume.ts');
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = await mkdtemp(join(tmpdir(), 'hub-quota-default-'));
+  try {
+    const port = { inspect: async () => undefined, prompt: async () => {}, usage: async () => undefined };
+    assert.equal((await new ChatQuotaResume(join(dir, 'a.json'), port, () => 0, true).read('fresh')).enabled, true);
+    assert.equal((await new ChatQuotaResume(join(dir, 'b.json'), port).read('fresh')).enabled, false);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
