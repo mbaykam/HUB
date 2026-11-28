@@ -70,6 +70,16 @@ test('a CLI that produces nothing ends the turn with a clear error instead of ru
  }finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
 });
 
+test('Stop ends a turn that is waiting on a silent CLI',async()=>{
+ const {adapter,dir}=await fake();
+ try{
+  const controller=new AbortController();setTimeout(()=>controller.abort(),300);
+  const started=Date.now();
+  const chunks=await collect(adapter.stream({model:'sonnet',sessionId:'s-stop',messages:[user('please hang')],signal:controller.signal}));
+  assert.ok(Date.now()-started<10000);
+  assert.equal(chunks.at(-1).reason.kind,'aborted');
+ }finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
+});
 test('a tool call goes to HUB, and its result goes back to the waiting CLI',async()=>{
  const {adapter,dir}=await fake();
  try{

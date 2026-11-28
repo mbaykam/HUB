@@ -246,6 +246,7 @@ export class ClaudeCodeAdapter {
     while(true){
       if(options.signal?.aborted){yield* close();yield {type:"finish",reason:{kind:"aborted",failure:{message:"Stopped.",code:"aborted"}}};return;}
       const event=await run.events.next(calls?150:this.stallMs);
+      if(options.signal?.aborted){yield* close();yield {type:"finish",reason:{kind:"aborted",failure:{message:"Stopped.",code:"aborted"}}};return;}
       if(!event&&!calls){
         // Nothing at all from the CLI for minutes: it hung (a chat once showed
         // "working" for 16 hours with no reply). End the turn with a clear error.
@@ -325,6 +326,10 @@ export class ClaudeCodeAdapter {
 
   #finish(run:Run){
     if(run.done)return;run.done=true;
+    // Wake a turn that is waiting for the CLI's next event (Stop, or the hourly
+    // sweep). Its close event is ignored once the run is done, so without this
+    // the turn waited forever.
+    run.events.push({kind:"exit",code:null,stderr:""});
     for(const respond of run.pending.values())respond({isError:true,content:[{type:"text",text:"The conversation moved on before this tool finished."}]});
     run.pending.clear();
     if(this.#runs.get(run.key)===run)this.#runs.delete(run.key);this.#byToken.delete(run.token);
