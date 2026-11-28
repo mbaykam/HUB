@@ -45,6 +45,7 @@ import {installChatQuotaResume} from "./host/chat-quota-resume.ts";
 import {installOpenRouterSpeed} from "./host/openrouter-speed.ts";
 import {installNotes,NOTE_TOOLS} from "./host/notes-web.ts";
 import {installBriefing,BRIEFING_TOOLS} from "./host/briefing.ts";
+import {installChatHistory} from "./host/chat-history.ts";
 import type {NativePushEvent} from "./host/native-push.ts";
 import {selectHelperRoute,helperDispatchBlockReason} from "./host/helper-routing.ts";
 
@@ -307,6 +308,7 @@ export class HubCharacters extends Service {
     ctx.effect(()=>installDailyUseWeb(ctx),"HUB durable activity and generated applications");
     ctx.effect(()=>installNotes(ctx),"HUB Notes");
     ctx.effect(()=>installBriefing(ctx),"HUB briefing");
+    ctx.effect(()=>installChatHistory(ctx,id=>this.host.sessionController.resolveAgent(id)),"HUB compact chat history");
     ctx.effect(()=>installConversationTitles(ctx),"HUB conversation topic titles");
     ctx.effect(()=>{
       let renderer:Promise<string>|undefined;

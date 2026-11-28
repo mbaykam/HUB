@@ -36,7 +36,9 @@ test('visible batches are bounded and have cancel/manual continuation, not hidde
   assert.match(view, /Button\("Cancel"\) \{ historyRequest = 0 \}/);
   assert.match(view, /Continue loading earlier messages/);
   assert.match(view, /\$0 >= -320/);
-  assert.match(api, /"maxMessages": 200/);
+  assert.match(api, /"maxMessages": 40/);
+  assert.match(api, /api\/hub\/chat-history/);
+  assert.match(api, /URLQueryItem\(name: "turns", value: "12"\)/);
   assert.match(api, /request\.timeoutInterval = 15/);
   assert.match(api, /maxRecords: maxRecords \/ 5/);
 });

@@ -999,6 +999,8 @@ final class HubConversationTests: XCTestCase {
     func testEarlierChatPageUsesTheOriginalCursorAndExclusiveBoundary() async throws {
         let api = try client()
         CatalogFixture.responder = { request in
+            // An older HUB has no compact history route; the session page is the fallback.
+            if request.url?.path == "/api/hub/chat-history" { return (404, Data()) }
             XCTAssertEqual(request.url?.path, "/api/session/page")
             let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.requestBody(request)) as? [String: Any])
             let payload = try XCTUnwrap(envelope["payload"] as? [String: Any])
@@ -1025,10 +1027,30 @@ final class HubConversationTests: XCTestCase {
         XCTAssertFalse(page.hasMore)
     }
 
+    func testEarlierChatPagePrefersHubsCompactHistory() async throws {
+        let api = try client()
+        CatalogFixture.responder = { request in
+            XCTAssertEqual(request.url?.path, "/api/hub/chat-history")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-hub-history"), "1")
+            let items = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+            XCTAssertEqual(query, ["session": "owned-chat", "through": "100", "before": "80", "turns": "12"])
+            let records: [[String: Any]] = [
+                ["event": ["seq": 60, "type": "user/message", "data": ["source": ["kind": "user"], "message": ["content": [["type": "text", "text": "First prompt"]]]]]],
+                ["event": ["seq": 66, "type": "assistant/message", "data": ["turn": 3, "message": ["content": [["type": "text", "text": "First answer"]]]]]],
+            ]
+            return (200, try JSONSerialization.data(withJSONObject: ["records": records, "hasMore": true]))
+        }
+        let page = try await api.chatHistory(sessionID: "owned-chat", through: 100, before: 80)
+        XCTAssertEqual(page.firstSequence, 60)
+        XCTAssertEqual(page.messages.map(\.text), ["First prompt", "First answer"])
+        XCTAssertTrue(page.hasMore)
+    }
     func testOversizedHistoryResponsesReduceTheSameReadOnlyPageAndKeepTimeoutBounded() async throws {
         let api = try client()
         var sizes: [Int] = []
         CatalogFixture.responder = { request in
+            if request.url?.path == "/api/hub/chat-history" { return (404, Data()) }
             XCTAssertEqual(request.url?.path, "/api/session/page")
             XCTAssertEqual(request.timeoutInterval, 15)
             let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.requestBody(request)) as? [String: Any])

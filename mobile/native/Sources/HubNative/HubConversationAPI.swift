@@ -4033,7 +4033,9 @@ public final class HubConversationAPI {
         let streamID = UUID().uuidString.lowercased()
         let controlID = UUID().uuidString.lowercased()
         let message = try Self.remoteOpen(streamID: streamID, endpoint: "session/follow", arguments: [
-            "request": ["address": ["kind": "session", "sessionId": sessionID], "maxMessages": 200],
+            // A short opening window arrives fast; older messages come from the
+            // compact history pages. 200 raw messages were 3-6 MB on busy chats.
+            "request": ["address": ["kind": "session", "sessionId": sessionID], "maxMessages": 40],
         ])
         let deadline = Task {
             try await Task.sleep(nanoseconds: 12_000_000_000)
@@ -4135,17 +4137,41 @@ public final class HubConversationAPI {
             let hasMore: Bool
         }
         guard (1...200).contains(maxRecords) else { throw HubAttachmentError.invalidResponse }
-        let value: [String: Any]
-        do {
-            value = try await rpc("session/page", request: [
-                "address": ["kind": "session", "sessionId": sessionID], "throughSeq": cursor,
-                "beforeSeq": sequence, "maxMessages": maxRecords,
-            ], maxBytes: 4 * 1_024 * 1_024)
-        } catch HistoryResponseError.tooLarge where maxRecords > 8 {
-            try Task.checkCancellation()
-            return try await chatHistory(sessionID: sessionID, through: cursor, before: sequence, maxRecords: maxRecords / 5)
+        // HUB's compact page holds about a dozen of the user's prompts in a
+        // fraction of the size of a generic session page (which carried
+        // streaming rows, system prompts and tool output, 3-6 MB for one or two
+        // prompts). An older HUB without it falls back to the session page.
+        var compact: Page?
+        if maxRecords == 200 {
+            do {
+                let data = try await requestData("api/hub/chat-history", headers: ["x-hub-history": "1"], query: [
+                    URLQueryItem(name: "session", value: sessionID), URLQueryItem(name: "through", value: String(cursor)),
+                    URLQueryItem(name: "before", value: String(sequence)), URLQueryItem(name: "turns", value: "12"),
+                ], maxBytes: 3 * 1_024 * 1_024, operationTimeout: 20)
+                compact = try JSONDecoder().decode(Page.self, from: data)
+            } catch HubAttachmentError.signInRequired {
+                throw HubChatSendError.signInRequired
+            } catch {
+                try Task.checkCancellation()
+                compact = nil
+            }
         }
-        let page = try JSONDecoder().decode(Page.self, from: JSONSerialization.data(withJSONObject: value))
+        let page: Page
+        if let compact {
+            page = compact
+        } else {
+            let value: [String: Any]
+            do {
+                value = try await rpc("session/page", request: [
+                    "address": ["kind": "session", "sessionId": sessionID], "throughSeq": cursor,
+                    "beforeSeq": sequence, "maxMessages": maxRecords,
+                ], maxBytes: 4 * 1_024 * 1_024)
+            } catch HistoryResponseError.tooLarge where maxRecords > 8 {
+                try Task.checkCancellation()
+                return try await chatHistory(sessionID: sessionID, through: cursor, before: sequence, maxRecords: maxRecords / 5)
+            }
+            page = try JSONDecoder().decode(Page.self, from: JSONSerialization.data(withJSONObject: value))
+        }
         let events = page.records.map(\.event)
         guard events.allSatisfy({ (0..<sequence).contains($0.seq) }),
               zip(events, events.dropFirst()).allSatisfy({ $0.0.seq < $0.1.seq }),
