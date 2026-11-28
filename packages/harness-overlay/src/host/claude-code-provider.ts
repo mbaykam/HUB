@@ -76,23 +76,63 @@ export async function readClaudeCodeUsage(installed=!!findClaude()){
   return installed?{state:"waiting" as const}:{state:"not-configured" as const};
 }
 
-const textOf=(blocks:any[]|undefined)=>(blocks??[]).map(block=>block?.type==="text"?block.text:block?.type==="image"?"[image]":"").filter(Boolean).join("\n");
+/** Image blocks HUB hands a model: a durable attachment reference, or inline
+ * base64 from an older prompt shape. */
+type Labels=Map<object,number>;
+const imageText=(block:any,labels?:Labels)=>{const n=labels?.get(block);return n?`[image #${n}, attached below]`:"[an image was attached]";};
+const textOf=(blocks:any[]|undefined,labels?:Labels)=>(blocks??[]).map(block=>block?.type==="text"?block.text:block?.type==="image"?imageText(block,labels):"").filter(Boolean).join("\n");
 const clip=(text:string,max:number)=>text.length>max?text.slice(0,max)+`\n[… ${text.length-max} more characters]`:text;
 
-/** The conversation so far as one prompt for a fresh CLI run. */
-export function conversationPrompt(messages:any[]){
+/** The conversation so far as one prompt for a fresh CLI run. Images listed in
+ * labels are sent alongside the prompt and referred to by number. */
+export function conversationPrompt(messages:any[],labels?:Labels){
   const parts:string[]=[];
   for(const message of messages){
     if(message.role==="system")continue;
     for(const block of message.content??[]){
       if(block.type==="text"&&block.text.trim())parts.push(`${message.role==="assistant"?"Assistant":"User"}: ${block.text}`);
-      else if(block.type==="image")parts.push(`${message.role==="assistant"?"Assistant":"User"}: [an image was attached]`);
+      else if(block.type==="image")parts.push(`${message.role==="assistant"?"Assistant":"User"}: ${imageText(block,labels)}`);
       else if(block.type==="tool-call")parts.push(`Assistant called ${block.name}(${clip(block.arguments??"",2000)})`);
-      else if(block.type==="tool-result")parts.push(`${block.isError?"Tool error":"Tool result"}: ${clip(textOf(block.content),4000)}`);
+      else if(block.type==="tool-result")parts.push(`${block.isError?"Tool error":"Tool result"}: ${clip(textOf(block.content,labels),4000)}`);
     }
   }
   if(parts.length===1&&parts[0]!.startsWith("User: "))return parts[0]!.slice(6);
   return `<conversation>\n${parts.join("\n\n")}\n</conversation>\n\nContinue as the assistant: respond to the latest user message above.`;
+}
+
+/** Every image in the conversation, oldest first, including tool results. */
+export function conversationImages(messages:any[]){
+  const found:any[]=[];
+  const walk=(blocks:any[]|undefined)=>{for(const block of blocks??[]){if(block?.type==="image")found.push(block);else if(block?.type==="tool-result")walk(block.content);}};
+  for(const message of messages)if(message.role!=="system")walk(message.content);
+  return found;
+}
+
+// Anthropic accepts up to 5 MB of base64 per image and downsizes past ~1.15
+// megapixels anyway; older images beyond the newest few stay as text so a long
+// chat does not resend every screenshot on each fresh CLI run.
+export const IMAGE_POLICY={maxPixels:1_200_000,maxBytes:3_500_000};
+export const MAX_PROMPT_IMAGES=6;
+export interface ImageReader {readImageRequest(ref:any,policy:{maxPixels:number;maxBytes:number},signal?:AbortSignal):Promise<{data:Uint8Array;mediaType:string}>}
+
+/** Base64 bytes and media type for one HUB image block. */
+export async function imageData(block:any,reader:ImageReader|undefined,signal?:AbortSignal):Promise<{data:string;mediaType:string}>{
+  if(typeof block?.data==="string"&&typeof block.mediaType==="string")return {data:block.data,mediaType:block.mediaType};
+  if(!block?.attachment)throw new Error("image block has no data");
+  if(!reader)throw new Error("HUB's attachment service is not available");
+  const version=await reader.readImageRequest(block.attachment,IMAGE_POLICY,signal);
+  return {data:Buffer.from(version.data).toString("base64"),mediaType:version.mediaType};
+}
+
+/** The first CLI message: the conversation prompt plus the newest images. An
+ * image that cannot be read stays as text instead of failing the turn. */
+export async function promptContent(messages:any[],reader:ImageReader|undefined,signal?:AbortSignal){
+  const recent=conversationImages(messages).slice(-MAX_PROMPT_IMAGES);
+  const loaded=await Promise.all(recent.map(block=>imageData(block,reader,signal).catch(()=>undefined)));
+  const labels:Labels=new Map(),images:any[]=[];
+  recent.forEach((block,i)=>{const image=loaded[i];if(!image)return;const n=labels.size+1;labels.set(block,n);
+    images.push({type:"text",text:`Image #${n}:`},{type:"image",source:{type:"base64",media_type:image.mediaType,data:image.data}});});
+  return [{type:"text",text:conversationPrompt(messages,labels)},...images];
 }
 
 /** Tool results at the end of a request, newest call last. */
@@ -153,17 +193,19 @@ export interface ClaudeCodeFallback {
 
 export class ClaudeCodeAdapter {
   #runs=new Map<string,Run>();#byToken=new Map<string,Run>();#server?:Promise<{server:Server;port:number}>;#sweeper?:ReturnType<typeof setInterval>;
-  constructor(readonly command:string,readonly launch:SpawnClaude=(command,args,options)=>spawn(command,args,{...options,stdio:["pipe","pipe","pipe"],windowsHide:true}),readonly fallback?:ClaudeCodeFallback){}
+  constructor(readonly command:string,readonly launch:SpawnClaude=(command,args,options)=>spawn(command,args,{...options,stdio:["pipe","pipe","pipe"],windowsHide:true}),readonly fallback?:ClaudeCodeFallback,readonly attachments?:()=>ImageReader|undefined){}
 
   // Legacy fallback argument is accepted for source compatibility, never invoked.
 
   providerInfo(provider:string){return {id:provider,name:"Claude Code"};}
   providerRetryPolicy(){return undefined;}
   imageRequestPricing(){return undefined;}
-  async listModels(provider:string){return CLAUDE_CODE_MODELS.map(m=>({provider,id:m.id,name:m.name,description:m.description,inputModalities:["text"] as const}));}
+  // Every Claude model reads images; the adapter forwards them in the first
+  // CLI message and in MCP tool results.
+  async listModels(provider:string){return CLAUDE_CODE_MODELS.map(m=>({provider,id:m.id,name:m.name,description:m.description,inputModalities:["text","image"] as const}));}
   async resolveModel(provider:string,model:string){
     const known=CLAUDE_CODE_MODELS.find(m=>m.id===model);
-    return {provider,id:model,name:known?.name??model,...(known?{description:known.description}:{}),inputModalities:["text"] as const,
+    return {provider,id:model,name:known?.name??model,...(known?{description:known.description}:{}),inputModalities:["text","image"] as const,
       context:{contextWindow:200000},defaultMaxTokens:32000,
       reasoning:{efforts:EFFORTS.map(id=>({id,name:id==="xhigh"?"Extra high":id[0]!.toUpperCase()+id.slice(1)})),defaultEffort:"medium"}};
   }
@@ -267,7 +309,8 @@ export class ClaudeCodeAdapter {
     });
     proc.on("close",code=>{if(!result&&!run.done)run.events.push({kind:"exit",code,stderr});});
     proc.stdin?.on("error",()=>{});
-    proc.stdin?.end(JSON.stringify({type:"user",message:{role:"user",content:[{type:"text",text:conversationPrompt(options.messages)}]}})+"\n");
+    const content=await promptContent(options.messages,this.attachments?.(),options.signal);
+    proc.stdin?.end(JSON.stringify({type:"user",message:{role:"user",content}})+"\n");
     if(!this.#sweeper){this.#sweeper=setInterval(()=>{const now=Date.now();for(const r of this.#runs.values())if(now-r.touched>3600000)this.#finish(r);},60000);this.#sweeper.unref?.();}
     return run;
   }
@@ -323,7 +366,13 @@ export class ClaudeCodeAdapter {
         const id="cc_"+randomUUID().replace(/-/g,""),name=String(message.params?.name??"");
         if(!run.tools.some(tool=>tool.name===name))return reply({isError:true,content:[{type:"text",text:`Unknown tool ${name}.`}]});
         const result=await new Promise<any>(resolve=>{run.pending.set(id,resolve);run.events.push({kind:"tool",id,name,args:JSON.stringify(message.params?.arguments??{})});});
-        const content=(result.content??[]).map((block:any)=>block.type==="text"?{type:"text",text:block.text}:{type:"text",text:block.type==="image"?"[HUB returned an image; it is shown to the user in the chat.]":"["+block.type+"]"});
+        const reader=this.attachments?.();
+        const content=await Promise.all((result.content??[]).map(async(block:any)=>{
+          if(block.type==="text")return {type:"text",text:block.text};
+          if(block.type!=="image")return {type:"text",text:"["+block.type+"]"};
+          try{const image=await imageData(block,reader);return {type:"image",data:image.data,mimeType:image.mediaType};}
+          catch(error){return {type:"text",text:`[HUB returned an image it could not pass on: ${error instanceof Error?error.message:String(error)}]`};}
+        }));
         return reply({isError:!!result.isError,content:content.length?content:[{type:"text",text:"(no output)"}]});
       }
       default:return {jsonrpc:"2.0",id:message.id,error:{code:-32601,message:"Method not found"}};
@@ -337,7 +386,8 @@ export class ClaudeCodeAdapter {
 export function installClaudeCodeProvider(ctx:any,_fallbackRoute?:ClaudeCodeFallback["route"]){
   const command=findClaude();
   if(!command||typeof ctx.llm?.registerAdapter!=="function")return ()=>{};
-  const adapter=new ClaudeCodeAdapter(command);
+  const attachments=()=>{try{return ctx.attachments??(typeof ctx.get==="function"?ctx.get("attachments"):undefined);}catch{return undefined;}};
+  const adapter=new ClaudeCodeAdapter(command,undefined,undefined,attachments);
   let off:(()=>void)|undefined;
   try{off=ctx.llm.registerAdapter([CLAUDE_CODE_PROVIDER],adapter as any);}catch{adapter.dispose();return ()=>{};}
   return ()=>{off?.();adapter.dispose();};

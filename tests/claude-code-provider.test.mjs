@@ -11,7 +11,8 @@ const FAKE=`
 const args=process.argv.slice(2),config=JSON.parse(args[args.indexOf('--mcp-config')+1]).mcpServers.hub;
 const out=v=>process.stdout.write(JSON.stringify(v)+'\\n');
 let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',async()=>{
-  const prompt=JSON.parse(input.trim()).message.content[0].text;
+  const content=JSON.parse(input.trim()).message.content,prompt=content[0].text;
+  if(prompt.includes('count images')){out({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:JSON.stringify({prompt,blocks:content.slice(1).map(b=>b.type==='image'?b.source.media_type+':'+b.source.data:b.text)})}}});out({type:'result',subtype:'success',is_error:false,result:'done',usage:{}});return;}
   const rpc=async body=>(await fetch(config.url,{method:'POST',headers:{...config.headers,'content-type':'application/json'},body:JSON.stringify(body)})).json();
   await rpc({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18'}});
   const tools=(await rpc({jsonrpc:'2.0',id:2,method:'tools/list'})).result.tools;
@@ -21,17 +22,17 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',async()
     out({type:'stream_event',event:{type:'message_delta',usage:{output_tokens:40}}});
     const result=await rpc({jsonrpc:'2.0',id:3,method:'tools/call',params:{name:tools[0].name,arguments:{q:1}}});
     out({type:'stream_event',event:{type:'message_start',message:{usage:{input_tokens:20,cache_read_input_tokens:95000,cache_creation_input_tokens:0,output_tokens:1}}}});
-    out({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Got: '+result.result.content[0].text}}});
+    out({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Got: '+result.result.content.map(c=>c.type==='image'?'image '+c.mimeType+' '+c.data:c.text).join(' + ')}}});
     out({type:'stream_event',event:{type:'message_delta',usage:{output_tokens:30}}});
   }else if(prompt.includes('crash')){process.stderr.write('boom');process.exit(3);}
   else if(prompt.includes('out of quota')){out({type:'rate_limit_event',rate_limit_info:{rateLimitType:'five_hour',utilization:1,resetsAt:Math.floor(Date.now()/1000)+3600,status:'rejected'}});out({type:'result',subtype:'success',is_error:true,result:"You've hit your 5-hour limit · resets 3:30pm",usage:{input_tokens:1,output_tokens:0}});return;}
   else out({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Echo: '+prompt+' | args: '+args.filter(a=>a.startsWith('--')).join(',')}}});
   out({type:'result',subtype:'success',is_error:false,result:'done',usage:{input_tokens:5,output_tokens:7,cache_read_input_tokens:100}});
 });`;
-async function fake(){
+async function fake(attachments){
   const dir=await mkdtemp(join(tmpdir(),'hub-fake-claude-')),script=join(dir,'claude.mjs');await writeFile(script,FAKE);
   const adapter=new ClaudeCodeAdapter(process.execPath,(command,args,options)=>{
-    const {spawn}=globalThis.__spawn;return spawn(command,[script,...args],{...options,stdio:['pipe','pipe','pipe']});});
+    const {spawn}=globalThis.__spawn;return spawn(command,[script,...args],{...options,stdio:['pipe','pipe','pipe']});},undefined,attachments);
   return {adapter,dir};
 }
 globalThis.__spawn=await import('node:child_process');
@@ -73,6 +74,44 @@ test('a tool call goes to HUB, and its result goes back to the waiting CLI',asyn
   // Each step reports its own model call, not the CLI's running total for the run.
   assert.deepEqual(first.find(c=>c.type==='usage').usage,{inputTokens:95010,outputTokens:40,cacheReadTokens:90000,cacheWriteTokens:5000});
   assert.deepEqual(second.find(c=>c.type==='usage').usage,{inputTokens:95020,outputTokens:30,cacheReadTokens:95000});
+ }finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
+});
+
+// Stands in for HUB's attachment service: returns the attachment id as image bytes.
+const reader={async readImageRequest(ref,policy){assert.ok(policy.maxPixels>0&&policy.maxBytes>0);if(ref.attachmentId==='broken')throw new Error('gone');return {data:Buffer.from(ref.attachmentId),mediaType:'image/png'};}};
+const b64=s=>Buffer.from(s).toString('base64');
+
+test('Claude models declare image input',async()=>{
+ const adapter=new ClaudeCodeAdapter('claude');
+ assert.ok((await adapter.resolveModel('claude-code','opus')).inputModalities.includes('image'));
+ assert.ok((await adapter.listModels('claude-code')).every(m=>m.inputModalities.includes('image')));
+ adapter.dispose();
+});
+
+test('attached and tool-result images reach the CLI as numbered image blocks; unreadable ones stay text',async()=>{
+ const {adapter,dir}=await fake(()=>reader);
+ try{
+  const messages=[{role:'user',source:{kind:'user'},content:[{type:'text',text:'count images'},{type:'image',attachment:{attachmentId:'photo-a'}},{type:'image',attachment:{attachmentId:'broken'}}]},
+   {role:'assistant',content:[{type:'tool-call',name:'read_image',arguments:'{}'}]},
+   {role:'user',source:{kind:'tool'},content:[{type:'tool-result',toolCallId:'x',content:[{type:'image',attachment:{attachmentId:'desk-b'}}]}]},
+   user('count images please')];
+  const out=JSON.parse(text(await collect(adapter.stream({model:'opus',sessionId:'img1',messages}))));
+  assert.deepEqual(out.blocks,['Image #1:','image/png:'+b64('photo-a'),'Image #2:','image/png:'+b64('desk-b')]);
+  assert.match(out.prompt,/User: \[image #1, attached below\][\s\S]*User: \[an image was attached\][\s\S]*Tool result: \[image #2, attached below\]/);
+ }finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
+});
+
+test('a tool result image goes back to the waiting CLI as an MCP image',async()=>{
+ const {adapter,dir}=await fake(()=>reader);
+ try{
+  const tools=[{name:'read_image',description:'Read',parameters:{type:'object'}}];
+  const ask=[user('please use the tool')];
+  const first=await collect(adapter.stream({model:'opus',sessionId:'img2',messages:ask,tools}));
+  const call=first.find(c=>c.type==='block-end'&&c.block.type==='tool-call').block;
+  const history=[...ask,{role:'assistant',source:{kind:'model'},content:[{type:'tool-call',...call}]},
+   {role:'user',source:{kind:'tool',callId:call.id},content:[{type:'tool-result',toolCallId:call.id,content:[{type:'text',text:'icon.png'},{type:'image',attachment:{attachmentId:'icon'}}]}]}];
+  const second=await collect(adapter.stream({model:'opus',sessionId:'img2',messages:history,tools}));
+  assert.equal(text(second),'Got: icon.png + image image/png '+b64('icon'));
  }finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
 });
 
