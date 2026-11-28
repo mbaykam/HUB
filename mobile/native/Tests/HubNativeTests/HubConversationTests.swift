@@ -1072,7 +1072,8 @@ final class HubConversationTests: XCTestCase {
         let page = try await api.chatHistory(sessionID: "owned-chat", through: 100, before: 80)
         XCTAssertEqual(sizes, [200, 40, 8])
         XCTAssertEqual(page.messages.map(\.text), ["One authoritative row"])
-        XCTAssertEqual(CatalogFixture.requests.count, 3)
+        // One compact-history attempt (absent on this HUB), then three session pages.
+        XCTAssertEqual(CatalogFixture.requests.count, 4)
     }
 
     func testPlannerWritesUseStableDraftIDAndServerItemVersion() async throws {
