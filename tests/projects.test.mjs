@@ -105,7 +105,7 @@ const chatHarness = async () => {
   installProjects(ctx, characters, join(dir, "HUB Projects"));
   await characters.projects.load();
   const chat = (id, source = "user") => ({agent: {session: {header: {id}, snapshotEvents: () => [{type: "user/message", data: {source: {kind: source}}}]}}});
-  return {tools, created, prompts, store: characters.projects, chat};
+  return {tools, created, prompts, store: characters.projects, chat, sessionController};
 };
 
 test("a chat can open a new chat in its own project when the user asks", async () => {
@@ -123,6 +123,23 @@ test("a chat can open a new chat in its own project when the user asks", async (
   await assert.rejects(tools.hub_new_chat.execute({message: "x", project: "Missing"}, chat("session-a")), /No project called/);
   await assert.rejects(tools.hub_new_chat.execute({message: "x"}, chat("session-a", "plugin")), /only when the user asks/);
   await assert.rejects(tools.hub_new_chat.execute({message: "x"}, {agent: {session: {header: {id: "sub", origin: "subagent"}, snapshotEvents: () => []}}}), /Only a chat/);
+});
+
+test("a chat can find another chat by archived content after its title changed, without mutating it", async () => {
+  const {createHash}=await import('node:crypto');
+  const {tools,sessionController,chat}=await chatHarness();
+  const target='session-fixture-other',archiveId='conversation-'+createHash('sha256').update('hub:'+target).digest('hex').slice(0,32);
+  const catalogue=[{sessionId:target,blank:false,updatedAt:1000,projections:{values:{title:'Later graphics driver investigation'}}}];
+  sessionController.list=async()=>({items:catalogue});
+  const exec=chat('session-fixture-current');exec.callId='fixture-find';exec.agent.ctx={tools:{async execute(request){assert.equal(request.name,'hub_knowledge_search');return {content:[{type:'text',text:JSON.stringify({records:[{id:archiveId}]})}]};}}};
+  const before=structuredClone(catalogue),result=await tools.hub_find_chat.execute({query:'original greenhouse ventilation discussion'},exec);
+  assert.equal(result.matches[0].sessionId,target);assert.equal(result.matches[0].archiveId,archiveId);
+  assert.equal(result.matches[0].title,'Later graphics driver investigation');assert.deepEqual(catalogue,before);
+  assert.equal((await tools.hub_find_chat.execute({open:target},exec)).open,true);
+  await assert.rejects(tools.hub_find_chat.execute({open:'session-missing'},exec),/No such chat/);
+  const helper=chat('fixture-helper');helper.agent.session.header.origin='subagent';
+  await assert.rejects(tools.hub_find_chat.execute({query:'greenhouse'},helper),/Only a chat/);
+  assert.ok(!Object.keys(tools).some(name=>/delete|rename|edit/.test(name)),'Project/chat discovery tools do not provide chat deletion or history rewriting');
 });
 
 test("a chat can create projects and move chats in and out of them", async () => {
