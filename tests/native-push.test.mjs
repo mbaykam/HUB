@@ -7,9 +7,66 @@ import {once,EventEmitter} from 'node:events';
 import {createServer} from 'node:http';
 import {generateKeyPairSync,verify,randomUUID} from 'node:crypto';
 import {NativePushStore,createNativePushHandler,createApplePushSender} from '@minke/harness-overlay/host/native-push.ts';
+import {installNotificationSources} from '@minke/harness-overlay/host/notification-sources.ts';
+import {installNativePush} from '@minke/harness-overlay/host/native-push-install.ts';
 
 const device=()=>({id:randomUUID(),token:'a'.repeat(64),origin:'https://hub.example.com',generation:1,environment:'development'});
 const event=()=>({id:randomUUID(),kind:'task',status:'completed',sessionId:'session-hub-eval-native-push'});
+
+function notificationContext(){
+ const listeners=new Set(),tools=new Map();
+ return {tools:{register:tool=>{tools.set(tool.name,tool);return()=>tools.delete(tool.name);}},
+  on:(name,listener)=>{assert.equal(name,'session/event');listeners.add(listener);return()=>listeners.delete(listener);},
+  inject:()=>({dispose:()=>{}}),webServer:{register:()=>()=>{}},connection:{requestRejection:()=>undefined},
+  agents:{get:id=>({session:{header:{id,origin:id==='helper'?'subagent':undefined}}})},
+  notify:(header,args={title:'Result',body:'Ready'})=>tools.get('hub_notify').execute(args,{agent:{session:{header}}}),
+  emit:(header,reason={kind:'completed'})=>{const end={type:'turn/end',time:31000,data:{reason}},events=[{type:'turn/start',time:1000},{type:'assistant/message',data:{content:'Ready'}},end];for(const listener of listeners)listener({header,snapshotEvents:()=>events},end);},
+  listeners};
+}
+
+test('notification sources reject every helper before publishing or consuming the parent budget',async()=>{
+ const ctx=notificationContext(),published=[],automatic=[];let characterChecks=0;
+ const off=installNotificationSources(ctx,{}, {publish:async event=>{published.push(event);return true;}},event=>automatic.push(event),()=>{characterChecks++;});
+ try{
+  for(const parentSession of [undefined,'','root','helper','missing-parent']){
+   const header={id:'child-'+String(parentSession),origin:'subagent',...(parentSession===undefined?{}:{parentSession})};
+   await assert.rejects(ctx.notify(header),/Helpers cannot notify.*parent assistant/);
+   ctx.emit(header);ctx.emit(header,{kind:'error',message:'Failed'});
+  }
+  assert.equal(characterChecks,0,'helper rejection precedes character lookup');
+  assert.deepEqual(published,[]);assert.deepEqual(automatic,[]);
+  assert.equal((await ctx.notify({id:'root'})).sent,true,'rejected children leave parent budget untouched');
+  assert.equal(published[0].sessionId,'root');
+  await assert.rejects(ctx.notify({id:'child',origin:'subagent',parentSession:'root'}),/Helpers cannot notify/,'even a rate-limited parent does not change the helper rejection');
+  await assert.rejects(ctx.notify({id:'root'}),/already notified/,'root rate limits still apply');
+  assert.equal((await ctx.notify({id:'fork',parentSession:'root'})).sent,true,'a user fork is not a helper');
+  assert.equal(published[1].sessionId,'fork','parentSession alone does not reroute a root chat');
+  assert.equal(published.length,2);
+ }finally{off();}
+ assert.equal(ctx.listeners.size,0);
+});
+
+test('notification install leaves helper completion and failure to the parent while roots and scheduled events still publish',async t=>{
+ const published=[];
+ t.mock.method(NativePushStore.prototype,'initialize',async()=>{});
+ t.mock.method(NativePushStore.prototype,'publish',async event=>{published.push(event);return true;});
+ const ctx=notificationContext(),characters={store:{root:join(tmpdir(),'hub-notification-fixture','characters')}};
+ const off=installNativePush(ctx,characters);
+ try{
+  for(const parentSession of [undefined,'','root','helper','missing-parent'])for(const reason of [{kind:'completed'},{kind:'error',message:'Failed'}]){
+   ctx.emit({id:'child',origin:'subagent',parentSession},reason);
+  }
+  await Promise.resolve();
+  assert.deepEqual(published,[],'no automatic task or reply alert for any helper lineage');
+  ctx.emit({id:'root'});ctx.emit({id:'failed-root'},{kind:'error',message:'Failed'});
+  for(const kind of ['goal','reminder','automation'])characters.nativePush.publish({id:'scheduled:'+kind,sessionId:'hub-'+kind+'-scheduled',kind,status:'completed'});
+  await Promise.resolve();
+  assert.deepEqual(published.map(({kind,status})=>({kind,status})),[
+   {kind:'reply',status:'completed'},{kind:'reply',status:'failed'},
+   {kind:'goal',status:'completed'},{kind:'reminder',status:'completed'},{kind:'automation',status:'completed'}]);
+ }finally{off();}
+ assert.equal(ctx.listeners.size,0);assert.equal(characters.nativePush,undefined);
+});
 
 test('native registration requires existing authentication and CSRF marker; tokens and keys are never returned',async()=>{
  const root=await mkdtemp(join(tmpdir(),'hub-eval-native-push-')),store=new NativePushStore(root,async()=> 'sent'),ready=store.initialize();

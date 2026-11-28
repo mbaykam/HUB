@@ -375,6 +375,12 @@ test('model identity and natural conversation handoffs stay consistent without a
   // One assistant: no roster of characters, one identity whatever the model.
   assert.doesNotMatch(main.requests[0].system,/Display name: Vera|Configured characters/);
   assert.match(main.requests[0].system,/one assistant with one memory, whichever model answers/);
+   assert.match(main.requests[0].system,/HUB is the name of the whole system/);
+   assert.equal(main.requests[0].system.match(/Web: search with hub_web_search/g)?.length,1,'One canonical browsing policy is dispatched');
+   assert.match(main.requests[0].system,/only when the user is watching the PC screen, or regular web_fetch has failed/);
+   assert.doesNotMatch(main.requests[0].system,/When available, use camofox|Other available tools:|ask_user_question requests genuinely missing information|For substantial (?:web )?research.*use hub_research/);
+   assert.match(main.requests[0].system,/Do research directly in the current conversation with its selected model/);
+   assert.match(main.requests[0].tools.find(tool=>tool.name==='hub_research').description,/optional background research jobs/);
   assert.match(main.requests[0].system,/Shared instruction proof/);assert.match(fast.requests[0].system,/Shared instruction proof/);
   assert.match(main.requests[0].system,/User fixture version one/);assert.match(fast.requests[0].system,/User fixture version one/);
   assert.match(main.requests[0].system,/Memory index revision one/);assert.match(fast.requests[0].system,/Memory index revision one/);

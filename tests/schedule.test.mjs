@@ -6,7 +6,7 @@ import {join} from "node:path";
 import {AutomationsStore,withinActiveHours} from "../packages/harness-overlay/src/host/automations-store.ts";
 import {scheduleView,changeSchedule,triggerOf} from "../packages/harness-overlay/src/host/schedule.ts";
 import {isQuietResult} from "../packages/harness-overlay/src/host/automations.ts";
-import {tidyPrompt,hiddenInChat} from "../packages/harness-overlay/src/characters.ts";
+import {tidyPrompt,hiddenInChat,WEB_SEARCH_GUIDE,assistantIdentity} from "../packages/harness-overlay/src/characters.ts";
 
 const MAIN="77c0fa08-5000-4002-9595-132ccc612a4a";
 async function store(run=async()=>"done"){
@@ -96,6 +96,17 @@ test("a check with nothing to report stays silent", ()=>{
   assert.equal(isQuietResult("NO_REPLY "+"x".repeat(400)),false);
 });
 
+test("assistant identity follows the current name setting without renaming HUB", ()=>{
+  for(const name of ["Vera","Nova","Mete's assistant"]){
+    const text=assistantIdentity(name);
+    assert.ok(text.startsWith(`You are ${name},`));
+    assert.match(text,/HUB is the name of the whole system: the app, host PC and supporting services/);
+    assert.ok(text.includes(`current setting, ${name}`));
+    assert.match(text,/follow future user renames/);
+    if(name!=="Vera")assert.doesNotMatch(text,/Vera/);
+  }
+});
+
 test("chat prompts lose contradictions and tools the chat does not have", ()=>{
   const hidden=new Set(["web_search","minke_web_search","browser_open","create_goal","subagent","hub_character_abc123","workflow"]);
   const text=["You are an AI agent powered by DeepSeek Harness.",
@@ -115,7 +126,11 @@ test("chat prompts lose contradictions and tools the chat does not have", ()=>{
   assert.match(out,/HUB iPhone app/);
   assert.match(out,/Working directory: C:\\Users\\Mete\\\.dsh\./);
   assert.match(out,/HUB's own source code is at C:\\HUB\\host\\/);
-  assert.match(out,/search with hub_web_search/);
+  assert.doesNotMatch(out,/Use the native web_search/);
+  assert.match(WEB_SEARCH_GUIDE,/search with hub_web_search and read pages with web_fetch by default/);
+  assert.match(WEB_SEARCH_GUIDE,/only when the user is watching the PC screen, or regular web_fetch has failed/);
+  assert.doesNotMatch(WEB_SEARCH_GUIDE,/When available, use camofox|For substantial research use hub_research/);
+  assert.match(WEB_SEARCH_GUIDE,/Research is normally done directly in this conversation with its selected model/);
   assert.match(out,/Use the web_fetch tool/);
   for(const name of ["ask_user_question","hub_switch_character","web_search","browser_click","mcp__windows__Shell","hub_character_77c0fa08500040029595132ccc612a4a","hub_automation_manage"])assert.equal(hiddenInChat(name),true,name);
   for(const name of ["hub_delegate","camofox_search","web_fetch","hub_schedule","hub_planner","pwsh","hub_request_share"])assert.equal(hiddenInChat(name),false,name);

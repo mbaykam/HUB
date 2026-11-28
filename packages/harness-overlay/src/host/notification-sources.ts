@@ -55,11 +55,13 @@ export function installNotificationSources(ctx:any,characters:any,store:NativePu
       urgency:{type:"string",enum:["passive","active","time-sensitive"]},expects_reply:{type:"boolean"}},required:["title","body"],additionalProperties:false},
     output,async execute(args:any,exec:any){
       const agent=exec.agent;if(!agent)throw Error("This tool needs an active conversation.");
+      const header=agent.session.header;
+      if(header.origin==="subagent")throw Error("Helpers cannot notify the user directly. Report to the parent assistant instead.");
       const character=effectiveCharacter(ctx,agent);
       if(character?.tools?.mode==="allow"&&!character.tools.names.includes("hub_notify"))throw Error("Notifications are disabled for this character.");
       const title=String(args?.title??"").replace(/\s+/g," ").trim().slice(0,80),body=String(args?.body??"").replace(/\s+/g," ").trim().slice(0,400);
       if(!title||!body)throw Error("Give a short title and a body.");
-      const header=agent.session.header,root=header.origin==="subagent"&&header.parentSession?header.parentSession:header.id;
+      const root=header.id;
       const now=Date.now(),recent=(sent.get(root)??[]).filter(at=>now-at<3600000);
       if(recent.length>=6||recent.some(at=>now-at<20000))throw Error("This conversation already notified the user recently. Wait, or put the update in the chat.");
       recent.push(now);sent.set(root,recent);if(sent.size>500)sent.delete(sent.keys().next().value!);

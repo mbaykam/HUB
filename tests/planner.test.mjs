@@ -42,6 +42,9 @@ test('agent tools bind plans to actual durable parents and enforce unchanged per
  const ctx={tools:{register(t){tools.set(t.name,t);return()=>tools.delete(t.name)}},agents:{get:id=>id===main.id?main:undefined},hubCharacters:{effectiveCharacter:id=>id==='blocked'?blocked:allowed},sessionPersistence:{async inspect(id){assert.equal(id,'fixture-main');return{meta:main.session.header}}},
   systemPrompt:{section(s){guide=typeof s.text==="function"?s.text({}):s.text;return()=>{}}},on(name,fn){events.set(name,fn);return()=>{}},connection:{requestRejection:r=>r.headers.authorization==='Bearer fixture'?undefined:401},webServer:{register(r){routes.set(r.path,r);return()=>{}}}};
  const dispose=installPlanner(ctx,{store:{root:join(root,'characters')}});t.after(dispose);assert.match(guide,/personal commitments/);
+ assert.match(guide,/choose hub_work_plan or native todo_write, not both/);
+ assert.match(guide,/Helpers report verified results only to their parent assistant/);
+ assert.doesNotMatch(guide,/ask_user_question|hub_switch_character|hub_goals_manage|browser_open|Other available tools/);
  const tool=tools.get('hub_work_plan'),signal=new AbortController().signal;
  const created=await tool.execute({action:'update',version:0,title:'Fixture research',steps:[{title:'Read source',state:'active'}]},{agent:worker,signal});assert.equal(created.rootSessionId,'fixture-main');assert.equal(created.sessionId,'fixture-worker');
  await assert.rejects(tool.execute({action:'read'},{agent:{id:'blocked',session:{header:{id:'blocked'}}},signal}),/disabled/);assert.deepEqual(blocked.tools.names,[]);

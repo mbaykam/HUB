@@ -44,12 +44,8 @@ struct HubLiveChatView: View {
     @State private var deliveryUncertain = false
     @State private var stopRequest: StopRequest?
     @State private var error: String?
-    @State private var olderMessages: [HubChatMessage] = []
-    @State private var olderActivity: [HubChatActivity] = []
-    @State private var olderUsage: [Int: HubChatTurnUsage] = [:]
-    @State private var olderPage: HubChatHistoryPage?
-    @State private var historyLoading = false
-    @State private var historyError = false
+    @State private var history = HubChatHistoryWindow()
+    @State private var historyTopVisible = false
     @State private var historyRequest = 0
     @State private var historyAnchor: String?
     @State private var readingLatest = true
@@ -486,15 +482,15 @@ struct HubLiveChatView: View {
     private var trajectory: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-                if olderPage?.hasMore ?? snapshot?.hasMore ?? false {
-                    Button(historyError ? "Retry loading earlier activity" : "Load earlier activity") {
+                if history.hasMore {
+                    Button(history.failed ? "Retry loading earlier activity" : "Load earlier activity") {
                         historyRequest += 1
                     }
-                    .disabled(historyLoading || connectionLost)
+                    .disabled((history.loading != nil) || connectionLost)
                 }
-                let entries = olderActivity + (snapshot?.activity ?? [])
-                let turns = HubTrajectory.turns(messages: olderMessages + (snapshot?.messages ?? []), activity: entries,
-                                                usage: olderUsage.merging(snapshot?.usageByTurn ?? [:]) { $0.combining($1) })
+                let entries = history.activity + (snapshot?.activity ?? [])
+                let turns = HubTrajectory.turns(messages: history.messages + (snapshot?.messages ?? []), activity: entries,
+                                                usage: history.usageByTurn.merging(snapshot?.usageByTurn ?? [:]) { $0.combining($1) })
                 if entries.isEmpty && turns.isEmpty { Text("No recorded activity").foregroundStyle(.secondary) }
                 if !turns.isEmpty { HubTrajectorySummary(turns: turns, model: (selectedModel ?? snapshot?.model)?.model) }
                 ForEach(turns) { turn in
@@ -540,65 +536,79 @@ struct HubLiveChatView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if let snapshot {
-                            if olderPage?.hasMore ?? snapshot.hasMore {
-                                Button(historyError ? "Retry loading earlier messages" : "Load earlier messages") {
+                            if history.hasMore {
+                                Button(history.failed ? "Retry loading earlier messages" : "Load earlier messages") {
                                     readingLatest = false
                                     historyRequest += 1
                                 }
-                                .disabled(historyLoading || connectionLost)
-                                if historyLoading { ProgressView("Loading earlier messages…") }
+                                .disabled(history.loading != nil || connectionLost)
+                                .accessibilityIdentifier("hub.chat.history.earlier")
+                                .background {
+                                    GeometryReader { geometry in
+                                        Color.clear.preference(key: EarlierChatOffset.self,
+                                                               value: geometry.frame(in: .named("chatViewport")).maxY)
+                                    }
+                                }
+                                if history.loading != nil { ProgressView("Loading earlier messages…") }
+                                if history.failed {
+                                    Text("Earlier messages could not be loaded. Retry above.")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
                             }
-                            let messages = olderMessages + snapshot.messages
-                            let activity = Dictionary(grouping: olderActivity + snapshot.activity, by: \.turn)
-                            let usage = olderUsage.merging(snapshot.usageByTurn) { $0.combining($1) }
+                            let messages = history.messages + snapshot.messages
+                            let activity = Dictionary(grouping: history.activity + snapshot.activity, by: \.turn)
+                            let usage = history.usageByTurn.merging(snapshot.usageByTurn) { $0.combining($1) }
                             let currentTurn = snapshot.running ? snapshot.latestMessageTurn : nil
                             ForEach(messages) { message in
-                                if message.role == "user" {
-                                    HStack {
-                                        Spacer(minLength: 48)
-                                        VStack(alignment: .trailing, spacing: 8) {
-                                            if !message.text.isEmpty { Text(message.text).textSelection(.enabled) }
-                                            chatPhotos(message)
-                                        }
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 10)
-                                        .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(accent.opacity(0.18)))
-                                        .contextMenu {
-                                            if !message.text.isEmpty {
-                                                Button { UIPasteboard.general.string = message.text } label: {
-                                                    Label("Copy message", systemImage: "doc.on.doc")
+                                VStack(alignment: .leading, spacing: 8) {
+                                    if message.role == "user" {
+                                        HStack {
+                                            Spacer(minLength: 48)
+                                            VStack(alignment: .trailing, spacing: 8) {
+                                                if !message.text.isEmpty { Text(message.text).textSelection(.enabled) }
+                                                chatPhotos(message)
+                                            }
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 10)
+                                            .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(accent.opacity(0.18)))
+                                            .contextMenu {
+                                                if !message.text.isEmpty {
+                                                    Button { UIPasteboard.general.string = message.text } label: {
+                                                        Label("Copy message", systemImage: "doc.on.doc")
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                } else if message.role == "command" || message.role == "command-error" {
-                                    Label {
-                                        Text(message.text).textSelection(.enabled)
-                                    } icon: {
-                                        Image(systemName: message.role == "command-error" ? "exclamationmark.circle" : "terminal")
-                                    }
-                                    .font(.footnote)
-                                    .foregroundStyle(message.role == "command-error" ? Color.red : Color.secondary)
-                                } else {
-                                    if !message.text.isEmpty {
-                                        HubMarkdownText(source: message.text)
-                                    }
-                                    chatPhotos(message)
-                                    if let turn = message.turn, messages.last(where: { $0.turn == turn && $0.role == "assistant" })?.id == message.id {
-                                        if turn != currentTurn, let entries = activity[turn], !entries.isEmpty {
-                                            transcriptActivity(entries)
+                                    } else if message.role == "command" || message.role == "command-error" {
+                                        Label {
+                                            Text(message.text).textSelection(.enabled)
+                                        } icon: {
+                                            Image(systemName: message.role == "command-error" ? "exclamationmark.circle" : "terminal")
                                         }
-                                        ForEach(screenshots.filter { $0.turn == turn }) { screenshot in
-                                            screenshotImage(screenshot)
+                                        .font(.footnote)
+                                        .foregroundStyle(message.role == "command-error" ? Color.red : Color.secondary)
+                                    } else {
+                                        if !message.text.isEmpty {
+                                            HubMarkdownText(source: message.text)
                                         }
-                                        if turn != currentTurn {
-                                            messageActions(message, usage: usage[turn])
+                                        chatPhotos(message)
+                                        if let turn = message.turn, messages.last(where: { $0.turn == turn && $0.role == "assistant" })?.id == message.id {
+                                            if turn != currentTurn, let entries = activity[turn], !entries.isEmpty {
+                                                transcriptActivity(entries)
+                                            }
+                                            ForEach(screenshots.filter { $0.turn == turn }) { screenshot in
+                                                screenshotImage(screenshot)
+                                            }
+                                            if turn != currentTurn {
+                                                messageActions(message, usage: usage[turn])
+                                            }
+                                        } else if !message.text.isEmpty {
+                                            copyMessage(message.text)
                                         }
-                                    } else if !message.text.isEmpty {
-                                        copyMessage(message.text)
                                     }
                                 }
+                                .id(message.id)
                             }
                             ForEach(screenshots.filter { screenshot in
                                 !messages.contains { $0.role == "assistant" && $0.turn == screenshot.turn }
@@ -637,6 +647,12 @@ struct HubLiveChatView: View {
                     .padding(16)
                 }
                 .coordinateSpace(name: "chatViewport")
+                .onPreferenceChange(EarlierChatOffset.self) { offset in
+                    let visible = offset.map { $0 >= 0 && $0 <= viewport.size.height } ?? false
+                    let appeared = visible && !historyTopVisible
+                    historyTopVisible = visible
+                    if appeared { requestEarlierMessages() }
+                }
                 .onPreferenceChange(LatestChatOffset.self) { offset in
                     latestVisible = offset.map { $0 <= viewport.size.height + 24 && $0 >= 0 } ?? false
                 }
@@ -713,6 +729,11 @@ struct HubLiveChatView: View {
         .foregroundStyle(.secondary)
     }
 
+    private struct EarlierChatOffset: PreferenceKey {
+        static let defaultValue: CGFloat? = nil
+        static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
+    }
+
     private struct LatestChatOffset: PreferenceKey {
         static let defaultValue: CGFloat? = nil
         static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
@@ -733,23 +754,29 @@ struct HubLiveChatView: View {
     }
 
     private func loadEarlierMessages() async {
-        guard !historyLoading, let snapshot, let cursor = snapshot.historyCursor,
-              let sequence = olderPage?.firstSequence ?? snapshot.firstSequence else { return }
-        historyLoading = true
-        historyError = false
-        defer { historyLoading = false }
-        do {
-            let page = try await api.chatHistory(sessionID: chat.sessionId, through: cursor, before: sequence)
-            guard !Task.isCancelled, self.snapshot?.historyCursor == cursor else { return }
-            let anchor = olderMessages.first?.id ?? snapshot.messages.first?.id
-            olderMessages.insert(contentsOf: page.messages, at: 0)
-            olderActivity.insert(contentsOf: page.activity, at: 0)
-            olderUsage.merge(page.usageByTurn) { $0.combining($1) }
-            olderPage = page
-            historyAnchor = anchor
-        } catch {
-            if !Task.isCancelled { historyError = true }
+        // A journal page can contain only hidden context/tool messages. Continue through
+        // those pages, but bound each automatic batch and leave the retry control in reach.
+        for _ in 0..<8 {
+            guard !Task.isCancelled, let request = history.begin() else { return }
+            let anchor = history.messages.first?.id ?? snapshot?.messages.first?.id
+            do {
+                let page = try await api.chatHistory(sessionID: chat.sessionId, through: request.cursor, before: request.before)
+                guard !Task.isCancelled else { history.cancel(request); return }
+                guard history.receive(page, for: request) else { return }
+                if readingLatest { bottomRequest += 1 }
+                else { historyAnchor = anchor }
+            } catch {
+                if Task.isCancelled { history.cancel(request) }
+                else { history.fail(request) }
+                return
+            }
+            if !history.restoring && !historyTopVisible { return }
         }
+    }
+
+    private func requestEarlierMessages() {
+        guard history.loading == nil, !history.failed, !connectionLost, history.hasMore else { return }
+        historyRequest += 1
     }
 
     private var composer: some View {
@@ -1048,16 +1075,11 @@ struct HubLiveChatView: View {
             }) { value in
                 guard !Task.isCancelled else { return }
                 let completed = snapshot?.running == true && !value.running
-                if snapshot?.historyCursor != value.historyCursor {
-                    olderMessages = []
-                    olderActivity = []
-                    olderUsage = [:]
-                    olderPage = nil
-                    historyError = false
-                }
+                history.follow(value)
                 snapshot = value
                 connectionLost = false
                 reconnecting = false
+                if history.restoring || historyTopVisible { requestEarlierMessages() }
                 if let request = stopRequest, let end = value.lastTurnEndSequence,
                    end > (request.priorEnd ?? -1) {
                     stopRequest = nil

@@ -841,6 +841,90 @@ public struct HubChatHistoryPage {
     public let usageByTurn: [Int: HubChatTurnUsage]
 }
 
+/// Older pages belong to one opening cursor, not to whichever follow happens to finish last.
+public struct HubChatHistoryWindow {
+    public struct Request: Equatable {
+        public let cursor: Int
+        public let before: Int
+        fileprivate let generation: Int
+    }
+
+    public private(set) var messages: [HubChatMessage] = []
+    public private(set) var activity: [HubChatActivity] = []
+    public private(set) var usageByTurn: [Int: HubChatTurnUsage] = [:]
+    public private(set) var hasMore = false
+    public private(set) var failed = false
+    public private(set) var loading: Request?
+    public private(set) var firstSequence: Int?
+    public private(set) var restoring = false
+    private var cursor: Int?
+    private var restoreBefore: Int?
+    private var generation = 0
+
+    public init() {}
+
+    public mutating func follow(_ snapshot: HubChatSnapshot) {
+        if cursor != snapshot.historyCursor {
+            // Re-page the previously visible extent against the new authoritative cut.
+            // Retaining old rows directly could join disjoint windows or duplicate their overlap.
+            if let firstSequence { restoreBefore = min(restoreBefore ?? firstSequence, firstSequence) }
+            messages = []
+            activity = []
+            usageByTurn = [:]
+            firstSequence = snapshot.firstSequence
+            hasMore = snapshot.hasMore
+            failed = false
+            loading = nil
+            generation += 1
+            cursor = snapshot.historyCursor
+        }
+        settleRestore()
+    }
+
+    public mutating func begin() -> Request? {
+        guard loading == nil, hasMore, let cursor, let firstSequence,
+              firstSequence > 0, cursor >= firstSequence else { return nil }
+        generation += 1
+        let request = Request(cursor: cursor, before: firstSequence, generation: generation)
+        failed = false
+        loading = request
+        return request
+    }
+
+    @discardableResult
+    public mutating func receive(_ page: HubChatHistoryPage, for request: Request) -> Bool {
+        guard loading == request, cursor == request.cursor, firstSequence == request.before else { return false }
+        guard page.firstSequence.map({ $0 >= 0 && $0 < request.before }) ?? !page.hasMore else {
+            fail(request)
+            return false
+        }
+        messages.insert(contentsOf: page.messages, at: 0)
+        activity.insert(contentsOf: page.activity, at: 0)
+        usageByTurn.merge(page.usageByTurn) { $0.combining($1) }
+        firstSequence = page.firstSequence
+        hasMore = page.hasMore
+        loading = nil
+        settleRestore()
+        return true
+    }
+
+    public mutating func fail(_ request: Request) {
+        guard loading == request else { return }
+        loading = nil
+        failed = true
+    }
+
+    public mutating func cancel(_ request: Request) {
+        if loading == request { loading = nil }
+    }
+
+    private mutating func settleRestore() {
+        if !hasMore { restoreBefore = nil }
+        if let firstSequence, let restoreBefore, firstSequence <= restoreBefore { self.restoreBefore = nil }
+        restoring = restoreBefore != nil
+    }
+}
+
 public struct HubChatActivity: Identifiable {
     public let sequence: Int
     public let title: String
