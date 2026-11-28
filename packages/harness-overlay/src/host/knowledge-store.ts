@@ -42,7 +42,7 @@ interface Stored extends KnowledgeNode { raw: string; body: string; front: strin
 interface ScanCoverage {files:number;noteSize:number;recordSize:number;indexed?:number}
 type SemanticLayout={edges:NonNullable<KnowledgeGraph["similarities"]>;coverage:KnowledgeSimilarityCoverage};
 interface RetiredEvidence {id:string;recordId:string;at:number;sourceHash:string;quoteHash:string}
-interface Journal { id: string; state: "prepared" | "committed" | "undone" | "conflict";forget?:RetiredEvidence;reason?:string; source: KnowledgeSource; changes: { path: string; before: string | null; after: string; id: string;category?:string;beforeCategory?:string;evidence?:KnowledgeEvidence }[] }
+interface Journal { id: string; state: "prepared" | "committed" | "undone" | "conflict";forget?:RetiredEvidence;reason?:string; source: KnowledgeSource; changes: { path: string; before: string | null; after: string | null; id: string;category?:string;beforeCategory?:string;evidence?:KnowledgeEvidence }[] }
 /** Markdown is canonical. Queue, provenance and undo are operational sidecars,
  * kept outside the vault so Obsidian never displays artificial graph nodes. */
 export class KnowledgeStore {
@@ -272,7 +272,7 @@ export class KnowledgeStore {
     }
     return Object.fromEntries(Object.entries(meta).map(([id,n])=>[id,{...n,sources:n.sources.map(s=>({...s,conversationId:s.conversationId??this.sourceCache!.sources.get(s.id)}))}]));
   }
-  private async metadata(): Promise<Record<string,{ completedAt: number; sources: KnowledgeNote["sources"]; category?:string;deleted?:boolean; title?:string; path?:string; lastHash?:string }>> {
+  private async metadata(): Promise<Record<string,{ completedAt: number; sources: KnowledgeNote["sources"]; category?:string;deleted?:boolean; title?:string; path?:string; lastHash?:string|null }>> {
     try { return JSON.parse(await readFile(join(this.root,"notes.json"),"utf8")); } catch (e:any) { if (e.code !== "ENOENT") throw e; return {}; }
   }
   async cutoff() {
@@ -370,11 +370,23 @@ export class KnowledgeStore {
     // already applied files, never overwrites an unrelated human edit.
     for(const c of journal.changes) { const path=await this.file(c.path); const now=await readFile(path,"utf8").catch((e:any)=>{if(e.code!=="ENOENT") throw e;return null;}); if(now!==c.before && now!==c.after) {journal.state="conflict";await atomicJson(join(this.root,"journal",`${journal.id}.json`),journal);throw new Error("Concurrent note edit; transaction needs review");} }
     if(journal.forget)await this.saveForgetPolicy(journal.forget.at,journal.forget);
-    for(const c of journal.changes) { const path=await this.file(c.path);const now=await readFile(path,"utf8").catch((e:any)=>{if(e.code!=="ENOENT")throw e;return null;});if(now!==c.before&&now!==c.after)throw new Error("Concurrent note edit during transaction");await mkdir(resolve(path,".."),{recursive:true}); const tmp=path+`.${journal.id}.tmp`;await writeFile(tmp,c.after,{mode:0o600});await rename(tmp,path); }
+    for(const c of journal.changes) { const path=await this.file(c.path);const now=await readFile(path,"utf8").catch((e:any)=>{if(e.code!=="ENOENT")throw e;return null;});if(now!==c.before&&now!==c.after)throw new Error("Concurrent note edit during transaction");await mkdir(resolve(path,".."),{recursive:true}); if(c.after===null){await unlink(path).catch((e:any)=>{if(e.code!=="ENOENT")throw e;});continue;} const tmp=path+`.${journal.id}.tmp`;await writeFile(tmp,c.after,{mode:0o600});await rename(tmp,path); }
     const meta=await this.metadata(),source=journal.source;
-    for(const c of journal.changes)meta[c.id]={completedAt:Math.max(meta[c.id]?.completedAt??0,source.completedAt),sources:[...(meta[c.id]?.sources??[]).filter(s=>s.id!==source.id),{id:source.id,completedAt:source.completedAt,channel:source.channel,...(source.conversationId?{conversationId:source.conversationId}:{}),...(journal.reason?{reason:journal.reason}:{}),...(c.evidence?{evidence:c.evidence}:{})}],category:c.category??meta[c.id]?.category,title:basename(c.path,".md"),path:c.path,lastHash:digest(c.after)};
+    for(const c of journal.changes)meta[c.id]={completedAt:Math.max(meta[c.id]?.completedAt??0,source.completedAt),sources:[...(meta[c.id]?.sources??[]).filter(s=>s.id!==source.id),{id:source.id,completedAt:source.completedAt,channel:source.channel,...(source.conversationId?{conversationId:source.conversationId}:{}),...(journal.reason?{reason:journal.reason}:{}),...(c.evidence?{evidence:c.evidence}:{})}],category:c.category??meta[c.id]?.category,title:basename(c.path,".md"),path:c.path,lastHash:c.after===null?null:digest(c.after),deleted:c.after===null};
     await atomicJson(join(this.root,"notes.json"),meta);
     journal.state="committed";await atomicJson(join(this.root,"journal",`${journal.id}.json`),journal);
+  }
+  /** Deletes one Knowledge note through the journal, so Knowledge Undo restores it. */
+  async deleteNote(id:string,hash:string,source:KnowledgeSource) {
+    if(typeof id!=="string"||!id||id.length>100||typeof hash!=="string")throw Error("Invalid note identity or hash");
+    return this.exclusive(async()=>{
+      const n=(await this.scan()).find(n=>n.id===id);
+      if(!n||n.hash!==hash)throw Error("Note changed or missing; reread before deleting");
+      if(n.protected||n.kind==="conversation"||!n.path.startsWith("Notes/"))throw Error("Only Knowledge notes can be deleted; original conversations and skills are protected");
+      const revision=randomUUID(),journal:Journal={id:revision,state:"prepared",source,reason:"Explicitly requested note deletion",changes:[{id:n.id,path:n.path,before:n.raw,after:null,beforeCategory:(await this.metadata())[id]?.category}]};
+      await atomicJson(join(this.root,"journal",`${revision}.json`),journal);await this.finish(journal);
+      return {id:n.id,title:n.title,deleted:true,revision,undoable:true};
+    });
   }
   async edit(id:string,hash:string,content:string) {
     return this.exclusive(async()=>{const n=(await this.scan()).find(n=>n.id===id);if(!n||n.hash!==hash) throw new Error("Note changed; reload before saving");if(n.protected)throw Error("Original conversations are read-only");if(typeof content!=="string"||content.length>128_000)throw new Error("Invalid note body");const path=await this.file(n.path),tmp=path+`.${randomUUID()}.tmp`;await writeFile(tmp,n.front+content);await rename(tmp,path);return this.note(id);});
@@ -382,9 +394,9 @@ export class KnowledgeStore {
   async undo(id:string) {
     if(!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid revision");
     return this.exclusive(async()=>{const path=join(this.root,"journal",`${id}.json`),j=JSON.parse(await readFile(path,"utf8")) as Journal;if(j.state!=="committed")throw new Error("Revision cannot be undone");if(j.forget)throw Error("Retired evidence is not revived by old revisions; use an explicit new correction");
-      for(const c of j.changes) if(await readFile(await this.file(c.path),"utf8")!==c.after)throw new Error("A newer edit must be preserved");
+      for(const c of j.changes) if(await readFile(await this.file(c.path),"utf8").catch((e:any)=>{if(e.code!=="ENOENT")throw e;return null;})!==c.after)throw new Error("A newer edit must be preserved");
       for(const c of j.changes) {const file=await this.file(c.path);if(c.before===null)await unlink(file);else {const tmp=file+`.${id}.tmp`;await writeFile(tmp,c.before);await rename(tmp,file);}}
-      const meta=await this.metadata();for(const c of j.changes){const m=meta[c.id];if(!m)continue;m.sources=m.sources.filter(s=>s.id!==j.source.id);m.completedAt=Math.max(0,...m.sources.map(s=>s.completedAt));m.category=c.beforeCategory;if(c.before===null)m.deleted=true;}await atomicJson(join(this.root,"notes.json"),meta);
+      const meta=await this.metadata();for(const c of j.changes){const m=meta[c.id];if(!m)continue;m.sources=m.sources.filter(s=>s.id!==j.source.id);m.completedAt=Math.max(0,...m.sources.map(s=>s.completedAt));m.category=c.beforeCategory;m.deleted=c.before===null;}await atomicJson(join(this.root,"notes.json"),meta);
       j.state="undone";await atomicJson(path,j);
     });
   }

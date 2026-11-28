@@ -256,7 +256,17 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
       const revision=await store.apply({decision:"update-knowledge",reason:"Requested note update",changes:[{id:note.id,title:(args.title??note.title).trim(),body:args.content,expectedHash:note.hash,links:[]}]},source);
       return JSON.stringify({id:note.id,title:(args.title??note.title).trim(),revision,saved:true});
     }});
-    mounts.set(agent.id,()=>{off();offRead();offWrite();offUpdate();});
+    // Deleting is journaled like an edit, so Knowledge Undo brings the note back.
+    const offDelete=agent.ctx.tools.register({name:"hub_knowledge_delete_note",description:"Delete one Knowledge note ONLY when the user explicitly asks. Read it first and pass its exact id and title. Original conversations and skills cannot be deleted. Returns an undoable revision for Knowledge Undo; this does not delete the user's separate Notes app entries. Never use desktop control to delete notes.",parameters:{type:"object",properties:{id:{type:"string",minLength:1,maxLength:100},title:{type:"string",minLength:1,maxLength:160}},required:["id","title"],additionalProperties:false},output:{schema:{type:"string"},render:(_a:any,v:any)=>[{type:"text",text:String(v)}]},execute:async(args:any)=>{
+      await ready;assertKnowledgeTool(ctx,agent,"hub_knowledge_write_note");
+      if(!currentTurnHasUserRequest(agent)||agent.ctx.get?.("hubGoalAuthority")||agent.ctx.get?.("hubAutomationAuthority"))throw Error("Deleting a note requires a direct user request in this turn");
+      if(typeof args.id!=="string"||!args.id||args.id.length>100||typeof args.title!=="string"||!args.title||args.title.length>160)throw Error("Invalid note identity or title");
+      const note=(await store.scan()).find((n:any)=>n.id===args.id);
+      if(!note||note.title!==args.title)throw Error("Note missing or title changed; reread before deleting");
+      const source={id:"requested-note-delete-"+randomUUID(),sessionId:agent.id,channel:"pwa",completedAt:Date.now(),content:"User requested a note deletion."};
+      return JSON.stringify(await store.deleteNote(note.id,note.hash,source as any));
+    }});
+    mounts.set(agent.id,()=>{off();offRead();offWrite();offUpdate();offDelete();});
   },{global:true});
   const offDisposed=ctx.on("agent/disposed",({agent}:any)=>{mounts.get(agent.id)?.();mounts.delete(agent.id);},{global:true});
   const offRecall=ctx.on("agent/pre-step",async({agent,messages,signal}:any,next:any)=>{
