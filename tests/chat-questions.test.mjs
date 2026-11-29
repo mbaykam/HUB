@@ -11,7 +11,7 @@ test("questions are redirected into the conversation with the options spelled ou
   assert.equal(options.prepend, true);
   assert.equal(section.text, CHAT_QUESTIONS_GUIDE);
   assert.throws(() => handler({questions: [{question: "Close Notepad without saving?", options: [{label: "Yes"}, {label: "No"}]}]}),
-    error => error.code === "ASK_IN_CHAT" && /Ask it in your reply instead: "Close Notepad without saving\?" \(options: Yes \/ No\)/.test(error.message) && /end your turn/.test(error.message));
+    error => error.code === "ASK_IN_CHAT" && /Ask it with hub_ask_choice, or in your reply if it has no options: "Close Notepad without saving\?" \(options: Yes \/ No\)/.test(error.message) && /end your turn/.test(error.message));
   dispose();
   assert.equal(handler, undefined);
   assert.equal(section, undefined);

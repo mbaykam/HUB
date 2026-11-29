@@ -2452,6 +2452,26 @@ public final class HubConversationAPI {
         return try JSONDecoder().decode(HubTelegramStatus.self, from: data)
     }
 
+    /// Whether HUB has a Hugging Face token for photo-to-3D (the token itself never comes back).
+    public func threeDSettings() async throws -> HubThreeDSettings {
+        try await threeDRequest(nil)
+    }
+
+    /// Saves a Hugging Face read token, or removes it when empty.
+    public func saveHuggingFaceToken(_ token: String) async throws -> HubThreeDSettings {
+        let value = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.isEmpty || value.range(of: #"^hf_[A-Za-z0-9]{20,80}$"#, options: .regularExpression) != nil else {
+            throw HubAttachmentError.invalidResponse
+        }
+        return try await threeDRequest(["token": value])
+    }
+
+    private func threeDRequest(_ command: [String: String]?) async throws -> HubThreeDSettings {
+        let body = try command.map { try JSONEncoder().encode($0) }
+        let data = try await requestData("api/hub/3d", headers: ["x-hub-3d": "1"], body: body)
+        return try JSONDecoder().decode(HubThreeDSettings.self, from: data)
+    }
+
     public func chatCharacters(sessionID: String) async throws -> HubChatCharacterPicker {
         guard HubVoiceAPI.validID(sessionID) else { throw HubAttachmentError.invalidResponse }
         let data = try await requestData("api/hub/characters", headers: ["x-hub-characters": "1"], query: [

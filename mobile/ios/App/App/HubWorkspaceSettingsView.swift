@@ -53,6 +53,10 @@ struct HubWorkspaceSettingsView: View {
                     NavigationLink(destination: HubKnowledgeSettingsView(api: api)) {
                         Label("Knowledge AI", systemImage: "circle.hexagongrid")
                     }
+                    NavigationLink(destination: HubThreeDSettingsView(api: api)) {
+                        Label("3D models", systemImage: "cube")
+                    }
+                    .accessibilityIdentifier("hub.settings.threeD")
                     NavigationLink(destination: HubNotificationPreferencesView()) {
                         Label("Notifications", systemImage: "bell.badge")
                     }
@@ -698,6 +702,63 @@ private struct HubTelegramSettingsView: View {
         defer { busy = false }
         do { status = try await operation(); failed = false }
         catch { if !Task.isCancelled { failed = true } }
+    }
+}
+
+/// Photo to 3D with TRELLIS.2 on Hugging Face's free GPUs. A free read
+/// token gives this account its own daily quota; it is kept on HUB only.
+@MainActor
+private struct HubThreeDSettingsView: View {
+    let api: HubConversationAPI
+    @State private var settings: HubThreeDSettings?
+    @State private var token = ""
+    @State private var busy = false
+    @State private var problem: String?
+
+    var body: some View {
+        HubForm {
+            Section {
+                Text("HUB turns a photo into a 3D model with Microsoft TRELLIS.2 on Hugging Face's free GPUs. The assistant asks before each photo leaves your PC.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
+                if let settings {
+                    Label(settings.huggingFace.configured ? "Token saved" : "No token yet",
+                          systemImage: settings.huggingFace.configured ? "checkmark.circle.fill" : "exclamationmark.circle")
+                } else if busy {
+                    ProgressView()
+                }
+                SecureField("Read token (hf_…)", text: $token)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button(settings?.huggingFace.configured == true ? "Replace token" : "Save token") { save(token) }
+                    .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+                if settings?.huggingFace.configured == true {
+                    Button("Remove token", role: .destructive) { save("") }.disabled(busy)
+                }
+                if let problem { Text(problem).font(.footnote).foregroundStyle(.orange) }
+                Link("Create a free token on huggingface.co", destination: URL(string: "https://huggingface.co/settings/tokens")!)
+                    .font(.footnote)
+            } header: {
+                Text("Hugging Face")
+            } footer: {
+                Text("Choose the Read type. Without a token Hugging Face rarely has a free GPU for HUB.")
+            }
+        }
+        .navigationTitle("3D models")
+        .task { await load { try await api.threeDSettings() } }
+    }
+
+    private func save(_ value: String) {
+        token = ""
+        Task { await load { try await api.saveHuggingFaceToken(value) } }
+    }
+
+    private func load(_ operation: () async throws -> HubThreeDSettings) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do { settings = try await operation(); problem = nil }
+        catch { if !Task.isCancelled { problem = "HUB did not accept that. Check the token starts with hf_ and try again." } }
     }
 }
 

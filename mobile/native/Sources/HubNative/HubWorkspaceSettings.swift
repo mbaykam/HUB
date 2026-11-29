@@ -358,6 +358,12 @@ public struct HubKnowledgeStatus: Decodable {
     public let outcomes: [String: Int]?
 }
 
+/// Photo-to-3D setup: only whether a Hugging Face token is saved on HUB.
+public struct HubThreeDSettings: Decodable, Equatable {
+    public struct HuggingFace: Decodable, Equatable { public let configured: Bool }
+    public let huggingFace: HuggingFace
+}
+
 public struct HubTelegramStatus: Decodable {
     public struct Pairing: Decodable {
         public let requestId: String

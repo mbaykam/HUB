@@ -48,6 +48,8 @@ struct HubLiveChatView: View {
     @State private var awaitingAfter: String?
     @State private var deliveryUncertain = false
     @State private var stopRequest: StopRequest?
+    /// The choice question the user hid or chose to answer by typing.
+    @State private var setAsideChoice: Int?
     @State private var error: String?
     @State private var history = HubChatHistoryWindow()
     @State private var openedOutput: HubChatSentFile?
@@ -1301,6 +1303,14 @@ struct HubLiveChatView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let choice = pendingChoice {
+                HubChoiceBar(choice: choice, answer: answerChoice, other: {
+                    setAsideChoice = choice.sequence
+                    composerFocused = true
+                }, dismiss: { setAsideChoice = choice.sequence })
+                .disabled(sending || deliveryUncertain)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
             if let notice = dictation.notice {
                 Text(notice).font(.footnote).foregroundStyle(.secondary)
@@ -1527,6 +1537,21 @@ struct HubLiveChatView: View {
         Label(connectionLost ? "Offline · showing the saved copy" : "Updating…", systemImage: connectionLost ? "wifi.slash" : "arrow.triangle.2.circlepath")
             .font(.caption).foregroundStyle(.secondary)
             .accessibilityIdentifier("hub.chat.cached")
+    }
+
+    /// HUB's open hub_ask_choice question, unless the user set it aside.
+    private var pendingChoice: HubChatChoice? {
+        guard !connectionLost, let snapshot,
+              let choice = HubChatChoice.pending(in: snapshot.activity, afterUserMessage: snapshot.latestUserMessageID),
+              choice.sequence != setAsideChoice else { return nil }
+        return choice
+    }
+
+    /// Sends the tapped option; anything already typed goes along with it.
+    private func answerChoice(_ label: String) {
+        let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = typed.isEmpty ? label : "\(label): \(typed)"
+        send()
     }
 
     /// HUB's latest hub_request_share since the user last wrote, if any.
@@ -3453,6 +3478,58 @@ struct HubShareRequestCard: View {
         .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hub.chat.shareRequest")
+    }
+}
+/// A question HUB asked with tap-to-answer options, shown above the message
+/// box. A tap sends the option as the user's message; Other opens the
+/// keyboard for a different answer.
+struct HubChoiceBar: View {
+    let choice: HubChatChoice
+    let answer: (String) -> Void
+    let other: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "questionmark.bubble.fill").foregroundStyle(HubWorkspacePalette.accent)
+                Text(choice.question).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button(action: dismiss) {
+                    Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                }
+                .accessibilityLabel("Hide question")
+            }
+            let details = choice.options.compactMap { option in option.detail.map { "\(option.label): \($0)" } }
+            if !details.isEmpty {
+                Text(details.joined(separator: "\n")).font(.caption).foregroundStyle(.secondary)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(choice.options.enumerated()), id: \.offset) { index, option in
+                        Button { answer(option.label) } label: {
+                            Text(option.label).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                .padding(.horizontal, 16).frame(minHeight: 40)
+                        }
+                        .hubGlassButton(prominent: index == 0)
+                        .accessibilityIdentifier("hub.chat.choice.\(index)")
+                    }
+                    if choice.other {
+                        Button(action: other) {
+                            Label("Other", systemImage: "keyboard").font(.subheadline).lineLimit(1)
+                                .padding(.horizontal, 14).frame(minHeight: 40)
+                        }
+                        .hubGlassButton()
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(HubWorkspacePalette.accent.opacity(0.25)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hub.chat.choice")
     }
 }
 /// HUB found the earlier chat the user was talking about.

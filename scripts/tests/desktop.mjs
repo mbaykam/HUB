@@ -123,6 +123,8 @@ const taskFiles = Object.freeze({
     "knowledge-delete-note.test.mjs",
     "web-research.test.mjs",
     "chat-history.test.mjs",
+    "chat-choices.test.mjs",
+    "chat-questions.test.mjs",
     "fast-chat-tools-source.test.mjs",
     "automations-host.test.mjs",
     "knowledge-originals.test.mjs",

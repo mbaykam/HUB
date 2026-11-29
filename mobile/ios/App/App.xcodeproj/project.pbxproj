@@ -107,7 +107,7 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A1C000000000000000000002 /* HubKnowledgeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubKnowledgeViews.swift; sourceTree = "<group>"; };
 		A1B000000000000000000002 /* HubHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubHomeView.swift; sourceTree = "<group>"; };
  A1A000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSharedFilesViewController.swift; sourceTree = "<group>"; };
- A19000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubScreenViewController.swift; sourceTree = "<group>"; };
+ A19000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubScreenShare.swift; sourceTree = "<group>"; };
  A18000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubScreenCaptureSession.swift; sourceTree = "<group>"; };
 A17000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubShareExtension/ShareViewController.swift; sourceTree = SOURCE_ROOT; };
 A17000000000000000000006 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = HubShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
