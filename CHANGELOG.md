@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.38
+
+- Better technical 3D modeling: the assistant now has Blender and a CAD library on the PC, renders its models from every side with a scale grid, and lays them over your photos to check them.
+- The assistant asks yes/no questions and offers with the choice bar instead of in text.
+
 ## 1.10.37
 
 - "Your work" and the running/finished state of chats show again after a HUB restart. One chat that could not be read made the whole list fail.
