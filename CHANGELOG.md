@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.36
+
+- The assistant can ask with buttons: a question bar above the message box with tap-to-answer options (and Other). It asks this way before sending your files to an outside service.
+- Photo to 3D model with Microsoft TRELLIS.2 on Hugging Face's free GPUs. Add a free Hugging Face read token in Settings → 3D models; the assistant looks at the result from four angles.
+- Clearer assistant rules: Windows settings allowed with a report, HUB restarts only after you approve by notification, mail and messaging read-only, skills saved only when you agree, HUB changed in its repository instead of the installed copy.
+
 ## 1.10.35
 
 - Research reads many websites at once (hub_web_research): up to 8 Google searches run together in HUB's browser, then up to 40 distinct pages are read in parallel, at most two per site, in about 30-50 seconds. Only the passages that answer the question come back, numbered for citation.
