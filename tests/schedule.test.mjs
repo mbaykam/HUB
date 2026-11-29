@@ -121,11 +121,13 @@ test("chat prompts lose contradictions and tools the chat does not have", ()=>{
     "Use hub_character_abc123 in the background by default.",
     "Use goal tools for one long-running completion objective.",
     "Use the workflow tool ONLY when the user explicitly asks."].join("\n\n");
-  const out=tidyPrompt(text,hidden);
+  const out=tidyPrompt(text,hidden,"C:\\Minke\\hub");
+  assert.match(out,/source code is the git repository at C:\\Minke\\hub: make and commit changes/);
+  assert.match(out,/installed copy at C:\\HUB\\host\\ is read-only: never edit it/);
+  assert.match(tidyPrompt(text,hidden,undefined),/ask the user where its source repository is/);
   assert.doesNotMatch(out,/AI agent powered|coding agent|this GUI|browser_open|subagent|hub_character_abc123|goal tools|workflow tool|Use the web_search tool/);
   assert.match(out,/HUB iPhone app/);
   assert.match(out,/Working directory: C:\\Users\\Mete\\\.dsh\./);
-  assert.match(out,/HUB's own source code is at C:\\HUB\\host\\/);
   assert.doesNotMatch(out,/Use the native web_search/);
   assert.match(WEB_SEARCH_GUIDE,/search with hub_web_search and read pages with web_fetch by default/);
   assert.match(WEB_SEARCH_GUIDE,/only when the user is watching the PC screen, or regular web_fetch has failed/);

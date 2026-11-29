@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ToolRunContext, ToolRuntime } from "@deepseek-ai/dsh-tools";
 import { CharacterStore, CharacterConflict } from "./host/characters-store.ts";
@@ -71,12 +72,28 @@ export function assistantIdentity(name:string){
 /** Rewrites the harness's own prompt paragraphs that contradict how HUB is
  * used: one identity, the iPhone app as "this app", one working folder, and
  * no guidance for tools this chat does not have. */
-export function tidyPrompt(text:string,hidden:Set<string>){
+/** The installed app is replaced by every update, so edits there are lost
+ * and never reach the repository. ~/.dsh/hub-source-repo names the git
+ * checkout HUB is built from, when the user keeps one on this PC. */
+let sourceRepo:{value:string|undefined}|undefined;
+export function hubSourceRepo(){
+  if(!sourceRepo){
+    let value:string|undefined;
+    try{value=readFileSync(join(homedir(),".dsh","hub-source-repo"),"utf8").trim()||undefined;}catch{}
+    sourceRepo={value};
+  }
+  return sourceRepo.value;
+}
+export function sourcePrompt(installed:string,repo:string|undefined){
+  const where=repo?`HUB's source code is the git repository at ${repo}: make and commit changes to HUB there and deliver them as a new HUB release.`:"Before changing HUB's code, ask the user where its source repository is.";
+  return `${where} The installed copy at ${installed} is read-only: never edit it, because the next update replaces it and the change never reaches the repository. Work on HUB itself only when the user asks; use pwd for the current working directory.`;
+}
+export function tidyPrompt(text:string,hidden:Set<string>,repo:string|undefined=hubSourceRepo()){
   return text.split(/\n{2,}/).flatMap(paragraph=>{
     const p=paragraph.trim();
     if(/^You are an AI agent powered by DeepSeek Harness\.?$/.test(p))return [];
     let m=/^The DeepSeek Harness implementation checkout is at (.+?)\. /.exec(p);
-    if(m)return [`HUB's own source code is at ${m[1]}. Open it only when working on HUB itself; use pwd for the current working directory.`];
+    if(m)return [sourcePrompt(m[1],repo)];
     m=/^You are interacting with the user through the DeepSeek Harness Web GUI at (\S+?)\.\s/.exec(p);
     if(m)return [`The user talks to you from the HUB iPhone app; "this app" means that app unless they name another one. The web page at ${m[1]} is HUB's admin page on this PC: rebuild or restart it only when working on HUB itself, never as a way to reach the user.`];
     m=/^You are a coding agent powered by the \S+ model\. Your working directory is (.+?)\.?$/.exec(p);
