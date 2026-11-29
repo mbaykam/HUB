@@ -16,7 +16,7 @@ const genuineUser = (event: any) => event?.type === "user/message" && event?.dat
 
 function messageContent(content: unknown) {
   if (!Array.isArray(content)) return undefined;
-  return content.flatMap((block: any) => {
+  return content.flatMap((block: any): Record<string, unknown>[] => {
     if (block?.type === "text" && typeof block.text === "string") return [{ type: "text", text: block.text }];
     if (block?.type === "image" && block.attachment) return [{ type: "image", attachment: block.attachment }];
     if (block?.type === "tool-result") return [{ type: "tool-result", toolCallId: block.toolCallId, isError: block.isError === true }];
