@@ -24,6 +24,11 @@ final class HubAssistantCoordinator {
                 if value.isActive { try? self.activity().begin(); self.activity().update(value) }
                 else { self.activity().end() }
             }
+            HubScreenShareStatus.captionsChanged?()
+        }
+        HubScreenShareStatus.changed = { [weak self] in
+            guard let self, let voice = self.voice, voice.isActive else { return }
+            if #available(iOS 18.0, *) { self.activity().update(voice) }
         }
     }
     @available(iOS 18.0, *)

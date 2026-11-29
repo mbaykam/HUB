@@ -73,6 +73,8 @@ public struct HubScreenHighlight: Decodable, Equatable, Sendable {
     public private(set) var status = "Live screen sharing is off."
     public var changed: (() -> Void)?
     public var active: Bool { id != nil }
+    /// Consecutive failed uploads (about one a second) before sharing stops.
+    public static let failureLimit = 10
     public init(consent: @escaping Consent, upload: @escaping Upload, owned: @escaping () -> Bool, now: @escaping () -> Date = Date.init) {
         self.consent = consent; self.upload = upload; self.owned = owned; self.now = now
     }
@@ -119,8 +121,12 @@ public struct HubScreenHighlight: Decodable, Equatable, Sendable {
                 self.update("Live sharing is on. HUB keeps each recent frame only briefly.")
             } catch {
                 guard self.id == id else { return }
-                self.operation = nil; self.failures += 1
-                if self.failures >= 3 || error as? HubVoiceAPIError == .callUnavailable || error as? HubVoiceAPIError == .signInRequired || error as? HubVoiceAPIError == .updateHost {
+                // HUB refusing one frame (rate limit, an older frame racing a
+                // newer one) is normal and never ends sharing. A real outage
+                // still stops it after about ten seconds without a frame.
+                self.operation = nil
+                if error as? HubVoiceAPIError != .busy { self.failures += 1 }
+                if self.failures >= Self.failureLimit || error as? HubVoiceAPIError == .callUnavailable || error as? HubVoiceAPIError == .signInRequired || error as? HubVoiceAPIError == .updateHost {
                     self.stop(); self.update(error as? HubVoiceAPIError == .updateHost ? "Live sharing stopped. Sign in again or update HUB on your computer before trying Live again." : "Live sharing stopped after a connection problem. Choose Live again when ready.")
                 } else { self.update("Waiting for the next fresh frame; nothing is queued or saved.") }
             }

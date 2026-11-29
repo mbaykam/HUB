@@ -1,140 +1,462 @@
 #if canImport(ScreenCaptureKit)
 import UIKit
+import SwiftUI
+import AVKit
 import HubNative
 
+/// Live screen sharing for the current call. Starting it opens Apple's picker
+/// straight away; once the user picks, recent frames go to the call until they
+/// stop, iOS stops capture, the iPhone locks or the call ends.
+///
+/// While sharing, a small panel shows the call's words and anything the
+/// assistant marked. Inside HUB it floats at the top; when the user switches
+/// to another app it continues as a Picture in Picture window, and the call's
+/// Live Activity offers Point and Stop. Point opens the last frame seen
+/// outside HUB so the user can circle what they mean.
 @available(iOS 27.0, *)
-@MainActor final class HubScreenViewController: UIViewController, UIAdaptivePresentationControllerDelegate {
-    private let context: HubVoiceAttachmentContext
-    private let capture: HubScreenCaptureSession
-    private let live: HubLiveScreenSharing
-    private let mode = UISegmentedControl(items: ["Review frame", "Live"])
-    private var liveRequested = false
-    private let message = UILabel()
-    private let preview = UIImageView()
-    private let send = UIButton(type: .system)
-    private var frame: HubScreenFrame?
-    private var busy = false
-    private var observers: [NSObjectProtocol] = []
-    private var backgroundAt: Date?
-    private var timer: Timer?
-    init(context: HubVoiceAttachmentContext) throws {
-        self.context = context; capture = try HubScreenCaptureSession(context: context)
-        live = HubLiveScreenSharing(consent: { id, start in try await context.voiceAPI.screenConsent(callId: context.callID, shareID: id, start: start) }, upload: { id, sequence, frame in
+@MainActor final class HubScreenShare: ObservableObject {
+    static let shared = HubScreenShare()
+
+    @Published private(set) var sharing = false
+    @Published private(set) var connecting = false
+    @Published private(set) var status = ""
+    @Published private(set) var phase = ""
+    @Published private(set) var captions = HubVoiceCaptionLines(transcript: "", hearing: "")
+    @Published private(set) var mark: UIImage?
+    @Published private(set) var markNote: String?
+    @Published var collapsed = false
+
+    private var context: HubVoiceAttachmentContext?
+    private var capture: HubScreenCaptureSession?
+    private var live: HubLiveScreenSharing?
+    /// The newest frame captured while HUB itself was not on screen.
+    private var outsideFrame: HubScreenFrame?
+    private var shownMarks: [String] = []
+    private var markClear: Task<Void, Never>?
+    private var watchdog: Timer?
+    private var panel: HubScreenPanelWindow?
+    private var pip: HubScreenPictureInPicture?
+
+    private init() {
+        HubScreenShareStatus.captionsChanged = { [weak self] in self?.refreshCall() }
+    }
+
+    /// Opens Apple's picker for the given call. Repeating it while sharing
+    /// lets the user pick something else; the share continues.
+    func start(context: HubVoiceAttachmentContext) {
+        if let current = self.context, current.callID == context.callID, current.sessionID == context.sessionID, let capture {
+            capture.presentSystemPicker(); showPanel(); return
+        }
+        finish(notice: nil)
+        let capture: HubScreenCaptureSession
+        do { capture = try HubScreenCaptureSession(context: context) }
+        catch { notify("Screen sharing is unavailable for this call. Reconnect voice and try again."); return }
+        let live = HubLiveScreenSharing(consent: { id, start in
+            try await context.voiceAPI.screenConsent(callId: context.callID, shareID: id, start: start)
+        }, upload: { [weak self] id, sequence, frame in
             if let mark = try await context.voiceAPI.screenFrame(callId: context.callID, shareID: id, sequence: sequence, frame: frame) {
-                await HubScreenHighlighter.shared.show(mark, on: frame.jpeg)
+                await self?.received(mark, on: frame.jpeg)
             }
         }, owned: context.stillOwned)
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { fatalError("Use init(context:)") }
-    deinit {
-        timer?.invalidate(); observers.forEach(NotificationCenter.default.removeObserver)
-        let capture = capture, live = live; Task { @MainActor in live.stop(); capture.stop() }
-    }
-    override func viewDidLoad() {
-        super.viewDidLoad(); title = "Share screen"; view.backgroundColor = .systemBackground
-        navigationController?.presentationController?.delegate = self
-        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.close() })
-        message.numberOfLines = 0; message.font = .preferredFont(forTextStyle: .body); message.adjustsFontForContentSizeCategory = true
-        message.text = "Start sharing with Apple's picker, switch to what you want to show, then return. We'll freeze a recent frame for you to review. Nothing is sent until you choose Send. Voice can continue."
-        preview.contentMode = .scaleAspectFit; preview.accessibilityLabel = "Frozen screen frame to review"
-        let start = UIButton(type: .system); start.configuration = .tinted(); start.setTitle("Choose screen", for: .normal)
-        start.addAction(UIAction { [weak self] _ in self?.chooseScreen() }, for: .touchUpInside)
-        let freeze = UIButton(type: .system); freeze.configuration = .tinted(); freeze.setTitle("Freeze frame", for: .normal)
-        freeze.addAction(UIAction { [weak self] _ in self?.freeze() }, for: .touchUpInside)
-        let stop = UIButton(type: .system); stop.setTitle("Stop sharing", for: .normal)
-        stop.addAction(UIAction { [weak self] _ in self?.stopSharing() }, for: .touchUpInside)
-        send.configuration = .filled(); send.setTitle("Send reviewed frame", for: .normal); send.isEnabled = false
-        send.addAction(UIAction { [weak self] _ in self?.confirmSend() }, for: .touchUpInside)
-        let actions = UIStackView(arrangedSubviews: [start, freeze]); actions.distribution = .fillEqually; actions.spacing = 12
-        mode.selectedSegmentIndex = 0
-        mode.addAction(UIAction { [weak self] _ in
-            guard let self else { return }; self.stopSharing(); self.frame = nil; self.preview.image = nil
-            let reviewing = self.mode.selectedSegmentIndex == 0
-            self.preview.isHidden = !reviewing; self.send.isHidden = !reviewing; freeze.isHidden = !reviewing
-            self.message.text = reviewing ? "Choose content, then freeze a recent frame to review before sending." : "Choose screen to start live sharing. HUB keeps only a recent frame briefly; no automatic analysis runs."
-        }, for: .valueChanged)
-        let stack = UIStackView(arrangedSubviews: [mode, message, preview, actions, send, stop]); stack.axis = .vertical; stack.spacing = 16; stack.translatesAutoresizingMaskIntoConstraints = false
-        let scroll = UIScrollView(); scroll.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(scroll); scroll.addSubview(stack)
-        let previewHeight = preview.heightAnchor.constraint(equalToConstant: 240)
-        previewHeight.priority = .defaultHigh // Stack hiding must be able to collapse the Live layout.
-        NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 16), stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -16),
-            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20), stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
-            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40), previewHeight,
-            start.heightAnchor.constraint(greaterThanOrEqualToConstant: 48), freeze.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
-            send.heightAnchor.constraint(greaterThanOrEqualToConstant: 48), stop.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
-        ])
-        capture.changed = { [weak self] in
-            guard let self, self.frame == nil, !self.busy else { return }
-            if self.liveRequested, let consent = self.capture.consentID {
-                self.live.beginAfterSystemConsent(consent)
-                if !self.live.active { self.liveRequested = false; self.capture.stop() }
-                self.message.text = self.live.status
-            }
-            else if self.live.active { self.liveRequested = false; self.live.stop(); self.message.text = self.live.status }
-            else { self.message.text = self.capture.status }
-        }
-        live.changed = { [weak self] in guard let self, self.mode.selectedSegmentIndex == 1 else { return }; self.message.text = self.live.status }
-        capture.frameReady = { [weak self] frame in guard let self, self.liveRequested else { return }; self.live.offer(frame) }
-        observers.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.backgroundAt = Date() } })
-        observers.append(NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in guard let self, let at = self.backgroundAt, Date().timeIntervalSince(at) >= 1 else { return }; self.backgroundAt = nil; if !self.liveRequested { self.freeze() } }
-        })
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in Task { @MainActor in
+        self.context = context; self.capture = capture; self.live = live
+        connecting = true; status = "Choose what to share"
+        capture.changed = { [weak self] in self?.captureChanged() }
+        capture.ended = { [weak self] in self?.finish(notice: nil) }
+        capture.frameReady = { [weak self] frame in
             guard let self else { return }
-            if !self.context.stillOwned() { self.stopSharing(); self.frame = nil; self.preview.image = nil; self.send.isEnabled = false; self.message.text = "The original voice call has ended. No frame will be sent to another call." }
-            else if self.liveRequested, self.capture.consentID != nil, !self.live.active { let status = self.live.status; self.stopSharing(); self.message.text = status }
-        } }
+            if UIApplication.shared.applicationState != .active { self.outsideFrame = frame }
+            self.live?.offer(frame)
+        }
+        live.changed = { [weak self] in self?.liveChanged() }
+        watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.check() }
+        }
+        refreshCall()
+        capture.presentSystemPicker()
     }
-    private func stopSharing() { liveRequested = false; live.stop(); capture.stop() }
-    private func chooseScreen() {
-        guard !busy else { return }; stopSharing(); frame = nil; preview.image = nil; send.isEnabled = false
-        guard mode.selectedSegmentIndex == 1 else { capture.presentSystemPicker(); return }
-        let alert = UIAlertController(title: "Share your screen live?", message: "After Apple's picker, recent frames go to this HUB voice call, including while you view another app. The live stream keeps only a recent frame briefly in memory. When you ask the assistant to inspect it, that selected image is retained in the conversation and sent to the configured vision provider. There is no automatic analysis. Stop or locking this iPhone ends capture.", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Share live", style: .default) { [weak self] _ in guard let self, self.context.stillOwned() else { return }; self.liveRequested = true; self.capture.presentSystemPicker() })
-        present(alert, animated: true)
-    }
-    private func freeze() {
-        guard !busy, frame == nil, !liveRequested, mode.selectedSegmentIndex == 0, let consent = capture.consentID else { return }
-        Task {
-            do {
-                let snapshot = try await capture.snapshotForExplicitReview()
-                guard context.stillOwned() else { stopSharing(); return }
-                guard capture.consentID == consent, mode.selectedSegmentIndex == 0, !liveRequested else { return }
-                capture.stop(); frame = snapshot; preview.image = UIImage(data: snapshot.jpeg); send.isEnabled = true
-                message.text = "Review this frozen frame before sending. Sharing is stopped; this image stays local until you send it."
-            } catch { message.text = "No recent frame is available. Choose screen and try again; nothing was sent." }
+
+    func stop() { finish(notice: nil) }
+
+    /// Handles the Live Activity's links (mbhub://screen/point, /stop).
+    func open(_ url: URL) {
+        switch url.path {
+        case "/point": point()
+        case "/stop": stop()
+        default: break
         }
     }
-    private func confirmSend() {
-        guard frame != nil, !busy else { return }
-        let alert = UIAlertController(title: "Send this frame?", message: "Share the reviewed image with the current voice conversation on \(context.server.origin.host ?? "HUB")? HUB will retain the image.", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Send", style: .default) { [weak self] _ in self?.sendFrame() }); present(alert, animated: true)
+
+    /// Shows the last frame seen outside HUB so the user can circle something.
+    func point() {
+        guard sharing, let context else { return }
+        guard let frame = outsideFrame, let image = UIImage(data: frame.jpeg) else {
+            notify("Switch to what you want to show, then tap Point again.")
+            return
+        }
+        let view = HubScreenPointView(image: image, send: { [weak self] marked in
+            await self?.sendPointed(marked, context: context)
+        }, close: { [weak self] in self?.topPresenter()?.dismiss(animated: true) })
+        let host = UIHostingController(rootView: view)
+        host.modalPresentationStyle = .fullScreen
+        host.overrideUserInterfaceStyle = .dark
+        topPresenter()?.present(host, animated: true)
     }
-    private func sendFrame() {
-        guard let frame, !busy else { return }; busy = true; send.isEnabled = false; mode.isEnabled = false; isModalInPresentation = true; navigationItem.rightBarButtonItem?.isEnabled = false
-        Task {
-            defer { busy = false; mode.isEnabled = true; isModalInPresentation = false; navigationItem.rightBarButtonItem?.isEnabled = true; send.isEnabled = self.frame != nil && context.stillOwned() }
-            do {
-                guard context.stillOwned() else { throw HubAttachmentError.callEnded }
-                let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-                let store = try HubAttachmentStore(root: base.appendingPathComponent("HubAttachmentOutbox", isDirectory: true))
-                let draft = try await store.stage(data: frame.jpeg, name: "Screen frame.jpg", server: context.server, sessionID: context.sessionID, callID: context.callID, id: frame.id, requestID: frame.id)
-                message.text = "Sending the reviewed frame…"
-                try await context.uploadAPI.upload(draft, bytes: frame.jpeg)
-                guard context.stillOwned() else { throw HubAttachmentError.callEnded }
-                try await context.voiceAPI.share(callId: context.callID, uploadID: draft.id, requestID: draft.requestID)
-                try await store.discard(draft); self.frame = nil; preview.image = nil; message.text = "Frame sent to your voice conversation."
-            } catch { message.text = "Sending was not confirmed. Your local frame is kept; retry here or under Share a file. The same receipt prevents duplicate submission." }
+
+    // MARK: State
+
+    private func captureChanged() {
+        guard let capture, let live else { return }
+        if let consent = capture.consentID {
+            live.beginAfterSystemConsent(consent)
+            if !live.active { finish(notice: live.status) }
+        }
+        updateSharing()
+    }
+
+    private func liveChanged() {
+        guard let live else { return }
+        status = live.status
+        updateSharing()
+    }
+
+    private func updateSharing() {
+        let now = capture?.consentID != nil && live?.active == true
+        if sharing != now { sharing = now }
+        if now { connecting = false; showPanel() }
+        HubScreenShareStatus.active = now
+    }
+
+    /// Ends sharing when its call ends or live sharing gave up.
+    private func check() {
+        guard let context else { return }
+        if !context.stillOwned() { finish(notice: nil); return }
+        if capture?.consentID != nil, live?.active == false { finish(notice: live?.status) }
+    }
+
+    private func finish(notice: String?) {
+        watchdog?.invalidate(); watchdog = nil
+        let capture = self.capture, live = self.live
+        self.capture = nil; self.live = nil; self.context = nil
+        capture?.ended = nil; capture?.changed = nil; capture?.frameReady = nil; live?.changed = nil
+        live?.stop(); capture?.stop()
+        outsideFrame = nil; mark = nil; markNote = nil; markClear?.cancel()
+        sharing = false; connecting = false; collapsed = false
+        HubScreenShareStatus.active = false
+        hidePanel()
+        if let notice { notify(notice) }
+    }
+
+    private func refreshCall() {
+        guard let voice = HubAssistantCoordinator.shared.voice, voice.isActive else { return }
+        let lines = HubVoiceCaptionLines(transcript: voice.transcript, hearing: voice.hearing)
+        if captions != lines { captions = lines }
+        let text = voice.muted ? "Muted" : voice.status.hasPrefix("Thinking") ? "Thinking" : voice.status
+        if phase != text { phase = text }
+    }
+
+    // MARK: Marks
+
+    private func received(_ highlight: HubScreenHighlight, on jpeg: Data) async {
+        guard !shownMarks.contains(highlight.id), let image = UIImage(data: jpeg) else { return }
+        shownMarks.append(highlight.id)
+        if shownMarks.count > 20 { shownMarks.removeFirst() }
+        mark = HubScreenHighlighter.draw(highlight, on: image)
+        markNote = highlight.note.isEmpty ? nil : highlight.note
+        collapsed = false
+        markClear?.cancel()
+        markClear = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 45_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.mark = nil; self?.markNote = nil
+        }
+        // The floating window is small; outside HUB the marked picture also
+        // arrives as a notification that can be expanded.
+        if UIApplication.shared.applicationState != .active {
+            await HubScreenHighlighter.shared.show(highlight, on: jpeg)
         }
     }
-    private func close() { guard !busy else { return }; stopSharing(); frame = nil; dismiss(animated: true) }
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { stopSharing(); frame = nil }
+
+    private func sendPointed(_ image: UIImage, context: HubVoiceAttachmentContext) async -> String? {
+        guard context.stillOwned(), let jpeg = image.jpegData(compressionQuality: 0.85) else { return "The call has ended." }
+        do {
+            let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            let store = try HubAttachmentStore(root: base.appendingPathComponent("HubAttachmentOutbox", isDirectory: true))
+            let id = UUID()
+            let draft = try await store.stage(data: jpeg, name: "Pointed screen.jpg", server: context.server, sessionID: context.sessionID, callID: context.callID, id: id, requestID: id)
+            try await context.uploadAPI.upload(draft, bytes: jpeg)
+            guard context.stillOwned() else { throw HubAttachmentError.callEnded }
+            try await context.voiceAPI.share(callId: context.callID, uploadID: draft.id, requestID: draft.requestID,
+                instruction: "The user drew on a picture of their shared iPhone screen to point at something; the marked area is outlined in color. Look at what they marked and answer about it, together with what they just said.")
+            try await store.discard(draft)
+            return nil
+        } catch {
+            return "HUB did not confirm the picture. Check the connection and try again."
+        }
+    }
+
+    // MARK: Panel and Picture in Picture
+
+    private func showPanel() {
+        guard panel == nil, let scene = activeScene() else { return }
+        let window = HubScreenPanelWindow(windowScene: scene, model: self)
+        panel = window
+        if pip == nil { pip = HubScreenPictureInPicture(source: window.panelView, model: self) }
+    }
+
+    private func hidePanel() {
+        pip?.stop(); pip = nil
+        panel?.isHidden = true; panel = nil
+    }
+
+    private func activeScene() -> UIWindowScene? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+    }
+
+    private func topPresenter() -> UIViewController? {
+        guard let root = activeScene()?.windows.first(where: { $0.isKeyWindow && !($0 is HubScreenPanelWindow) })?.rootViewController
+                ?? activeScene()?.windows.first(where: { !($0 is HubScreenPanelWindow) })?.rootViewController else { return nil }
+        var top = root
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        return top
+    }
+
+    private func notify(_ text: String) {
+        guard let presenter = topPresenter() else { return }
+        let alert = UIAlertController(title: "Screen sharing", message: text, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        presenter.present(alert, animated: true)
+    }
+}
+
+/// A window above HUB holding only the panel; touches elsewhere pass through.
+@available(iOS 27.0, *)
+@MainActor private final class HubScreenPanelWindow: UIWindow {
+    let panelView: UIView
+    init(windowScene: UIWindowScene, model: HubScreenShare) {
+        let host = UIHostingController(rootView: HubScreenPanel(model: model, floating: false))
+        host.view.backgroundColor = .clear
+        host.sizingOptions = .intrinsicContentSize
+        panelView = host.view
+        super.init(windowScene: windowScene)
+        windowLevel = .normal + 1
+        backgroundColor = .clear
+        let root = UIViewController()
+        root.view.backgroundColor = .clear
+        rootViewController = root
+        root.addChild(host)
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        root.view.addSubview(host.view)
+        let preferredWidth = host.view.widthAnchor.constraint(equalTo: root.view.widthAnchor, constant: -24)
+        preferredWidth.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            preferredWidth,
+            host.view.topAnchor.constraint(equalTo: root.view.safeAreaLayoutGuide.topAnchor, constant: 6),
+            host.view.centerXAnchor.constraint(equalTo: root.view.centerXAnchor),
+            host.view.widthAnchor.constraint(lessThanOrEqualTo: root.view.widthAnchor, constant: -24),
+            host.view.widthAnchor.constraint(lessThanOrEqualToConstant: 420)
+        ])
+        host.didMove(toParent: root)
+        isHidden = false
+    }
+    required init?(coder: NSCoder) { fatalError("Use init(windowScene:model:)") }
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === rootViewController?.view ? nil : hit
+    }
+}
+
+/// When HUB leaves the screen, the panel continues in a floating video-call
+/// Picture in Picture window over other apps. It is display only; Point and
+/// Stop are in the Live Activity and inside HUB.
+@available(iOS 27.0, *)
+@MainActor private final class HubScreenPictureInPicture: NSObject {
+    private var controller: AVPictureInPictureController?
+    init?(source: UIView, model: HubScreenShare) {
+        guard AVPictureInPictureController.isPictureInPictureSupported() else { return nil }
+        super.init()
+        let call = AVPictureInPictureVideoCallViewController()
+        call.preferredContentSize = CGSize(width: 360, height: 200)
+        let host = UIHostingController(rootView: HubScreenPanel(model: model, floating: true))
+        host.view.backgroundColor = .clear
+        call.addChild(host)
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        call.view.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.topAnchor.constraint(equalTo: call.view.topAnchor), host.view.bottomAnchor.constraint(equalTo: call.view.bottomAnchor),
+            host.view.leadingAnchor.constraint(equalTo: call.view.leadingAnchor), host.view.trailingAnchor.constraint(equalTo: call.view.trailingAnchor)
+        ])
+        host.didMove(toParent: call)
+        let controller = AVPictureInPictureController(contentSource: .init(activeVideoCallSourceView: source, contentViewController: call))
+        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        self.controller = controller
+    }
+    func stop() {
+        controller?.canStartPictureInPictureAutomaticallyFromInline = false
+        if controller?.isPictureInPictureActive == true { controller?.stopPictureInPicture() }
+        controller = nil
+    }
+}
+
+/// The sharing panel: state, the latest words both ways, the assistant's mark.
+@available(iOS 27.0, *)
+private struct HubScreenPanel: View {
+    @ObservedObject var model: HubScreenShare
+    let floating: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            header
+            if !model.collapsed || floating {
+                if let mark = model.mark {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(uiImage: mark).resizable().scaledToFit()
+                            .frame(maxWidth: floating ? 120 : 150, maxHeight: floating ? 90 : 120)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        if let note = model.markNote {
+                            Text(note).font(.footnote).lineLimit(floating ? 4 : 5)
+                        }
+                    }
+                }
+                if let heard = model.captions.heard {
+                    Label { Text(heard).lineLimit(2) } icon: { Image(systemName: "person.fill") }
+                        .font(.footnote).foregroundStyle(HubWorkspacePalette.muted)
+                }
+                if let said = model.captions.said {
+                    Label { Text(said).lineLimit(floating && model.mark != nil ? 2 : 4) } icon: {
+                        Image(systemName: "sparkles").foregroundStyle(HubWorkspacePalette.accent)
+                    }.font(.footnote)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: floating ? .infinity : 420, maxHeight: floating ? .infinity : nil, alignment: .topLeading)
+        .background(floating ? AnyShapeStyle(HubWorkspacePalette.panel) : AnyShapeStyle(.regularMaterial),
+                    in: RoundedRectangle(cornerRadius: floating ? 0 : 20, style: .continuous))
+        .overlay {
+            if !floating {
+                RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(HubWorkspacePalette.accent.opacity(0.35))
+            }
+        }
+        .shadow(color: .black.opacity(floating ? 0 : 0.18), radius: 12, y: 4)
+        .animation(.snappy, value: model.collapsed)
+        .animation(.snappy, value: model.mark)
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Circle().fill(model.sharing ? Color.red : HubWorkspacePalette.muted).frame(width: 8, height: 8)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.sharing ? "HUB sees your screen" : "Starting screen sharing…").font(.subheadline.weight(.semibold))
+                if !model.phase.isEmpty { Text(model.phase).font(.caption).foregroundStyle(HubWorkspacePalette.muted).lineLimit(1) }
+            }
+            Spacer(minLength: 4)
+            if !floating {
+                Button { model.point() } label: {
+                    Label("Point", systemImage: "hand.point.up.left").labelStyle(.iconOnly)
+                        .frame(width: 36, height: 36).background(HubWorkspacePalette.accent.opacity(0.16), in: Circle())
+                }
+                .disabled(!model.sharing)
+                .accessibilityLabel("Point at something on your screen")
+                Button { model.collapsed.toggle() } label: {
+                    Image(systemName: model.collapsed ? "chevron.down" : "chevron.up")
+                        .frame(width: 36, height: 36).background(HubWorkspacePalette.border.opacity(0.08), in: Circle())
+                }
+                .accessibilityLabel(model.collapsed ? "Show captions" : "Hide captions")
+                Button(role: .destructive) { model.stop() } label: {
+                    Image(systemName: "stop.fill").foregroundStyle(.red)
+                        .frame(width: 36, height: 36).background(Color.red.opacity(0.14), in: Circle())
+                }
+                .accessibilityLabel("Stop sharing")
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The user circles what they mean on the last frame seen outside HUB.
+@available(iOS 27.0, *)
+private struct HubScreenPointView: View {
+    let image: UIImage
+    let send: (UIImage) async -> String?
+    let close: () -> Void
+    @State private var strokes: [[CGPoint]] = []
+    @State private var drawing = false
+    @State private var sending = false
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Button("Cancel", action: close).disabled(sending)
+                Spacer()
+                Text("Draw around what you mean").font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("Clear") { strokes = [] }.disabled(strokes.isEmpty || sending)
+            }
+            .padding(.horizontal)
+            GeometryReader { geometry in
+                let frame = fitted(in: geometry.size)
+                ZStack(alignment: .topLeading) {
+                    Image(uiImage: image).resizable().scaledToFit().frame(width: frame.width, height: frame.height)
+                    Canvas { canvas, _ in
+                        for stroke in strokes where stroke.count > 1 {
+                            var path = Path()
+                            path.addLines(stroke.map { CGPoint(x: $0.x * frame.width, y: $0.y * frame.height) })
+                            canvas.stroke(path, with: .color(.black.opacity(0.5)), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
+                            canvas.stroke(path, with: .color(HubWorkspacePalette.accent), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                        }
+                    }
+                    .frame(width: frame.width, height: frame.height)
+                }
+                .frame(width: frame.width, height: frame.height)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                    guard !sending else { return }
+                    let point = CGPoint(x: min(max(value.location.x / frame.width, 0), 1), y: min(max(value.location.y / frame.height, 0), 1))
+                    if drawing, !strokes.isEmpty { strokes[strokes.count - 1].append(point) } else { strokes.append([point]); drawing = true }
+                }.onEnded { _ in drawing = false })
+                .frame(width: geometry.size.width, height: geometry.size.height)
+            }
+            if let problem { Text(problem).font(.footnote).foregroundStyle(.orange).padding(.horizontal) }
+            Button {
+                sending = true; problem = nil
+                Task {
+                    if let error = await send(rendered()) { problem = error; sending = false } else { close() }
+                }
+            } label: {
+                Text(sending ? "Sending…" : "Send to HUB").font(.headline).frame(maxWidth: .infinity, minHeight: 50)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(HubWorkspacePalette.accent)
+            .disabled(strokes.isEmpty || sending)
+            .padding(.horizontal)
+        }
+        .padding(.vertical)
+        .background(Color.black.ignoresSafeArea())
+    }
+
+    private func fitted(in size: CGSize) -> CGSize {
+        guard image.size.width > 0, image.size.height > 0 else { return size }
+        let scale = min(size.width / image.size.width, size.height / image.size.height)
+        return CGSize(width: image.size.width * scale, height: image.size.height * scale)
+    }
+
+    /// The frame with the user's strokes burned in, as HUB will see it.
+    private func rendered() -> UIImage {
+        let size = image.size
+        let width = max(4, size.width / 90)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+            for stroke in strokes where stroke.count > 1 {
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: stroke[0].x * size.width, y: stroke[0].y * size.height))
+                for point in stroke.dropFirst() { path.addLine(to: CGPoint(x: point.x * size.width, y: point.y * size.height)) }
+                path.lineCapStyle = .round; path.lineJoinStyle = .round
+                path.lineWidth = width + 4; UIColor.black.withAlphaComponent(0.55).setStroke(); path.stroke()
+                path.lineWidth = width; HubWorkspacePalette.accentUIColor.setStroke(); path.stroke()
+            }
+        }
+    }
 }
 #endif

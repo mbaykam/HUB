@@ -937,7 +937,10 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         present(alert, animated: true)
     }
 
-    private func showVoice(resumeLastConversation: Bool = false) {
+    /// `quiet` starts a call without the voice screen, for camera and screen
+    /// sharing: the chat's call bar shows progress and sharing opens once
+    /// HUB listens. An active call is never interrupted.
+    private func showVoice(resumeLastConversation: Bool = false, quiet: Bool = false) {
         guard let api, let server, let deviceState else { showConnection(); return }
         guard connected || voice?.isActive == true else {
             showConnection(error: "Complete HUB sign-in before starting voice.")
@@ -945,7 +948,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         }
         let pending: HubVoiceAdmission? = voice?.isActive == true ? nil : (try? deviceState.admission())
         let saved: HubVoiceCheckpoint? = pending == nil && voice?.isActive != true ? (try? deviceState.voice()) : nil
-        presentVoice(api: api, server: server, deviceState: deviceState, checkpoint: saved, pending: pending, resumeOnlyIfActive: !resumeLastConversation)
+        presentVoice(api: api, server: server, deviceState: deviceState, checkpoint: saved, pending: pending, resumeOnlyIfActive: !resumeLastConversation, quiet: quiet)
     }
     /// Mirrors the call into the chat's voice bar and, for a call just started,
     /// takes the user into its conversation as soon as the assistant listens.
@@ -970,7 +973,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 self?.openNotification(destination)
                 if camera { self?.presentCamera() } else if let share { self?.controlVoice(share) }
             }
-        } else if presentedViewController == nil {
+        } else if sheet == nil || presentedViewController == nil {
+            // A call started without the voice screen opens its sharing even
+            // if another sheet is up; camera and the picker present on top.
             openNotification(destination)
             if camera { presentCamera() } else if let share { controlVoice(share) }
         }
@@ -999,7 +1004,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         let context = voice?.attachmentContext()
         guard Self.voiceBarFixture || context != nil else {
             openCameraWhenVoiceConnects = true
-            showVoice()
+            showVoice(quiet: true)
             return
         }
         guard cameraHost == nil else { return }
@@ -1022,13 +1027,14 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private func presentScreenSharing() {
         #if canImport(ScreenCaptureKit)
         if #available(iOS 27.0, *) {
-            guard let context = voice?.attachmentContext(), let screen = try? HubScreenViewController(context: context) else {
-                showVoice()
+            guard let context = voice?.attachmentContext() else {
+                // No call yet: start one without the voice screen and open
+                // Apple's picker as soon as HUB listens.
+                shareWhenVoiceConnects = .screen
+                showVoice(quiet: true)
                 return
             }
-            var presenter: UIViewController = self
-            while let next = presenter.presentedViewController, !next.isBeingDismissed { presenter = next }
-            presenter.present(UINavigationController(rootViewController: screen), animated: true)
+            HubScreenShare.shared.start(context: context)
         }
         #endif
     }
@@ -1066,14 +1072,24 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         guard let api, let server, let deviceState else { showConnection(); return }
         guard connected else { showConnection(error: "Complete HUB sign-in before starting voice."); return }
         shareWhenVoiceConnects = share
-        presentVoice(api: api, server: server, deviceState: deviceState, checkpoint: nil, sessionID: sessionID)
+        presentVoice(api: api, server: server, deviceState: deviceState, checkpoint: nil, sessionID: sessionID, quiet: share != nil)
     }
 
-    private func presentVoice(api: HubVoiceAPI, server: HubServer, deviceState: HubDeviceState, checkpoint: HubVoiceCheckpoint?, pending: HubVoiceAdmission? = nil, resumeOnlyIfActive: Bool = false, sessionID: String? = nil) {
+    private func presentVoice(api: HubVoiceAPI, server: HubServer, deviceState: HubDeviceState, checkpoint: HubVoiceCheckpoint?, pending: HubVoiceAdmission? = nil, resumeOnlyIfActive: Bool = false, sessionID: String? = nil, quiet: Bool = false) {
         let startsNewCall = voice?.isActive != true
         let model = voice?.isActive == true ? voice! : HubNativeVoice(api: api, server: server, deviceState: deviceState, resume: checkpoint, pendingAdmission: pending, resumeOnlyIfActive: resumeOnlyIfActive, sessionID: sessionID)
         voice = model
         if startsNewCall { openChatWhenVoiceConnects = true }
+        if quiet {
+            if startsNewCall {
+                model.changed = { [weak self, weak model] in
+                    if let model { self?.voiceChanged(model, sheet: nil) }
+                }
+                model.start()
+            }
+            voiceChanged(model, sheet: nil)
+            return
+        }
         let sheet = HubVoiceViewController(voice: model, restart: { [weak self] in
             self?.dismiss(animated: true) { [weak self] in self?.showVoice(resumeLastConversation: true) }
         }) { [weak self, weak model] in

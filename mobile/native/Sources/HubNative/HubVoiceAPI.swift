@@ -122,7 +122,7 @@ public final class HubVoiceAPI {
         case 200: break
         case 300...399, 401, 403: throw HubVoiceAPIError.signInRequired
         case 404, 405: throw action == "screen" ? HubVoiceAPIError.updateHost : HubVoiceAPIError.serviceUnavailable
-        case 409: throw HubVoiceAPIError.busy
+        case 409, 429: throw HubVoiceAPIError.busy
         case 410: throw HubVoiceAPIError.callUnavailable
         case 400:
             let object = data.count <= 4096 ? (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] : nil

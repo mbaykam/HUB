@@ -41,11 +41,22 @@ import XCTest
         var now = Date(), attempts = 0, starts = 0, stops = 0
         let sharing = HubLiveScreenSharing(consent: { _, start in if start { starts += 1 } else { stops += 1 } }, upload: { _, _, _ in attempts += 1; throw URLError(.notConnectedToInternet) }, owned: { true }, now: { now })
         sharing.beginAfterSystemConsent(UUID()); await wait { starts == 1 }; await Task.yield()
-        for n in 1...3 {
+        let limit = HubLiveScreenSharing.failureLimit
+        for n in 1...limit {
+            if n < limit { XCTAssertTrue(sharing.active) }
             now.addTimeInterval(2); sharing.offer(frame(now)); await wait { attempts == n }; await Task.yield()
         }
         await wait { !sharing.active }; await wait { stops == 1 }
-        sharing.offer(frame(now)); XCTAssertEqual(starts, 1); XCTAssertEqual(attempts, 3)
+        sharing.offer(frame(now)); XCTAssertEqual(starts, 1); XCTAssertEqual(attempts, limit)
+    }
+    func testRefusedFramesNeverEndSharing() async {
+        var now = Date(), attempts = 0, starts = 0
+        let sharing = HubLiveScreenSharing(consent: { _, start in if start { starts += 1 } }, upload: { _, _, _ in attempts += 1; throw HubVoiceAPIError.busy }, owned: { true }, now: { now })
+        sharing.beginAfterSystemConsent(UUID()); await wait { starts == 1 }; await Task.yield()
+        for n in 1...(HubLiveScreenSharing.failureLimit + 5) {
+            now.addTimeInterval(2); sharing.offer(frame(now)); await wait { attempts == n }; await Task.yield()
+        }
+        XCTAssertTrue(sharing.active); sharing.stop()
     }
     func testStaleFramesAreDroppedBeforeAnyNetworkUpload() async {
         let now = Date(); var starts = 0, uploads = 0

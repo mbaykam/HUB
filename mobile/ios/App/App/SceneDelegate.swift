@@ -33,9 +33,19 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         var others = Set<UIOpenURLContext>()
         for context in URLContexts {
+            if Self.openScreenLink(context.url) { continue }
             if let action = HubQuickAction(url: context.url) { HubQuickActions.request(action) } else { others.insert(context) }
         }
         if !others.isEmpty { SceneDelegateProxy.shared.scene(scene, openURLContexts: others) }
+    }
+
+    /// Point and Stop from the call's Live Activity while the screen is shared.
+    private static func openScreenLink(_ url: URL) -> Bool {
+        guard url.scheme == HubQuickAction.scheme, url.host == "screen" else { return false }
+        #if canImport(ScreenCaptureKit)
+        if #available(iOS 27.0, *) { HubScreenShare.shared.open(url) }
+        #endif
+        return true
     }
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {

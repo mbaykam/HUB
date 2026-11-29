@@ -482,21 +482,27 @@ Before iPhone rollout, deliver the matching host and PWA through the supported
 update with a backup, no active user work, version/file checks and final health.
 Do not copy only loose backend files into an older installed release.
 
-On an iOS27 development build compiled with the newer SDK, native **Voice options
-→ Share screen** opens capture and review. Choose content in Apple's system
-picker, visit what you want to show, then return to freeze a recent frame. Review
-that exact image and explicitly Send it to the owned voice conversation. Freezing
-stops capture; closing the screen or losing the voice owner also stops sharing.
-A failed upload keeps a retryable receipt under Share a file. Nothing is sent by
-starting capture, and capture adds no microphone or app-audio input.
+On iOS27 builds compiled with the newer SDK, **Share screen** (the chat's share
+button, the call bar or Voice options) opens Apple's system picker directly; with
+no call yet, the call starts without the voice screen first. After the user picks,
+recent frames go live to the owned call until they stop, iOS stops capture, the
+iPhone locks or the call ends. Single refused frames (HTTP 409/429) never end
+sharing; about ten consecutive failed uploads do. A small panel shows the call's
+latest words both ways and anything the assistant marked: inside HUB it floats at
+the top with Point, collapse and Stop; outside HUB it continues as a display-only
+video-call Picture in Picture window, and the call's Live Activity shows the
+captions with **Point** and **Stop sharing** links. Point opens the last frame
+captured outside HUB; the user circles what they mean and the marked picture is
+shared with the call. Assistant marks also arrive as a notification while HUB is
+in the background. Capture adds no microphone or app-audio input.
 
 The memory-only frame gate enforces consent generations, exact HUB/conversation/
 call ownership, pause/stop invalidation, five-second capture-time expiry, JPEG
 validation and bounded dimensions/bytes. Frozen review is a separately explicit
 user-selected image, not a claim that an old frame is still live. Capture alone
-makes no model requests. **Review frame** is a snapshot workflow; **Live** sends
-ephemeral recent frames without automatic continuous vision. Verify the captured contents before sending, especially after returning
-from another app; foreground-freeze timing requires physical device acceptance.
+makes no model requests. Live sharing sends ephemeral recent frames without
+automatic continuous vision. Picture in Picture, the Live Activity links and Point
+need physical iPhone acceptance.
 
 Apple recommends ScreenCaptureKit on iOS27 and deprecates ReplayKit broadcasting
 there. The manual simulator workflow offers the standard **xcode-27** runner for

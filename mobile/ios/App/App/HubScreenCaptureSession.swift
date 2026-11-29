@@ -13,7 +13,7 @@ private final class HubScreenJPEGEncoder: @unchecked Sendable {
     private var last = Date.distantPast
     func encode(_ pixels: CVPixelBuffer) -> Data? {
         guard lock.try() else { return nil }; defer { lock.unlock() }
-        guard Date().timeIntervalSince(last) >= 2 else { return nil }; last = Date()
+        guard Date().timeIntervalSince(last) >= 1.2 else { return nil }; last = Date()
         let image = CIImage(cvPixelBuffer: pixels)
         guard image.extent.width > 0, image.extent.height > 0 else { return nil }
         let scale = min(1, 1440 / max(image.extent.width, image.extent.height))
@@ -40,6 +40,8 @@ private final class HubScreenJPEGEncoder: @unchecked Sendable {
     private(set) var status = "Screen sharing is off."
     var changed: (() -> Void)?
     var frameReady: ((HubScreenFrame) -> Void)?
+    /// Capture ended: the picker was cancelled, iOS stopped it, or stop() ran.
+    var ended: (() -> Void)?
     var consentID: UUID? { stream != nil ? generation : nil }
     init(context: HubVoiceAttachmentContext) throws {
         self.context = context
@@ -70,6 +72,7 @@ private final class HubScreenJPEGEncoder: @unchecked Sendable {
         if observing { SCContentSharingPicker.shared.remove(self); SCContentSharingPicker.shared.isActive = false; observing = false }
         if let old { Task { try? await old.stopCapture() } }
         update("Screen sharing stopped. Your voice conversation can continue.")
+        ended?()
     }
     func snapshotForExplicitReview() async throws -> HubScreenFrame {
         guard context.stillOwned(), let generation, stream != nil else { stop(); throw HubAttachmentError.callEnded }

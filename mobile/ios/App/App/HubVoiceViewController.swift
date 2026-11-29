@@ -39,8 +39,8 @@ final class HubVoiceViewController: UIViewController {
         #if canImport(ScreenCaptureKit)
         if #available(iOS 27.0, *) {
             let screen = UIAction(title: "Share screen", image: UIImage(systemName: "rectangle.on.rectangle")) { [weak self] _ in
-                guard let self, let context = self.voice.attachmentContext(), let screen = try? HubScreenViewController(context: context) else { return }
-                self.present(UINavigationController(rootViewController: screen), animated: true)
+                guard let self, let context = self.voice.attachmentContext() else { return }
+                HubScreenShare.shared.start(context: context)
             }
             if let menu = navigationItem.rightBarButtonItem?.menu { navigationItem.rightBarButtonItem?.menu = UIMenu(children: menu.children + [screen]) }
         }

@@ -1,6 +1,16 @@
 import ActivityKit
 import Foundation
 
+/// Whether the current call can see the screen. Kept outside the iOS 27
+/// capture code so the call's Live Activity can show it on any iOS.
+@MainActor
+enum HubScreenShareStatus {
+    static var active = false { didSet { if active != oldValue { changed?() } } }
+    static var changed: (() -> Void)?
+    /// Called whenever the call's words or state change, for the sharing panel.
+    static var captionsChanged: (() -> Void)?
+}
+
 @available(iOS 18.0, *)
 @MainActor
 final class HubVoiceActivity {
@@ -9,6 +19,9 @@ final class HubVoiceActivity {
     private var previous: HubVoiceActivityAttributes.ContentState?
     private var lifetime: Task<Void, Never>?
     private var recreationBlocked = false
+    private var pending: HubVoiceActivityAttributes.ContentState?
+    private var lastSent = Date.distantPast
+    private var flush: Task<Void, Never>?
     var systemEnded: (() -> Void)?
     func prepareForNewSession() { end(); recreationBlocked = false }
     func requireOngoing() throws {
@@ -37,21 +50,63 @@ final class HubVoiceActivity {
         }
     }
     func update(_ voice: HubNativeVoice) {
-        guard let activity else { return }
+        guard activity != nil else { return }
         let text = voice.status
         let phase = voice.listeningInBackground ? "Background listening" : text == "Speaking" || text == "Listening" ? text :
             text.hasPrefix("Thinking") ? "Thinking" :
             text.hasPrefix("Ending") ? "Ending" :
             text.hasPrefix("Connecting") || text.hasPrefix("Recovering") || text.hasPrefix("Allow microphone") ? "Connecting" : "Check HUB"
-        let state = HubVoiceActivityAttributes.ContentState(phase: phase, muted: voice.muted)
+        let lines = HubVoiceCaptionLines(transcript: voice.transcript, hearing: voice.hearing)
+        let state = HubVoiceActivityAttributes.ContentState(phase: phase, muted: voice.muted,
+            sharingScreen: HubScreenShareStatus.active ? true : nil, heard: lines.heard, said: lines.said)
         guard state != previous else { return }
         previous = state
+        send(state)
+    }
+    /// Live words change several times a second; the system needs far fewer
+    /// updates. Phase and sharing changes go at once, captions twice a second.
+    private func send(_ state: HubVoiceActivityAttributes.ContentState) {
+        pending = state
+        let wait = 0.5 - Date().timeIntervalSince(lastSent)
+        guard wait > 0 else { deliver(); return }
+        guard flush == nil else { return }
+        flush = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.flush = nil; self?.deliver()
+        }
+    }
+    private func deliver() {
+        guard let activity, let state = pending else { return }
+        pending = nil; lastSent = Date()
         Task { await activity.update(ActivityContent(state: state, staleDate: nil)) }
     }
     func end() {
         lifetime?.cancel(); lifetime = nil
+        flush?.cancel(); flush = nil; pending = nil
         guard let current = activity else { return }
         activity = nil; previous = nil
         Task { await current.end(nil, dismissalPolicy: .immediate) }
+    }
+}
+
+/// The latest thing the user said (or is saying) and the assistant's latest
+/// reply, cut to what fits a Live Activity or a floating panel.
+struct HubVoiceCaptionLines: Equatable {
+    var heard: String?
+    var said: String?
+    init(transcript: String, hearing: String) {
+        var heard: String?, said: String?
+        for block in transcript.components(separatedBy: "\n\n").reversed() where heard == nil || said == nil {
+            if heard == nil, block.hasPrefix("You: ") { heard = String(block.dropFirst(5)) }
+            else if said == nil, block.hasPrefix("Assistant: ") { said = String(block.dropFirst(11)) }
+        }
+        let live = hearing.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.heard = Self.short(live.isEmpty ? heard : live, 120)
+        self.said = Self.short(said, 220)
+    }
+    private static func short(_ text: String?, _ limit: Int) -> String? {
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text.count <= limit ? text : "…" + text.suffix(limit - 1)
     }
 }
