@@ -7,7 +7,7 @@
  */
 export const CHOICE_TOOL = "hub_ask_choice";
 
-export const CHOICE_GUIDE = `When you need the user's decision, approval or a pick between a few options, call ${CHOICE_TOOL} with one short question and two to five short options, then end your turn. Use it before any step that needs their consent: sending their files or photos to an outside service, using up a free quota, or anything costly or hard to undo. The iPhone app shows it as a bar above the message box; their tap or typed answer arrives as their next message. Keep your reply to at most one short line and do not repeat the options there. For an open question without options, ask it in your reply instead.`;
+export const CHOICE_GUIDE = `When you need the user's decision, approval or a pick between a few options, call ${CHOICE_TOOL} with one short question and two to five short options, then end your turn. This is required, not optional, whenever you would otherwise end a reply with a yes/no or "should I…?" question, or offer a next step, and always before any step that needs their consent: sending their files or photos to an outside service, using up a free quota, or anything costly or hard to undo. Do not ask such a question in prose. Your reply can still explain the situation; keep the question itself and the options only in the tool call. The iPhone app shows it as a bar above the message box; their tap or typed answer arrives as their next message. For an open question with no sensible options, ask it in your reply instead.`;
 
 export interface ChatChoice { question: string; options: { label: string; detail?: string }[]; other: boolean }
 

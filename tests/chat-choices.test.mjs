@@ -13,6 +13,8 @@ test("a choice needs one question and two to five distinct short options", () =>
   assert.match(choiceResult(false), /End your turn/);
   assert.match(choiceResult(true), /say the question and the options out loud/);
   assert.match(CHOICE_GUIDE, /sending their files or photos to an outside service/);
+  assert.match(CHOICE_GUIDE, /required, not optional, whenever you would otherwise end a reply with a yes\/no/);
+  assert.match(CHOICE_GUIDE, /Do not ask such a question in prose/);
 });
 
 test("photo to 3D accepts absolute photo paths and writes next to the photo", async () => {
