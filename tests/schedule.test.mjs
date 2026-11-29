@@ -129,7 +129,8 @@ test("chat prompts lose contradictions and tools the chat does not have", ()=>{
   assert.match(out,/HUB iPhone app/);
   assert.match(out,/Working directory: C:\\Users\\Mete\\\.dsh\./);
   assert.doesNotMatch(out,/Use the native web_search/);
-  assert.match(WEB_SEARCH_GUIDE,/search with hub_web_search and read pages with web_fetch by default/);
+  assert.match(WEB_SEARCH_GUIDE,/call hub_web_research first/);
+  assert.match(WEB_SEARCH_GUIDE,/For a quick single lookup use hub_web_search and web_fetch/);
   assert.match(WEB_SEARCH_GUIDE,/only when the user is watching the PC screen, or regular web_fetch has failed/);
   assert.doesNotMatch(WEB_SEARCH_GUIDE,/When available, use camofox|For substantial research use hub_research/);
   assert.match(WEB_SEARCH_GUIDE,/Research is normally done directly in this conversation with its selected model/);
