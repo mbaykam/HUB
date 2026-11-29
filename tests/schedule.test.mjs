@@ -124,7 +124,7 @@ test("chat prompts lose contradictions and tools the chat does not have", ()=>{
   const out=tidyPrompt(text,hidden,"C:\\Minke\\hub");
   assert.match(out,/source code is the git repository at C:\\Minke\\hub: make and commit changes/);
   assert.match(out,/installed copy at C:\\HUB\\host\\ is read-only: never edit it/);
-  assert.match(tidyPrompt(text,hidden,undefined),/ask the user where its source repository is/);
+  assert.match(tidyPrompt(text,hidden,null),/ask the user where its source repository is/);
   assert.doesNotMatch(out,/AI agent powered|coding agent|this GUI|browser_open|subagent|hub_character_abc123|goal tools|workflow tool|Use the web_search tool/);
   assert.match(out,/HUB iPhone app/);
   assert.match(out,/Working directory: C:\\Users\\Mete\\\.dsh\./);

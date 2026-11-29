@@ -84,11 +84,11 @@ export function hubSourceRepo(){
   }
   return sourceRepo.value;
 }
-export function sourcePrompt(installed:string,repo:string|undefined){
+export function sourcePrompt(installed:string,repo:string|null){
   const where=repo?`HUB's source code is the git repository at ${repo}: make and commit changes to HUB there and deliver them as a new HUB release.`:"Before changing HUB's code, ask the user where its source repository is.";
   return `${where} The installed copy at ${installed} is read-only: never edit it, because the next update replaces it and the change never reaches the repository. Work on HUB itself only when the user asks; use pwd for the current working directory.`;
 }
-export function tidyPrompt(text:string,hidden:Set<string>,repo:string|undefined=hubSourceRepo()){
+export function tidyPrompt(text:string,hidden:Set<string>,repo:string|null=hubSourceRepo()??null){
   return text.split(/\n{2,}/).flatMap(paragraph=>{
     const p=paragraph.trim();
     if(/^You are an AI agent powered by DeepSeek Harness\.?$/.test(p))return [];
