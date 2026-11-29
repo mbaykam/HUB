@@ -16,7 +16,7 @@ struct HubQuickProvider: TimelineProvider {
     }
 }
 
-let hubAccent =Color(red: 0.39, green: 0.47, blue: 1.0)
+let hubAccent = Color(red: 0.39, green: 0.47, blue: 1.0)
 
 /// One action: a circle on the Lock Screen, a tile on the Home Screen.
 struct HubActionWidgetView: View {
