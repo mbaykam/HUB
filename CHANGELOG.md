@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.37
+
+- "Your work" and the running/finished state of chats show again after a HUB restart. One chat that could not be read made the whole list fail.
+
 ## 1.10.36
 
 - The assistant can ask with buttons: a question bar above the message box with tap-to-answer options (and Other). It asks this way before sending your files to an outside service.

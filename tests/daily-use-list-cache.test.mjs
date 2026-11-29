@@ -20,3 +20,22 @@ test('the chat list is listed once while nothing changes, and again after any ch
  }finally{off();}
  assert.equal(handlers.length,0,'the event subscription ends with the routes');
 });
+
+test('one unreadable recent chat does not take the whole activity list down',async()=>{
+ const now=Date.now(),routes=new Map();
+ const done={events:[{type:'turn/end',data:{reason:{kind:'completed'}}}],[Symbol.dispose](){}};
+ const ctx={connection:{requestRejection:()=>undefined},
+  sessionController:{async list(){return{items:[
+   {sessionId:'good',running:false,updatedAt:now-1000,projections:{values:{title:'Good'}}},
+   {sessionId:'broken',running:false,updatedAt:now-2000,projections:{values:{title:'Broken'}}}]};}},
+  sessionQuery:{async observeSession(id){if(id==='broken')throw new Error('truncated session file');return done;}},
+  on(){return()=>{};},webServer:{register(r){routes.set(r.path,r);return()=>routes.delete(r.path);}}};
+ const off=installDailyUseWeb(ctx);
+ try{
+  let status,value;
+  await routes.get('/api/hub/activity').handler({method:'GET',headers:{'x-hub-daily-use':'1'}},{writeHead(code){status=code;},end(s){value=JSON.parse(s);}});
+  assert.equal(status,200);
+  assert.equal(value.byId.good.completed,true);
+  assert.equal(value.byId.broken.completed,false,'the unreadable chat is still listed, just without a result');
+ }finally{off();}
+});

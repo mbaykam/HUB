@@ -54,12 +54,16 @@ export function installDailyUseWeb(ctx:any){
       }
       if(action==="activity"){
         const {items}=await listSessions(),now=Date.now(),byId:Record<string,unknown>={},query=ctx.get?.("sessionQuery")??ctx.sessionQuery,archived=new Set(ctx.get?.("workspaceRegistry")?.archivedSessionIds??[]);
-        const headers=items.some((s:any)=>s.origin==="subagent"&&(s.running||now-s.updatedAt<24*60*60000))&&query?.listSessions?await query.listSessions(signal):[],parents=new Map<string,string>(headers.map(({header}:any)=>[header.id,header.parentSession]));
+        // One unreadable session must not hide everyone's work: skip it instead of failing the list.
+        const headers=items.some((s:any)=>s.origin==="subagent"&&(s.running||now-s.updatedAt<24*60*60000))&&query?.listSessions?await query.listSessions(signal).catch(()=>[]):[],parents=new Map<string,string>(headers.map(({header}:any)=>[header.id,header.parentSession]));
         let inspected=0,running=0;
         for(const s of items){if(isKnowledgeEvaluation(s.sessionId)||s.blank||archived.has(s.sessionId))continue;const v=s.projections?.values??{},parentId=parents.get(s.sessionId)??v.subagent?.parentSessionId??v.subagent?.parentSession;
           // Any chat used in the last day counts as recent work, not only ones that ran tools.
           const recent=!s.running&&now-s.updatedAt<24*60*60000;
-          if(recent&&ended.get(s.sessionId)?.version!==s.updatedAt&&inspected++<25){const observation=await query.observeSession(s.sessionId,{signal,projectionMode:"none"});try{const end=[...observation.events].reverse().find((e:any)=>e.type==="turn/end");ended.set(s.sessionId,{version:s.updatedAt,kind:end?.data?.reason?.kind??"unknown"});if(ended.size>2000)ended.delete(ended.keys().next().value!);}finally{observation[Symbol.dispose]();}}
+          if(recent&&ended.get(s.sessionId)?.version!==s.updatedAt&&inspected++<25&&query?.observeSession){
+            let kind="unknown";
+            try{const observation=await query.observeSession(s.sessionId,{signal,projectionMode:"none"});try{const end=[...observation.events].reverse().find((e:any)=>e.type==="turn/end");kind=end?.data?.reason?.kind??"unknown";}finally{observation[Symbol.dispose]();}}catch{}
+            ended.set(s.sessionId,{version:s.updatedAt,kind});if(ended.size>2000)ended.delete(ended.keys().next().value!);}
           const kind=ended.get(s.sessionId)?.kind,completed=recent&&kind==="completed",failed=recent&&kind==="error",stopped=recent&&["aborted","interrupted"].includes(kind??"");
           // Running work: the tool in use right now and when the turn began, for the phone's Your work.
           let doing:string|undefined,since:number|undefined;
