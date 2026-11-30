@@ -45,12 +45,17 @@ import HubNative
     /// lets the user pick something else; the share continues.
     func start(context: HubVoiceAttachmentContext) {
         if let current = self.context, current.callID == context.callID, current.sessionID == context.sessionID, let capture {
+            HubDiagnostics.note("screen", "picker-again")
             capture.presentSystemPicker(); showPanel(); return
         }
         finish(notice: nil)
+        HubDiagnostics.note("screen", "start")
         let capture: HubScreenCaptureSession
         do { capture = try HubScreenCaptureSession(context: context) }
-        catch { notify("Screen sharing is unavailable for this call. Reconnect voice and try again."); return }
+        catch {
+            HubDiagnostics.note("screen", "session-failed", String(describing: error))
+            notify("Screen sharing is unavailable for this call. Reconnect voice and try again."); return
+        }
         let live = HubLiveScreenSharing(consent: { id, start in
             try await context.voiceAPI.screenConsent(callId: context.callID, shareID: id, start: start)
         }, upload: { [weak self] id, sequence, frame in
@@ -61,7 +66,10 @@ import HubNative
         self.context = context; self.capture = capture; self.live = live
         connecting = true; status = "Choose what to share"
         capture.changed = { [weak self] in self?.captureChanged() }
-        capture.ended = { [weak self] in self?.finish(notice: nil) }
+        capture.ended = { [weak self, weak capture] in
+            HubDiagnostics.note("screen", "capture-ended", capture?.status)
+            self?.finish(notice: nil)
+        }
         capture.frameReady = { [weak self] frame in
             guard let self else { return }
             if UIApplication.shared.applicationState != .active { self.outsideFrame = frame }
@@ -115,13 +123,14 @@ import HubNative
 
     private func liveChanged() {
         guard let live else { return }
+        if status != live.status { HubDiagnostics.note("screen", "live", live.status) }
         status = live.status
         updateSharing()
     }
 
     private func updateSharing() {
         let now = capture?.consentID != nil && live?.active == true
-        if sharing != now { sharing = now }
+        if sharing != now { sharing = now; HubDiagnostics.note("screen", now ? "sharing" : "not-sharing") }
         if now { connecting = false; showPanel() }
         HubScreenShareStatus.active = now
     }
@@ -129,7 +138,7 @@ import HubNative
     /// Ends sharing when its call ends or live sharing gave up.
     private func check() {
         guard let context else { return }
-        if !context.stillOwned() { finish(notice: nil); return }
+        if !context.stillOwned() { HubDiagnostics.note("screen", "call-gone"); finish(notice: nil); return }
         if capture?.consentID != nil, live?.active == false { finish(notice: live?.status) }
     }
 

@@ -54,7 +54,11 @@ private final class HubScreenJPEGEncoder: @unchecked Sendable {
     deinit { if let lockObserver { NotificationCenter.default.removeObserver(lockObserver) } }
     private func update(_ value: String) { status = value; changed?() }
     func presentSystemPicker() {
-        guard context.stillOwned(), UIApplication.shared.isProtectedDataAvailable else { update("Unlock this iPhone and connect voice first."); return }
+        guard context.stillOwned(), UIApplication.shared.isProtectedDataAvailable else {
+            HubDiagnostics.note("screen", "picker-blocked", context.stillOwned() ? "device locked" : "call not owned")
+            update("Unlock this iPhone and connect voice first."); return
+        }
+        HubDiagnostics.note("screen", "picker-shown")
         let picker = SCContentSharingPicker.shared
         var configuration = SCContentSharingPickerConfiguration()
         configuration.showsMicrophoneControl = false; configuration.showsCameraControl = false
@@ -79,10 +83,11 @@ private final class HubScreenJPEGEncoder: @unchecked Sendable {
         return try await frames.snapshot(generation: generation, owner: owner)
     }
     nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
-        Task { @MainActor in if self.stream == nil { self.stop() } }
+        Task { @MainActor in HubDiagnostics.note("screen", "picker-cancelled"); if self.stream == nil { self.stop() } }
     }
     nonisolated func contentSharingPickerStartDidFailWithError(_ error: Error) {
-        Task { @MainActor in self.stop(); self.update("Screen sharing could not start. Retry the system picker.") }
+        let text = String(describing: error)
+        Task { @MainActor in HubDiagnostics.note("screen", "picker-failed", text); self.stop(); self.update("Screen sharing could not start. Retry the system picker.") }
     }
     nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
         Task { @MainActor in

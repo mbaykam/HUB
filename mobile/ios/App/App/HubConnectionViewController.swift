@@ -47,6 +47,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     }
     private var deviceState: HubDeviceState?
     private var openChatWhenVoiceConnects = false
+    /// The last status noted for a call started without the voice screen.
+    private var lastQuietStatus: String?
     private var openCameraWhenVoiceConnects = false
     /// Screen or camera to share as soon as a call started from a chat connects.
     private var shareWhenVoiceConnects: HubVoiceCallControl?
@@ -103,6 +105,11 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         lifecycleObservers.append(NotificationCenter.default.addObserver(forName: HubQuickActions.arrived, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.deliverQuickAction() }
         })
+        // Step notes for phone-only failures go to HUB once it is connected.
+        HubDiagnostics.sink = { [weak self] notes in
+            guard let self, self.connected, let api = self.conversationAPI else { return false }
+            do { try await api.reportDiagnostics(notes); return true } catch { return false }
+        }
         // Notes work from the phone's copy; HUB is used whenever it is connected.
         HubNotesModel.shared.api = { [weak self] in
             guard let self, self.connected else { return nil }
@@ -955,14 +962,28 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private func voiceChanged(_ model: HubNativeVoice, sheet: UIViewController?) {
         guard voice === model else { return }
         syncVoiceSummary()
+        // A call started without the voice screen has no other place to show
+        // its progress: note each status, and say why if it ends unconnected.
+        let quietStart = sheet == nil && openChatWhenVoiceConnects && (openCameraWhenVoiceConnects || shareWhenVoiceConnects != nil)
+        if quietStart, model.status != lastQuietStatus {
+            lastQuietStatus = model.status
+            HubDiagnostics.note("voice", "status", model.status)
+        }
         if !model.isActive {
+            if quietStart {
+                HubDiagnostics.note("voice", "ended-before-connect", model.status)
+                showNotice("The call ended before it connected: \(model.status)")
+            }
             openChatWhenVoiceConnects = false
             openCameraWhenVoiceConnects = false
             shareWhenVoiceConnects = nil
+            lastQuietStatus = nil
             if cameraHost != nil { closeCamera() }
         }
         guard openChatWhenVoiceConnects, model.connectedSessionID != nil,
               let destination = model.conversationDestination() else { return }
+        if quietStart { HubDiagnostics.note("voice", "connected", shareWhenVoiceConnects.map { "share \($0)" } ?? "camera") }
+        lastQuietStatus = nil
         openChatWhenVoiceConnects = false
         let camera = openCameraWhenVoiceConnects
         openCameraWhenVoiceConnects = false
@@ -1030,6 +1051,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             guard let context = voice?.attachmentContext() else {
                 // No call yet: start one without the voice screen and open
                 // Apple's picker as soon as HUB listens.
+                HubDiagnostics.note("screen", "needs-call", voice?.isActive == true ? "call not connected yet" : "no call")
                 shareWhenVoiceConnects = .screen
                 showVoice(quiet: true)
                 return
@@ -1081,6 +1103,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         voice = model
         if startsNewCall { openChatWhenVoiceConnects = true }
         if quiet {
+            HubDiagnostics.note("voice", startsNewCall ? "quiet-start" : "quiet-existing", model.status)
             if startsNewCall {
                 model.changed = { [weak self, weak model] in
                     if let model { self?.voiceChanged(model, sheet: nil) }

@@ -1,5 +1,6 @@
 import ActivityKit
 import Foundation
+import HubNative
 
 /// Whether the current call can see the screen. Kept outside the iOS 27
 /// capture code so the call's Live Activity can show it on any iOS.
@@ -9,6 +10,34 @@ enum HubScreenShareStatus {
     static var changed: (() -> Void)?
     /// Called whenever the call's words or state change, for the sharing panel.
     static var captionsChanged: (() -> Void)?
+}
+
+/// Step notes for flows that can fail only on the phone. They are buffered
+/// and sent to HUB (api/hub/phone/diagnostics) once a connection is set.
+@MainActor
+enum HubDiagnostics {
+    static var sink: (([HubDiagnosticNote]) async -> Bool)? { didSet { flush() } }
+    private static var pending: [HubDiagnosticNote] = []
+    private static var flushing = false
+    private static let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+
+    static func note(_ area: String, _ step: String, _ detail: String? = nil) {
+        pending.append(HubDiagnosticNote(area: area, step: step, detail: detail, build: build))
+        if pending.count > 100 { pending.removeFirst(pending.count - 100) }
+        flush()
+    }
+
+    private static func flush() {
+        guard !flushing, let sink, !pending.isEmpty else { return }
+        flushing = true
+        let batch = Array(pending.prefix(50))
+        Task { @MainActor in
+            let sent = await sink(batch)
+            if sent { pending.removeFirst(min(batch.count, pending.count)) }
+            flushing = false
+            if sent, !pending.isEmpty { flush() }
+        }
+    }
 }
 
 @available(iOS 18.0, *)

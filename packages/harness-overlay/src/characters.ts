@@ -50,6 +50,7 @@ import {installChatHistory} from "./host/chat-history.ts";
 import {CHOICE_TOOL,CHOICE_PARAMETERS,parseChoice,choiceResult} from "./host/chat-choices.ts";
 import {IMAGE_TO_3D_TOOL,IMAGE_TO_3D_GUIDE,parseImageTo3d,imageTo3d,installImageTo3dSettings} from "./host/image-to-3d.ts";
 import {MODEL_RENDER_TOOL,MODEL_RENDER_PARAMETERS,parseModelRender,renderModel,describeRender,installModelingGuide} from "./host/modeling.ts";
+import {installPhoneDiagnostics} from "./host/phone-diagnostics.ts";
 import type {NativePushEvent} from "./host/native-push.ts";
 import {selectHelperRoute,helperDispatchBlockReason} from "./host/helper-routing.ts";
 
@@ -353,6 +354,7 @@ export class HubCharacters extends Service {
     ctx.effect(()=>installChatHistory(ctx,id=>this.host.sessionController.resolveAgent(id)),"HUB compact chat history");
     ctx.effect(()=>installImageTo3dSettings(ctx),"HUB 3D model settings");
     ctx.effect(()=>installModelingGuide(ctx),"HUB technical 3D modeling guide");
+    ctx.effect(()=>installPhoneDiagnostics(ctx),"HUB iPhone step notes");
     ctx.effect(()=>installConversationTitles(ctx),"HUB conversation topic titles");
     ctx.effect(()=>{
       let renderer:Promise<string>|undefined;

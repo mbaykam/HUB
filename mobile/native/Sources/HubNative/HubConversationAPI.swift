@@ -2452,6 +2452,13 @@ public final class HubConversationAPI {
         return try JSONDecoder().decode(HubTelegramStatus.self, from: data)
     }
 
+    /// Sends step notes (no audio, images, transcripts or credentials) so phone-only failures can be traced on HUB.
+    public func reportDiagnostics(_ notes: [HubDiagnosticNote]) async throws {
+        guard !notes.isEmpty, notes.count <= 50 else { return }
+        let body = try JSONEncoder().encode(["notes": notes])
+        _ = try await requestData("api/hub/phone/diagnostics", headers: ["x-hub-diagnostics": "1"], body: body, maxBytes: 4_096)
+    }
+
     /// Whether HUB has a Hugging Face token for photo-to-3D (the token itself never comes back).
     public func threeDSettings() async throws -> HubThreeDSettings {
         try await threeDRequest(nil)

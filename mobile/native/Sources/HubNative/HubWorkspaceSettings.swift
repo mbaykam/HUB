@@ -358,6 +358,19 @@ public struct HubKnowledgeStatus: Decodable {
     public let outcomes: [String: Int]?
 }
 
+/// One step of a phone-side flow (voice call, screen or camera sharing).
+public struct HubDiagnosticNote: Encodable, Equatable, Sendable {
+    public let area: String
+    public let step: String
+    public let detail: String?
+    public let at: Double
+    public let build: String
+    public init(area: String, step: String, detail: String? = nil, at: Date = Date(), build: String) {
+        self.area = area; self.step = step; self.detail = detail.map { String($0.prefix(300)) }
+        self.at = (at.timeIntervalSince1970 * 1000).rounded(); self.build = build
+    }
+}
+
 /// Photo-to-3D setup: only whether a Hugging Face token is saved on HUB.
 public struct HubThreeDSettings: Decodable, Equatable {
     public struct HuggingFace: Decodable, Equatable { public let configured: Bool }
