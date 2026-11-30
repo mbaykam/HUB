@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.39
+
+- Continuing a chat after a subscription limit now actually works; before, HUB failed silently every time it tried.
+- One "Continue after limit" setting in the chat menu instead of two, and a Continue now button when HUB could not continue by itself.
+- Share iPhone screen is in the chat menu.
+
 ## 1.10.38
 
 - Better technical 3D modeling: the assistant now has Blender and a CAD library on the PC, renders its models from every side with a scale grid, and lays them over your photos to check them.
