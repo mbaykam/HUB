@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.10.41
+
+- Tapping a reminder notification opens that reminder in full, with the chat it was set in, instead of an empty agenda.
+- When Vera suggests something you must do on a page (sign up, RSVP, book), she gives the steps and what happens next in the same reply.
+- Vera can watch for an email you are waiting for; HUB notifies you when it arrives and the chat shows what you need from it.
+- Knowledge looks at new notes every 20 minutes and links them to older ones, and runs its link pass every night instead of weekly.
+- A single unverifiable observation no longer throws away a whole Knowledge learning pass.
+- Voice typing listens from the moment you tap, so the first words are no longer lost.
+
 ## 1.10.40
 
 - When a call started for screen or camera sharing ends before it connects, the chat now says why.

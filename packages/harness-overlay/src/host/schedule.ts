@@ -11,7 +11,9 @@ export type ScheduleWhen=
   |{kind:"daily";hour:number;minute:number;days:number[];timezone:string}
   |{kind:"other";summary:string};
 export interface ScheduleRun {at:number;status:string;text?:string}
-export interface ScheduleJob {id:string;name:string;kind:"task"|"reminder";text:string;when:ScheduleWhen;enabled:boolean;state:string;status:string;nextAt?:number;last?:ScheduleRun;error?:string;sessionId?:string}
+export interface ScheduleJob {id:string;name:string;kind:"task"|"reminder";text:string;when:ScheduleWhen;enabled:boolean;state:string;status:string;nextAt?:number;last?:ScheduleRun;error?:string;sessionId?:string;
+  /** For a reminder: the chat it was set in, so the phone can open it from the reminder. */
+  sourceSessionId?:string}
 export interface ScheduleHeartbeat {enabled:boolean;everyMinutes:number;start:string;end:string;timezone:string;checklist:string;nextAt?:number;last?:ScheduleRun;error?:string}
 export interface ScheduleView {revision:number;heartbeat:ScheduleHeartbeat;jobs:ScheduleJob[]}
 interface Store {snapshot():{revision:number;automations:HubAutomation[]};change(command:any):Promise<{revision:number;automations:HubAutomation[]}>}
@@ -66,7 +68,8 @@ export function scheduleView(snapshot:{revision:number;automations:HubAutomation
     .filter(j=>j.kind!=="heartbeat"&&j.state!=="cancelled"&&!j.goalId&&!(j.state==="completed"&&now-j.updatedAt>3*86400000))
     .map(j=>({id:j.id,name:j.title,kind:j.kind==="reminder"?"reminder" as const:"task" as const,text:j.prompt,when:whenOf(j.trigger),
       enabled:j.state==="active",state:j.state,status:j.status,nextAt:j.state==="active"?j.nextAt:undefined,last:last(j),error:j.lastError,
-      sessionId:j.kind==="reminder"?undefined:j.runs.at(-1)?.sessionId}))
+      sessionId:j.kind==="reminder"?undefined:j.runs.at(-1)?.sessionId,
+      ...(j.kind==="reminder"&&j.sourceSessionId?{sourceSessionId:j.sourceSessionId}:{})}))
     .sort((a,b)=>(a.nextAt??Number.MAX_SAFE_INTEGER)-(b.nextAt??Number.MAX_SAFE_INTEGER));
   return {revision:snapshot.revision,heartbeat,jobs};
 }

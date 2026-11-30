@@ -28,6 +28,8 @@ test("a reminder and a daily task are saved and listed simply", async()=>{
     const reminder=view.jobs.find(j=>j.kind==="reminder");
     assert.equal(reminder.when.kind,"once");
     assert.equal(reminder.when.at,Date.parse("2026-11-21T15:00:00Z"));
+    // The phone opens the chat a reminder was set in from the reminder itself.
+    assert.equal(reminder.sourceSessionId,"session-x");
     const task=view.jobs.find(j=>j.kind==="task");
     assert.deepEqual(task.when,{kind:"daily",hour:8,minute:30,days:[1,2,3,4,5],timezone:"Europe/Istanbul"});
     assert.equal(view.heartbeat.enabled,false);

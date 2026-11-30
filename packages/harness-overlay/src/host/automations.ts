@@ -60,7 +60,9 @@ export function installAutomations(ctx:any,characters:any){
       // A reminder is the user's own words at the set time: no model call.
       if(job.kind==="reminder"){
         await characters.nativePush?.publish({id:`automation:${run.id}:reminder`,sessionId:job.sourceSessionId??run.sessionId,kind:"reminder",status:"attention",
-          title:String(job.title).slice(0,120),body:job.prompt.replace(/\s+/g," ").trim().slice(0,600),category:"reminder",level:"active"});
+          title:String(job.title).slice(0,120),body:job.prompt.replace(/\s+/g," ").trim().slice(0,600),category:"reminder",level:"active",
+          // Tapping it opens this reminder in full on the phone (a long one is cut in the banner).
+          data:{jobId:job.id}});
         return "Reminder sent: "+job.prompt.slice(0,2000);
       }
       if(job.goalId){const goal=characters.goals?.get(job.goalId);if(!goal)throw Error("Linked goal is unavailable.");if(goal.state!=="active")throw Error("Linked goal is not active; a schedule cannot override a human pause or start a draft.");await characters.goals.change({action:"wake",id:goal.id,revision:goal.revision});return "Linked goal queued from its saved checkpoint. Completion is tracked in Goals, not this trigger receipt.";}

@@ -153,6 +153,29 @@ export function dropUnsupportedRelations(value:any,source:KnowledgeSource,known:
   return dropped;
 }
 
+/** The same for the plan's other parts. One reflection with the wrong scope
+ * or a paraphrased quote used to throw the whole pass away ("Invalid sourced
+ * reflection scope", 17 lost passes by 2026-11-30, still daily), together with
+ * its verified links and tags. Each entry is checked with the same rules
+ * validateCuration applies, and only the ones that fail are removed; nothing
+ * unverified is ever kept. Returns how many entries were removed. */
+export function dropUnsupportedAnnotations(value:any,source:KnowledgeSource):number{
+  if(!value||typeof value!=="object")return 0;
+  const evidence=(s:any)=>typeof s==="string"&&s.trim().length>=4&&s.length<=1200&&sourceContains(source,s);
+  let dropped=0;
+  const keep=(key:string,ok:(entry:any)=>boolean)=>{
+    if(!Array.isArray(value[key]))return;
+    const kept=value[key].filter((entry:any)=>{try{return !!entry&&typeof entry==="object"&&ok(entry);}catch{return false;}});
+    dropped+=value[key].length-kept.length;value[key]=kept;
+  };
+  keep("reflections",r=>["user","character"].includes(r.scope)&&typeof r.observation==="string"&&!!r.observation.trim()&&r.observation.length<=2000&&evidence(r.evidence)&&(r.scope!=="character"||!!source.characterId&&r.characterId===source.characterId));
+  keep("profileSuggestions",p=>["USER.md","character"].includes(p.target)&&typeof p.text==="string"&&!!p.text.trim()&&p.text.length<=1200&&evidence(p.evidence)&&(p.target!=="USER.md"||userText(source).includes(p.evidence))&&(p.target!=="character"||!!source.characterId&&p.characterId===source.characterId));
+  keep("memories",m=>{validateMemories([m],source);return true;});
+  // Nothing left to save: the pass is a no-op rather than an invalid organize.
+  if(value.decision==="organize"&&dropped&&!value.relations?.length&&!value.reflections?.length&&!value.profileSuggestions?.length&&!value.memories?.length&&!value.domainOps?.length)value.decision="archive-only";
+  return dropped;
+}
+
 /** Model failures worth one automatic retry: the request timed out or the
  * answer was cut off. Validation, permission and credit failures are not. */
 export function transientKnowledgeFailure(phase:string,error:{code?:unknown;message?:unknown}):boolean{

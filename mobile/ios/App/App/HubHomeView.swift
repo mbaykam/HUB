@@ -24,6 +24,8 @@ final class HubHomeModel: ObservableObject {
     @Published var openNativeChat: HubNativeChatRequest?
     /// Set by a reminder or the morning brief: show today's agenda.
     @Published var openAgenda = false
+    /// Set by a scheduled reminder's notification: show that reminder in full.
+    @Published var openReminder: String?
     /// Set by a widget, Lock Screen control or Siri: open Notes (or a new note).
     @Published var notesRequest: HubNotesRequest?
     /// Set by the New Chat shortcut: show Home with the composer ready.
@@ -421,6 +423,8 @@ struct HubHomeView: View {
     @State private var agendaDate = Date()
     @State private var plannerTab = PlannerTab.todos
     @State private var plannerOpen = false
+    /// The scheduled reminder whose notification was tapped.
+    @State private var reminderOpen: String?
     @State private var calendarExpanded = false
     @State private var plannerEditor: PlannerEdit?
     @State private var knowledgeApps: [HubKnowledgeAsset]?
@@ -490,7 +494,7 @@ struct HubHomeView: View {
 
     /// A page is open over Home or the chat (the side panels stay closed then).
     private var pageOpen: Bool {
-        knowledgeOpen || tasksOpen || plannerOpen || usageOpen || settingsOpen || knowledgeActivityOpen ||
+        knowledgeOpen || tasksOpen || plannerOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
             knowledgeAppsOpen || notesOpen != nil || libraryPlanOpen != nil || projectToEdit != nil || briefingTopicsOpen
     }
 
@@ -538,6 +542,12 @@ struct HubHomeView: View {
         }
         .hubPage(isPresented: $tasksOpen) { pushed in
             if let api = chatAPI() { HubScheduleView(api: api, pushed: pushed, load: readTasks, openChat: showChat) }
+        }
+        .hubPage(isPresented: Binding(get: { reminderOpen != nil }, set: { if !$0 { reminderOpen = nil } })) { pushed in
+            if let api = chatAPI(), let job = reminderOpen {
+                HubReminderView(api: api, jobID: job, pushed: pushed, openChat: { choice in reminderOpen = nil; showChat(choice) },
+                                openSchedule: { reminderOpen = nil; tasksOpen = true })
+            }
         }
         .hubPage(isPresented: $plannerOpen) { pushed in
             VStack(alignment: .leading, spacing: 12) {
@@ -680,6 +690,13 @@ struct HubHomeView: View {
             agendaDate = Date()
             plannerTab = .agenda
             plannerOpen = true
+        }
+        .onChange(of: model.openReminder) { job in
+            guard let job else { return }
+            model.openReminder = nil
+            selectedChat = nil
+            closePanel()
+            reminderOpen = job
         }
         .onChange(of: selectedChat?.request.choice.sessionId) { id in
             HubNotifications.shared.visibleSessionID = id
@@ -3696,6 +3713,77 @@ struct HubConversationPicturesStrip: View {
         }
     }
 }
+/// One scheduled reminder in full, opened from its notification. The banner
+/// cuts a long reminder short, and a reminder is not a calendar entry, so the
+/// agenda had nothing to show for it.
+@MainActor
+struct HubReminderView: View {
+    let api: HubConversationAPI
+    let jobID: String
+    var pushed = false
+    let openChat: (HubConversationChoice) -> Void
+    let openSchedule: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var job: HubSchedule.Job?
+    @State private var missing = false
+    @State private var failed = false
+    @State private var attempt = 0
+
+    var body: some View {
+        HubNavigation(pushed: pushed) {
+            HubList {
+                if let job {
+                    Section {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label(job.name, systemImage: "bell").font(.headline)
+                            Text(HubScheduleView.when(job)).font(.caption).foregroundStyle(.secondary)
+                            Text(job.text)
+                                .font(.body)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, 4)
+                        }
+                        .padding(.vertical, 4)
+                        .accessibilityIdentifier("hub.reminder.text")
+                    }
+                    Section {
+                        if let session = job.sourceSessionId {
+                            Button {
+                                openChat(HubConversationChoice(sessionId: session, title: job.name, updatedAt: 0))
+                            } label: { Label("Open the chat it was set in", systemImage: "text.bubble") }
+                        }
+                        Button { openSchedule() } label: { Label("Open Schedule", systemImage: "clock") }
+                    }
+                } else if missing {
+                    Text("This reminder is no longer listed. HUB keeps a sent reminder for three days, and a deleted one is gone.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Button { openSchedule() } label: { Label("Open Schedule", systemImage: "clock") }
+                } else if failed {
+                    Text("Could not load the reminder. Check that HUB is online.").font(.subheadline).foregroundStyle(.secondary)
+                    Button("Retry") { failed = false; attempt += 1 }
+                } else {
+                    ProgressView("Loading the reminder…")
+                }
+            }
+            .navigationTitle("Reminder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { if !pushed { Button("Done") { dismiss() } } }
+            }
+            .task(id: attempt) {
+                do {
+                    let schedule = try await api.schedule()
+                    guard !Task.isCancelled else { return }
+                    job = schedule.jobs.first { $0.id == jobID }
+                    missing = job == nil
+                } catch {
+                    if !Task.isCancelled { failed = true }
+                }
+            }
+        }
+    }
+}
+
 /// Reminders, scheduled jobs and the heartbeat: the whole "do something at a
 /// time" system on one screen, modelled on OpenClaw. HUB adds jobs here when
 /// asked in any chat; the user can add, edit, run, pause or delete them.

@@ -15,6 +15,7 @@ import {dirname, join} from "node:path";
 import {randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import type {IncomingMessage, ServerResponse} from "node:http";
+import {MAIL_EXPECT_GUIDE, MAIL_EXPECT_PARAMETERS, MAIL_EXPECT_TOOL, MailExpectStore, arrivalPrompt, checkWaits, expectQuery, parseExpect} from "./mail-expect.ts";
 
 export interface MailAccount { address: string; password: string; savedAt: number }
 export interface MailDraft { id: string; sessionId: string; from?: string; to: string; cc: string; subject: string; body: string; replyTo?: string; createdAt: number; dismissed: boolean }
@@ -152,10 +153,53 @@ export function installMail(ctx: any, characters: any) {
         const draft = await store.addDraft({sessionId, ...(from ? {from} : {}), to: validRecipients(args.to), cc: args.cc ? validRecipients(args.cc) : "", subject, body});
         return {drafted: true, id: draft.id, from: from ?? null, sent: false, note: "Shown to the user in this chat; they send it from their mail app. Do not say it was sent."};
       }}),
+    ctx.tools.register({name: MAIL_EXPECT_TOOL, description: "Watch for an email the user is waiting for (watch), see this chat's watches (list) or stop one (cancel, with id). HUB checks Gmail every few minutes without a model, notifies the user when it arrives and asks this chat to read it.",
+      parameters: MAIL_EXPECT_PARAMETERS, output,
+      async execute(args: any, exec: any) {
+        await ready; const sessionId = allowed(exec); await expectsReady;
+        if (args.action === "watch") {
+          const wait = parseExpect(args, sessionId);
+          if (wait.account) wait.account = store.pick(wait.account).address;
+          await expects.add(wait);
+          void check();
+          return {watching: true, id: wait.id, what: wait.what, until: new Date(wait.until).toISOString(), note: "Tell the user HUB will notify them when it arrives. Do not say it has arrived."};
+        }
+        if (args.action === "cancel") { const wait = await expects.cancel(String(args.id ?? ""), sessionId); return {cancelled: true, id: wait.id, what: wait.what}; }
+        return {waits: expects.waits.filter(w => w.sessionId === sessionId).map(({id, what, status, until, found}) => ({id, what, status, until: new Date(until).toISOString(), ...(found ? {from: found.from, subject: found.subject} : {})}))};
+      }}),
   ];
+  // Expected mail is checked by HUB itself: IMAP only, no model, until it arrives.
+  const expects = new MailExpectStore(store.root), expectsReady = expects.load();
+  void expectsReady.catch(() => {});
+  const lifetime = new AbortController();
+  let checking: Promise<void> | undefined;
+  const check = () => checking ??= (async () => {
+    try {
+      await ready; await expectsReady;
+      if (!store.accounts.length) return;
+      await checkWaits(expects, {
+        search: async (wait, signal) => {
+          const accounts = wait.account ? [store.pick(wait.account)] : store.accounts, hits = [];
+          for (const a of accounts) {
+            const found = await runMailWorker({action: "search", address: a.address, password: a.password, query: expectQuery(wait), folder: "all", limit: 5}, signal);
+            hits.push(...found.messages.map((m: any) => ({...m, account: a.address, folder: m.folder ?? "all"})));
+          }
+          return hits;
+        },
+        notify: async wait => characters.nativePush?.publish({id: `mail-expect:${wait.id}`, sessionId: wait.sessionId, kind: "assistant", status: "attention",
+          title: `Mail arrived: ${wait.what}`.slice(0, 120), body: `${wait.found!.from} · ${wait.found!.subject}`.slice(0, 600), category: "reply", level: "time-sensitive"}),
+        tell: async wait => {
+          const result = await ctx.sessionController?.prompt?.({requestId: `hub-mail-arrived-${wait.id}`, sessionId: wait.sessionId, mode: "queue",
+            content: [{type: "text", text: arrivalPrompt(wait)}]}, AbortSignal.timeout(30_000));
+          return result?.accepted !== false;
+        },
+      }, lifetime.signal);
+    } catch {} finally { checking = undefined; }
+  })();
+  const timer = setInterval(() => { void check(); }, 60_000); timer.unref?.();
   const offPrompt = ctx.systemPrompt.section({name: "hub:mail", order: 95, text: (context: any) => {
     const id = context.scope?.id;
-    return store.accounts.length && typeof id === "string" && !id.startsWith("hub-") ? `${MAIL_GUIDE} Connected Gmail accounts: ${store.accounts.map(a => a.address).join(", ")}.` : "";
+    return store.accounts.length && typeof id === "string" && !id.startsWith("hub-") ? `${MAIL_GUIDE} ${MAIL_EXPECT_GUIDE} Connected Gmail accounts: ${store.accounts.map(a => a.address).join(", ")}.` : "";
   }});
   const send = (res: ServerResponse, code: number, value: unknown) => { res.writeHead(code, {"content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff"}); res.end(JSON.stringify(value)); };
   const offRoute = ctx.webServer.register({kind: "exact", path: "/api/hub/mail", async handler(req: IncomingMessage, res: ServerResponse) {
@@ -184,5 +228,5 @@ export function installMail(ctx: any, characters: any) {
       send(res, 200, status());
     } catch (error) { send(res, 409, {error: "mail-operation-failed", detail: String((error as Error).message).slice(0, 300)}); }
   }});
-  return () => { offRoute(); offPrompt(); for (const off of offs) off(); };
+  return () => { clearInterval(timer); lifetime.abort(); offRoute(); offPrompt(); for (const off of offs) off(); };
 }

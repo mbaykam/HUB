@@ -45,6 +45,8 @@ public struct HubPushNote: Equatable, Sendable {
     public let approvalID: String?
     public let revision: Int?
     public let itemID: String?
+    /// The scheduled reminder that sent it, so a tap can open it in full.
+    public let jobID: String?
 
     public init?(_ value: Any?) {
         guard let object = value as? [String: Any], let kind = object["kind"] as? String,
@@ -58,6 +60,7 @@ public struct HubPushNote: Equatable, Sendable {
         goalID = id("goalId")
         approvalID = id("approvalId")
         itemID = id("itemId")
+        jobID = id("jobId")
         revision = (object["revision"] as? NSNumber)?.intValue
     }
 }

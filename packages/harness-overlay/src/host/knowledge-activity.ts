@@ -29,6 +29,7 @@ export async function knowledgeActivity(curator:KnowledgeCurator,offset=0):Promi
       if(!organization.relationRecords&&revision.plan.relations.length)warnings.push("Older relation receipts do not record individual committed links; proposed links are not listed as completed.");
     }else if(job.revision)warnings.push("The organization receipt is unavailable; its changes cannot be listed.");
     if(job.droppedRelations)warnings.push(`${job.droppedRelations} proposed ${job.droppedRelations===1?"link was":"links were"} not saved because ${job.droppedRelations===1?"its quote":"their quotes"} could not be verified.`);
+    if(job.droppedAnnotations)warnings.push(`${job.droppedAnnotations} proposed ${job.droppedAnnotations===1?"observation was":"observations were"} not saved because ${job.droppedAnnotations===1?"its quote":"their quotes"} could not be verified.`);
     if(job.memoryRevision&&/^[a-f0-9-]{36}$/i.test(job.memoryRevision)){
       try{
         const path=join(store.root,"journal",`${job.memoryRevision}.json`),info=await lstat(path);

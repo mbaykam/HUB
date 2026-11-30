@@ -156,7 +156,19 @@ import HubNative
         ])
     }
 
+    /// Opens one scheduled reminder in full.
+    var reminderHandler: ((String) -> Void)? {
+        didSet { if let pendingReminder, let reminderHandler { self.pendingReminder = nil; reminderHandler(pendingReminder) } }
+    }
+    private var pendingReminder: String?
+
     func receive(_ info: [AnyHashable: Any]) {
+        // A scheduled reminder opens itself, not the calendar: it is not a
+        // calendar entry, so the agenda had nothing to show for it.
+        if let note = HubPushNote(info["hubNote"]), note.kind == "reminder", let job = note.jobID {
+            if let reminderHandler { reminderHandler(job) } else { pendingReminder = job }
+            return
+        }
         if let note = HubPushNote(info["hubNote"]), note.kind == "brief" || note.kind == "reminder" || Self.homeOnly(info) {
             if let agendaHandler { agendaHandler() } else { pendingAgenda = true }
             return

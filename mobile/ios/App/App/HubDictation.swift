@@ -4,36 +4,42 @@ import UIKit
 import HubNative
 
 /// Streams the microphone to the recognition socket as 16 kHz mono PCM.
-/// Audio and socket callbacks arrive off the main thread, so everything is
-/// reported through one ordered event stream.
+/// The microphone starts at the tap, before HUB has handed over a recognition
+/// key: until the socket is open the audio is kept here and then sent first,
+/// so the first words are not lost while the phone waits for HUB (the user
+/// used to have to wait a moment before speaking). Audio and socket callbacks
+/// arrive off the main thread, so everything is reported through one ordered
+/// event stream.
 final class HubDictationStream: @unchecked Sendable {
     enum Event { case message(Data), failed }
+
+    /// At most this much audio is held while the connection opens (30 s).
+    static let heldLimit = Int(HubDictationSession.sampleRate) * 2 * 30
 
     let events: AsyncStream<Event>
     private let continuation: AsyncStream<Event>.Continuation
     private let engine = AVAudioEngine()
-    private let session: URLSession
-    private let socket: URLSessionWebSocketTask
-    private let configuration: String
+    private var session: URLSession?
+    private var socket: URLSessionWebSocketTask?
     private let lock = NSLock()
     private var target: AVAudioFormat?
     private var converter: AVAudioConverter?
     private var capturing = false
     private var closed = false
+    /// Audio recorded before the socket was open, in order.
+    private var held: [Data] = []
+    private var heldBytes = 0
+    /// The take was ended before the socket was open.
+    private var endPending = false
 
-    init(session info: HubDictationSession) {
+    init() {
         var made: AsyncStream<Event>.Continuation?
         events = AsyncStream<Event>(bufferingPolicy: .unbounded) { made = $0 }
         continuation = made!
-        configuration = info.configuration
-        let settings = URLSessionConfiguration.ephemeral
-        settings.timeoutIntervalForRequest = 15
-        session = URLSession(configuration: settings)
-        socket = session.webSocketTask(with: info.url)
-        socket.maximumMessageSize = 262_144
     }
 
-    func start() throws {
+    /// Starts the microphone at once; the audio is held until `connect`.
+    func startCapture() throws {
         do {
             try begin()
         } catch {
@@ -57,24 +63,62 @@ final class HubDictationStream: @unchecked Sendable {
         }
         self.target = target
         self.converter = converter
-        socket.resume()
-        socket.send(.string(configuration)) { [weak self] error in
-            if error != nil { self?.fail() }
-        }
-        listen()
         lock.lock()
         capturing = true
         lock.unlock()
-        input.installTap(onBus: 0, bufferSize: 4_096, format: format) { [weak self] buffer, _ in
+        // A small buffer: the first audio reaches the converter sooner.
+        input.installTap(onBus: 0, bufferSize: 1_024, format: format) { [weak self] buffer, _ in
             self?.send(buffer)
         }
         engine.prepare()
         try engine.start()
     }
 
+    /// Opens the recognition socket and sends the held audio first.
+    func connect(_ info: HubDictationSession) {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.timeoutIntervalForRequest = 15
+        let session = URLSession(configuration: settings)
+        let socket = session.webSocketTask(with: info.url)
+        socket.maximumMessageSize = 262_144
+        lock.lock()
+        guard !closed else {
+            lock.unlock()
+            session.invalidateAndCancel()
+            return
+        }
+        self.session = session
+        socket.resume()
+        // Sent in order on the socket: the configuration, the held audio, and
+        // the end of the take if it was already ended.
+        socket.send(.string(info.configuration)) { [weak self] error in
+            if error != nil { self?.fail() }
+        }
+        for chunk in held {
+            socket.send(.data(chunk)) { [weak self] error in
+                if error != nil { self?.fail() }
+            }
+        }
+        held = []
+        heldBytes = 0
+        let end = endPending
+        self.socket = socket
+        lock.unlock()
+        listen(socket)
+        if end { sendEnd(socket) }
+    }
+
     /// Stops the microphone and asks the service to confirm the last words.
     func endAudio() {
         stopCapture()
+        lock.lock()
+        let socket = self.socket
+        if socket == nil { endPending = true }
+        lock.unlock()
+        if let socket { sendEnd(socket) }
+    }
+
+    private func sendEnd(_ socket: URLSessionWebSocketTask) {
         socket.send(.string("")) { [weak self] error in
             if error != nil { self?.fail() }
         }
@@ -84,11 +128,13 @@ final class HubDictationStream: @unchecked Sendable {
         lock.lock()
         let alreadyClosed = closed
         closed = true
+        let socket = self.socket, session = self.session
+        held = []
         lock.unlock()
         guard !alreadyClosed else { return }
         stopCapture()
-        socket.cancel(with: .normalClosure, reason: nil)
-        session.invalidateAndCancel()
+        socket?.cancel(with: .normalClosure, reason: nil)
+        session?.invalidateAndCancel()
         continuation.finish()
     }
 
@@ -113,7 +159,7 @@ final class HubDictationStream: @unchecked Sendable {
         if isOpen(requireCapture: false) { continuation.yield(.failed) }
     }
 
-    private func listen() {
+    private func listen(_ socket: URLSessionWebSocketTask) {
         socket.receive { [weak self] result in
             guard let self, self.isOpen(requireCapture: false) else { return }
             switch result {
@@ -123,7 +169,7 @@ final class HubDictationStream: @unchecked Sendable {
                 case .data(let data): self.continuation.yield(.message(data))
                 @unknown default: break
                 }
-                self.listen()
+                self.listen(socket)
             case .failure:
                 self.fail()
             }
@@ -147,6 +193,17 @@ final class HubDictationStream: @unchecked Sendable {
         }
         guard status != .error, failure == nil, output.frameLength > 0, let samples = output.int16ChannelData else { return }
         let data = Data(bytes: samples[0], count: Int(output.frameLength) * MemoryLayout<Int16>.size)
+        lock.lock()
+        guard let socket else {
+            // Not connected yet: keep it, up to the limit, to send first.
+            if heldBytes + data.count <= Self.heldLimit {
+                held.append(data)
+                heldBytes += data.count
+            }
+            lock.unlock()
+            return
+        }
+        lock.unlock()
         socket.send(.data(data)) { [weak self] error in
             if error != nil { self?.fail() }
         }
@@ -235,10 +292,10 @@ final class HubDictation: ObservableObject {
                 return
             }
             do {
-                let session = try await api.dictationSession()
                 guard take == current, phase == .starting else { return }
-                let stream = HubDictationStream(session: session)
-                try stream.start()
+                // Listen from the tap; HUB's recognition key arrives meanwhile.
+                let stream = HubDictationStream()
+                try stream.startCapture()
                 self.stream = stream
                 phase = .listening
                 reader = Task { [weak self] in
@@ -251,6 +308,9 @@ final class HubDictation: ObservableObject {
                     try? await Task.sleep(nanoseconds: 300_000_000_000)
                     if !Task.isCancelled, let self, self.take == current { self.finish() }
                 }
+                let session = try await api.dictationSession()
+                guard take == current else { return }
+                stream.connect(session)
             } catch {
                 guard take == current else { return }
                 var message = "Voice typing could not start. Check your connection and try again."

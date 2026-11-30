@@ -1,6 +1,6 @@
 ﻿import test from "node:test";
 import assert from "node:assert/strict";
-import {installChatQuestions, CHAT_QUESTIONS_GUIDE} from "../packages/harness-overlay/src/host/chat-questions.ts";
+import {installChatQuestions, CHAT_QUESTIONS_GUIDE, STEPS_FIRST_GUIDE} from "../packages/harness-overlay/src/host/chat-questions.ts";
 
 test("questions are redirected into the conversation with the options spelled out", () => {
   let handler, options, section;
@@ -15,4 +15,10 @@ test("questions are redirected into the conversation with the options spelled ou
   dispose();
   assert.equal(handler, undefined);
   assert.equal(section, undefined);
+});
+
+test("a suggestion the user must act on comes with its steps up front", () => {
+  assert.ok(CHAT_QUESTIONS_GUIDE.includes(STEPS_FIRST_GUIDE));
+  for (const part of [/RSVP/, /what to tap/, /what happens afterwards/, /confirmation email/, /Do not wait for them to ask/])
+    assert.match(STEPS_FIRST_GUIDE, part);
 });

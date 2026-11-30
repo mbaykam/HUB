@@ -232,6 +232,11 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             if self.presentedViewController != nil { self.dismiss(animated: true) { self.home.openAgenda = true } }
             else { self.home.openAgenda = true }
         }
+        HubNotifications.shared.reminderHandler = { [weak self] job in
+            guard let self else { return }
+            if self.presentedViewController != nil { self.dismiss(animated: true) { self.home.openReminder = job } }
+            else { self.home.openReminder = job }
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {

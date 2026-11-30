@@ -32,6 +32,20 @@ final class HubReachTests: XCTestCase {
         XCTAssertNil(HubPushNote(nil))
     }
 
+    func testReminderNoteNamesItsJobSoATapOpensIt() throws {
+        let note = try XCTUnwrap(HubPushNote(["kind": "reminder", "status": "attention", "jobId": "36e93f12-abe4-4ae3-8c2c-e937f32423fa"]))
+        XCTAssertEqual(note.jobID, "36e93f12-abe4-4ae3-8c2c-e937f32423fa")
+        // A planner reminder has no job and still opens the agenda.
+        XCTAssertNil(try XCTUnwrap(HubPushNote(["kind": "reminder", "itemId": "p1"])).jobID)
+    }
+
+    func testScheduledReminderDecodesTheChatItWasSetIn() throws {
+        let json = #"{"revision":3,"heartbeat":{"enabled":false,"everyMinutes":30,"start":"08:00","end":"23:00","timezone":"UTC","checklist":""},"jobs":[{"id":"j1","name":"HUB notes","kind":"reminder","text":"Four things","when":{"kind":"once","at":1796034600000},"enabled":false,"state":"completed","status":"completed","sourceSessionId":"session-535d"},{"id":"j2","name":"News","kind":"task","text":"Headlines","when":{"kind":"every","minutes":60},"enabled":true,"state":"active","status":"scheduled"}]}"#
+        let schedule = try JSONDecoder().decode(HubSchedule.self, from: Data(json.utf8))
+        XCTAssertEqual(schedule.jobs[0].sourceSessionId, "session-535d")
+        XCTAssertNil(schedule.jobs[1].sourceSessionId)
+    }
+
     func testAppsSnapshotDecodes() throws {
         let data = Data(#"""
         {"apps":[{"id":"8d2c1f2e-1a2b-4c3d-9e8f-001122334455","title":"Tip calculator","description":"","icon":"🧮","color":"#54DEFF",
