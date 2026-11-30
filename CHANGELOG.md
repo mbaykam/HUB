@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.40
+
+- When a call started for screen or camera sharing ends before it connects, the chat now says why.
+- The iPhone app sends short step notes about calls and screen sharing to HUB, so problems that happen only on the phone can be found and fixed.
+
 ## 1.10.39
 
 - Continuing a chat after a subscription limit now actually works; before, HUB failed silently every time it tried.
