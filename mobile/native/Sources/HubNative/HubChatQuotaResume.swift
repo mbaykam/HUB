@@ -31,7 +31,7 @@ public struct HubChatQuotaResume: Decodable, Equatable {
         case .dispatching: return "Submitting one continuation on the same subscription model."
         case .consumed: return "One continuation was submitted. This is not a completion receipt."
         case .cancelled: return "The saved continuation was cancelled."
-        case .needsReview: return "Review required. An action or submission has an uncertain outcome and will not be repeated automatically."
+        case .needsReview: return "HUB could not continue this chat on its own and will not try again automatically. Send a message (or tap Continue now) to carry on."
         }
     }
 }
@@ -104,7 +104,7 @@ public struct HubChatQuotaResumeView: View {
                 Button("Reload setting") { Task { await load() } }.frame(minHeight: 44).disabled(busy)
             }
         } footer: {
-            Text("Off by default. Continues once on the same provider and model using recorded results, not the original prompt. Does not grant permission for purchases, messages or other external actions. A new message, model change or Stop cancels pending continuation. HUB must be running.")
+            Text("On by default for every chat. Continues once on the same provider and model using recorded results, not the original prompt. Does not grant permission for purchases, messages or other external actions. A new message, model change or Stop cancels pending continuation. HUB must be running.")
         }
         .task(id: sessionID) { await load() }
     }

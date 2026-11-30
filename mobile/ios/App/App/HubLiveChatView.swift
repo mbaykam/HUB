@@ -484,6 +484,18 @@ struct HubLiveChatView: View {
                     .accessibilityIdentifier("hub.chat.video")
                 }
                 Menu {
+                    #if canImport(ScreenCaptureKit)
+                    if #available(iOS 27.0, *) {
+                        // Starts a call in this chat (no voice screen) and opens Apple's screen picker.
+                        Button {
+                            composerFocused = false
+                            dictation.cancel()
+                            voiceInChat(.screen)
+                        } label: { Label("Share iPhone screen", systemImage: "rectangle.on.rectangle") }
+                        .disabled(connectionLost)
+                        .accessibilityIdentifier("hub.chat.shareScreen")
+                    }
+                    #endif
                     Button {
                         composerFocused = false
                         withAnimation(.easeOut(duration: 0.2)) { screenOpen.toggle() }
@@ -498,16 +510,16 @@ struct HubLiveChatView: View {
                         openHelper = nil
                         helpersOpen = true
                     } label: { Label("Helpers", systemImage: "person.2") }
-                    Toggle("Resume when limit resets", isOn: Binding(
-                        get: { quotaResume?.enabled ?? false },
-                        set: { enabled in Task { await setQuotaResume(enabled) } }
-                    ))
-                    .disabled(quotaResumeBusy || quotaResumeUnavailable || quotaResume == nil || (quotaResume?.eligible != true && quotaResume?.enabled != true))
-                    .accessibilityIdentifier("hub.chat.quotaResume")
+                    // One entry: the page holds the switch and the status.
                     Button {
                         composerFocused = false
                         quotaResumeOpen = true
-                    } label: { Label(quotaResumeUnavailable ? "Continuation unavailable · check status" : "Subscription continuation status", systemImage: "clock.arrow.circlepath") }
+                    } label: {
+                        Label(quotaResumeUnavailable ? "Continue after limit · unavailable"
+                              : "Continue after limit · \(quotaResume?.enabled == true ? "On" : "Off")",
+                              systemImage: "clock.arrow.circlepath")
+                    }
+                    .accessibilityIdentifier("hub.chat.quotaResume")
                     Button {
                         composerFocused = false
                         renameDraft = renamedTitle ?? snapshot?.title ?? chat.title
@@ -537,6 +549,14 @@ struct HubLiveChatView: View {
                     if quotaResume.state == .waiting || quotaResume.state == .waitingUnknown {
                         Button("Cancel continuation") { Task { await cancelQuotaResume() } }
                             .font(.caption).disabled(quotaResumeBusy).frame(minHeight: 44)
+                    } else if quotaResume.state == .needsReview {
+                        // HUB will not resend on its own; one tap continues as an ordinary message.
+                        Button("Continue now") {
+                            composerFocused = false
+                            draft = "Continue where you stopped."
+                            send()
+                        }
+                        .font(.caption.weight(.semibold)).disabled(sending || connectionLost).frame(minHeight: 44)
                     }
                 }.padding(.horizontal, 12)
             }
@@ -1958,23 +1978,6 @@ struct HubLiveChatView: View {
         } catch {
             guard !Task.isCancelled, chat.sessionId == id else { return }
             quotaResumeUnavailable = true
-        }
-    }
-
-    @MainActor private func setQuotaResume(_ enabled: Bool) async {
-        guard !quotaResumeBusy, let current = quotaResume,
-              current.sessionId == chat.sessionId, current.enabled != enabled else { return }
-        quotaResumeBusy = true
-        quotaResumeError = nil
-        defer { quotaResumeBusy = false }
-        do {
-            let value = try await api.setChatQuotaResume(sessionID: current.sessionId, revision: current.revision, enabled: enabled)
-            guard chat.sessionId == current.sessionId else { return }
-            quotaResume = value
-        } catch {
-            guard chat.sessionId == current.sessionId else { return }
-            quotaResumeError = "Could not confirm the continuation setting. Open its status before trying again."
-            if let value = try? await api.chatQuotaResume(sessionID: current.sessionId) { quotaResume = value }
         }
     }
 

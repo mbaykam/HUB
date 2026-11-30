@@ -23,14 +23,13 @@ test('helper routes and recorded progress are reachable even before a helper sta
   assert.ok(project.includes('path = HubHelperTransparencyView.swift'));
 });
 
-test('per-chat menu toggle uses server preference, real save, status and explicit cancellation', () => {
-  assert.ok(chat.includes('Toggle("Resume when limit resets"'));
-  assert.ok(chat.includes('get: { quotaResume?.enabled ?? false }'));
-  assert.ok(chat.includes('await setQuotaResume(enabled)'));
-  assert.ok(chat.includes('await api.setChatQuotaResume(sessionID: current.sessionId, revision: current.revision, enabled: enabled)'));
+test('one menu entry opens the continuation page, which holds the switch, status and cancellation', () => {
+  assert.ok(!chat.includes('Toggle("Resume when limit resets"'), 'the menu no longer has its own switch beside the page');
+  assert.ok(chat.includes('"Continue after limit · \\(quotaResume?.enabled == true ? "On" : "Off")"'));
   assert.ok(chat.includes('await api.cancelChatQuotaResume(sessionID: id, revision: current.revision)'));
-  assert.ok(chat.includes('quotaResumeUnavailable || quotaResume == nil'));
+  assert.ok(chat.includes('Button("Continue now")'));
   assert.ok(chat.includes('HubChatQuotaResumeView(api: api, sessionID: chat.sessionId).id(chat.sessionId)'));
+  assert.ok(quota.includes('await api.setChatQuotaResume(sessionID: sessionID, revision: current.revision, enabled: enabled)'));
   assert.ok(quota.includes('no absolute reset') || quota.includes('only when actually reported'));
   assert.ok(quota.includes('new message, model change or Stop cancels'));
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {ChatQuotaResume,quotaReset,toolCheckpoint,installChatQuotaResume,readSubscriptionReset,publicResumeRecord,QUOTA_RESUME_INSTRUCTION} from '../packages/harness-overlay/src/host/chat-quota-resume.ts';
+import {ChatQuotaResume,quotaReset,toolCheckpoint,installChatQuotaResume,continuationPrompt,readSubscriptionReset,publicResumeRecord,QUOTA_RESUME_INSTRUCTION} from '../packages/harness-overlay/src/host/chat-quota-resume.ts';
 const route={provider:'claude-code',model:'sonnet',reasoningEffort:'high'};
 const limit=reset=>({kind:'error',error:{code:'subscription-limit',message:'Subscription limit reached',subscriptionLimit:{kind:'subscription-quota',...route,...(reset?{resetsAt:reset}:{})}}});
 const ev=(seq,type,data={})=>({seq,type,data});
@@ -108,7 +108,10 @@ test('restart waiting persists; restart dispatching and ambiguous controller ack
   const disk=JSON.parse(await readFile(f.file,'utf8'));disk.records[0].checkpoint.state='dispatching';disk.records[0].checkpoint.attempts=1;await writeFile(f.file,JSON.stringify(disk));
   const crashed=new ChatQuotaResume(f.file,f.port,()=>9000000);await crashed.ready;await crashed.tick();assert.equal((await crashed.read('chat')).checkpoint.state,'needs-review');assert.equal(f.prompts.length,0);
  }finally{await f.clean();}
- const g=await fixture({port:{prompt:async()=>{throw Error('timeout after acceptance unknown');}}});try{await arm(g);g.setClock(2000000);await g.engine.tick();assert.equal((await g.engine.read('chat')).checkpoint.reason,'uncertain-dispatch');await g.engine.tick();assert.equal((await g.engine.read('chat')).checkpoint.attempts,1);}finally{await g.clean();}
+ const g=await fixture({port:{prompt:async()=>{throw Error('timeout after acceptance unknown');}}});try{await arm(g);g.setClock(2000000);await g.engine.tick();assert.equal((await g.engine.read('chat')).checkpoint.reason,'uncertain-dispatch');await g.engine.tick();assert.equal((await g.engine.read('chat')).checkpoint.attempts,1);
+  // Only the user's own next message settles a checkpoint waiting for review.
+  await g.engine.invalidate('chat','route-changed');assert.equal((await g.engine.read('chat')).checkpoint.state,'needs-review');
+  await g.engine.invalidate('chat','new-user-message');assert.equal((await g.engine.read('chat')).checkpoint.state,'cancelled');}finally{await g.clean();}
 });
 
 test('automatic continuation cannot rearm same quota episode and assembly rejects changed authority or new user',async()=>{
@@ -169,4 +172,15 @@ test('a chat nobody configured is armed by default when HUB enables continuation
     assert.equal((await new ChatQuotaResume(join(dir, 'a.json'), port, () => 0, true).read('fresh')).enabled, true);
     assert.equal((await new ChatQuotaResume(join(dir, 'b.json'), port).read('fresh')).enabled, false);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('the continuation reaches the real session controller, which requires a signal',async()=>{
+ // Like SessionController.prompt: the first statement is signal.throwIfAborted().
+ const sent=[];
+ const controller={async prompt(request,signal){signal.throwIfAborted();sent.push(request);return {accepted:true};}};
+ const request={requestId:'hub-quota-resume-1',sessionId:'chat-1',mode:'queue',content:[{type:'text',text:'continue'}]};
+ assert.deepEqual(await continuationPrompt(controller)(request),{accepted:true});
+ assert.deepEqual(sent,[request]);
+ // The old port called prompt(request) alone, which threw before sending.
+ await assert.rejects(controller.prompt(request),TypeError);
 });

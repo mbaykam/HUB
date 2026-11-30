@@ -114,7 +114,8 @@ export class ChatQuotaResume {
     if(!enabled&&r.checkpoint&&["waiting","waiting-unknown","dispatching","consumed"].includes(r.checkpoint.state))await this.transition(r,"cancelled","disabled");else await this.save();
     return structuredClone(r);
   });}
-  invalidate(id:string,reason:ResumeReason){return this.run(async()=>{const r=this.records.get(id);if(r?.checkpoint&&(waiting(r.checkpoint)||r.checkpoint.state==="dispatching"||r.checkpoint.state==="consumed"))await this.transition(r,"cancelled",reason);});}
+  // A new message also settles a checkpoint waiting for review: the user has carried on.
+  invalidate(id:string,reason:ResumeReason){return this.run(async()=>{const r=this.records.get(id),state=r?.checkpoint?.state;if(r?.checkpoint&&(waiting(r.checkpoint)||state==="dispatching"||state==="consumed"||state==="needs-review"&&reason==="new-user-message"))await this.transition(r,"cancelled",reason);});}
   cancelPending(id:string,revision:number){return this.run(async()=>{
     const r=this.record(id);if(r.revision!==revision)throw Object.assign(Error("Settings changed; reload and try again."),{code:"revision-conflict"});
     if(r.checkpoint&&(waiting(r.checkpoint)||r.checkpoint.state==="dispatching"||r.checkpoint.state==="consumed"))await this.transition(r,"cancelled","manual-stop");
@@ -227,6 +228,13 @@ export async function readSubscriptionReset(ctx:any,route:ResumeRoute):Promise<{
   return {blocked,available:!blocked&&windows.every((w:any)=>w.remainingPercent>0)&&(!individual||individual.remainingPercent>0)};
 }
 
+/** The session controller's prompt(request, signal) starts with
+ * signal.throwIfAborted(). Calling it without a signal threw before anything
+ * was sent, so every continuation ended as "uncertain-dispatch". */
+export function continuationPrompt(controller:{prompt(request:any,signal:AbortSignal):Promise<any>}){
+  return (request:any)=>controller.prompt(request,AbortSignal.timeout(30_000));
+}
+
 export function installChatQuotaResume(ctx:any,characters:any):()=>void{
   const root=join(process.env.DSH_HOME??join(homedir(),".dsh"),"hub-chat-resume","state.json");
   let disposed=false;const attached=new Map<string,()=>void>(),toolAuthorities=new Map<string,string>();
@@ -245,7 +253,7 @@ export function installChatQuotaResume(ctx:any,characters:any):()=>void{
     return {sessionId:id,route,toolAuthority:toolAuthorities.get(id),authority:hash({character:selected,admitted:c,agentPreset:header.agentPreset,toolPolicy:agent.session.requestHeader?.()?.config?.tools}),eligible,archived,active:agent.status!=="idle"||!!agent.inbox?.nextTurn?.length||!!agent.inbox?.nextStep?.length,events};
   };
   const inspect=async(id:string)=>{await characters.ready;const found=await ctx.sessionController.resolveAgent(id);return "error"in found?undefined:inspection(found.agent);};
-  const engine=new ChatQuotaResume(root,{inspect,prompt:r=>ctx.sessionController.prompt(r),usage:r=>readSubscriptionReset(ctx,r),publish:async(id,data)=>{
+  const engine=new ChatQuotaResume(root,{inspect,prompt:continuationPrompt(ctx.sessionController),usage:r=>readSubscriptionReset(ctx,r),publish:async(id,data)=>{
     const a=ctx.agents.get(id);if(a)await a.session.append("hub/quota-resume",data);
   }},undefined,true);
   const attach=(agent:any)=>{

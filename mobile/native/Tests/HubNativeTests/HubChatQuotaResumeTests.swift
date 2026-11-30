@@ -29,6 +29,6 @@ final class HubChatQuotaResumeTests: XCTestCase {
         XCTAssertTrue(value.statusText.contains("not a completion receipt"))
         let review = Data(#"{"sessionId":"chat","revision":4,"enabled":true,"eligible":true,"state":"needs-review","reason":"uncertain-dispatch"}"#.utf8)
         let uncertain = try JSONDecoder().decode(HubChatQuotaResume.self, from: review)
-        XCTAssertTrue(uncertain.statusText.contains("will not be repeated automatically"))
+        XCTAssertTrue(uncertain.statusText.contains("will not try again automatically"))
     }
 }
