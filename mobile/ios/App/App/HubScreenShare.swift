@@ -142,7 +142,15 @@ import HubNative
         if capture?.consentID != nil, live?.active == false { finish(notice: live?.status) }
     }
 
+    /// Runs once when this share ends (stopped, cancelled in the picker or
+    /// failed). A call started only for sharing ends with it, so the
+    /// microphone does not stay on after the user stops sharing.
+    var onFinished: (() -> Void)?
+
     private func finish(notice: String?) {
+        let after = capture != nil ? onFinished : nil
+        onFinished = nil
+        defer { if let after { HubDiagnostics.note("screen", "ends-call"); after() } }
         watchdog?.invalidate(); watchdog = nil
         let capture = self.capture, live = self.live
         self.capture = nil; self.live = nil; self.context = nil

@@ -40,6 +40,31 @@ enum HubDiagnostics {
     }
 }
 
+/// A call never outlives the app: when HUB is closed from the app switcher the
+/// call stops, but its Live Activity stayed in the Dynamic Island with the
+/// microphone glyph, and tapping it only reopened HUB.
+@available(iOS 18.0, *)
+enum HubVoiceActivityCleanup {
+    /// At launch no call is running yet, so every HUB call activity is left over.
+    static func endLeftovers() {
+        let leftovers = Activity<HubVoiceActivityAttributes>.activities
+        guard !leftovers.isEmpty else { return }
+        Task { for activity in leftovers { await activity.end(nil, dismissalPolicy: .immediate) } }
+    }
+
+    /// When HUB is being closed: end them before the process goes away.
+    static func endAllBeforeExit() {
+        let leftovers = Activity<HubVoiceActivityAttributes>.activities
+        guard !leftovers.isEmpty else { return }
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            for activity in leftovers { await activity.end(nil, dismissalPolicy: .immediate) }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 2)
+    }
+}
+
 @available(iOS 18.0, *)
 @MainActor
 final class HubVoiceActivity {

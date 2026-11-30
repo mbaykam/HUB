@@ -49,6 +49,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private var openChatWhenVoiceConnects = false
     /// The last status noted for a call started without the voice screen.
     private var lastQuietStatus: String?
+    /// The current call was started without the voice screen just to share the screen.
+    private var callOnlyForScreen = false
     private var openCameraWhenVoiceConnects = false
     /// Screen or camera to share as soon as a call started from a chat connects.
     private var shareWhenVoiceConnects: HubVoiceCallControl?
@@ -983,11 +985,13 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             openCameraWhenVoiceConnects = false
             shareWhenVoiceConnects = nil
             lastQuietStatus = nil
+            callOnlyForScreen = false
             if cameraHost != nil { closeCamera() }
         }
         guard openChatWhenVoiceConnects, model.connectedSessionID != nil,
               let destination = model.conversationDestination() else { return }
         if quietStart { HubDiagnostics.note("voice", "connected", shareWhenVoiceConnects.map { "share \($0)" } ?? "camera") }
+        callOnlyForScreen = quietStart && shareWhenVoiceConnects == .screen
         lastQuietStatus = nil
         openChatWhenVoiceConnects = false
         let camera = openCameraWhenVoiceConnects
@@ -1062,6 +1066,16 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 return
             }
             HubScreenShare.shared.start(context: context)
+            // The call was started only to share the screen: when sharing
+            // stops, the call (and its microphone) stops too.
+            if callOnlyForScreen {
+                callOnlyForScreen = false
+                HubScreenShare.shared.onFinished = { [weak self] in
+                    guard let voice = self?.voice, voice.isActive else { return }
+                    voice.end()
+                    self?.showNotice("Screen sharing stopped, and the call it started has ended.")
+                }
+            }
         }
         #endif
     }

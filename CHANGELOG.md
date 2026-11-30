@@ -8,6 +8,7 @@
 - Knowledge looks at new notes every 20 minutes and links them to older ones, and runs its link pass every night instead of weekly.
 - A single unverifiable observation no longer throws away a whole Knowledge learning pass.
 - Voice typing listens from the moment you tap, so the first words are no longer lost.
+- Stopping screen sharing also ends the call it started, and the microphone no longer stays in the Dynamic Island after HUB is closed.
 
 ## 1.10.40
 

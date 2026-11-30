@@ -10,6 +10,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = HubNotifications.shared
         HubNotifications.registerCategories()
+        if #available(iOS 18.0, *) { HubVoiceActivityCleanup.endLeftovers() }
         return true
     }
 
@@ -39,7 +40,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
-        // Called when the application is about to terminate. Save data if appropriate. See also applicationDidEnterBackground:.
+        // A running call keeps HUB alive in the background, so closing it from
+        // the app switcher arrives here. The call stops with the app; its Live
+        // Activity must not stay in the Dynamic Island.
+        if #available(iOS 18.0, *) { HubVoiceActivityCleanup.endAllBeforeExit() }
     }
 
     func application(_ application: UIApplication,
