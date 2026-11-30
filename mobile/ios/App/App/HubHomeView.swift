@@ -45,6 +45,9 @@ struct HubVoiceCallSummary: Equatable {
     var muted: Bool
     /// The user's words, live, while they speak.
     var hearing = ""
+    /// HUB sees the screen. Inside HUB there is no sharing panel, so the call
+    /// bar's screen button stops sharing.
+    var sharingScreen = false
 }
 
 enum HubVoiceCallControl {
@@ -124,11 +127,12 @@ struct HubVoiceCallBar: View {
                 .accessibilityIdentifier("hub.voice.video")
                 if canShareScreen {
                     Button { control(.screen) } label: {
-                        Image(systemName: "rectangle.inset.filled.and.person.filled")
+                        Image(systemName: call.sharingScreen ? "rectangle.slash" : "rectangle.inset.filled.and.person.filled")
+                            .foregroundStyle(call.sharingScreen ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tint))
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Share screen")
-                    .accessibilityHint("Lets HUB see your iPhone screen while you use other apps.")
+                    .accessibilityLabel(call.sharingScreen ? "Stop sharing screen" : "Share screen")
+                    .accessibilityHint(call.sharingScreen ? "HUB stops seeing your screen." : "Lets HUB see your iPhone screen while you use other apps.")
                     .accessibilityIdentifier("hub.voice.screen")
                 }
                 Button { control(.end) } label: {

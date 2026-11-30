@@ -107,6 +107,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         lifecycleObservers.append(NotificationCenter.default.addObserver(forName: HubQuickActions.arrived, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.deliverQuickAction() }
         })
+        lifecycleObservers.append(NotificationCenter.default.addObserver(forName: HubScreenShareStatus.activeChanged, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.syncVoiceSummary() }
+        })
         // Step notes for phone-only failures go to HUB once it is connected.
         HubDiagnostics.sink = { [weak self] notes in
             guard let self, self.connected, let api = self.conversationAPI else { return false }
@@ -1022,7 +1025,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         let active = voice?.isActive == true
         if home.hasActiveVoice != active { home.hasActiveVoice = active }
         let summary = voice.flatMap { model in
-            model.isActive ? HubVoiceCallSummary(sessionID: model.activeSessionID, status: model.status, muted: model.muted, hearing: model.hearing) : nil
+            model.isActive ? HubVoiceCallSummary(sessionID: model.activeSessionID, status: model.status, muted: model.muted, hearing: model.hearing,
+                                                 sharingScreen: HubScreenShareStatus.active) : nil
         }
         if home.voiceCall != summary { home.voiceCall = summary }
         if cameraVision?.voice != summary { cameraVision?.voice = summary }
@@ -1057,6 +1061,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private func presentScreenSharing() {
         #if canImport(ScreenCaptureKit)
         if #available(iOS 27.0, *) {
+            if HubScreenShare.shared.sharing { HubScreenShare.shared.stop(); return }
             guard let context = voice?.attachmentContext() else {
                 // No call yet: start one without the voice screen and open
                 // Apple's picker as soon as HUB listens.

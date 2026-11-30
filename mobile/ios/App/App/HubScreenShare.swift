@@ -8,11 +8,12 @@ import HubNative
 /// straight away; once the user picks, recent frames go to the call until they
 /// stop, iOS stops capture, the iPhone locks or the call ends.
 ///
-/// While sharing, a small panel shows the call's words and anything the
-/// assistant marked. Inside HUB it floats at the top; when the user switches
-/// to another app it continues as a Picture in Picture window, and the call's
-/// Live Activity offers Point and Stop. Point opens the last frame seen
-/// outside HUB so the user can circle what they mean.
+/// While sharing in another app, a Picture in Picture window shows the call's
+/// words and anything the assistant marked, and the call's Live Activity
+/// offers Point and Stop. Inside HUB nothing floats over the app (the user
+/// found it in the way); the call bar's screen button stops sharing there.
+/// Point opens the last frame seen outside HUB so the user can circle what
+/// they mean.
 @available(iOS 27.0, *)
 @MainActor final class HubScreenShare: ObservableObject {
     static let shared = HubScreenShare()
@@ -246,13 +247,18 @@ import HubNative
     }
 }
 
-/// A window above HUB holding only the panel; touches elsewhere pass through.
+/// The anchor Picture in Picture grows from when HUB leaves the screen. It
+/// must stay in a window on screen for PiP to start by itself, so it is kept
+/// there almost fully transparent and ignores touches: inside HUB nothing
+/// visible floats over the app.
 @available(iOS 27.0, *)
 @MainActor private final class HubScreenPanelWindow: UIWindow {
     let panelView: UIView
     init(windowScene: UIWindowScene, model: HubScreenShare) {
         let host = UIHostingController(rootView: HubScreenPanel(model: model, floating: false))
         host.view.backgroundColor = .clear
+        host.view.alpha = 0.02
+        host.view.isUserInteractionEnabled = false
         host.sizingOptions = .intrinsicContentSize
         panelView = host.view
         super.init(windowScene: windowScene)
@@ -287,7 +293,7 @@ import HubNative
 /// Picture in Picture window over other apps. It is display only; Point and
 /// Stop are in the Live Activity and inside HUB.
 @available(iOS 27.0, *)
-@MainActor private final class HubScreenPictureInPicture: NSObject {
+@MainActor private final class HubScreenPictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
     private var controller: AVPictureInPictureController?
     init?(source: UIView, model: HubScreenShare) {
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return nil }
@@ -307,6 +313,15 @@ import HubNative
         let controller = AVPictureInPictureController(contentSource: .init(activeVideoCallSourceView: source, contentViewController: call))
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         self.controller = controller
+        controller.delegate = self
+    }
+    // Step notes: whether PiP opens on its own with the in-app panel hidden.
+    nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        Task { @MainActor in HubDiagnostics.note("screen", "pip-started") }
+    }
+    nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        let detail = String(describing: error)
+        Task { @MainActor in HubDiagnostics.note("screen", "pip-failed", detail) }
     }
     func stop() {
         controller?.canStartPictureInPictureAutomaticallyFromInline = false

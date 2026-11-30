@@ -6,7 +6,15 @@ import HubNative
 /// capture code so the call's Live Activity can show it on any iOS.
 @MainActor
 enum HubScreenShareStatus {
-    static var active = false { didSet { if active != oldValue { changed?() } } }
+    static var active = false {
+        didSet {
+            guard active != oldValue else { return }
+            changed?()
+            NotificationCenter.default.post(name: activeChanged, object: nil)
+        }
+    }
+    /// Posted when sharing starts or stops, for the chat's call bar.
+    static let activeChanged = Notification.Name("HubScreenShareStatus.activeChanged")
     static var changed: (() -> Void)?
     /// Called whenever the call's words or state change, for the sharing panel.
     static var captionsChanged: (() -> Void)?
