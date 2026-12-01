@@ -2,6 +2,8 @@
 
 ## 1.10.42
 
+- Voice calls listen from the moment you tap: what you say while the call connects appears at once and is answered as soon as HUB is ready.
+- Voice calls connect faster: the phone no longer waits for every network route, and HUB no longer re-reads its speech settings and model at each call.
 - Voice calls on the loudspeaker no longer hear themselves: leftover echo can no longer open the microphone or get transcribed as you.
 - When Vera offers a follow-up choice, the full answer with its sources comes first instead of after you answer.
 - Vera's short notes while working follow your language.
