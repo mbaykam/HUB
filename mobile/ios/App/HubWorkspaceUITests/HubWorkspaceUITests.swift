@@ -51,7 +51,8 @@ final class HubWorkspaceUITests: XCTestCase {
         let todo = app.buttons["hub.planner.todo.11111111-1111-4111-8111-111111111111"]
         if !todo.isHittable { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(todo.waitForExistence(timeout: 7))
-        XCTAssertFalse(app.buttons["hub.planner.agenda"].exists, "The week lives on the Your day page")
+        XCTAssertFalse(app.buttons["hub.planner.agenda"].exists, "The full agenda lives on the Your day page")
+        XCTAssertTrue(app.descendants(matching: .any)["hub.home.week"].exists, "Home shows this week")
 
         let composer = app.descendants(matching: .any)["hub.home.draft"].firstMatch
         composer.tap()

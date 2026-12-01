@@ -449,6 +449,8 @@ struct HubHomeView: View {
     @State private var reminderOpen: String?
     @State private var calendarExpanded = false
     @State private var confirmClearPlanner = false
+    /// Which week Home's small calendar shows.
+    @State private var homeWeekStart = Date()
     @State private var plannerEditor: PlannerEdit?
     @State private var knowledgeApps: [HubKnowledgeAsset]?
     @State private var storeApps: [HubApp] = []
@@ -2842,6 +2844,7 @@ struct HubHomeView: View {
         let todos = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "todo" && ($0.horizon ?? "near") == "near" }
             .sorted { ($0.date ?? "9999") < ($1.date ?? "9999") }
         return VStack(alignment: .leading, spacing: 10) {
+            homeWeekStrip(open)
             if today.isEmpty && next.isEmpty {
                 Text("Nothing planned for today or tomorrow.").font(.subheadline).foregroundStyle(.secondary)
             }
@@ -2881,6 +2884,69 @@ struct HubHomeView: View {
             if let error = model.plannerError {
                 Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
             }
+        }
+    }
+
+    /// A slim week on Home: today in the accent, a dot for plans and a warm
+    /// dot for special days. Swipe for other weeks; a day opens Your day there.
+    private func homeWeekStrip(_ open: [HubHomePlanner.Item]) -> some View {
+        let calendar = Calendar.current
+        let days = weekDays(of: homeWeekStart)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(homeWeekStart.formatted(.dateTime.month(.wide).year()))
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                if !days.contains(where: { calendar.isDateInToday($0) }) {
+                    Button("Today") { withAnimation(.easeInOut(duration: 0.2)) { homeWeekStart = Date() } }
+                        .font(.caption.weight(.semibold)).foregroundStyle(accent).buttonStyle(.plain)
+                }
+            }
+            HStack(spacing: 2) {
+                ForEach(days, id: \.self) { day in
+                    let today = calendar.isDateInToday(day)
+                    let busy = open.contains { !HubSpecialDays.isSpecial($0) && $0.occurs(on: day) }
+                    let special = isSpecialDay(day, open)
+                    let past = day < calendar.startOfDay(for: Date())
+                    Button {
+                        agendaDate = day
+                        plannerTab = .agenda
+                        plannerOpen = true
+                    } label: {
+                        VStack(spacing: 4) {
+                            Text(day.formatted(.dateTime.weekday(.narrow)))
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(today ? HubWorkspacePalette.onAccent.opacity(0.85) : .secondary)
+                            Text(day.formatted(.dateTime.day()))
+                                .font(.subheadline.weight(today ? .bold : .medium).monospacedDigit())
+                                .foregroundStyle(today ? HubWorkspacePalette.onAccent : past ? Color.secondary : Color.primary)
+                            HStack(spacing: 3) {
+                                Circle().fill(today ? HubWorkspacePalette.onAccent : accent).frame(width: 4, height: 4).opacity(busy ? 1 : 0)
+                                if special { Circle().fill(HubSpecialDays.tint).frame(width: 4, height: 4) }
+                            }
+                            .frame(height: 4)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background {
+                            if today { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(accent) }
+                            else if special { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HubSpecialDays.tint.opacity(0.1)) }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(day.formatted(date: .complete, time: .omitted) + (special ? ", special day" : "") + (busy ? ", has plans" : ""))
+                    .accessibilityHint("Opens Your day on this date")
+                }
+            }
+            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > 50, abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    homeWeekStart = calendar.date(byAdding: .day, value: dx < 0 ? 7 : -7, to: homeWeekStart) ?? homeWeekStart
+                }
+                UISelectionFeedbackGenerator().selectionChanged()
+            })
+            .accessibilityIdentifier("hub.home.week")
         }
     }
 
