@@ -12,6 +12,9 @@
 - Maps: Vera finds places and plans routes with a Google Maps link and a time estimate, and events can have a place that opens directions in Google Maps.
 - In a chat, a swipe from the left edge goes back Home; on Home it opens the chat list.
 - Home is calmer: no corner buttons (the chat list and tools slide in from the edges), the Knowledge button sits above the message box, and the graph's bottom bar is one slim line.
+- During a voice call there is one bar: your words are written into it as you speak, and the chat's own message box steps aside.
+- Siri understands what you mean: "Ask HUB" (or "Ask Vera", also in Turkish) asks or researches in a new chat and notifies you with the answer, saves a note, opens a chat in Smart, Fast or Unrestricted, or starts a call when you want to talk.
+- Research has two depths: quick by default (a few sources, seconds) and deep only when you ask for thorough research, a comparison or a report.
 
 ## 1.10.43
 
