@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.43
+
+- Voice calls connect about five seconds sooner: the PC no longer waits for a STUN server that times out before answering a call.
+
 ## 1.10.42
 
 - Voice calls listen from the moment you tap: what you say while the call connects appears at once and is answered as soon as HUB is ready.

@@ -30,6 +30,25 @@ from hub_native_llm import HubBridgeClient
 from voice_pipeline import build_voice_worker, prepare_voice_models
 
 
+def relay_first(servers):
+    """The PC answers a call only after gathering its own candidates. A STUN
+    query on an interface without a route waits out a 5 s timeout (measured
+    2026-12-01: STUN 5.0 s, TURN UDP 0.16 s, TURN TCP 0.22 s), while a relay
+    candidate alone already reaches the phone. With a relay configured, gather
+    without STUN; the phone keeps its own STUN for a direct path."""
+    def urls(server):
+        value = server.urls
+        return [value] if isinstance(value, str) else list(value)
+    if not any(url.startswith("turn") for server in servers for url in urls(server)):
+        return servers
+    kept = []
+    for server in servers:
+        relay = [url for url in urls(server) if url.startswith("turn")]
+        if relay:
+            kept.append(IceServer(urls=relay, username=server.username, credential=server.credential))
+    return kept
+
+
 def create_app(bridge: HubBridgeClient, control_token: str, *, worker_factory=build_voice_worker,
                request_handler=None, prepare_models=None) -> FastAPI:
     """One process owns one native voice call; reconnect only reuses its peer."""
@@ -166,6 +185,7 @@ def create_app(bridge: HubBridgeClient, control_token: str, *, worker_factory=bu
                 servers.append(IceServer(**item))
         except (ValueError, TypeError, KeyError):
             raise HTTPException(400, "Invalid ICE configuration") from None
+        servers = relay_first(servers)
         async with lock:
             if state["status"] != "waiting" or state["pc_id"] is not None:
                 raise HTTPException(409, "ICE configuration is already in use")
