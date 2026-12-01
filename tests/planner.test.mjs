@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {PlannerStore,installPlanner} from '../packages/harness-overlay/src/host/planner.ts';
-import {plannerDay,plannerItemDay} from '../packages/harness-overlay/src/planner-contract.ts';
+import {plannerDay,plannerItemDay,plannerOccursOn} from '../packages/harness-overlay/src/planner-contract.ts';
 const draft=(extra={})=>({id:randomUUID(),version:0,kind:'todo',title:'Read the fixture brief',details:'',horizon:'near',timeZone:'Europe/Istanbul',...extra});
 async function fixture(t){const root=await mkdtemp(join(tmpdir(),'hub-eval-planner-'));t.after(()=>rm(root,{recursive:true,force:true}));const store=new PlannerStore(root);await store.load();return{root,store};}
 
@@ -27,6 +27,24 @@ test('calendar dates use the selected zone, UTC storage, valid ranges and dates 
  const meeting=await store.change({action:'save',item:draft({kind:'event',start:'2026-10-21T00:30:00+03:00',end:'2026-10-21T01:30:00+03:00'})});assert.equal(meeting.start,'2026-10-20T21:30:00.000Z');assert.equal(plannerItemDay(meeting),'2026-10-21');
  for(const item of [draft({kind:'event'}),draft({date:'2026-02-31'}),draft({start:'2026-10-21T12:00'}),draft({start:'2026-10-21T12:00Z',end:'2026-10-21T11:00Z'}),draft({timeZone:'Invented/Zone'})])await assert.rejects(store.change({action:'save',item}));
  assert.equal(store.snapshot().items.length,1);
+});
+
+test('birthdays repeat every year; removed and finished items can be deleted for good',async t=>{
+ const {root,store}=await fixture(t);
+ const birthday=await store.change({action:'save',item:draft({kind:'event',title:'Doğum günü',date:'2026-11-29',repeat:'yearly'})});
+ assert.equal(birthday.repeat,'yearly');
+ for(const [day,want] of [['2026-11-29',true],['2027-11-29',true],['2025-11-29',false],['2027-11-28',false]])assert.equal(plannerOccursOn(birthday,day),want,day);
+ assert.equal(plannerOccursOn({date:'2028-02-29',timeZone:'UTC',repeat:'yearly'},'2029-02-28'),true,'29 February falls on the 28th in other years');
+ assert.equal(plannerOccursOn({date:'2026-12-02',timeZone:'UTC',repeat:'weekly'},'2026-12-16'),true);
+ assert.equal(plannerOccursOn({date:'2026-01-31',timeZone:'UTC',repeat:'monthly'},'2026-02-28'),true);
+ await assert.rejects(store.change({action:'save',item:draft({repeat:'yearly'})}),/Only an event repeats/);
+ await assert.rejects(store.change({action:'save',item:draft({kind:'event',date:'2026-12-01',repeat:'daily'})}));
+ const reloaded=new PlannerStore(root);await reloaded.load();assert.equal(reloaded.snapshot().items[0].repeat,'yearly','A repeat survives a restart');
+ const old=await reloaded.change({action:'save',item:draft({title:'Old task'})});const done=await reloaded.change({action:'complete',id:old.id,version:old.version});
+ const gone=await reloaded.change({action:'save',item:draft({title:'Gone'})});await reloaded.change({action:'remove',id:gone.id,version:gone.version});
+ await reloaded.change({action:'purge',id:done.id,version:done.version});assert.equal(reloaded.snapshot().items.some(i=>i.id===done.id),false);
+ assert.deepEqual(await reloaded.change({action:'clear'}),{cleared:1});
+ assert.deepEqual(reloaded.snapshot().items.map(i=>i.title),['Doğum günü'],'Clearing keeps open items');
 });
 
 test('concurrent item updates cannot overwrite a newer edit; multiple active plan steps and lineage changes are rejected',async t=>{

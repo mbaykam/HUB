@@ -82,4 +82,22 @@ final class HubNotesTests: XCTestCase {
         let left = await reopened.pendingCount()
         XCTAssertEqual(left, 0, "a note never synced is simply dropped when deleted")
     }
+
+    func testTypingDuringASaveBuildsOnTheSavedVersion() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = HubNotesLibrary(directory: directory)
+        let id = UUID().uuidString.lowercased()
+        await library.write(id: id, folder: "", body: "Liste", pinned: false)
+        let sent = try XCTUnwrap(await library.pendingChange(id))
+        try await Task.sleep(nanoseconds: 2_000_000)
+        await library.write(id: id, folder: "", body: "Liste\n- süt", pinned: false)
+        await library.settle(id: id, sent: sent, savedVersion: "v1")
+        let newer = await library.pendingChange(id)
+        XCTAssertEqual(newer?.body, "Liste\n- süt")
+        XCTAssertEqual(newer?.baseVersion, "v1", "the next save names the version HUB already has, so no copy is made")
+        await library.settle(id: id, sent: try XCTUnwrap(newer), savedVersion: "v2")
+        let left = await library.pendingCount()
+        XCTAssertEqual(left, 0)
+    }
 }

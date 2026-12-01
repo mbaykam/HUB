@@ -3,6 +3,7 @@ import type {NativePushEvent,NativePushStore} from "./native-push.ts";
 import {localMinutes} from "./native-push.ts";
 import {isKnowledgeEvaluation} from "./knowledge-evidence.ts";
 import {operationFailure} from "./operation-failure.ts";
+import {plannerOccursOn} from "../planner-contract.ts";
 
 /** Sessions that never notify on their own: background workers, Knowledge, goals,
  * automations, Telegram (which notifies itself) and live voice calls. */
@@ -90,7 +91,7 @@ export function installNotificationSources(ctx:any,characters:any,store:NativePu
     const minute=localMinutes(now,prefs.timeZone),brief=Number(prefs.briefTime.slice(0,2))*60+Number(prefs.briefTime.slice(3));
     if(minute<brief||minute>brief+90||store.remembered("brief:"+day))return;
     await store.remember("brief:"+day);
-    const today=(item:any)=>item.date===day||item.start&&new Intl.DateTimeFormat("en-CA",{timeZone:prefs.timeZone,year:"numeric",month:"2-digit",day:"2-digit"}).format(Date.parse(item.start))===day;
+    const today=(item:any)=>plannerOccursOn({...item,timeZone:item.timeZone||prefs.timeZone},day);
     const events=items.filter((i:any)=>i.kind==="event"&&today(i)).sort((a:any,b:any)=>String(a.start??"").localeCompare(String(b.start??"")));
     const todos=items.filter((i:any)=>i.kind==="todo"&&(i.horizon??"near")==="near");
     const due=todos.filter((i:any)=>i.date&&i.date<=day);

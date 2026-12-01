@@ -300,6 +300,7 @@ public actor HubNotesLibrary {
                 persist()
             }
             for (id, change) in state.pending.sorted(by: { $0.value.changedAt < $1.value.changedAt }) {
+                var saved: String?
                 if change.deleted {
                     if state.bodies[id] != nil || state.index.notes.contains(where: { $0.id == id }) { try await api.deleteNote(id: id) }
                     state.bodies[id] = nil
@@ -308,9 +309,9 @@ public actor HubNotesLibrary {
                     let result = try await api.saveNote(id: id, folder: change.folder, body: change.body, pinned: change.pinned, baseVersion: change.baseVersion)
                     state.bodies[result.note.id] = result.note
                     if let copy = result.conflict { state.bodies[copy.id] = copy }
+                    else { saved = result.note.version }
                 }
-                // Only drop the change if nothing newer was written meanwhile.
-                if state.pending[id]?.changedAt == change.changedAt { state.pending[id] = nil }
+                settle(id: id, sent: change, savedVersion: saved)
                 persist()
             }
             let fresh = try await api.notesIndex()
@@ -329,6 +330,21 @@ public actor HubNotesLibrary {
         }
         return syncState
     }
+
+    /// After a change reached HUB: drop it, or, when the user kept typing while
+    /// it was on its way, build the newer edit on the version HUB just saved.
+    /// Without this the next save names an older version and HUB keeps a copy
+    /// of the note for every few seconds of typing.
+    func settle(id: String, sent: Pending, savedVersion: String?) {
+        guard let newer = state.pending[id] else { return }
+        if newer.changedAt == sent.changedAt { state.pending[id] = nil; return }
+        if let savedVersion, !newer.deleted, newer.baseVersion == sent.baseVersion {
+            state.pending[id]?.baseVersion = savedVersion
+        }
+    }
+
+    /// Test hook: the change waiting for a note.
+    func pendingChange(_ id: String) -> Pending? { load(); return state.pending[id] }
 
     /// A picture or other attachment, from the phone's copy or from HUB.
     public func attachment(_ path: String, api: HubConversationAPI?) async -> Data? {
