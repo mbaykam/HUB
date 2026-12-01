@@ -56,24 +56,31 @@ class PlaybackGate:
             return False
         # PCM admission precedes ASR. Wrong words in a returned-speaker draft
         # cannot bypass this check, and verified users may repeat our own words.
+        words = re.findall(r"[^\W_]+", text.casefold())
         if self.barge_in and self.foreground() and self.acoustic.watching:
-            return self.acoustic.human and bool(text.strip())
+            # Admitted audio can still carry the loudspeaker's echo under the
+            # caller's voice. A caller may repeat a word or two of the reply,
+            # but three or more words that follow it are the reply itself.
+            return self.acoustic.human and bool(words) and not (len(words) >= 3 and self.repeats_reply(words))
         if not self.blocked:
             return True
-        words = re.findall(r"[^\W_]+", text.casefold())
         if not words:
             return False
         # AEC on the caller's device remains the first layer. Reject acoustic
         # leakage of the actual spoken response before it can interrupt itself.
-        spoken = ' '.join(self.spoken_words)
         candidate = ' '.join(words)
-        if candidate in spoken:
+        if candidate in ' '.join(self.spoken_words):
             return False
-        if len(words) >= 3:
-            match = SequenceMatcher(None, words, self.spoken_words, autojunk=False)
-            if sum(block.size for block in match.get_matching_blocks()) / len(words) >= .82:
-                return False
+        if len(words) >= 3 and self.repeats_reply(words):
+            return False
         return len(words) >= 2 or final and len(candidate) >= 3
+
+    def repeats_reply(self, words):
+        """Most of these words appear, in order, in what is being said."""
+        if ' '.join(words) in ' '.join(self.spoken_words):
+            return True
+        match = SequenceMatcher(None, words, self.spoken_words, autojunk=False)
+        return sum(block.size for block in match.get_matching_blocks()) / len(words) >= .82
 
     @property
     def blocked(self):
@@ -179,13 +186,13 @@ class PlaybackInputGuard(FrameProcessor):
         self.health = health
         self.speech_vad = speech_vad
         self.pending_audio = []
-        self.pending_seconds = self.voiced_seconds = 0
+        self.pending_seconds = self.voiced_seconds = self.window_voiced = 0
         self.tail_frames = 0
         self.vad_failed = False
 
     def clear_pending(self):
         self.pending_audio.clear()
-        self.pending_seconds = self.voiced_seconds = 0
+        self.pending_seconds = self.voiced_seconds = self.window_voiced = 0
         self.tail_frames = 0
 
     async def verify_audio(self, frame, direction):
@@ -206,9 +213,20 @@ class PlaybackInputGuard(FrameProcessor):
             # Capture remains active; preserve VAD/STT clocks while the actual
             # candidate stays in bounded RAM. It is replayed only if accepted.
             await self.push_frame(replace(frame,audio=bytes(len(frame.audio))),direction)
-            if self.pending_seconds>=evidence.window_seconds:
-                pcm=b''.join(f.audio for f in self.pending_audio)
-                if evidence.decide(pcm,frame.sample_rate,frame.num_channels,speech=self.voiced_seconds>=.08):
+            # Each further caller-like window is judged on its own: decide on the
+            # newest window, while all held audio stays ready for replay.
+            if self.pending_seconds>=evidence.window_seconds*(evidence.streak+1):
+                newest=[];seconds=0
+                for buffered in reversed(self.pending_audio):
+                    if seconds>=evidence.window_seconds-1e-6:break
+                    seconds+=len(buffered.audio)/max(1,buffered.sample_rate*buffered.num_channels*2)
+                    newest.insert(0,buffered)
+                pcm=b''.join(f.audio for f in (newest if evidence.streak else self.pending_audio))
+                voiced=self.voiced_seconds-self.window_voiced
+                verdict=evidence.decide(pcm,frame.sample_rate,frame.num_channels,speech=voiced>=.08)
+                if verdict is None:
+                    self.window_voiced=self.voiced_seconds
+                elif verdict:
                     for buffered in self.pending_audio:await self.push_frame(buffered,direction)
                     self.clear_pending()
                 else:

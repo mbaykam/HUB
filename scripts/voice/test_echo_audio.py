@@ -30,9 +30,19 @@ def test_delayed_gain_filtered_echo_is_detected_without_any_transcript_or_equal_
 
 def test_independent_overlapping_voice_is_not_rejected_even_while_echo_is_present():
     v=EchoAudioVerifier();source=voice(1);v.render(pcm(source),16000)
-    echo=source[16000:21120]*.4;human=voice(4,seconds=.32)*.9
-    assert v.decide(pcm(echo+human),16000,speech=True)
+    echo=source[16000:26240]*.4;human=voice(4,seconds=.64)*.9;mixed=echo+human
+    assert v.decide(pcm(mixed[:5120]),16000,speech=True) is None and not v.human
+    assert v.decide(pcm(mixed[5120:]),16000,speech=True)
     assert v.human and v.verdict=='human'
+
+def test_one_caller_like_window_then_echo_does_not_open_the_microphone():
+    # Distorted loudspeaker echo can pass for a caller for one window; the
+    # next window of plain echo must reset the count instead of admitting it.
+    v=EchoAudioVerifier();source=voice(1);v.render(pcm(source),16000)
+    assert v.decide(pcm(voice(4,seconds=.32)*.9),16000,speech=True) is None
+    assert v.decide(pcm(source[21120:26240]*.4),16000,speech=True) is False
+    assert v.decide(pcm(voice(5,seconds=.32)*.9),16000,speech=True) is None
+    assert not v.human and v.admitted==0
 
 def test_reflected_echo_at_a_word_boundary_is_not_mistaken_for_a_caller():
     v=EchoAudioVerifier();source=voice(1);source[18560:]=0
@@ -67,12 +77,15 @@ async def test_provisional_audio_cannot_interrupt_on_a_different_stt_word_and_us
     assert not gate.accepts_transcript('çiçek',final=True)
     assert all(not any(f.audio) for f in sent)
     assert guard.pending_seconds<=.12+1e-6
-    sent.clear();human=voice(4,seconds=.32)
-    for chunk in np.array_split(human,16):
+    sent.clear();human=voice(4,seconds=.64)
+    for chunk in np.array_split(human,32):
         frame=InputAudioRawFrame(audio=pcm(chunk),sample_rate=16000,num_channels=1)
         if not await guard.verify_audio(frame,FrameDirection.DOWNSTREAM):sent.append(frame)
     assert gate.acoustic.human
     assert gate.accepts_transcript('Çikolata',final=True),'A real user may repeat the assistant’s own word'
+    gate.remember_spoken(' sever misin diye sordum')
+    assert not gate.accepts_transcript('sever misin diye',final=True),'Three words of the reply are its echo, even after a caller was heard'
+    assert gate.accepts_transcript('dur bir saniye',final=True)
     nonzero=[f.audio for f in sent if any(f.audio)]
     assert b''.join(nonzero).endswith(pcm(human)),'Held first syllables must be replayed, not truncated'
     guard.clear_pending()

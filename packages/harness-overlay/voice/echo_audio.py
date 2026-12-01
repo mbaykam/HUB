@@ -17,6 +17,7 @@ class EchoAudioVerifier:
         self.reference = np.empty(0, dtype=np.float32)
         self.last_render = float('-inf')
         self.human = False
+        self.streak = 0
         self.verdict = 'idle'
         self.checks = self.rejected = self.admitted = 0
 
@@ -47,6 +48,7 @@ class EchoAudioVerifier:
 
     def reset_admission(self):
         self.human = False
+        self.streak = 0
         self.verdict = 'checking' if self.watching else 'idle'
 
     def echo_score(self, candidate):
@@ -85,15 +87,24 @@ class EchoAudioVerifier:
             scores.append(1-float(residual@residual)/max(1e-12,float(target@target)))
         return max(0.,min(1.,min(scores)))
 
+    # A loudspeaker's residual echo after the phone's own cancellation is
+    # distorted, so one window of it can look like a caller. Admit only after
+    # this many consecutive caller-like windows; echo and silence reset it.
+    required_windows = 2
+
     def decide(self, pcm, sample_rate, channels=1, *, speech=True):
+        """True: a caller. False: echo or silence. None: caller-like, keep listening."""
         self.checks += 1
         candidate=self.samples(pcm,sample_rate,channels)
         score=self.echo_score(candidate)
         if score>=.88:
-            self.verdict='echo';self.rejected+=1;return False
+            self.verdict='echo';self.rejected+=1;self.streak=0;return False
         if not speech or not len(candidate) or float(np.mean(candidate*candidate))<1e-7:
-            self.verdict='silence';return False
-        self.verdict='human';self.human=True;self.admitted+=1;return True
+            self.verdict='silence';self.streak=0;return False
+        self.streak+=1
+        if self.streak<self.required_windows:
+            self.verdict='checking';return None
+        self.verdict='human';self.human=True;self.admitted+=1;self.streak=0;return True
 
     def clear(self):
         self.reference=np.empty(0,dtype=np.float32);self.last_render=float('-inf');self.reset_admission()
