@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.42
+
+- Voice calls on the loudspeaker no longer hear themselves: leftover echo can no longer open the microphone or get transcribed as you.
+- When Vera offers a follow-up choice, the full answer with its sources comes first instead of after you answer.
+- Vera's short notes while working follow your language.
+- Web pages too deeply nested to convert (listing sites such as Patibul) are read as plain text instead of coming back empty.
+- iPhone build 41: no sharing panel inside HUB; while sharing, the call bar's screen button stops it.
+
 ## 1.10.41
 
 - Tapping a reminder notification opens that reminder in full, with the chat it was set in, instead of an empty agenda.
