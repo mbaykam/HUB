@@ -194,7 +194,9 @@ struct HubLiveChatView: View {
                     .allowsHitTesting(!composerFocused)
                     .accessibilityHidden(composerFocused)
             }
-            if !visualExpanded { composer }
+            // During a call the call bar is the message box: one bar, with
+            // the user's words written into it as they speak.
+            if !visualExpanded && !callActive { composer }
         }
         .task(id: activity.isActive && tab == .chat) {
             if activity.isActive && tab == .chat { await followPresentations() }

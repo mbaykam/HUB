@@ -72,24 +72,30 @@ struct HubVoiceCallBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !call.hearing.isEmpty && !call.muted {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "waveform").font(.caption2.weight(.bold)).foregroundStyle(.green)
-                        .accessibilityHidden(true)
-                    Text(call.hearing)
-                        .font(.subheadline)
-                        .lineLimit(2)
-                        .truncationMode(.head)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .animation(nil, value: call.hearing)
-                }
-                .padding(.horizontal, 6)
-                .padding(.top, 4)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("You said: \(call.hearing)")
-                .accessibilityIdentifier("hub.voice.hearing")
+            // The message box of a call: what you say is written here as you
+            // speak, like dictation in other assistants.
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: call.muted ? "mic.slash" : "waveform")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(call.muted ? Color.orange : Color.green)
+                    .symbolEffectPulse(active: !call.muted && call.hearing.isEmpty)
+                    .accessibilityHidden(true)
+                Text(call.muted ? "Muted. Tap the microphone to talk." : call.hearing.isEmpty ? "Speak, your words appear here" : call.hearing)
+                    .font(.body)
+                    .foregroundStyle(call.hearing.isEmpty || call.muted ? Color.secondary : Color.primary)
+                    .lineLimit(3)
+                    .truncationMode(.head)
+                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                    .animation(nil, value: call.hearing)
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(HubWorkspacePalette.border.opacity(0.07)))
+            .padding(.top, 4)
+            .padding(.trailing, 4)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(call.hearing.isEmpty ? Text("Listening") : Text("You said: \(call.hearing)"))
+            .accessibilityIdentifier("hub.voice.hearing")
             HStack(spacing: 6) {
                 Button { control(.open) } label: {
                     HStack(spacing: 10) {
@@ -153,6 +159,13 @@ struct HubVoiceCallBar: View {
         .animation(.easeOut(duration: 0.2), value: call.hearing.isEmpty)
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
+    }
+}
+
+extension View {
+    /// A gentle pulse on an SF Symbol where iOS has it (17 and later).
+    @ViewBuilder func symbolEffectPulse(active: Bool) -> some View {
+        if #available(iOS 17.0, *) { symbolEffect(.pulse, isActive: active) } else { self }
     }
 }
 
@@ -951,7 +964,8 @@ struct HubHomeView: View {
                     }
                     .padding(.bottom, graphMode ? 0 : 6)
                 }
-                if !graphMode {
+                // During a call the call bar is the message box.
+                if !graphMode && model.voiceCall == nil {
                     composer.transition(.opacity)
                 }
             }

@@ -47,6 +47,7 @@ import {installOpenRouterSpeed} from "./host/openrouter-speed.ts";
 import {installNotes,NOTE_TOOLS} from "./host/notes-web.ts";
 import {installBriefing,BRIEFING_TOOLS} from "./host/briefing.ts";
 import {installMaps,MAPS_TOOLS} from "./host/maps.ts";
+import {installSiri} from "./host/siri.ts";
 import {installChatHistory} from "./host/chat-history.ts";
 import {CHOICE_TOOL,CHOICE_PARAMETERS,parseChoice,choiceResult} from "./host/chat-choices.ts";
 import {IMAGE_TO_3D_TOOL,IMAGE_TO_3D_GUIDE,parseImageTo3d,imageTo3d,installImageTo3dSettings} from "./host/image-to-3d.ts";
@@ -353,6 +354,7 @@ export class HubCharacters extends Service {
     ctx.effect(()=>installNotes(ctx),"HUB Notes");
     ctx.effect(()=>installBriefing(ctx,this),"HUB briefing");
     ctx.effect(()=>installMaps(ctx),"HUB maps");
+    ctx.effect(()=>installSiri(ctx,this),"HUB Siri requests");
     ctx.effect(()=>installChatHistory(ctx,id=>this.host.sessionController.resolveAgent(id)),"HUB compact chat history");
     ctx.effect(()=>installImageTo3dSettings(ctx),"HUB 3D model settings");
     ctx.effect(()=>installModelingGuide(ctx),"HUB technical 3D modeling guide");

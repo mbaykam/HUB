@@ -4,6 +4,7 @@ import {localMinutes} from "./native-push.ts";
 import {isKnowledgeEvaluation} from "./knowledge-evidence.ts";
 import {operationFailure} from "./operation-failure.ts";
 import {plannerOccursOn} from "../planner-contract.ts";
+import {siriSessions} from "./siri.ts";
 
 /** Sessions that never notify on their own: background workers, Knowledge, goals,
  * automations, Telegram (which notifies itself) and live voice calls. */
@@ -42,7 +43,9 @@ export function installNotificationSources(ctx:any,characters:any,store:NativePu
     if(event.type!=="turn/end"||header.origin==="subagent"||QUIET.test(header.id)||isKnowledgeEvaluation(header.id))return;
     const failure=operationFailure(event.data?.reason);if(failure&&["user","cancelled","canceled"].includes(failure.kind))return;
     const events=record.snapshotEvents?.()??[],took=turnMilliseconds(events);
-    if(!(took>=20000))return;
+    // A request made by Siri always ends in a notification: the user is not watching.
+    const siri=siriSessions.has(header.id);if(siri)siriSessions.delete(header.id);
+    if(!(took>=20000)&&!siri)return;
     const excerpt=assistantExcerpt(events);
     publish({id:`reply:${header.id}:${String(event.seq??event.id??events.length)}`,sessionId:header.id,kind:"reply",status:failure?"failed":"completed",
       title:failure?"HUB stopped":"HUB replied",body:failure?"The reply did not finish. Open the chat to see what happened.":excerpt||"Your answer is ready.",category:"reply"});
