@@ -47,15 +47,11 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Workspace tools")
         app.buttons["Close panel"].tap()
 
-        let todos = app.buttons["hub.planner.todos"]
-        if !todos.isHittable { app.scrollViews.firstMatch.swipeUp() }
-        XCTAssertTrue(todos.waitForExistence(timeout: 7))
+        // Home's Your day card is short: today, tomorrow and the to-dos for soon.
         let todo = app.buttons["hub.planner.todo.11111111-1111-4111-8111-111111111111"]
-        XCTAssertTrue(todo.waitForExistence(timeout: 5))
-        app.buttons["hub.planner.agenda"].tap()
-        XCTAssertTrue(app.staticTexts["No plans for this day."].waitForExistence(timeout: 5))
-        todos.tap()
-        XCTAssertTrue(todo.waitForExistence(timeout: 5))
+        if !todo.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(todo.waitForExistence(timeout: 7))
+        XCTAssertFalse(app.buttons["hub.planner.agenda"].exists, "The week lives on the Your day page")
 
         let composer = app.descendants(matching: .any)["hub.home.draft"].firstMatch
         composer.tap()
@@ -382,8 +378,11 @@ final class HubWorkspaceUITests: XCTestCase {
         close.tap()
         XCTAssertTrue(app.buttons["Hide canvas"].waitForExistence(timeout: 5))
 
-        // In a chat, the right edge opens the tools and the left edge the history;
-        // a second left-edge swipe goes back Home.
+        // During the call there is one bar: the chat's own message box steps aside.
+        XCTAssertFalse(app.buttons["hub.chat.more"].exists, "One bar during a call")
+
+        // In a chat, the right edge opens the tools and the left edge goes back
+        // Home; on Home the left edge opens the chat list.
         func edgeSwipe(from x: CGFloat, to endX: CGFloat) {
             app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.55))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: endX, dy: 0.55)))
@@ -391,11 +390,11 @@ final class HubWorkspaceUITests: XCTestCase {
         edgeSwipe(from: 0.995, to: 0.3)
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
         app.buttons["Close panel"].tap()
+        edgeSwipe(from: 0.005, to: 0.8)
+        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 5))
         edgeSwipe(from: 0.005, to: 0.7)
         XCTAssertTrue(app.buttons["New chat"].waitForExistence(timeout: 5))
-        capture("History over a chat")
-        edgeSwipe(from: 0.005, to: 0.7)
-        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 5))
+        capture("History from Home")
     }
 
     /// Screenshots of the task and settings screens for visual review. A

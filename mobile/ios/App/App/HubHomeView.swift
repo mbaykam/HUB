@@ -970,8 +970,8 @@ struct HubHomeView: View {
                 }
             }
         }
-        .overlay(alignment: .leading) { if !graphMode { edgeGrabber(.history) } }
-        .overlay(alignment: .trailing) { if !graphMode { edgeGrabber(.tools) } }
+        .overlay(alignment: .leading) { edgeGrabber(.history) }
+        .overlay(alignment: .trailing) { edgeGrabber(.tools) }
         .animation(.easeInOut(duration: 0.28), value: graphMode)
         .onChange(of: model.connection) { connection in
             if connection != .connected { graphMode = false }
