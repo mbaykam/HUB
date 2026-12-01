@@ -26,7 +26,8 @@
     "patches/deepseek-harness/compaction-cancellation.patch",
     "patches/deepseek-harness/composer-controls.patch",
     "patches/deepseek-harness/static-client-export.patch",
-    "patches/deepseek-harness/installed-ui-network-gate.patch"
+    "patches/deepseek-harness/installed-ui-network-gate.patch",
+    "patches/deepseek-harness/web-fetch-plain-text.patch"
   ],
   "productBundle": {
     "packageName": "@lencx/minke-harness-overlay",

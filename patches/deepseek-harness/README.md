@@ -92,3 +92,5 @@ pnpm harness:verify
 pnpm harness:stage
 pnpm test:desktop
 ```
+
+`web-fetch-plain-text.patch` is pinned to the same Harness commit. When a fetched HTML page nests too deeply for turndown (listing sites such as Patibul and Petciler) or turndown throws, `web_fetch` used to return only an omission marker, and the assistant fell back to the browser or a shell scrape. It now returns the page's text with every tag removed (scripts, styles and comments dropped, `<` and `>` entities kept as look-alike characters), so no markup reaches the model.

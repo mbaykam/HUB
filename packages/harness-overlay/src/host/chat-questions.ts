@@ -15,7 +15,10 @@ import { CHOICE_GUIDE } from "./chat-choices.ts";
  * same reply, not only after asking what the word on the page means. */
 export const STEPS_FIRST_GUIDE = "When you suggest something the user has to do themself on a page or in an app (sign up, register or RSVP, apply, book, pay, change a setting), give the steps in that same reply: the link, what to tap or fill in on that page, roughly how long it takes, and what happens afterwards (for example a confirmation email arrives, or nothing else is needed). Explain any term the page will show that they may not know (RSVP, waitlist, 2FA). Keep it to a short numbered list. Do not wait for them to ask how.";
 
-export const CHAT_QUESTIONS_GUIDE = `${CHOICE_GUIDE} Do not call ask_user_question; it cannot reach the user on their phone or in a voice call. ${STEPS_FIRST_GUIDE}`;
+/** Seen in a Turkish chat: "Let me check the listing sites…", "Fetch failed; using the browser." */
+export const PROGRESS_NOTES_GUIDE = "Short notes you write while working, before a tool call, are in the user's language; leave them out when they add nothing.";
+
+export const CHAT_QUESTIONS_GUIDE = `${CHOICE_GUIDE} Do not call ask_user_question; it cannot reach the user on their phone or in a voice call. ${STEPS_FIRST_GUIDE} ${PROGRESS_NOTES_GUIDE}`;
 
 export class ChatQuestionRedirect extends Error {
   readonly code = "ASK_IN_CHAT";

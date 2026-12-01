@@ -10,7 +10,9 @@ test("a choice needs one question and two to five distinct short options", () =>
   assert.equal(parseChoice({question: "Q", options: ["A".repeat(80), "B"]}).options[0].label.length, 40);
   for (const bad of [{options: ["A", "B"]}, {question: "Q", options: ["A"]}, {question: "Q", options: ["A", "B", "C", "D", "E", "F"]}, {question: "Q", options: ["Yes", "yes"]}, {question: "Q", options: ["", "B"]}])
     assert.throws(() => parseChoice(bad));
-  assert.match(choiceResult(false), /End your turn/);
+  assert.match(choiceResult(false), /end your turn/);
+  assert.match(choiceResult(false), /complete answer with its sources, write it now/);
+  assert.match(CHOICE_GUIDE, /Never keep results back until the user answers/);
   assert.match(choiceResult(true), /say the question and the options out loud/);
   assert.match(CHOICE_GUIDE, /sending their files or photos to an outside service/);
   assert.match(CHOICE_GUIDE, /required, not optional, whenever you would otherwise end a reply with a yes\/no/);
