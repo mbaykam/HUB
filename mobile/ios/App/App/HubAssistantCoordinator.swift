@@ -50,6 +50,14 @@ final class HubAssistantCoordinator {
         guard let cookies = try? state.cookies(), !cookies.isEmpty else { throw ActionError.signIn }
         return (server, state, HubVoiceAPI(server: server) { (try? state.cookies()) ?? [] })
     }
+    /// The chat API with the saved sign-in, for Siri requests that run
+    /// without opening the app.
+    func conversationAPI() throws -> HubConversationAPI {
+        let (server, state, voiceAPI) = try connection()
+        voiceAPI.invalidate()
+        return HubConversationAPI(server: server) { (try? state.cookies()) ?? [] }
+    }
+
     @available(iOS 18.0, *)
     func startFromSystem() async throws {
         guard AVAudioSession.sharedInstance().recordPermission == .granted else { throw ActionError.microphone }

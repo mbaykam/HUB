@@ -835,6 +835,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     /// Sends a message spoken to Siri ("Ask HUB") once HUB is connected.
     private func deliverSiriMessage() {
+        // Siri understood "talk to me" or opened a chat it started.
+        if HubSiriInbox.shared.takeVoice() { openHomeVoice(); return }
+        if showingHome, let id = HubSiriInbox.shared.takeChat() { openChat(id); return }
         guard showingHome, home.connection == .connected, !home.sending, home.uncertainChat == nil,
               let text = HubSiriInbox.shared.take() else { return }
         home.draft = text

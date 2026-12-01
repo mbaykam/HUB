@@ -1,0 +1,18 @@
+/* Siri in Turkish. HUB can also be called Vera (Info.plist INAlternativeAppNames). */
+"Talk to ${applicationName}" = "${applicationName} ile sesli konuş";
+"Start voice in ${applicationName}" = "${applicationName} sesli sohbet başlat";
+"Ask ${applicationName}" = "${applicationName}'a sor";
+"Message ${applicationName}" = "${applicationName}'ya sor";
+"Send a message to ${applicationName}" = "${applicationName}'a mesaj gönder";
+"Tell ${applicationName}" = "${applicationName}'a söyle";
+"Talk with ${applicationName}" = "${applicationName} ile konuş";
+"${applicationName} research" = "${applicationName} araştır";
+"Have ${applicationName} research" = "${applicationName} araştırsın";
+"Note with ${applicationName}" = "${applicationName} not al";
+"Start a chat in ${applicationName}" = "${applicationName} sohbet başlat";
+"${applicationName} question" = "${applicationName} bir soru";
+"End voice in ${applicationName}" = "${applicationName} sesli sohbeti bitir";
+"New note in ${applicationName}" = "${applicationName} yeni not";
+"Take a note in ${applicationName}" = "${applicationName} ile not yaz";
+"Open my notes in ${applicationName}" = "${applicationName} notlarımı aç";
+"Show notes in ${applicationName}" = "${applicationName} notları göster";

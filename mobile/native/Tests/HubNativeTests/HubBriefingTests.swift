@@ -17,4 +17,13 @@ final class HubBriefingTests: XCTestCase {
         XCTAssertNil(old.written)
         XCTAssertFalse(old.writing)
     }
+
+    func testSiriRouteDecodes() throws {
+        let json = #"{"kind":"ask","request":"Adana'da yarın hava nasıl?","depth":"quick","mode":"fast","by":"model"}"#
+        let route = try JSONDecoder().decode(HubSiriRoute.self, from: Data(json.utf8))
+        XCTAssertEqual(route.kind, "ask")
+        XCTAssertEqual(route.mode, "fast")
+        let plain = try JSONDecoder().decode(HubSiriRoute.self, from: Data(#"{"kind":"call","request":"x","depth":"quick","by":"rules"}"#.utf8))
+        XCTAssertNil(plain.mode)
+    }
 }
