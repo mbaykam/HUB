@@ -182,6 +182,11 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 await self?.changeHomePlanner { try await $0.savePlannerItem(draft) } ?? false
             }, removePlannerItem: { [weak self] item in
                 await self?.changeHomePlanner { try await $0.removePlannerItem(item) } ?? false
+            }, purgePlannerItems: { [weak self] item in
+                await self?.changeHomePlanner { api in
+                    if let item { return try await api.purgePlannerItem(item) }
+                    return try await api.clearPlannerHistory()
+                } ?? false
             }, readKnowledgeNote: { [weak self] id in
                 guard let self, self.connected, let api = self.conversationAPI else { throw HubAttachmentError.unavailable }
                 let generation = self.connectionGeneration

@@ -315,6 +315,8 @@ struct HubHomeView: View {
     var restorePlannerItem: (HubHomePlanner.Item) -> Void
     var savePlannerItem: (HubPlannerDraft) async -> Bool
     var removePlannerItem: (HubHomePlanner.Item) async -> Bool
+    /// Deletes one finished or removed item for good, or all of them (nil).
+    var purgePlannerItems: (HubHomePlanner.Item?) async -> Bool = { _ in false }
     var readKnowledgeNote: (String) async throws -> HubKnowledgeNote
     var attachments: () -> HubChatAttachmentContext?
     var chatAPI: () -> HubConversationAPI?
@@ -347,6 +349,9 @@ struct HubHomeView: View {
     @StateObject private var briefing = HubBriefingModel()
     @State private var keyboardShownAt = Date.distantPast
     @State private var panelDrag: CGFloat = 0
+    /// A swipe from the left edge of a chat back to Home, and how far it went.
+    @State private var leavingChat = false
+    @State private var chatSwipe: CGFloat = 0
     @StateObject private var dictation = HubDictation()
     @State private var dictationBase = ""
     @State private var knowledgeOpen = false
@@ -430,6 +435,7 @@ struct HubHomeView: View {
     /// The scheduled reminder whose notification was tapped.
     @State private var reminderOpen: String?
     @State private var calendarExpanded = false
+    @State private var confirmClearPlanner = false
     @State private var plannerEditor: PlannerEdit?
     @State private var knowledgeApps: [HubKnowledgeAsset]?
     @State private var storeApps: [HubApp] = []
@@ -505,7 +511,7 @@ struct HubHomeView: View {
     private var callLayers: some View {
         ZStack {
             workspaceContent
-                .opacity(selectedChat == nil ? 1 : 0)
+                .opacity(selectedChat == nil ? 1 : min(1, chatSwipe / 320))
                 .allowsHitTesting(selectedChat == nil && panel == nil)
                 .accessibilityHidden(selectedChat != nil || panel != nil)
             if let selectedChat {
@@ -522,6 +528,8 @@ struct HubHomeView: View {
                 }
                     .id(selectedChat.request.choice.sessionId)
                     .background(HubChatPalette.background.ignoresSafeArea())
+                    .offset(x: chatSwipe)
+                    .shadow(color: .black.opacity(chatSwipe > 0 ? 0.25 : 0), radius: 16)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if !pageOpen { callBar } }
@@ -791,9 +799,17 @@ struct HubHomeView: View {
         return DragGesture(minimumDistance: 10)
             .onChanged { value in
                 let dx = value.translation.width, dy = value.translation.height
+                if leavingChat { chatSwipe = max(0, dx); return }
                 if panel == nil && draggingPanel == nil {
                     // On a page the left edge swipe goes back, and the graph takes its own drags.
                     guard !pageOpen, !graphMode, abs(dx) > abs(dy) * 1.2 else { return }
+                    if value.startLocation.x < Self.edgeWidth && dx > 0 && selectedChat != nil {
+                        // In a chat the left edge goes back Home; from Home it opens the chat list.
+                        hideKeyboard()
+                        leavingChat = true
+                        chatSwipe = dx
+                        return
+                    }
                     if value.startLocation.x < Self.edgeWidth && dx > 0 { beginPanelDrag(.history) }
                     else if value.startLocation.x > size.width - Self.edgeWidth && dx < 0 { beginPanelDrag(.tools) }
                     else { return }
@@ -803,6 +819,19 @@ struct HubHomeView: View {
             }
             .onEnded { value in
                 let dx = value.translation.width, predicted = value.predictedEndTranslation.width
+                if leavingChat {
+                    leavingChat = false
+                    if max(dx, predicted) > size.width * 0.35 {
+                        withAnimation(.easeOut(duration: 0.2)) { chatSwipe = size.width }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            selectedChat = nil
+                            chatSwipe = 0
+                        }
+                    } else {
+                        withAnimation(Self.panelSpring) { chatSwipe = 0 }
+                    }
+                    return
+                }
                 if let opening = draggingPanel {
                     let travel = opening == .history ? max(dx, predicted) : -min(dx, predicted)
                     withAnimation(Self.panelSpring) {
@@ -913,16 +942,22 @@ struct HubHomeView: View {
                         .opacity(graphMode ? 0 : 1)
                         .allowsHitTesting(!graphMode)
                         .accessibilityHidden(graphMode)
-                    if graphMode, let value = model.knowledge {
-                        graphOverlay(value)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    VStack(spacing: 8) {
+                        knowledgeToggle
+                        if graphMode, let value = model.knowledge {
+                            graphOverlay(value)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
                     }
+                    .padding(.bottom, graphMode ? 0 : 6)
                 }
                 if !graphMode {
                     composer.transition(.opacity)
                 }
             }
         }
+        .overlay(alignment: .leading) { if !graphMode { edgeGrabber(.history) } }
+        .overlay(alignment: .trailing) { if !graphMode { edgeGrabber(.tools) } }
         .animation(.easeInOut(duration: 0.28), value: graphMode)
         .onChange(of: model.connection) { connection in
             if connection != .connected { graphMode = false }
@@ -959,95 +994,74 @@ struct HubHomeView: View {
         }
     }
 
+    /// Just the greeting: the chat list and the tools open with a swipe from
+    /// the left and right edges (or a tap on the thin grabbers there).
     private var homeHeader: some View {
-        HubGlassGroup(spacing: 20) {
-            HStack(spacing: 8) {
-                Button { showPanel(.history) } label: {
-                    Image(systemName: "sidebar.left").font(.body.weight(.medium))
-                        .frame(width: 44, height: 44)
-                        .hubGlassCircle()
-                }
-                .accessibilityLabel("Chat history")
-                Spacer(minLength: 4)
-                greeting
-                Spacer(minLength: 4)
-                if model.knowledge?.nodes.isEmpty == false {
-                    Button {
-                        hideKeyboard()
-                        graphMode.toggle()
-                        UISelectionFeedbackGenerator().selectionChanged()
-                    } label: {
-                        Label(graphMode ? "Cards" : "Graph", systemImage: graphMode ? "rectangle.stack" : "eye")
-                            .labelStyle(.titleAndIcon)
-                            .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 14)
-                            .frame(height: 44)
-                            .hubGlass(Capsule(), interactive: true)
-                    }
-                    .accessibilityLabel(graphMode ? "Show cards" : "Explore the knowledge graph")
-                    .accessibilityIdentifier("hub.home.graphToggle")
-                }
-                Button { showPanel(.tools) } label: {
-                    Image(systemName: "square.grid.2x2").font(.body.weight(.medium))
-                        .frame(width: 44, height: 44)
-                        .hubGlassCircle()
-                }
-                .accessibilityLabel("Workspace tools")
-            }
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 14)
-        .padding(.bottom, 4)
+        greeting
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 4)
     }
 
-    /// In Graph mode: what the graph holds, its domains, and the way into Knowledge.
-    private func graphOverlay(_ value: HubHomeKnowledge) -> some View {
-        let notes = value.nodes.filter { $0.kind != "conversation" }
-        let domains = HubKnowledgeLayout.summary(value)
-        return VStack(alignment: .leading, spacing: 10) {
-            knowledgeSummary(value, notes: notes.count)
-            if !domains.isEmpty {
-                HubChipRow(items: Array(domains.prefix(8)), extra: max(0, domains.count - 8)) { domain in
-                    Button {
-                        showKnowledge()
-                        focusKnowledgeDomain(domain.id)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Circle().fill(HubKnowledgeGraphView.tone(domain.hue, id: domain.id)).frame(width: 8, height: 8)
-                            Text(domain.title).font(.caption).lineLimit(1)
-                            Text(domain.count, format: .number).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 32)
-                        .background(HubWorkspacePalette.border.opacity(0.08), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(domain.id == HubKnowledgeLayout.unassignedID)
-                    .accessibilityLabel("\(domain.title), \(domain.count) notes")
-                    .accessibilityIdentifier("hub.knowledge.chip.\(domain.id)")
-                }
-            }
-            HStack(spacing: 8) {
-                knowledgeSectionChip("Chats", icon: "bubble.left.and.bubble.right", count: value.nodes.count - notes.count) {
-                    showKnowledge()
-                    focusKnowledgeDomain(HubKnowledgeLayout.archiveID)
-                }
-                knowledgeSectionChip("My Notes", icon: "note.text", count: value.myNotes?.count ?? notesModel.index.notes.count) {
-                    notesOpen = HubNotesRequest()
-                }
-                Spacer(minLength: 0)
-                Button(action: showKnowledge) {
-                    Label("Explore", systemImage: "arrow.up.right").font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 12).frame(minHeight: 36)
-                        .background(HubWorkspacePalette.accent.opacity(0.18), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(accent)
-                .accessibilityLabel("Explore knowledge")
-            }
+    /// Thin grabbers on Home's left and right edges, where the chat list and
+    /// the tools slide in from; a tap opens them too.
+    private func edgeGrabber(_ destination: Panel) -> some View {
+        Button { showPanel(destination) } label: {
+            Capsule().fill(HubWorkspacePalette.border.opacity(0.22)).frame(width: 4, height: 40)
+                .frame(width: 22, height: 88)
+                .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .hubGlassCard(padding: 14)
+        .buttonStyle(.plain)
+        .accessibilityLabel(destination == .history ? "Chat history" : "Workspace tools")
+    }
+
+    /// Knowledge's way in, down by the thumb: shows the graph, or the cards again.
+    @ViewBuilder private var knowledgeToggle: some View {
+        if model.knowledge?.nodes.isEmpty == false {
+            Button {
+                hideKeyboard()
+                graphMode.toggle()
+                UISelectionFeedbackGenerator().selectionChanged()
+            } label: {
+                Label(graphMode ? "Cards" : "Knowledge", systemImage: graphMode ? "rectangle.stack" : "brain")
+                    .labelStyle(.titleAndIcon)
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .hubGlass(Capsule(), interactive: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(graphMode ? "Show cards" : "Explore the knowledge graph")
+            .accessibilityIdentifier("hub.home.graphToggle")
+        }
+    }
+
+    /// In Graph mode: one slim bar with what the graph holds and the ways in.
+    /// The graph itself carries the domains; tap one to look inside it.
+    private func graphOverlay(_ value: HubHomeKnowledge) -> some View {
+        let notes = value.nodes.filter { $0.kind != "conversation" }.count
+        return HStack(spacing: 8) {
+            Text("\(notes) notes · \(value.nodes.count - notes) chats")
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Spacer(minLength: 4)
+            Button { notesOpen = HubNotesRequest() } label: {
+                Image(systemName: "note.text").font(.footnote.weight(.semibold)).frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("My Notes")
+            Button(action: showKnowledge) {
+                Label("Explore", systemImage: "arrow.up.right").font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12).frame(minHeight: 36)
+                    .background(HubWorkspacePalette.accent.opacity(0.18), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(accent)
+            .accessibilityLabel("Explore knowledge")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 4)
+        .hubGlass(Capsule())
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
     }
@@ -1064,7 +1078,8 @@ struct HubHomeView: View {
             }
             .padding(.top, 5)
             .padding(.horizontal, 16)
-            .padding(.bottom, 16)
+            // Room for the Knowledge button that floats above the message box.
+            .padding(.bottom, 56)
             .background(GeometryReader { geometry in
                 Color.clear.preference(key: HomeScrollOffset.self, value: geometry.frame(in: .named("homeScroll")).minY)
             })
@@ -1103,7 +1118,7 @@ struct HubHomeView: View {
                 plannerOpen = true
             }, collapsed: $dayCollapsed, widget: .day) {
                 if let planner = model.planner {
-                    personalPlanner(planner)
+                    homeDay(planner)
                 }
             }
         case .briefing:
@@ -2799,10 +2814,116 @@ struct HubHomeView: View {
         .frame(minHeight: 44)
     }
 
+    /// Home's short view of the day: what is on today and tomorrow, the next
+    /// special day, and the to-dos for soon. The full week opens from here.
+    private func homeDay(_ planner: HubHomePlanner) -> some View {
+        let calendar = Calendar.current
+        let now = Date()
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) ?? now
+        let open = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "event" }
+        let order: (HubHomePlanner.Item, HubHomePlanner.Item) -> Bool = { ($0.start ?? "") < ($1.start ?? "") }
+        let today = open.filter { $0.occurs(on: now) }.sorted(by: order)
+        let next = open.filter { $0.occurs(on: tomorrow) }.sorted(by: order)
+        let special = HubSpecialDays.upcoming(open, within: 30).first { !calendar.isDateInToday($0.date) && !calendar.isDateInTomorrow($0.date) }
+        let todos = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "todo" && ($0.horizon ?? "near") == "near" }
+            .sorted { ($0.date ?? "9999") < ($1.date ?? "9999") }
+        return VStack(alignment: .leading, spacing: 10) {
+            if today.isEmpty && next.isEmpty {
+                Text("Nothing planned for today or tomorrow.").font(.subheadline).foregroundStyle(.secondary)
+            }
+            if !today.isEmpty { homeDayGroup("Today", today) }
+            if !next.isEmpty { homeDayGroup("Tomorrow", next) }
+            if let special {
+                Button {
+                    agendaDate = special.date
+                    plannerTab = .agenda
+                    plannerOpen = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: special.symbol).font(.caption).foregroundStyle(HubSpecialDays.tint)
+                        Text(special.title).font(.footnote).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text(HubSpecialDays.countdown(to: special.date)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10).frame(minHeight: 36)
+                    .background(Capsule().fill(HubSpecialDays.tint.opacity(0.1)))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            if !todos.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(todos.prefix(3).enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { Divider().padding(.leading, 48) }
+                        todoRow(item)
+                    }
+                }
+                if todos.count > 3 {
+                    Button("\(todos.count - 3) more to-dos") { plannerTab = .todos; plannerOpen = true }
+                        .font(.footnote).foregroundStyle(accent).frame(minHeight: 36)
+                }
+            }
+            quickTodo
+            if let error = model.plannerError {
+                Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func homeDayGroup(_ title: LocalizedStringKey, _ events: [HubHomePlanner.Item]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(events.prefix(3)) { item in
+                let zone = item.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+                let special = HubSpecialDays.isSpecial(item)
+                Button { plannerEditor = PlannerEdit(item: item, kind: .event) } label: {
+                    HStack(spacing: 10) {
+                        Group {
+                            if special { Image(systemName: HubSpecialDays.symbol(for: item)).foregroundStyle(HubSpecialDays.tint) }
+                            else if let start = HubPlannerDraft.parseInstant(item.start) { Text(start, style: .time).monospacedDigit() }
+                            else { Text("All day").foregroundStyle(.secondary) }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .environment(\.timeZone, zone)
+                        .frame(width: 52, alignment: .leading)
+                        Text(item.title).font(.subheadline).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 34)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canEditPlanner || item.version == nil)
+            }
+            if events.count > 3 {
+                Text("+\(events.count - 3) more").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Weeks start on Monday, the way the week strip shows them.
+    private static var weekCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2
+        return calendar
+    }
+
+    private func weekDays(of date: Date) -> [Date] {
+        let calendar = Self.weekCalendar
+        let first = calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? calendar.startOfDay(for: date)
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
+    }
+
+    private func isSpecialDay(_ day: Date, _ events: [HubHomePlanner.Item]) -> Bool {
+        HubSpecialDays.holiday(on: day) != nil || events.contains { HubSpecialDays.isSpecial($0) && $0.occurs(on: day) }
+    }
+
+    /// The agenda: a week at a time (swipe for the next or previous one), each
+    /// day with its plans, special days marked, and what is coming up.
     private func agendaView(_ planner: HubHomePlanner) -> some View {
         let calendar = Calendar.current
         let open = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "event" }
-        let events = open.filter { $0.occurs(on: agendaDate) }.sorted { ($0.start ?? "") < ($1.start ?? "") }
+        let upcoming = HubSpecialDays.upcoming(open)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 4) {
                 Button {
@@ -2818,49 +2939,122 @@ struct HubHomeView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(calendarExpanded ? "Collapse calendar" : "Expand calendar")
+                .accessibilityLabel(calendarExpanded ? "Show the week" : "Show the month")
                 Spacer()
                 if !calendar.isDateInToday(agendaDate) {
                     Button("Today") { withAnimation { agendaDate = Date() } }
                         .font(.footnote.weight(.semibold)).buttonStyle(.plain).foregroundStyle(accent)
                         .padding(.horizontal, 8).frame(minHeight: 44)
                 }
-                if !calendarExpanded {
-                    weekStep(-7, icon: "chevron.left", label: "Previous week")
-                    weekStep(7, icon: "chevron.right", label: "Next week")
-                }
+                weekStep(-1, icon: "chevron.left", label: calendarExpanded ? "Previous month" : "Previous week")
+                weekStep(1, icon: "chevron.right", label: calendarExpanded ? "Next month" : "Next week")
             }
             if calendarExpanded {
-                DatePicker("Choose a day", selection: $agendaDate, displayedComponents: .date)
-                    .datePickerStyle(.graphical).labelsHidden()
+                HubMonthGrid(selection: $agendaDate,
+                             busy: { day in open.contains { !HubSpecialDays.isSpecial($0) && $0.occurs(on: day) } },
+                             special: { day in isSpecialDay(day, open) }, accent: accent)
             } else {
                 agendaWeek(busyDays: open)
             }
-            Text(agendaDate.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                .padding(.top, 2)
-            if events.isEmpty {
-                HStack(spacing: 12) {
-                    Image(systemName: "sun.max").font(.title3).foregroundStyle(accent.opacity(0.8))
-                        .frame(width: 40, height: 40).background(Circle().fill(accent.opacity(0.12)))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("No plans for this day.").font(.subheadline)
-                        Text("Tap + to add an event.").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 4)
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(events) { item in eventRow(item) }
-                }
+            if !upcoming.isEmpty { comingUp(Array(upcoming.prefix(4))) }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(weekDays(of: agendaDate), id: \.self) { day in agendaDay(day, open: open) }
             }
+            .contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > 70, abs(dx) > abs(value.translation.height) * 1.8 else { return }
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    agendaDate = Calendar.current.date(byAdding: .day, value: dx < 0 ? 7 : -7, to: agendaDate) ?? agendaDate
+                }
+                UISelectionFeedbackGenerator().selectionChanged()
+            })
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("This week")
         }
     }
 
-    private func weekStep(_ days: Int, icon: String, label: LocalizedStringKey) -> some View {
+    /// One day of the week list: its date, a holiday if it is one, and its plans.
+    private func agendaDay(_ day: Date, open: [HubHomePlanner.Item]) -> some View {
+        let calendar = Calendar.current
+        let events = open.filter { $0.occurs(on: day) }.sorted {
+            (HubSpecialDays.isSpecial($0) ? 0 : 1, $0.start ?? "") < (HubSpecialDays.isSpecial($1) ? 0 : 1, $1.start ?? "")
+        }
+        let holiday = HubSpecialDays.holiday(on: day)
+        let today = calendar.isDateInToday(day)
+        let selected = calendar.isDate(day, inSameDayAs: agendaDate)
+        let past = day < calendar.startOfDay(for: Date())
+        return VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { agendaDate = day }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(day.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(today ? accent : past ? Color.secondary : Color.primary)
+                    if today {
+                        Text("Today").font(.caption2.weight(.bold)).foregroundStyle(HubWorkspacePalette.onAccent)
+                            .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(accent))
+                    }
+                    Spacer(minLength: 4)
+                    if events.isEmpty && holiday == nil {
+                        Text("Free").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(minHeight: 30)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            if let holiday {
+                Label(holiday.title, systemImage: "flag.fill").font(.caption.weight(.medium))
+                    .foregroundStyle(HubSpecialDays.tint)
+            }
+            ForEach(events) { item in eventRow(item) }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(selected ? accent.opacity(0.07) : HubWorkspacePalette.border.opacity(0.03)))
+        .opacity(past && !today ? 0.7 : 1)
+    }
+
+    /// Birthdays, anniversaries and holidays in the next two months.
+    private func comingUp(_ days: [(date: Date, title: String, symbol: String)]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Coming up").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { agendaDate = day.date }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: day.symbol).font(.footnote).foregroundStyle(HubSpecialDays.tint)
+                            .frame(width: 28, height: 28).background(Circle().fill(HubSpecialDays.tint.opacity(0.15)))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(day.title).font(.subheadline).lineLimit(1)
+                            Text(day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.wide)))
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        Text(HubSpecialDays.countdown(to: day.date)).font(.caption.weight(.semibold))
+                            .foregroundStyle(Calendar.current.isDateInToday(day.date) ? HubSpecialDays.tint : .secondary)
+                    }
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(HubSpecialDays.tint.opacity(0.07)))
+    }
+
+    private func weekStep(_ direction: Int, icon: String, label: LocalizedStringKey) -> some View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) {
-                agendaDate = Calendar.current.date(byAdding: .day, value: days, to: agendaDate) ?? agendaDate
+                agendaDate = calendarExpanded
+                    ? Calendar.current.date(byAdding: .month, value: direction, to: agendaDate) ?? agendaDate
+                    : Calendar.current.date(byAdding: .day, value: 7 * direction, to: agendaDate) ?? agendaDate
             }
         } label: {
             Image(systemName: icon).font(.footnote.weight(.semibold)).frame(width: 34, height: 34)
@@ -2874,13 +3068,16 @@ struct HubHomeView: View {
         let zone = item.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
         let start = HubPlannerDraft.parseInstant(item.start)
         let end = HubPlannerDraft.parseInstant(item.end)
-        let tone = Color(hue: HubBrainSimulation.unit(item.id) * 0.25 + 0.55, saturation: 0.55, brightness: 0.95)
+        let special = HubSpecialDays.isSpecial(item)
+        let tone = special ? HubSpecialDays.tint : Color(hue: HubBrainSimulation.unit(item.id) * 0.25 + 0.55, saturation: 0.55, brightness: 0.95)
         return Button {
             plannerEditor = PlannerEdit(item: item, kind: .event)
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .trailing, spacing: 2) {
-                    if let start {
+                    if special {
+                        Image(systemName: HubSpecialDays.symbol(for: item)).font(.subheadline).foregroundStyle(tone)
+                    } else if let start {
                         Text(start, style: .time).font(.subheadline.weight(.semibold).monospacedDigit())
                         if let end { Text(end, style: .time).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                     } else {
@@ -2891,32 +3088,39 @@ struct HubHomeView: View {
                 .frame(width: 58, alignment: .trailing)
                 Capsule().fill(tone).frame(width: 4).frame(minHeight: 34)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title).font(.subheadline.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(item.title).font(.subheadline.weight(special ? .semibold : .medium)).lineLimit(2).multilineTextAlignment(.leading)
                     if let details = item.details?.trimmingCharacters(in: .whitespacesAndNewlines), !details.isEmpty {
                         Text(details).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
+                if item.repeats {
+                    Image(systemName: "repeat").font(.caption2).foregroundStyle(.secondary)
+                        .accessibilityLabel(item.repeat == "yearly" ? "Every year" : item.repeat == "monthly" ? "Every month" : "Every week")
+                }
             }
             .padding(10)
             .frame(minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(tone.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(tone.opacity(special ? 0.12 : 0.08)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!canEditPlanner || item.version == nil)
+        .contextMenu {
+            Button { plannerEditor = PlannerEdit(item: item, kind: .event) } label: { Label("Edit", systemImage: "pencil") }
+            Button(role: .destructive) { Task { _ = await removePlannerItem(item) } } label: { Label("Delete", systemImage: "trash") }
+        }
     }
 
     private func agendaWeek(busyDays events: [HubHomePlanner.Item]) -> some View {
         let calendar = Calendar.current
-        let offset = ((calendar.dateComponents([.weekday], from: agendaDate).weekday ?? 2) + 5) % 7
-        let first = calendar.date(byAdding: .day, value: -offset, to: agendaDate) ?? agendaDate
-        let days = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
+        let days = weekDays(of: agendaDate)
         return HStack(spacing: 4) {
             ForEach(days, id: \.self) { day in
                 let selected = calendar.isDate(day, inSameDayAs: agendaDate)
                 let today = calendar.isDateInToday(day)
-                let busy = events.contains { $0.occurs(on: day) }
+                let busy = events.contains { !HubSpecialDays.isSpecial($0) && $0.occurs(on: day) }
+                let special = isSpecialDay(day, events)
                 Button {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { agendaDate = day }
                 } label: {
@@ -2925,13 +3129,18 @@ struct HubHomeView: View {
                             .foregroundStyle(selected ? HubWorkspacePalette.onAccent.opacity(0.8) : .secondary)
                         Text(day.formatted(.dateTime.day())).font(.callout.weight(selected || today ? .bold : .regular).monospacedDigit())
                             .foregroundStyle(selected ? HubWorkspacePalette.onAccent : today ? accent : .primary)
-                        Circle().fill(selected ? HubWorkspacePalette.onAccent : accent).frame(width: 4, height: 4).opacity(busy ? 1 : 0)
+                        HStack(spacing: 3) {
+                            Circle().fill(selected ? HubWorkspacePalette.onAccent : accent).frame(width: 4, height: 4).opacity(busy ? 1 : 0)
+                            if special { Circle().fill(HubSpecialDays.tint).frame(width: 5, height: 5) }
+                        }
                     }
                     .frame(maxWidth: .infinity, minHeight: 58)
                     .background {
                         if selected {
                             RoundedRectangle(cornerRadius: 14, style: .continuous).fill(accent)
                                 .matchedGeometryEffect(id: "agendaDay", in: plannerNamespace)
+                        } else if special {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HubSpecialDays.tint.opacity(0.12))
                         } else if today {
                             RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(accent.opacity(0.5), lineWidth: 1)
                         }
@@ -2939,10 +3148,17 @@ struct HubHomeView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(day.formatted(date: .complete, time: .omitted) + (busy ? ", has plans" : ""))
+                .accessibilityLabel(day.formatted(date: .complete, time: .omitted) + (special ? ", special day" : "") + (busy ? ", has plans" : ""))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+            let dx = value.translation.width
+            guard abs(dx) > 50, abs(dx) > abs(value.translation.height) * 1.5 else { return }
+            withAnimation(.easeInOut(duration: 0.22)) {
+                agendaDate = Calendar.current.date(byAdding: .day, value: dx < 0 ? 7 : -7, to: agendaDate) ?? agendaDate
+            }
+        })
     }
 
     private func todoList(_ planner: HubHomePlanner, nearCount: Int, laterCount: Int) -> some View {
@@ -2981,16 +3197,35 @@ struct HubHomeView: View {
             if !past.isEmpty {
                 DisclosureGroup {
                     ForEach(past.prefix(50)) { item in
-                        HStack(spacing: 10) {
-                            Image(systemName: item.deleted ? "trash" : "checkmark.circle.fill")
+                        HStack(spacing: 6) {
+                            Image(systemName: item.deleted ? "minus.circle" : "checkmark.circle.fill")
                                 .foregroundStyle(item.deleted ? Color.secondary : Color.green.opacity(0.8))
+                                .accessibilityLabel(item.deleted ? "Removed" : "Done")
                             Text(item.title).lineLimit(2).hubStrikethrough(!item.deleted).foregroundStyle(.secondary)
                             Spacer()
                             Button(item.deleted ? "Restore" : "Reopen") { restorePlannerItem(item) }
                                 .font(.footnote.weight(.semibold))
                                 .disabled(!canEditPlanner || item.version == nil)
                                 .frame(minHeight: 44)
+                            Button {
+                                Task { _ = await purgePlannerItems(item) }
+                            } label: {
+                                Image(systemName: "trash").font(.footnote).foregroundStyle(.red.opacity(0.85)).frame(width: 40, height: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!canEditPlanner || item.version == nil)
+                            .accessibilityLabel("Delete \(item.title) for good")
                         }
+                    }
+                    Button(role: .destructive) { confirmClearPlanner = true } label: {
+                        Label("Delete all for good", systemImage: "trash").font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                    }
+                    .disabled(!canEditPlanner)
+                    .confirmationDialog("Delete \(past.count) finished and removed items for good?", isPresented: $confirmClearPlanner,
+                                        titleVisibility: .visible) {
+                        Button("Delete all", role: .destructive) { Task { _ = await purgePlannerItems(nil) } }
+                    } message: {
+                        Text("Open to-dos and events stay. This cannot be undone.")
                     }
                 } label: {
                     Text("Completed & removed · \(past.count)").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)

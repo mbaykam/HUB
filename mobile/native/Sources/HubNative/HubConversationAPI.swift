@@ -2062,17 +2062,60 @@ public struct HubHomePlanner: Decodable {
         public let timeZone: String?
         public let horizon: String?
         public let updatedAt: Double?
+        /// "yearly", "monthly" or "weekly" for an event that comes back.
+        public let `repeat`: String?
 
-        public func occurs(on date: Date) -> Bool {
-            var calendar = Calendar(identifier: .gregorian)
-            let selected = calendar.dateComponents([.year, .month, .day], from: date)
-            if let day = self.date {
-                return day == String(format: "%04d-%02d-%02d", selected.year ?? 0, selected.month ?? 0, selected.day ?? 0)
+        public var repeats: Bool { ["yearly", "monthly", "weekly"].contains(`repeat` ?? "") }
+
+        /// The item's first day as year, month and day.
+        public var firstDay: DateComponents? {
+            if let day = date {
+                let parts = day.split(separator: "-").compactMap { Int($0) }
+                guard parts.count == 3 else { return nil }
+                return DateComponents(year: parts[0], month: parts[1], day: parts[2])
             }
-            guard let start else { return false }
-            guard let instant = HubPlannerDraft.parseInstant(start) else { return false }
+            guard let start, let instant = HubPlannerDraft.parseInstant(start) else { return nil }
+            var calendar = Calendar(identifier: .gregorian)
             if let timeZone, let zone = TimeZone(identifier: timeZone) { calendar.timeZone = zone }
-            return calendar.dateComponents([.year, .month, .day], from: instant) == selected
+            return calendar.dateComponents([.year, .month, .day], from: instant)
+        }
+
+        /// On its own day, and for a repeating event on every later day it
+        /// comes back: yearly on the same date (29 February on the 28th in
+        /// other years), monthly on the same day or the month's last, weekly
+        /// on the same weekday.
+        public func occurs(on date: Date) -> Bool {
+            let calendar = Calendar(identifier: .gregorian)
+            let selected = calendar.dateComponents([.year, .month, .day], from: date)
+            guard let first = firstDay, let fy = first.year, let fm = first.month, let fd = first.day,
+                  let y = selected.year, let m = selected.month, let d = selected.day else { return false }
+            if (fy, fm, fd) == (y, m, d) { return true }
+            guard repeats, (y, m, d) > (fy, fm, fd) else { return false }
+            let monthStart = calendar.date(from: DateComponents(year: y, month: m, day: 1)) ?? date
+            let last = calendar.range(of: .day, in: .month, for: monthStart)?.count ?? 31
+            switch `repeat` {
+            case "weekly":
+                guard let a = calendar.date(from: first), let b = calendar.date(from: DateComponents(year: y, month: m, day: d)) else { return false }
+                return (calendar.dateComponents([.day], from: a, to: b).day ?? 1) % 7 == 0
+            case "monthly": return d == min(fd, last)
+            default: return m == fm && d == min(fd, last)
+            }
+        }
+
+        /// The next day on or after `from` this item falls on, within two years.
+        public func nextOccurrence(from: Date = Date()) -> Date? {
+            let calendar = Calendar(identifier: .gregorian)
+            var day = calendar.startOfDay(for: from)
+            if !repeats {
+                guard let first = firstDay, let date = calendar.date(from: first), date >= day else { return nil }
+                return date
+            }
+            for _ in 0..<731 {
+                if occurs(on: day) { return day }
+                guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { return nil }
+                day = next
+            }
+            return nil
         }
     }
 
@@ -3450,7 +3493,21 @@ public final class HubConversationAPI {
             dateOnly.dateFormat = "yyyy-MM-dd"
             value["date"] = dateOnly.string(from: date)
         }
+        if draft.kind == .event, let repeats = draft.repeats, ["yearly", "monthly", "weekly"].contains(repeats) {
+            value["repeat"] = repeats
+        }
         return try await changePlanner(["action": "save", "item": value])
+    }
+
+    /// Deletes a finished or removed item for good.
+    public func purgePlannerItem(_ item: HubHomePlanner.Item) async throws -> HubHomePlanner {
+        guard UUID(uuidString: item.id) != nil, let version = item.version, version >= 0 else { throw HubAttachmentError.invalidResponse }
+        return try await changePlanner(["action": "purge", "id": item.id, "version": version])
+    }
+
+    /// Deletes every finished and removed item for good; open ones stay.
+    public func clearPlannerHistory() async throws -> HubHomePlanner {
+        try await changePlanner(["action": "clear"])
     }
 
     private func changePlanner(_ command: [String: Any]) async throws -> HubHomePlanner {

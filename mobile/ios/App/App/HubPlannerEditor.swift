@@ -58,6 +58,13 @@ struct HubPlannerEditor: View {
                     } else {
                         DatePicker("Date", selection: $selectedDate, displayedComponents: .date)
                     }
+                    Picker("Repeat", selection: $draft.repeats) {
+                        Text("Never").tag(String?.none)
+                        Text("Every year").tag(String?.some("yearly"))
+                        Text("Every month").tag(String?.some("monthly"))
+                        Text("Every week").tag(String?.some("weekly"))
+                    }
+                    .accessibilityIdentifier("hub.planner.repeat")
                 }
                 DisclosureGroup("More options") {
                     Picker("Type", selection: $draft.kind) {
@@ -72,9 +79,12 @@ struct HubPlannerEditor: View {
                     if let source = item?.sourceSessionId {
                         Button("Source chat") { openSource(source) }
                     }
-                    if item != nil {
-                        Button("Remove item", role: .destructive) { confirmRemove = true }
+                }
+                if item != nil {
+                    Button(role: .destructive) { confirmRemove = true } label: {
+                        Label("Delete", systemImage: "trash").frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .accessibilityIdentifier("hub.planner.delete")
                 }
             }
             .environment(\.timeZone, TimeZone(identifier: draft.timeZone) ?? .current)
@@ -90,8 +100,11 @@ struct HubPlannerEditor: View {
         }
         .navigationViewStyle(.stack)
         .interactiveDismissDisabled(busy)
-        .confirmationDialog("Remove this planner item?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { Task { await discard() } }
+        .confirmationDialog(item?.repeats == true ? "Delete this event and all its repeats?" : "Delete this item?",
+                            isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { Task { await discard() } }
+        } message: {
+            Text("You can restore it from Completed & removed.")
         }
     }
 
@@ -102,6 +115,7 @@ struct HubPlannerEditor: View {
         value.date = !useTime && (draft.kind == .event || hasDate) ? selectedDate : nil
         value.start = useTime ? start : nil
         value.end = useTime && hasEnd ? end : nil
+        if value.kind != .event { value.repeats = nil }
         guard TimeZone(identifier: value.timeZone) != nil else { error = "Choose a valid time zone."; return }
         if useTime && hasEnd && end <= start { error = "End time must follow the start."; return }
         guard value.title.utf16.count <= 180, value.details.utf16.count <= 4_000 else {

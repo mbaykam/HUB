@@ -350,7 +350,7 @@ export class HubCharacters extends Service {
     ctx.effect(()=>installConversationUsage(ctx as unknown as Parameters<typeof installConversationUsage>[0]),"HUB conversation usage receipts");
     ctx.effect(()=>installDailyUseWeb(ctx),"HUB durable activity and generated applications");
     ctx.effect(()=>installNotes(ctx),"HUB Notes");
-    ctx.effect(()=>installBriefing(ctx),"HUB briefing");
+    ctx.effect(()=>installBriefing(ctx,this),"HUB briefing");
     ctx.effect(()=>installChatHistory(ctx,id=>this.host.sessionController.resolveAgent(id)),"HUB compact chat history");
     ctx.effect(()=>installImageTo3dSettings(ctx),"HUB 3D model settings");
     ctx.effect(()=>installModelingGuide(ctx),"HUB technical 3D modeling guide");

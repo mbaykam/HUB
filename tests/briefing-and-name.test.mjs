@@ -45,6 +45,35 @@ test('briefing topics: user and assistant add, duplicates merge, refresh keeps o
   }finally{await rm(root,{recursive:true,force:true});}
 });
 
+test('the assistant writes the briefing once a day with direct links; redirects and unknown topics are dropped',async()=>{
+  const {BriefingService,parseWrittenBriefing,directLink,briefingWriterPrompt}=await import('../packages/harness-overlay/src/host/briefing.ts');
+  const root=await mkdtemp(join(tmpdir(),'hub-briefing-ai-'));let now=Date.parse('2026-12-02T05:00:00Z');
+  try{
+    const fetcher=async()=>new Response(feed([['Lead story','Src','https://news.google.com/rss/articles/abc','Mon, 23 Nov 2026 07:00:00 GMT']]));
+    const service=new BriefingService(root,fetcher,()=>now);
+    assert.equal(directLink('https://news.google.com/rss/articles/abc'),undefined,'A news reader redirect is not a link the phone can open');
+    assert.equal(directLink('https://www.aa.com.tr/tr/ekonomi/x'),'https://www.aa.com.tr/tr/ekonomi/x');
+    const bitcoin=await service.addTopic('Bitcoin','user');await service.addTopic('Spor','user');
+    assert.equal(await service.shouldWrite(5),false,'Not before the morning');
+    assert.equal(await service.shouldWrite(8),true);
+    let asked;
+    const answer=JSON.stringify({intro:'Piyasalar sakin.',sections:[
+      {topic:'Bitcoin',stories:[{title:'Bitcoin 100 bin doları aştı',summary:'Fiyat yükseldi.',source:'AA',url:'https://www.aa.com.tr/btc'},{title:'Redirect',summary:'x',source:'G',url:'https://news.google.com/articles/1'}]},
+      {topic:'Unknown topic',stories:[{title:'x',summary:'y',source:'z',url:'https://example.com/x'}]}]});
+    const written=await service.write(async(input)=>{asked=input;return {text:'```json\n'+answer+'\n```',by:'Vera'};});
+    assert.deepEqual(asked.topics.map(t=>t.title),['Bitcoin','Spor']);assert.equal(asked.headlines[0].items[0].title,'Lead story');
+    assert.deepEqual(written.sections.map(s=>[s.topicId,s.stories.map(x=>x.url)]),[[bitcoin.id,['https://www.aa.com.tr/btc']]]);
+    assert.equal(written.by,'Vera');assert.equal((await service.view()).written.intro,'Piyasalar sakin.');
+    assert.equal(await service.shouldWrite(9),false,'Written today');
+    now+=21*3600_000;assert.equal(await service.shouldWrite(9),true,'A new day gets a new briefing');
+    await assert.rejects(service.write(async()=>({text:'Sorry, no time.'})),/did not return/);
+    assert.match((await service.view()).writeFailure.message,/did not return/);assert.equal((await service.view()).written.intro,'Piyasalar sakin.','A failed write keeps the last briefing');
+    assert.equal(await service.shouldWrite(9),false,'A failure waits before trying again');
+    assert.throws(()=>parseWrittenBriefing('{"sections":[]}',[],now),/no stories/);
+    assert.match(briefingWriterPrompt({topics:[],headlines:[{topicId:'a',title:'Bitcoin',items:[]}]}),/publisher's own site/);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+
 test('renaming the assistant renames the main character and moves a clashing hidden character aside',async()=>{
   const {CharacterStore:Store}=await import('../packages/harness-overlay/src/host/characters-store.ts');
   const root=await mkdtemp(join(tmpdir(),'hub-name-'));
