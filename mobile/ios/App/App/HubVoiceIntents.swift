@@ -1,4 +1,5 @@
 import AppIntents
+import HubNative
 
 @available(iOS 18.0, *)
 struct StartHUBVoiceIntent: AudioRecordingIntent {
