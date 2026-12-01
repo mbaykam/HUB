@@ -73,6 +73,19 @@ enum HubSpecialDays {
     }
 }
 
+/// Opens directions to a place in Google Maps, or on the web when the app is missing.
+@MainActor
+enum HubMaps {
+    static func directions(to place: String) {
+        let links = HubPlannerDraft.mapsLinks(for: place)
+        guard let web = links.web else { return }
+        guard let app = links.app else { UIApplication.shared.open(web); return }
+        UIApplication.shared.open(app) { opened in
+            if !opened { UIApplication.shared.open(web) }
+        }
+    }
+}
+
 /// A month of days with a dot for plans and a coloured ring for special days.
 struct HubMonthGrid: View {
     @Binding var selection: Date

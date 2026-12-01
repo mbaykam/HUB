@@ -107,6 +107,8 @@ const taskFiles = Object.freeze({
     "knowledge-preview-2d.test.mjs",
     "planner.test.mjs",
     "planner-ui.test.mjs",
+    "maps.test.mjs",
+    "briefing-and-name.test.mjs",
     "character-request.test.mjs",
     "voice-titles.test.mjs",
     "conversation-titles.test.mjs",

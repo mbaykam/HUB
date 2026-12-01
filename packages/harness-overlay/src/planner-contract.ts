@@ -1,7 +1,7 @@
 export interface PlannerItem {
   id:string;version:number;kind:"todo"|"event";title:string;details:string;
   horizon:"near"|"later";state:"open"|"done";deleted:boolean;
-  date?:string;start?:string;end?:string;timeZone:string;repeat?:PlannerRepeat;
+  date?:string;start?:string;end?:string;timeZone:string;repeat?:PlannerRepeat;location?:string;
   createdAt:number;updatedAt:number;sourceSessionId?:string;
 }
 export interface WorkPlan {
@@ -12,7 +12,7 @@ export interface WorkPlan {
 export type PlannerRepeat="yearly"|"monthly"|"weekly";
 export const PLANNER_REPEATS:readonly PlannerRepeat[]=["yearly","monthly","weekly"];
 export interface PlannerSnapshot {revision:number;items:PlannerItem[];plans:WorkPlan[]}
-export type PlannerCommand = {action:"save";item:Pick<PlannerItem,"id"|"version"|"kind"|"title"|"details"|"horizon"|"timeZone">&Partial<Pick<PlannerItem,"date"|"start"|"end"|"repeat">>}
+export type PlannerCommand = {action:"save";item:Pick<PlannerItem,"id"|"version"|"kind"|"title"|"details"|"horizon"|"timeZone">&Partial<Pick<PlannerItem,"date"|"start"|"end"|"repeat"|"location">>}
   |{action:"complete"|"reopen"|"remove"|"restore"|"purge";id:string;version:number}
   |{action:"clear"};
 

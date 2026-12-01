@@ -15,6 +15,8 @@ public struct HubPlannerDraft {
     public var end: Date?
     /// "yearly", "monthly" or "weekly" for an event that comes back; nil once.
     public var repeats: String?
+    /// Where an event happens; empty for none.
+    public var location: String
 
     public init(item: HubHomePlanner.Item? = nil, kind: Kind, horizon: HubHomePlanner.Horizon) {
         id = item?.id ?? UUID().uuidString.lowercased()
@@ -35,6 +37,19 @@ public struct HubPlannerDraft {
         start = Self.parseInstant(item?.start)
         end = Self.parseInstant(item?.end)
         repeats = item?.repeat
+        location = item?.location ?? ""
+    }
+
+    /// Google Maps directions to a place: the app when it is installed,
+    /// otherwise the web page (which offers the app).
+    public static func mapsLinks(for place: String) -> (app: URL?, web: URL?) {
+        let query = place.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return (nil, nil) }
+        var app = URLComponents(string: "comgooglemaps://")
+        app?.queryItems = [URLQueryItem(name: "daddr", value: query), URLQueryItem(name: "directionsmode", value: "driving")]
+        var web = URLComponents(string: "https://www.google.com/maps/dir/")
+        web?.queryItems = [URLQueryItem(name: "api", value: "1"), URLQueryItem(name: "destination", value: query)]
+        return (app?.url, web?.url)
     }
 
     public static func parseInstant(_ value: String?) -> Date? {

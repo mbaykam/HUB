@@ -46,6 +46,7 @@ import {installChatQuotaResume} from "./host/chat-quota-resume.ts";
 import {installOpenRouterSpeed} from "./host/openrouter-speed.ts";
 import {installNotes,NOTE_TOOLS} from "./host/notes-web.ts";
 import {installBriefing,BRIEFING_TOOLS} from "./host/briefing.ts";
+import {installMaps,MAPS_TOOLS} from "./host/maps.ts";
 import {installChatHistory} from "./host/chat-history.ts";
 import {CHOICE_TOOL,CHOICE_PARAMETERS,parseChoice,choiceResult} from "./host/chat-choices.ts";
 import {IMAGE_TO_3D_TOOL,IMAGE_TO_3D_GUIDE,parseImageTo3d,imageTo3d,installImageTo3dSettings} from "./host/image-to-3d.ts";
@@ -244,7 +245,7 @@ export class HubCharacters extends Service {
         // Advertise the same character policy enforced at execution. Keep the
         // Explicit user navigation is available in both text and voice. It
         // changes identity, not the character's saved tool permissions.
-        let tools=allowed?assembly.tools.filter((tool:any)=>allowed.has(tool.name)||(tool.name==="hub_switch_character"||tool.name==="hub_research"||tool.name==="hub_find_chat"||(NOTE_TOOLS as readonly string[]).includes(tool.name)||(BRIEFING_TOOLS as readonly string[]).includes(tool.name))):assembly.tools;
+        let tools=allowed?assembly.tools.filter((tool:any)=>allowed.has(tool.name)||(tool.name==="hub_switch_character"||tool.name==="hub_research"||tool.name==="hub_find_chat"||(NOTE_TOOLS as readonly string[]).includes(tool.name)||(BRIEFING_TOOLS as readonly string[]).includes(tool.name)||(MAPS_TOOLS as readonly string[]).includes(tool.name))):assembly.tools;
         // Text and unrestricted chats get one tool per job; voice keeps its own list.
         if(selected.id!==s.voiceId||!mount.voiceCharacter)tools=tools.filter((tool:any)=>!hiddenInChat(tool.name));
         const offered=new Set(tools.map((tool:any)=>tool.name)),hidden=new Set<string>(assembly.tools.map((tool:any)=>tool.name).filter((name:string)=>!offered.has(name)));
@@ -265,7 +266,7 @@ export class HubCharacters extends Service {
       agent.ctx.tools.guard((exec:any)=>{
         if(exec.agent===agent){const stop=repeatedToolFailure(agent,exec.name);if(stop)return stop;}
         if(exec.agent!==agent || this.voiceCalls.has(agent.id) || (this.dispatches.has(exec.callId) && this.dispatches.get(exec.callId)===exec.parent))return;
-        if(exec.name==="hub_switch_character"||exec.name==="hub_research"||exec.name==="hub_find_chat"||(NOTE_TOOLS as readonly string[]).includes(exec.name)||(BRIEFING_TOOLS as readonly string[]).includes(exec.name))return; // Explicit user navigation has its own authorization check.
+        if(exec.name==="hub_switch_character"||exec.name==="hub_research"||exec.name==="hub_find_chat"||(NOTE_TOOLS as readonly string[]).includes(exec.name)||(BRIEFING_TOOLS as readonly string[]).includes(exec.name)||(MAPS_TOOLS as readonly string[]).includes(exec.name))return; // Explicit user navigation has its own authorization check.
         const policy=selected?.tools;
         if(policy?.mode==="allow" && !policy.names.includes(exec.name))return "This tool is disabled for this character.";
         if(coordinatesTelegram(mount.turnSnapshot??this.store.snapshot(),selected)&&!new Set(["hub_present","hub_switch_character","hub_delegate","hub_automation_manage","hub_goals_manage","hub_planner","hub_work_plan","hub_conversation_usage","hub_knowledge_write_note","hub_memory_index","hub_skill_read","hub_skill_save","list_agents","send_message","interrupt_agent","ask_user"]).has(exec.name)&&!/^(minke_memory|hub_memory|memory_|mcp__hub_memory__|hub_knowledge_(?:search|read)$)/.test(exec.name))return "Keep the Telegram conversation available: delegate this work with hub_delegate, then end your turn promptly. This operation was not started.";
@@ -351,6 +352,7 @@ export class HubCharacters extends Service {
     ctx.effect(()=>installDailyUseWeb(ctx),"HUB durable activity and generated applications");
     ctx.effect(()=>installNotes(ctx),"HUB Notes");
     ctx.effect(()=>installBriefing(ctx,this),"HUB briefing");
+    ctx.effect(()=>installMaps(ctx),"HUB maps");
     ctx.effect(()=>installChatHistory(ctx,id=>this.host.sessionController.resolveAgent(id)),"HUB compact chat history");
     ctx.effect(()=>installImageTo3dSettings(ctx),"HUB 3D model settings");
     ctx.effect(()=>installModelingGuide(ctx),"HUB technical 3D modeling guide");

@@ -2064,6 +2064,8 @@ public struct HubHomePlanner: Decodable {
         public let updatedAt: Double?
         /// "yearly", "monthly" or "weekly" for an event that comes back.
         public let `repeat`: String?
+        /// Where an event happens, as the user or assistant wrote it.
+        public let location: String?
 
         public var repeats: Bool { ["yearly", "monthly", "weekly"].contains(`repeat` ?? "") }
 
@@ -3496,6 +3498,8 @@ public final class HubConversationAPI {
         if draft.kind == .event, let repeats = draft.repeats, ["yearly", "monthly", "weekly"].contains(repeats) {
             value["repeat"] = repeats
         }
+        let place = draft.location.trimmingCharacters(in: .whitespacesAndNewlines)
+        if draft.kind == .event, !place.isEmpty, place.count <= 200 { value["location"] = place }
         return try await changePlanner(["action": "save", "item": value])
     }
 

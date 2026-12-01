@@ -36,10 +36,58 @@ public struct HubBriefing: Decodable, Equatable, Sendable {
         public var date: Date { Date(timeIntervalSince1970: at / 1000) }
     }
 
+    /// A story the assistant read, with a sentence on it and the publisher's link.
+    public struct Story: Decodable, Identifiable, Equatable, Hashable, Sendable {
+        public let title: String
+        public let summary: String
+        public let source: String
+        public let url: String
+        public var id: String { url }
+        public var link: URL? { URL(string: url).flatMap { $0.scheme == "https" ? $0 : nil } }
+    }
+
+    public struct WrittenSection: Decodable, Identifiable, Equatable, Sendable {
+        public let topicId: String
+        public let title: String
+        public let stories: [Story]
+        public var id: String { topicId }
+    }
+
+    /// The day's briefing written by the assistant.
+    public struct Written: Decodable, Equatable, Sendable {
+        public let at: Double
+        public let intro: String
+        public let sections: [WrittenSection]
+        public let by: String?
+        public var date: Date { Date(timeIntervalSince1970: at / 1000) }
+    }
+
+    public struct Failure: Decodable, Equatable, Sendable {
+        public let at: Double
+        public let message: String
+    }
+
     public let topics: [Topic]
     public let briefing: Edition?
     public let refreshing: Bool
     public let stale: Bool
+    public let written: Written?
+    public let writing: Bool
+    public let writeFailure: Failure?
+
+    enum CodingKeys: String, CodingKey { case topics, briefing, refreshing, stale, written, writing, writeFailure }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        topics = try values.decode([Topic].self, forKey: .topics)
+        briefing = try values.decodeIfPresent(Edition.self, forKey: .briefing)
+        refreshing = try values.decode(Bool.self, forKey: .refreshing)
+        stale = try values.decode(Bool.self, forKey: .stale)
+        // Older HUB versions on the PC send no written briefing.
+        written = try values.decodeIfPresent(Written.self, forKey: .written)
+        writing = try values.decodeIfPresent(Bool.self, forKey: .writing) ?? false
+        writeFailure = try values.decodeIfPresent(Failure.self, forKey: .writeFailure)
+    }
 }
 
 extension HubConversationAPI {
@@ -72,5 +120,11 @@ extension HubConversationAPI {
     /// Fetches fresh headlines for every topic now (a few seconds).
     public func refreshBriefing() async throws -> HubBriefing {
         try await briefingPost(["action": "refresh"], timeout: 30)
+    }
+
+    /// Asks the assistant to write the briefing now; it takes a few minutes
+    /// and shows as `writing` until it is done.
+    public func writeBriefing() async throws -> HubBriefing {
+        try await briefingPost(["action": "write"])
     }
 }

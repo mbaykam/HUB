@@ -10,8 +10,9 @@ enum HubAssistantName {
     }
 }
 
-/// Home's daily briefing: headlines on the topics you follow. The PC fetches
-/// them from news feeds, so reading the briefing costs no model tokens.
+/// Home's daily briefing on the topics you follow: each morning the assistant
+/// reads the news and writes it, with links to the publishers. Until then (or
+/// if it cannot), the PC's news-feed headlines show.
 @MainActor
 final class HubBriefingModel: ObservableObject {
     @Published private(set) var value: HubBriefing?
@@ -28,11 +29,12 @@ final class HubBriefingModel: ObservableObject {
             var latest = try await api.briefing()
             value = latest
             failed = false
-            // HUB fetches stale headlines in the background; look again shortly.
+            // HUB fetches stale headlines in the background, and the assistant
+            // writes the day's briefing in a few minutes; look again meanwhile.
             var tries = 0
-            while latest.refreshing && tries < 4 && !Task.isCancelled {
+            while (latest.refreshing || latest.writing) && tries < 40 && !Task.isCancelled {
                 tries += 1
-                try await Task.sleep(nanoseconds: 3_000_000_000)
+                try await Task.sleep(nanoseconds: latest.writing ? 10_000_000_000 : 3_000_000_000)
                 latest = try await api.briefing()
                 value = latest
             }
@@ -47,6 +49,20 @@ final class HubBriefingModel: ObservableObject {
         defer { busy = false }
         do { value = try await api.refreshBriefing(); error = nil }
         catch { self.error = "Could not refresh the briefing. Check that HUB is online." }
+    }
+
+    /// Has the assistant write a fresh briefing now (a few minutes).
+    func write() async {
+        guard let api, !busy else { return }
+        busy = true
+        do {
+            value = try await api.writeBriefing()
+            error = nil
+        } catch {
+            self.error = "\(HubAssistantName.current) could not start the briefing. Check that HUB is online and updated."
+        }
+        busy = false
+        await load()
     }
 
     @discardableResult
@@ -97,7 +113,11 @@ struct HubBriefingCard: View {
                     emptyState
                 } else {
                     topicChips(value.topics)
-                    headlines(value)
+                    if let written = value.written {
+                        writtenBriefing(written)
+                    } else {
+                        headlines(value)
+                    }
                     footer(value)
                 }
             } else if model.failed {
@@ -206,21 +226,86 @@ struct HubBriefingCard: View {
         .accessibilityHint("Opens the article")
     }
 
+    /// The assistant's briefing: its few lines on the day, then the stories it
+    /// read, each with a sentence and the publisher's own link.
+    @ViewBuilder private func writtenBriefing(_ written: HubBriefing.Written) -> some View {
+        let chosen = written.sections.first { $0.topicId == chosenTopic }
+        VStack(alignment: .leading, spacing: 12) {
+            if chosen == nil, !written.intro.isEmpty {
+                Text(written.intro).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
+            let rows = storyRows(written, chosen: chosen)
+            if rows.isEmpty {
+                Text("Nothing new on this topic today.").font(.subheadline).foregroundStyle(.secondary)
+            }
+            ForEach(rows) { row in
+                Button { if let link = row.story.link { openURL(link) } } label: { story(row.story, topic: row.topic) }
+                    .buttonStyle(.plain)
+                    .disabled(row.story.link == nil)
+            }
+        }
+    }
+
+    private struct StoryRow: Identifiable {
+        let story: HubBriefing.Story
+        let topic: String?
+        var id: String { story.id }
+    }
+
+    /// One topic: all its stories. All: the top story of each topic.
+    private func storyRows(_ written: HubBriefing.Written, chosen: HubBriefing.WrittenSection?) -> [StoryRow] {
+        if let chosen { return chosen.stories.map { StoryRow(story: $0, topic: nil) } }
+        var rows: [StoryRow] = []
+        for section in written.sections {
+            if let first = section.stories.first { rows.append(StoryRow(story: first, topic: section.title)) }
+        }
+        return Array(rows.prefix(6))
+    }
+
+    private func story(_ item: HubBriefing.Story, topic: String?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let topic {
+                Text(topic.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
+            }
+            Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(3).multilineTextAlignment(.leading)
+            if !item.summary.isEmpty {
+                Text(item.summary).font(.footnote).foregroundStyle(.secondary).lineLimit(4).multilineTextAlignment(.leading)
+            }
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.up.right.square").font(.caption2)
+                Text(item.source)
+            }
+            .font(.caption).foregroundStyle(HubWorkspacePalette.accent.opacity(0.9)).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the article on \(item.source)")
+    }
+
     private func footer(_ value: HubBriefing) -> some View {
-        HStack {
-            if let edition = value.briefing {
-                Text("Updated \(edition.date.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+            if value.writing {
+                ProgressView().controlSize(.small)
+                Text("\(HubAssistantName.current) is writing today's briefing…").font(.caption).foregroundStyle(.secondary)
+            } else if let written = value.written {
+                Text("By \(written.by ?? HubAssistantName.current) · \(written.date.formatted(.relative(presentation: .named)))")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if let failure = value.writeFailure {
+                Text(failure.message).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            } else if let edition = value.briefing {
+                Text("Headlines · \(edition.date.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if model.busy || value.refreshing {
-                ProgressView().controlSize(.small)
-            } else {
-                Button { Task { await model.refresh() } } label: {
-                    Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold)).frame(width: 36, height: 32)
+                if !value.writing { ProgressView().controlSize(.small) }
+            } else if !value.writing {
+                Button { Task { await model.write() } } label: {
+                    Image(systemName: "sparkles").font(.footnote.weight(.semibold)).frame(width: 36, height: 32)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(HubWorkspacePalette.accent)
-                .accessibilityLabel("Refresh the briefing")
+                .accessibilityLabel("Have \(HubAssistantName.current) write a fresh briefing")
             }
         }
     }

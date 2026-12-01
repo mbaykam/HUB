@@ -58,6 +58,18 @@ struct HubPlannerEditor: View {
                     } else {
                         DatePicker("Date", selection: $selectedDate, displayedComponents: .date)
                     }
+                    HStack {
+                        TextField("Place (optional)", text: $draft.location)
+                            .textContentType(.fullStreetAddress)
+                            .accessibilityIdentifier("hub.planner.location")
+                        if !draft.location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button { HubMaps.directions(to: draft.location) } label: {
+                                Image(systemName: "map").frame(width: 36, height: 36)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Directions in Google Maps")
+                        }
+                    }
                     Picker("Repeat", selection: $draft.repeats) {
                         Text("Never").tag(String?.none)
                         Text("Every year").tag(String?.some("yearly"))
@@ -115,7 +127,8 @@ struct HubPlannerEditor: View {
         value.date = !useTime && (draft.kind == .event || hasDate) ? selectedDate : nil
         value.start = useTime ? start : nil
         value.end = useTime && hasEnd ? end : nil
-        if value.kind != .event { value.repeats = nil }
+        if value.kind != .event { value.repeats = nil; value.location = "" }
+        guard value.location.count <= 200 else { error = "Keep the place under 200 characters."; return }
         guard TimeZone(identifier: value.timeZone) != nil else { error = "Choose a valid time zone."; return }
         if useTime && hasEnd && end <= start { error = "End time must follow the start."; return }
         guard value.title.utf16.count <= 180, value.details.utf16.count <= 4_000 else {

@@ -23,6 +23,13 @@ final class HubPlannerRepeatTests: XCTestCase {
         XCTAssertTrue(try item("2028-02-29", repeats: "yearly").occurs(on: day(2029, 2, 28)))
     }
 
+    func testPlacesOpenInGoogleMaps() {
+        let links = HubPlannerDraft.mapsLinks(for: " Adana Merkez Park ")
+        XCTAssertEqual(links.app?.absoluteString, "comgooglemaps://?daddr=Adana%20Merkez%20Park&directionsmode=driving")
+        XCTAssertEqual(links.web?.absoluteString, "https://www.google.com/maps/dir/?api=1&destination=Adana%20Merkez%20Park")
+        XCTAssertNil(HubPlannerDraft.mapsLinks(for: "  ").web)
+    }
+
     func testMonthlyWeeklyAndOnce() throws {
         XCTAssertTrue(try item("2026-01-31", repeats: "monthly").occurs(on: day(2026, 2, 28)))
         XCTAssertTrue(try item("2026-12-02", repeats: "weekly").occurs(on: day(2026, 12, 16)))

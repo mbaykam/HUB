@@ -38,12 +38,15 @@ test('birthdays repeat every year; removed and finished items can be deleted for
  assert.equal(plannerOccursOn({date:'2026-12-02',timeZone:'UTC',repeat:'weekly'},'2026-12-16'),true);
  assert.equal(plannerOccursOn({date:'2026-01-31',timeZone:'UTC',repeat:'monthly'},'2026-02-28'),true);
  await assert.rejects(store.change({action:'save',item:draft({repeat:'yearly'})}),/Only an event repeats/);
+ const fest=await store.change({action:'save',item:draft({kind:'event',title:'DevFest',date:'2026-12-11',location:'Adana Bilim ve Teknoloji Üniversitesi'})});
+ assert.equal(fest.location,'Adana Bilim ve Teknoloji Üniversitesi');await store.change({action:'remove',id:fest.id,version:fest.version});
+ await assert.rejects(store.change({action:'save',item:draft({location:'Ev'})}),/A place/);
  await assert.rejects(store.change({action:'save',item:draft({kind:'event',date:'2026-12-01',repeat:'daily'})}));
  const reloaded=new PlannerStore(root);await reloaded.load();assert.equal(reloaded.snapshot().items[0].repeat,'yearly','A repeat survives a restart');
  const old=await reloaded.change({action:'save',item:draft({title:'Old task'})});const done=await reloaded.change({action:'complete',id:old.id,version:old.version});
  const gone=await reloaded.change({action:'save',item:draft({title:'Gone'})});await reloaded.change({action:'remove',id:gone.id,version:gone.version});
  await reloaded.change({action:'purge',id:done.id,version:done.version});assert.equal(reloaded.snapshot().items.some(i=>i.id===done.id),false);
- assert.deepEqual(await reloaded.change({action:'clear'}),{cleared:1});
+ assert.deepEqual(await reloaded.change({action:'clear'}),{cleared:2});
  assert.deepEqual(reloaded.snapshot().items.map(i=>i.title),['Doğum günü'],'Clearing keeps open items');
 });
 

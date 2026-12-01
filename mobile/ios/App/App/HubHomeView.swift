@@ -3089,6 +3089,9 @@ struct HubHomeView: View {
                 Capsule().fill(tone).frame(width: 4).frame(minHeight: 34)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).font(.subheadline.weight(special ? .semibold : .medium)).lineLimit(2).multilineTextAlignment(.leading)
+                    if let place = item.location, !place.isEmpty {
+                        Label(place, systemImage: "mappin.and.ellipse").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                     if let details = item.details?.trimmingCharacters(in: .whitespacesAndNewlines), !details.isEmpty {
                         Text(details).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -3108,7 +3111,20 @@ struct HubHomeView: View {
         .disabled(!canEditPlanner || item.version == nil)
         .contextMenu {
             Button { plannerEditor = PlannerEdit(item: item, kind: .event) } label: { Label("Edit", systemImage: "pencil") }
+            if let place = item.location, !place.isEmpty {
+                Button { HubMaps.directions(to: place) } label: { Label("Directions in Google Maps", systemImage: "map") }
+            }
             Button(role: .destructive) { Task { _ = await removePlannerItem(item) } } label: { Label("Delete", systemImage: "trash") }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if let place = item.location, !place.isEmpty {
+                Button { HubMaps.directions(to: place) } label: {
+                    Image(systemName: "map.fill").font(.caption).foregroundStyle(tone)
+                        .frame(width: 36, height: 36).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Directions to \(place) in Google Maps")
+            }
         }
     }
 
