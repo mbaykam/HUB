@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.10.44
+
+- Notes no longer duplicate while you type: an edit made while the previous one was still saving builds on it instead of becoming a copy.
+- Your day shows the whole week, day by day; swipe left or right for the next or previous week, or open the month with its marked days.
+- Events can repeat every year, month or week. Birthdays come back every year, and Vera saves them that way.
+- Birthdays, anniversaries and Turkey's national holidays are marked on the calendar, with a "Coming up" list and a countdown.
+- Finished and removed items can be deleted for good, one by one or all at once; an event's Delete button is no longer hidden.
+- Home's Your day card is short: today, tomorrow, the next special day and your to-dos for soon.
+- Vera writes the morning briefing herself: a few lines on the day and the stories she read, each with a sentence and a direct link to the publisher.
+- Maps: Vera finds places and plans routes with a Google Maps link and a time estimate, and events can have a place that opens directions in Google Maps.
+- In a chat, a swipe from the left edge goes back Home; on Home it opens the chat list.
+- Home is calmer: no corner buttons (the chat list and tools slide in from the edges), the Knowledge button sits above the message box, and the graph's bottom bar is one slim line.
+
 ## 1.10.43
 
 - Voice calls connect about five seconds sooner: the PC no longer waits for a STUN server that times out before answering a call.
