@@ -13,6 +13,12 @@ public enum HubRTVI {
     public static func ready() throws -> Data {
         try JSONSerialization.data(withJSONObject: ["id": UUID().uuidString, "label": "rtvi-ai", "type": "client-ready", "data": ["version": "2.0.0", "about": ["library": "hub-ios", "library_version": "0.1.0"]]])
     }
+    /// Words said before the call was ready, sent as the user's first turn;
+    /// the reply is spoken like any other.
+    public static func sendText(_ text: String) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["id": UUID().uuidString, "label": "rtvi-ai", "type": "send-text",
+            "data": ["content": text, "options": ["run_immediately": true, "audio_response": true]]])
+    }
     public static func event(_ data: Data) -> (type: String, text: String?, final: Bool, fatal: Bool?)? {
         guard data.count <= 262_144,
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],

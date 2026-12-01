@@ -27,7 +27,18 @@ export function parsePhoneNotes(body: unknown, now = Date.now()): PhoneNote[] {
   });
 }
 
-export function installPhoneDiagnostics(ctx: any, file = join(process.env.DSH_HOME ?? join(homedir(), ".dsh"), "hub-phone", "diagnostics.jsonl")) {
+const DEFAULT_FILE = () => join(process.env.DSH_HOME ?? join(homedir(), ".dsh"), "hub-phone", "diagnostics.jsonl");
+
+/** A step note from HUB itself, next to the phone's (for example how long
+ * each part of a call start took on the PC). Never throws. */
+export function noteHostStep(area: "voice", step: string, detail?: string, file = DEFAULT_FILE()) {
+  if (process.env.NODE_TEST_CONTEXT) return; // tests never write the real file
+  const note: PhoneNote = { at: Date.now(), area, step, ...(detail ? { detail: detail.slice(0, 300) } : {}), build: "host" };
+  void mkdir(join(file, ".."), { recursive: true })
+    .then(() => appendFile(file, JSON.stringify(note) + "\n", { mode: 0o600 })).catch(() => {});
+}
+
+export function installPhoneDiagnostics(ctx: any, file = DEFAULT_FILE()) {
   let writing: Promise<unknown> = Promise.resolve();
   const send = (res: any, status: number, value: unknown) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" }); res.end(JSON.stringify(value)); };
   const store = (notes: PhoneNote[]) => writing = writing.catch(() => {}).then(async () => {

@@ -3,6 +3,17 @@ import XCTest
 @testable import HubNative
 
 final class HubRTVITests: XCTestCase {
+    func testEarlyWordsAreSentAsASpokenFirstTurn() throws {
+        let message = try XCTUnwrap(JSONSerialization.jsonObject(with: HubRTVI.sendText("Yarın hava nasıl?")) as? [String: Any])
+        XCTAssertEqual(message["label"] as? String, "rtvi-ai")
+        XCTAssertEqual(message["type"] as? String, "send-text")
+        let data = try XCTUnwrap(message["data"] as? [String: Any])
+        XCTAssertEqual(data["content"] as? String, "Yarın hava nasıl?")
+        let options = try XCTUnwrap(data["options"] as? [String: Any])
+        XCTAssertEqual(options["run_immediately"] as? Bool, true)
+        XCTAssertEqual(options["audio_response"] as? Bool, true)
+    }
+
     func testReadyUsesStandardEnvelopeAndFreshReceipt() throws {
         let first = try XCTUnwrap(JSONSerialization.jsonObject(with: HubRTVI.ready()) as? [String: Any])
         let second = try XCTUnwrap(JSONSerialization.jsonObject(with: HubRTVI.ready()) as? [String: Any])

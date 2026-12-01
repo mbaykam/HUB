@@ -32,7 +32,12 @@ final class HubDictationStream: @unchecked Sendable {
     /// The take was ended before the socket was open.
     private var endPending = false
 
-    init() {
+    /// For the first words of a voice call: the audio session is set up as
+    /// the call's, and left active when capture stops so the call takes over.
+    private let forCall: Bool
+
+    init(forCall: Bool = false) {
+        self.forCall = forCall
         var made: AsyncStream<Event>.Continuation?
         events = AsyncStream<Event>(bufferingPolicy: .unbounded) { made = $0 }
         continuation = made!
@@ -50,7 +55,11 @@ final class HubDictationStream: @unchecked Sendable {
 
     private func begin() throws {
         let audio = AVAudioSession.sharedInstance()
-        try audio.setCategory(.record, mode: .default, options: [])
+        if forCall {
+            try audio.setCategory(.playAndRecord, mode: .videoChat, options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
+        } else {
+            try audio.setCategory(.record, mode: .default, options: [])
+        }
         try audio.setActive(true, options: [])
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
@@ -146,7 +155,7 @@ final class HubDictationStream: @unchecked Sendable {
         guard wasCapturing else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if !forCall { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
 
     private func isOpen(requireCapture: Bool) -> Bool {

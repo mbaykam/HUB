@@ -35,8 +35,18 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
         audio.mode = AVAudioSession.Mode.videoChat.rawValue
         audio.categoryOptions = [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP]
         RTCAudioSessionConfiguration.setWebRTC(audio)
+        // WebRTC starts its microphone only when HUB enables it: while a call
+        // connects, the microphone belongs to the first-words capture.
+        RTCAudioSession.sharedInstance().useManualAudio = true
         return RTCPeerConnectionFactory()
     }()
+    /// Words said between the tap and the call being ready.
+    private var early: HubCallEarlyWords?
+    /// When the user tapped, for the step notes.
+    private var tappedAt = Date()
+    private func step(_ name: String) {
+        HubDiagnostics.note("voice", "t-" + name, String(Int(Date().timeIntervalSince(tappedAt) * 1000)) + " ms")
+    }
     private let factory = HubNativeVoice.sharedFactory
     private var peer: RTCPeerConnection?
     private var channel: RTCDataChannel?
@@ -114,11 +124,14 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
     func start() {
         guard !isActive, starting == nil, lease == nil else { return }
         ending = false; isActive = true; transcript = ""; hearing = ""; muted = false
+        tappedAt = Date()
+        RTCAudioSession.sharedInstance().isAudioEnabled = false
         update("Connecting…")
         starting = Task {
             defer { starting = nil }
             do {
                 let state = try await api.status()
+                step("status")
                 guard !ending else { return }
                 guard state.enabled else { throw HubVoiceAPIError.serviceUnavailable }
                 let resume = self.resume?.forExplicitStart(status: state, resumeEndedConversation: !resumeOnlyIfActive)
@@ -152,7 +165,10 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
                 }
                 guard !ending else { return }
                 guard permitted else { update("Microphone access is off. Enable it in iPhone Settings."); await finish(); return }
-                update("Connecting audio…")
+                // Listen from the tap: what the user says while the call
+                // connects is written down and becomes the first turn.
+                if beginEarlyWords() { update("Listening…") } else { update("Connecting audio…") }
+                let permissionDone = Date()
                 // Don't cancel this admission on End: recover the owned lease,
                 // then close it even if the user ended during server startup.
                 let admitted: HubVoiceLease
@@ -170,8 +186,12 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
                     }
                 } else {
                     guard !state.busy else { throw HubVoiceAPIError.busy }
-                    admitted = try await admitTracked(sessionID: targetSessionID)
+                    // The status read at the tap is fresh unless the permission
+                    // prompt was shown; skip a second round trip to HUB.
+                    let fresh = Date().timeIntervalSince(permissionDone) < 1 && Date().timeIntervalSince(tappedAt) < 3
+                    admitted = try await admitTracked(sessionID: targetSessionID, status: fresh ? state : nil)
                 }
+                step("admitted")
                 lease = admitted
                 try deviceState.rememberVoice(HubVoiceCheckpoint(server: server, lease: admitted, peerID: recoveredPeer))
                 guard !ending else { return }
@@ -186,9 +206,10 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
         }
     }
 
-    private func admitTracked(sessionID: String? = nil) async throws -> HubVoiceLease {
+    private func admitTracked(sessionID: String? = nil, status fresh: HubVoiceStatus? = nil) async throws -> HubVoiceLease {
         // Refresh the clock AFTER a potentially long microphone permission prompt.
-        let current = try await api.status()
+        let current: HubVoiceStatus
+        if let fresh { current = fresh } else { current = try await api.status() }
         guard !ending else { throw CancellationError() }
         guard current.enabled, !current.busy else { throw HubVoiceAPIError.busy }
         let receipt = HubVoiceAdmission(server: server, requestedAt: current.serverTime, sessionID: sessionID)
@@ -250,18 +271,34 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
                 if let error { continuation.resume(throwing: error) } else { continuation.resume() }
             }
         }
-        // Gather a complete offer, avoiding candidate PATCH races during startup.
-        let deadline = Date().addingTimeInterval(12)
+        // Send the offer once it holds a candidate that reaches HUB from
+        // anywhere: a relay one when HUB gave relay servers, else a public
+        // one. Waiting for every server to finish gathering took seconds; the
+        // later candidates are redundant. Without either, wait as before.
+        let relays = (admitted.iceServers ?? []).contains { $0.urls.contains { $0.hasPrefix("turn") } }
+        let wanted = relays ? " typ relay" : " typ srflx"
+        let started = Date(), deadline = started.addingTimeInterval(12)
+        var usableAt: Date?
         while next.iceGatheringState != .complete {
             guard !ending, peer === next else { throw CancellationError() }
             guard Date() < deadline else { throw URLError(.timedOut) }
-            try await Task.sleep(nanoseconds: 100_000_000)
+            if usableAt == nil, next.localDescription?.sdp.contains(wanted) == true { usableAt = Date() }
+            // A short grace lets the other relay transports arrive too.
+            if let usableAt, Date().timeIntervalSince(usableAt) >= 0.25 { break }
+            if (admitted.iceServers ?? []).isEmpty, Date().timeIntervalSince(started) >= 1 { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
         }
+        step("gathered")
         guard !ending, let description = next.localDescription else { throw CancellationError() }
         var payload: [String: Any] = ["sdp": description.sdp, "type": "offer"]
         if restart, let peerID { payload["pc_id"] = peerID }
         if let recoveredPeer { payload["pc_id"] = recoveredPeer; payload["restart_pc"] = true }
         let answer = try await api.offer(callId: admitted.callId, payload: payload)
+        step("answered")
+        // Hand the microphone to the call: stop the first-words capture, then
+        // let WebRTC start its audio before the connection forms.
+        early?.stopListening()
+        RTCAudioSession.sharedInstance().isAudioEnabled = true
         guard !ending, peer === next,
               let object = try JSONSerialization.jsonObject(with: answer) as? [String: Any],
               object["type"] as? String == "answer", let sdp = object["sdp"] as? String else { throw HubVoiceAPIError.invalidResponse }
@@ -272,7 +309,7 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
                 if let error { continuation.resume(throwing: error) } else { continuation.resume() }
             }
         }
-        if !ready { update("Connecting audio…") }
+        if !ready { update(early != nil ? "Listening…" : "Connecting audio…") }
         readyTimeout = Task { [weak self, weak next] in
             do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
             guard let self, let next, self.peer === next, !self.ready, !self.ending else { return }
@@ -282,13 +319,51 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
 
     func end() {
         guard isActive, !ending else { return }
+        early?.cancel(); early = nil
         ending = true; attentionMonitor?.cancel(); attentionMonitor = nil; attentionRevision += 1
         input?.isEnabled = false; channel?.close(); peer?.close()
         update("Ending…")
         let pending = starting
         Task { await pending?.value; await finish() }
     }
+    /// Starts the first-words capture. False when it is not available (no
+    /// Soniox connection, microphone busy); the call then connects as before.
+    private func beginEarlyWords() -> Bool {
+        early?.cancel(); early = nil
+        let words = HubCallEarlyWords(api: conversationAPI()) { [weak self] text in
+            guard let self, !self.ready else { return }
+            self.hear(text)
+        }
+        words.unavailable = { [weak self, weak words] in
+            guard let self, let words, self.early === words else { return }
+            words.cancel(); self.early = nil
+            if !self.ready, self.status == "Listening…" { self.update("Connecting audio…") }
+        }
+        guard words.start() else { return false }
+        early = words
+        return true
+    }
+
+    /// Once HUB listens, what was said while connecting is its first turn.
+    private func deliverEarlyWords() {
+        guard let words = early else { return }
+        Task { @MainActor [weak self] in
+            let text = await words.finalText()
+            guard let self, self.early === words else { return }
+            self.early = nil
+            self.step(text.isEmpty ? "early-words-none" : "early-words")
+            guard !text.isEmpty, self.ready, !self.ending, let channel = self.channel, channel.readyState == .open,
+                  let data = try? HubRTVI.sendText(text) else { self.hear(""); return }
+            if channel.sendData(RTCDataBuffer(data: data, isBinary: true)) {
+                self.hear("")
+                self.transcript += "You: \(text)\n\n"; self.notify()
+            }
+        }
+    }
+
     private func finish() async {
+        early?.cancel(); early = nil
+        RTCAudioSession.sharedInstance().isAudioEnabled = true
         attentionMonitor?.cancel(); attentionMonitor = nil; attentionRevision += 1
         changingAttention = false; attentionChange = nil
         readyTimeout?.cancel()
@@ -425,7 +500,9 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
         DispatchQueue.main.async { [weak self] in
             guard let self, self.channel === dataChannel, !self.ending else { return }
             switch event.type {
-            case "bot-ready": self.ready = true; self.readyTimeout?.cancel(); self.update(self.listeningStatus); self.monitorAttention()
+            case "bot-ready":
+                self.ready = true; self.readyTimeout?.cancel(); self.update(self.listeningStatus); self.monitorAttention()
+                self.step("ready"); self.deliverEarlyWords()
             case "bot-stopped-speaking": self.update(self.listeningStatus)
             case "bot-started-speaking": self.hear(""); self.update("Speaking")
             case "bot-llm-started": self.update("Thinking…")
@@ -445,5 +522,77 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
             default: break
             }
         }
+    }
+}
+
+/// What the user says between tapping Call and the call being ready. It is
+/// captured from the tap like voice typing (same Soniox connection), shown
+/// live, and handed over as the first turn, so a call can be spoken to at
+/// once instead of after the connection forms.
+@MainActor
+final class HubCallEarlyWords {
+    private let api: HubConversationAPI
+    private let shown: (String) -> Void
+    private let stream = HubDictationStream(forCall: true)
+    private var transcript = HubDictationTranscript()
+    private var reader: Task<Void, Never>?
+    private var connecting: Task<Void, Never>?
+    private var failed = false
+    private var listening = true
+    /// Recognition could not start, so nothing said now would be kept.
+    var unavailable: (() -> Void)?
+
+    init(api: HubConversationAPI, shown: @escaping (String) -> Void) {
+        self.api = api; self.shown = shown
+    }
+
+    func start() -> Bool {
+        do { try stream.startCapture() } catch { HubDiagnostics.note("voice", "early-words-unavailable", String(describing: error)); return false }
+        reader = Task { [weak self, stream] in
+            for await event in stream.events {
+                guard let self else { return }
+                switch event {
+                case .message(let data):
+                    if (try? self.transcript.receive(data)) == nil { self.failed = true }
+                    else { self.shown(self.transcript.text) }
+                case .failed: self.failed = true
+                }
+            }
+        }
+        connecting = Task { [weak self, api, stream] in
+            do { stream.connect(try await api.dictationSession()) }
+            catch {
+                guard let self, !Task.isCancelled else { return }
+                self.failed = true
+                HubDiagnostics.note("voice", "early-words-no-session", String(describing: error))
+                self.unavailable?()
+            }
+        }
+        return true
+    }
+
+    /// The microphone goes to the call; recognition finishes what it heard.
+    func stopListening() {
+        guard listening else { return }
+        listening = false
+        stream.endAudio()
+    }
+
+    /// The words, once recognition has confirmed them (at most 2 s more).
+    func finalText() async -> String {
+        stopListening()
+        let deadline = Date().addingTimeInterval(2)
+        while !transcript.finished, !failed, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let text = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        cancel()
+        return text
+    }
+
+    func cancel() {
+        listening = false
+        connecting?.cancel(); reader?.cancel()
+        stream.close()
     }
 }

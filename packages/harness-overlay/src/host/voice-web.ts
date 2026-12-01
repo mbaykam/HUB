@@ -10,6 +10,7 @@ import type { VoiceTranscriptLine } from "./voice-transcript.ts";
 import {uploadId,UPLOAD_MAX_FILES} from "../upload-contract.ts";
 import {UploadError} from "./uploads.ts";
 import { VoiceScreenFrames, handleVoiceScreen } from "./voice-screen.ts";
+import { noteHostStep } from "./phone-diagnostics.ts";
 
 interface Call { callId: string; sessionId: string; sidecar: VoiceSidecar; iceServers?: VoiceIceServer[]; profile?: ActiveVoiceProfile; transport?: "telegram"; speech?: LocalSpeechConfig }
 export interface VoiceWebPorts {
@@ -242,8 +243,10 @@ export function createVoiceWeb(ports: VoiceWebPorts, options: { now?: () => numb
         const state = signaling.get(call) ?? { pending: 0, epoch: 0 };
         signaling.set(call, state); state.pending++; state.epoch++;
         let reply;
+        const offered = Date.now();
         try { reply = await call.sidecar.request("/offer", request.method as "POST" | "PATCH", payload); }
         finally { state.pending--; }
+        if (request.method === "POST") noteHostStep("voice", "host-answer", `${Date.now() - offered} ms`);
         if (reply.status !== 200) { send(response, reply.status, { error: "voice-signaling-failed" }); return; }
         send(response, 200, reply.body);
       } catch (error) {

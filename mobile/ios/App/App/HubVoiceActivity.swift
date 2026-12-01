@@ -115,6 +115,7 @@ final class HubVoiceActivity {
         guard activity != nil else { return }
         let text = voice.status
         let phase = voice.listeningInBackground ? "Background listening" : text == "Speaking" || text == "Listening" ? text :
+            text == "Listening…" ? "Listening" :
             text.hasPrefix("Thinking") ? "Thinking" :
             text.hasPrefix("Ending") ? "Ending" :
             text.hasPrefix("Connecting") || text.hasPrefix("Recovering") || text.hasPrefix("Allow microphone") ? "Connecting" : "Check HUB"

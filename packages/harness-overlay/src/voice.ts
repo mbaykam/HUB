@@ -23,6 +23,7 @@ import { createVoiceTaskPolicies, type TaskPolicyContext, type TaskPolicyStorage
 import { createSpeechPreviewHandler } from "./host/speech-preview.ts";
 import { voiceTranscript } from "./host/voice-transcript.ts";
 import { createPreparedVoiceRuntime } from "./host/voice-runtime.ts";
+import { noteHostStep } from "./host/phone-diagnostics.ts";
 import {installVoiceTitles} from "./host/voice-titles.ts";
 import {prepareVoiceShare} from "./host/voice-media.ts";
 import {createSonioxCredentialsHandler,createSonioxDictationHandler,type SpeechCredentials} from "./host/soniox-credentials.ts";
@@ -76,11 +77,20 @@ export function apply(ctx: Context, config: Config): void {
   let speechFlight: Promise<LocalSpeechCatalog> | undefined;
   let speechCache: { at: number; value: LocalSpeechCatalog } | undefined;
   let speechGeneration = 0;
+  const validatedRoutes = new Map<string, number>();
   const downloads = createSpeechModelDownloads(ctx.subprocess, config.python, fileURLToPath(new URL("../voice/speech_download.py", import.meta.url)), lifetime.signal,
     () => { speechGeneration++; speechCache = undefined; });
   function speechCatalog(fresh = false): Promise<LocalSpeechCatalog> {
     if (cleanupUncertain) return Promise.reject(new Error("Voice runtime requires recovery"));
     if (!fresh && speechCache && Date.now() - speechCache.at < 30000) return Promise.resolve(speechCache.value);
+    // Reading the catalog starts a Python process (seconds). A call start
+    // uses the last reading at once and refreshes it in the background; a
+    // download or removal clears the cache, so a stale entry is never used.
+    if (!fresh && speechCache) {
+      const stale = speechCache.value;
+      void speechCatalog(true).catch(() => {});
+      return Promise.resolve(stale);
+    }
     const generation = speechGeneration;
     speechFlight ??= readLocalSpeechCatalog(ctx.subprocess, config.python, fileURLToPath(new URL("../voice/speech_settings.py", import.meta.url)), lifetime.signal)
       .then(async value => {
@@ -167,12 +177,22 @@ export function apply(ctx: Context, config: Config): void {
         }
         // Capture ONCE before async validation. A concurrent saved-profile edit
         // changes the next call, never this admission or the active native turn.
+        const began = Date.now(), lap = (step: string) => noteHostStep("voice", step, `${Date.now() - began} ms`);
         const profile = await ctx.hubCharacters.voiceProfile();
         const state = ctx.hubCharacters.store.snapshot();
-        await validateVoiceModel(ctx.llm, profile.route, AbortSignal.any([signal, lifetime.signal]));
-        validateLocalSpeech(await speechCatalog(), profile.speech);
+        // The model check and the speech catalog do not depend on each other.
+        // A model that passed in the last 10 minutes is not asked again.
+        const routeKey = JSON.stringify(profile.route);
+        const checked = validatedRoutes.get(routeKey);
+        await Promise.all([
+          checked && Date.now() - checked < 600_000 ? undefined
+            : validateVoiceModel(ctx.llm, profile.route, AbortSignal.any([signal, lifetime.signal])).then(() => { validatedRoutes.set(routeKey, Date.now()); }),
+          speechCatalog().then(catalog => validateLocalSpeech(catalog, profile.speech)),
+        ]);
+        lap("host-checked");
         signal.throwIfAborted(); lifetime.signal.throwIfAborted();
         const call = await localBridge.open(sessionId, profile);
+        lap("host-conversation");
         try {
           if (transport === "telegram") {
             if (!telegramListener) throw new Error("Telegram call listener is unavailable");
@@ -186,6 +206,7 @@ export function apply(ctx: Context, config: Config): void {
               profile: { id: profile.id, name: profile.name, revision: state.revision, speech: profile.speech } };
           }
           const sidecar = await preparedRuntime!.open(call.callId, profile.speech, iceServers, signal);
+          lap("host-admitted");
           return { ...call, sidecar, profile: { id: profile.id, name: profile.name, revision: state.revision, speech: profile.speech }, ...(iceServers.length ? { iceServers } : {}) };
         } catch (error) {
           if (error instanceof VoiceSidecarCleanupError) cleanupUncertain = true;
