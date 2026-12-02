@@ -253,9 +253,11 @@ export function installChatQuotaResume(ctx:any,characters:any):()=>void{
     return {sessionId:id,route,toolAuthority:toolAuthorities.get(id),authority:hash({character:selected,admitted:c,agentPreset:header.agentPreset,toolPolicy:agent.session.requestHeader?.()?.config?.tools}),eligible,archived,active:agent.status!=="idle"||!!agent.inbox?.nextTurn?.length||!!agent.inbox?.nextStep?.length,events};
   };
   const inspect=async(id:string)=>{await characters.ready;const found=await ctx.sessionController.resolveAgent(id);return "error"in found?undefined:inspection(found.agent);};
-  const engine=new ChatQuotaResume(root,{inspect,prompt:continuationPrompt(ctx.sessionController),usage:r=>readSubscriptionReset(ctx,r),publish:async(id,data)=>{
-    const a=ctx.agents.get(id);if(a)await a.session.append("hub/quota-resume",data);
-  }},undefined,true);
+  // The continuation's state lives in its own file and reaches the phone through
+  // /api/hub/chat-quota-resume. It is never appended to the chat's journal: the
+  // core cannot mark a custom event ignorable, so a chat holding one could not
+  // be opened again after HUB restarted (1.10.47 fix).
+  const engine=new ChatQuotaResume(root,{inspect,prompt:continuationPrompt(ctx.sessionController),usage:r=>readSubscriptionReset(ctx,r),publish:async()=>{}},undefined,true);
   const attach=(agent:any)=>{
     if(attached.has(agent.id)||agent.session.header.origin==="subagent")return;
     const off=agent.ctx.on("system-prompt/assemble",async(_assembly:any,_context:any,next:()=>Promise<any>)=>{

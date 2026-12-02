@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.47
+
+- Chats that once hit a subscription limit open again after HUB restarts. HUB had written its own waiting notes into those chats, which the core refused to read ("Connection interrupted", nothing could be sent). Three chats were affected, among them "Saksıda dut fidanı". Those notes are now skipped on read and no longer written.
+
 ## 1.10.46
 
 - Knowledge AI writes its note as a short list: what the source is about, then "→ where: why" for each link, the shelf it used and each new note.

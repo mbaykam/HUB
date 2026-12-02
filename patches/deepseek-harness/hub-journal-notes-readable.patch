@@ -1,0 +1,15 @@
+diff --git a/node_modules/@deepseek-ai/dsh-session-persistence/lib/index.js b/node_modules/@deepseek-ai/dsh-session-persistence/lib/index.js
+--- a/node_modules/@deepseek-ai/dsh-session-persistence/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-persistence/lib/index.js
+@@ -1296,7 +1296,10 @@ var PersistenceCoordinator = class {
+ 	*/
+ 	assertEventsSupported(meta, events) {
+ 		for (const event of events) {
+-			if (KNOWN_SESSION_EVENT_TYPES.has(event.type) || event.ignorable === true) continue;
++			// HUB's own notes in a chat's journal ("hub/...") are presentation state that
++			// this core cannot mark ignorable; older HUB builds wrote one per quota wait.
++			// They never change what the conversation means, so they are skipped on read.
++			if (KNOWN_SESSION_EVENT_TYPES.has(event.type) || event.ignorable === true || event.type.startsWith("hub/")) continue;
+ 			throw this.unsupported(meta, `session "${meta.id}" contains event type "${event.type}" (seq ${event.seq}) unknown to this harness and not marked ignorable; refusing to interpret the log — it was likely written by a newer harness`);
+ 		}
+ 	}

@@ -94,3 +94,5 @@ pnpm test:desktop
 ```
 
 `web-fetch-plain-text.patch` is pinned to the same Harness commit. When a fetched HTML page nests too deeply for turndown (listing sites such as Patibul and Petciler) or turndown throws, `web_fetch` used to return only an omission marker, and the assistant fell back to the browser or a shell scrape. It now returns the page's text with every tag removed (scripts, styles and comments dropped, `<` and `>` entities kept as look-alike characters), so no markup reaches the model.
+
+`hub-journal-notes-readable.patch` is pinned to the same Harness commit. The core refuses to open a session whose journal holds an event type it does not know unless the event is marked ignorable, and appended custom events cannot be marked. HUB builds before 1.10.47 wrote `hub/quota-resume` notes into chats that hit a subscription limit, so after HUB restarted those chats failed to open ("Connection interrupted"). Events whose type starts with `hub/` are now skipped on read; HUB 1.10.47 no longer writes them.
