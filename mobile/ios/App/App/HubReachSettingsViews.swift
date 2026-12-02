@@ -5,6 +5,12 @@ import HubNative
 /// What reaches this iPhone and when: kinds, timing, quiet hours and a test.
 @MainActor
 struct HubNotificationPreferencesView: View {
+    /// Shown on its own (from the Options menu) with a Done button.
+    var closable = false
+    @Environment(\.dismiss) private var dismiss
+    @State private var status = HubNotifications.shared.status
+    @State private var confirmOff = false
+    @State private var pendingSave: Task<Void, Never>?
     @State private var preferences: HubPushPreferences?
     @State private var saved: HubPushPreferences?
     @State private var message: String?
@@ -16,8 +22,8 @@ struct HubNotificationPreferencesView: View {
 
     private static let kinds: [(key: String, title: LocalizedStringKey, detail: LocalizedStringKey, icon: String)] = [
         ("approval", "Approvals", "Approve or deny right from the lock screen.", "checkmark.seal"),
-        ("assistant", "Messages from HUB", "When an assistant needs you or has news.", "bubble.left.and.text.bubble.right"),
-        ("reply", "Finished replies", "When a reply that took a while is ready. Answer from the notification.", "arrowshape.turn.up.left"),
+        ("assistant", "Messages from HUB", "When your assistant needs you or has news, and when a mail you were waiting for arrives.", "bubble.left.and.text.bubble.right"),
+        ("reply", "Finished replies", "Answers to what you asked Siri, and replies that took a while. Answer from the notification.", "arrowshape.turn.up.left"),
         ("task", "Background tasks", "Results from work HUB did on its own.", "gearshape.2"),
         ("reminder", "Agenda reminders", "Before events in your agenda.", "bell.badge"),
         ("brief", "Morning brief", "Your day at a glance, once each morning.", "sun.horizon"),
@@ -34,13 +40,15 @@ struct HubNotificationPreferencesView: View {
                         .frame(width: 32)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(isOn ? "Notifications are on" : "Notifications are off").font(.headline)
-                        Text(manager.status).font(.footnote).foregroundStyle(.secondary)
+                        Text(status).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 .padding(.vertical, 4)
                 if !isOn {
                     Button("Turn on notifications") { manager.turnOn(); refreshSoon() }
                         .accessibilityIdentifier("hub.notifications.on")
+                } else if status.contains("failed") || status.contains("not allowed") || status.contains("Could not") {
+                    Button("Try again") { manager.turnOn(); refreshSoon() }
                 }
                 Button {
                     Task { await test() }
@@ -98,16 +106,35 @@ struct HubNotificationPreferencesView: View {
                 Button("iPhone notification settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
+                if isOn {
+                    Button("Turn off on this iPhone", role: .destructive) { confirmOff = true }
+                }
             } footer: {
                 Text("Banners, sounds and lock-screen previews are set by iOS for HUB.")
             }
         }
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { if closable { Button("Done") { dismiss() } } } }
+        .confirmationDialog("Turn off HUB notifications on this iPhone?", isPresented: $confirmOff, titleVisibility: .visible) {
+            Button("Turn off", role: .destructive) { manager.disable(); refreshSoon() }
+        } message: {
+            Text("Nothing reaches this iPhone until you turn them on again. Your choices below are kept.")
+        }
         .task { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: HubNotifications.statusChanged)) { _ in
+            status = manager.status
+            isOn = manager.isOn
+        }
         .onChange(of: preferences) { value in
             guard let value, value != saved else { return }
-            Task { await save(value) }
+            // Quick changes in a row become one save, so the last choice wins.
+            pendingSave?.cancel()
+            pendingSave = Task {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled else { return }
+                await save(value)
+            }
         }
     }
 

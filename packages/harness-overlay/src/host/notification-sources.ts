@@ -37,6 +37,7 @@ export interface PlannerSource {snapshot():{items:any[]}}
 /** Everything that turns HUB activity into iPhone notifications. */
 export function installNotificationSources(ctx:any,characters:any,store:NativePushStore,publish:(event:NativePushEvent)=>void,effectiveCharacter:(ctx:any,agent:any)=>any){
   const cleanups:(()=>void)[]=[];
+  const assistantName=()=>{try{const s=characters.store.snapshot();return String(s.characters.find((c:any)=>c.id===s.mainId)?.name||"HUB").slice(0,40);}catch{return "HUB";}};
   // A reply that took a while: the user has likely put the phone down.
   cleanups.push(ctx.on("session/event",(record:any,event:any)=>{
     const header=record.header;
@@ -48,7 +49,7 @@ export function installNotificationSources(ctx:any,characters:any,store:NativePu
     if(!(took>=20000)&&!siri)return;
     const excerpt=assistantExcerpt(events);
     publish({id:`reply:${header.id}:${String(event.seq??event.id??events.length)}`,sessionId:header.id,kind:"reply",status:failure?"failed":"completed",
-      title:failure?"HUB stopped":"HUB replied",body:failure?"The reply did not finish. Open the chat to see what happened.":excerpt||"Your answer is ready.",category:"reply"});
+      title:failure?"HUB stopped":siri?`${assistantName()} answered`:"HUB replied",body:failure?"The reply did not finish. Open the chat to see what happened.":excerpt||"Your answer is ready.",category:"reply"});
   },{global:true}));
 
   // Assistants reach the user directly, within a small budget per conversation.
