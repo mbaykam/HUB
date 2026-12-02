@@ -44,14 +44,18 @@ enum HubSpecialDays {
 
     static let tint = Color(red: 1.0, green: 0.55, blue: 0.35)
 
-    /// Special days from today on, nearest first, within `days`.
+    /// Everything ahead from today on, nearest first, within `days`: every
+    /// event on the agenda (its next date for a repeating one) and holidays.
+    /// Birthdays and holidays keep their own symbol; other events a calendar.
     static func upcoming(_ items: [HubHomePlanner.Item], within days: Int = 60, from now: Date = Date()) -> [(date: Date, title: String, symbol: String)] {
         let calendar = Calendar(identifier: .gregorian)
         let today = calendar.startOfDay(for: now)
         guard let limit = calendar.date(byAdding: .day, value: days, to: today) else { return [] }
         var found: [(date: Date, title: String, symbol: String)] = []
-        for item in items where isSpecial(item) {
-            if let next = item.nextOccurrence(from: today), next <= limit { found.append((next, item.title, symbol(for: item))) }
+        for item in items where item.kind == "event" && !item.deleted && item.state == "open" {
+            if let next = item.nextOccurrence(from: today), next <= limit {
+                found.append((next, item.title, isSpecial(item) ? symbol(for: item) : "calendar"))
+            }
         }
         if showsTurkey {
             var day = today

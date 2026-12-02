@@ -2832,28 +2832,13 @@ struct HubHomeView: View {
     /// special day, and the to-dos for soon. The full week opens from here.
     private func homeDay(_ planner: HubHomePlanner) -> some View {
         let open = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "event" }
-        // The next special day that is not the one already shown.
-        let special = HubSpecialDays.upcoming(open, within: 30).first { !Calendar.current.isDate($0.date, inSameDayAs: agendaDate) }
+        // What is ahead on the agenda (any event, birthdays and holidays), other than the day shown.
+        let ahead = HubSpecialDays.upcoming(open, within: 90).filter { !Calendar.current.isDate($0.date, inSameDayAs: agendaDate) }
         let todos = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "todo" && ($0.horizon ?? "near") == "near" }
             .sorted { ($0.date ?? "9999") < ($1.date ?? "9999") }
         return VStack(alignment: .leading, spacing: 10) {
             homeCalendar(open)
-            if let special {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { agendaDate = special.date }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: special.symbol).font(.caption).foregroundStyle(HubSpecialDays.tint)
-                        Text(special.title).font(.footnote).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text(HubSpecialDays.countdown(to: special.date)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 10).frame(minHeight: 36)
-                    .background(Capsule().fill(HubSpecialDays.tint.opacity(0.1)))
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
+            if !ahead.isEmpty { comingUp(Array(ahead.prefix(5))) }
             if !todos.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(Array(todos.prefix(3).enumerated()), id: \.element.id) { index, item in
@@ -2972,7 +2957,7 @@ struct HubHomeView: View {
     private func agendaView(_ planner: HubHomePlanner) -> some View {
         let calendar = Calendar.current
         let open = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "event" }
-        let upcoming = HubSpecialDays.upcoming(open)
+        let upcoming = HubSpecialDays.upcoming(open, within: 90)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 4) {
                 Button {
@@ -3005,7 +2990,7 @@ struct HubHomeView: View {
             } else {
                 agendaWeek(busyDays: open)
             }
-            if !upcoming.isEmpty { comingUp(Array(upcoming.prefix(4))) }
+            if !upcoming.isEmpty { comingUp(Array(upcoming.prefix(8))) }
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(weekDays(of: agendaDate), id: \.self) { day in agendaDay(day, open: open) }
             }
@@ -3068,17 +3053,19 @@ struct HubHomeView: View {
         .opacity(past && !today ? 0.7 : 1)
     }
 
-    /// Birthdays, anniversaries and holidays in the next two months.
+    /// Everything ahead on the agenda: events in the accent colour, birthdays
+    /// and holidays in the warm one. A tap shows that day.
     private func comingUp(_ days: [(date: Date, title: String, symbol: String)]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Coming up").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+                let tone = day.symbol == "calendar" ? accent : HubSpecialDays.tint
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { agendaDate = day.date }
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: day.symbol).font(.footnote).foregroundStyle(HubSpecialDays.tint)
-                            .frame(width: 28, height: 28).background(Circle().fill(HubSpecialDays.tint.opacity(0.15)))
+                        Image(systemName: day.symbol).font(.footnote).foregroundStyle(tone)
+                            .frame(width: 28, height: 28).background(Circle().fill(tone.opacity(0.15)))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(day.title).font(.subheadline).lineLimit(1)
                             Text(day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.wide)))
@@ -3095,7 +3082,7 @@ struct HubHomeView: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(HubSpecialDays.tint.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(HubWorkspacePalette.border.opacity(0.05)))
     }
 
     private func weekStep(_ direction: Int, icon: String, label: LocalizedStringKey) -> some View {

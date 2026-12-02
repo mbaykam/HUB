@@ -2,6 +2,8 @@
 
 ## 1.10.47
 
+- iPhone build 45: Coming up lists everything ahead on the agenda for the next three months (DevFest Adana as well as birthdays and holidays), on Home's Your day card and the Your day page; a tap shows that day.
+
 - Chats that once hit a subscription limit open again after HUB restarts. HUB had written its own waiting notes into those chats, which the core refused to read ("Connection interrupted", nothing could be sent). Three chats were affected, among them "Saksıda dut fidanı". Those notes are now skipped on read and no longer written.
 
 ## 1.10.46
