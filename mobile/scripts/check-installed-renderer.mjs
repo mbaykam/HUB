@@ -52,7 +52,12 @@ try{
  await writeFile(resolve(evidence,'renderer-receipt.json'),JSON.stringify(receipt,null,2));
  stage='simulator-renderer-screenshot';
  const screenshot=resolve(evidence,'renderer-ios.png');
- sim('io',device,'screenshot','--display=1',screenshot);
+ // simctl io can hang on a busy runner (build 43 timed out twice at 60 s):
+ // give it longer and try again before failing the probe.
+ for(let attempt=1;;attempt++){
+  try{run('xcrun',['simctl','io',device,'screenshot','--display=1',screenshot],180000);break;}
+  catch(error){if(attempt>=3)throw error;await delay(5000);}
+ }
  const png=await readFile(screenshot);
  if(png.length<1000||!png.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))||png.readUInt32BE(16)<1||png.readUInt32BE(20)<1)throw Error('Simulator did not produce an actual renderer PNG');
  await writeFile(resolve(evidence,'proof.json'),JSON.stringify({screenshot:{file:'renderer-ios.png',sha256:createHash('sha256').update(png).digest('hex'),bytes:png.length,width:png.readUInt32BE(16),height:png.readUInt32BE(20)},receiptNonce:nonce,sourceSha:process.env.GITHUB_SHA,artifactSourceSha:process.env.HUB_PROBE_ARTIFACT_SOURCE_SHA??process.env.GITHUB_SHA,documentSHA256:built.manifest.document.sha256,documentBytes:built.document.length,manifestSHA256:createHash('sha256').update(built.data).digest('hex'),productionWebViewSHA256:createHash('sha256').update(await readFile('mobile/native/Sources/HubNative/HubWebView.swift')).digest('hex'),xcode,runtime:selected.runtime,isolatedSimulator:true,exactEmbeddedBytes:true,realRendered:true,actualUIKitScene:true,nativeBridge:false,networkBlockedByTestCSP:true,physicalIPhoneAcceptance:false},null,2));
