@@ -2,7 +2,7 @@
 
 ## 1.10.44
 
-- iPhone build 43: Home's Your day card starts with a slim week calendar (today highlighted, dots for plans and special days); swipe it for other weeks, tap a day to open it.
+- iPhone build 43: Home's Your day card has a full calendar: a week or the whole month (one tap switches), swiped sideways into the weeks or months ahead, with dots for plans, warm marks for birthdays and holidays, and the chosen day's plans underneath with an Add button.
 
 - Notes no longer duplicate while you type: an edit made while the previous one was still saving builds on it instead of becoming a copy.
 - Your day shows the whole week, day by day; swipe left or right for the next or previous week, or open the month with its marked days.

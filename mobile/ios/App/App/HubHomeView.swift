@@ -449,8 +449,6 @@ struct HubHomeView: View {
     @State private var reminderOpen: String?
     @State private var calendarExpanded = false
     @State private var confirmClearPlanner = false
-    /// Which week Home's small calendar shows.
-    @State private var homeWeekStart = Date()
     @State private var plannerEditor: PlannerEdit?
     @State private var knowledgeApps: [HubKnowledgeAsset]?
     @State private var storeApps: [HubApp] = []
@@ -2833,28 +2831,16 @@ struct HubHomeView: View {
     /// Home's short view of the day: what is on today and tomorrow, the next
     /// special day, and the to-dos for soon. The full week opens from here.
     private func homeDay(_ planner: HubHomePlanner) -> some View {
-        let calendar = Calendar.current
-        let now = Date()
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) ?? now
         let open = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "event" }
-        let order: (HubHomePlanner.Item, HubHomePlanner.Item) -> Bool = { ($0.start ?? "") < ($1.start ?? "") }
-        let today = open.filter { $0.occurs(on: now) }.sorted(by: order)
-        let next = open.filter { $0.occurs(on: tomorrow) }.sorted(by: order)
-        let special = HubSpecialDays.upcoming(open, within: 30).first { !calendar.isDateInToday($0.date) && !calendar.isDateInTomorrow($0.date) }
+        // The next special day that is not the one already shown.
+        let special = HubSpecialDays.upcoming(open, within: 30).first { !Calendar.current.isDate($0.date, inSameDayAs: agendaDate) }
         let todos = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "todo" && ($0.horizon ?? "near") == "near" }
             .sorted { ($0.date ?? "9999") < ($1.date ?? "9999") }
         return VStack(alignment: .leading, spacing: 10) {
-            homeWeekStrip(open)
-            if today.isEmpty && next.isEmpty {
-                Text("Nothing planned for today or tomorrow.").font(.subheadline).foregroundStyle(.secondary)
-            }
-            if !today.isEmpty { homeDayGroup("Today", today) }
-            if !next.isEmpty { homeDayGroup("Tomorrow", next) }
+            homeCalendar(open)
             if let special {
                 Button {
-                    agendaDate = special.date
-                    plannerTab = .agenda
-                    plannerOpen = true
+                    withAnimation(.easeInOut(duration: 0.2)) { agendaDate = special.date }
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: special.symbol).font(.caption).foregroundStyle(HubSpecialDays.tint)
@@ -2887,98 +2873,81 @@ struct HubHomeView: View {
         }
     }
 
-    /// A slim week on Home: today in the accent, a dot for plans and a warm
-    /// dot for special days. Swipe for other weeks; a day opens Your day there.
-    private func homeWeekStrip(_ open: [HubHomePlanner.Item]) -> some View {
+    /// Home's calendar: a week or the whole month (one tap switches), swiped
+    /// sideways through the weeks or months ahead, with the chosen day's plans
+    /// underneath. Dots mark plans; a warm ring marks birthdays and holidays.
+    private func homeCalendar(_ open: [HubHomePlanner.Item]) -> some View {
         let calendar = Calendar.current
-        let days = weekDays(of: homeWeekStart)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(homeWeekStart.formatted(.dateTime.month(.wide).year()))
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer()
-                if !days.contains(where: { calendar.isDateInToday($0) }) {
-                    Button("Today") { withAnimation(.easeInOut(duration: 0.2)) { homeWeekStart = Date() } }
+        let events = open.filter { $0.occurs(on: agendaDate) }.sorted {
+            (HubSpecialDays.isSpecial($0) ? 0 : 1, $0.start ?? "") < (HubSpecialDays.isSpecial($1) ? 0 : 1, $1.start ?? "")
+        }
+        let holiday = HubSpecialDays.holiday(on: agendaDate)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text(agendaDate.formatted(.dateTime.month(.wide).year())).font(.subheadline.weight(.semibold))
+                Spacer(minLength: 4)
+                if !calendar.isDateInToday(agendaDate) {
+                    Button("Today") { withAnimation(.easeInOut(duration: 0.2)) { agendaDate = Date() } }
                         .font(.caption.weight(.semibold)).foregroundStyle(accent).buttonStyle(.plain)
+                        .frame(minHeight: 32)
                 }
+                HStack(spacing: 2) {
+                    calendarModeButton("Week", month: false)
+                    calendarModeButton("Month", month: true)
+                }
+                .padding(2)
+                .background(Capsule().fill(HubWorkspacePalette.border.opacity(0.07)))
             }
-            HStack(spacing: 2) {
-                ForEach(days, id: \.self) { day in
-                    let today = calendar.isDateInToday(day)
-                    let busy = open.contains { !HubSpecialDays.isSpecial($0) && $0.occurs(on: day) }
-                    let special = isSpecialDay(day, open)
-                    let past = day < calendar.startOfDay(for: Date())
+            if calendarExpanded {
+                HubMonthGrid(selection: $agendaDate,
+                             busy: { day in open.contains { !HubSpecialDays.isSpecial($0) && $0.occurs(on: day) } },
+                             special: { day in isSpecialDay(day, open) }, accent: accent)
+                    .accessibilityIdentifier("hub.home.month")
+            } else {
+                agendaWeek(busyDays: open, geometryID: "homeAgendaDay").accessibilityIdentifier("hub.home.week")
+            }
+            // The chosen day's plans.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(calendar.isDateInToday(agendaDate) ? String(localized: "Today")
+                         : calendar.isDateInTomorrow(agendaDate) ? String(localized: "Tomorrow")
+                         : agendaDate.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer()
                     Button {
-                        agendaDate = day
-                        plannerTab = .agenda
-                        plannerOpen = true
+                        hideKeyboard()
+                        plannerEditor = PlannerEdit(item: nil, kind: .event)
                     } label: {
-                        VStack(spacing: 4) {
-                            Text(day.formatted(.dateTime.weekday(.narrow)))
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(today ? HubWorkspacePalette.onAccent.opacity(0.85) : .secondary)
-                            Text(day.formatted(.dateTime.day()))
-                                .font(.subheadline.weight(today ? .bold : .medium).monospacedDigit())
-                                .foregroundStyle(today ? HubWorkspacePalette.onAccent : past ? Color.secondary : Color.primary)
-                            HStack(spacing: 3) {
-                                Circle().fill(today ? HubWorkspacePalette.onAccent : accent).frame(width: 4, height: 4).opacity(busy ? 1 : 0)
-                                if special { Circle().fill(HubSpecialDays.tint).frame(width: 4, height: 4) }
-                            }
-                            .frame(height: 4)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 54)
-                        .background {
-                            if today { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(accent) }
-                            else if special { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HubSpecialDays.tint.opacity(0.1)) }
-                        }
-                        .contentShape(Rectangle())
+                        Label("Add", systemImage: "plus").font(.caption.weight(.semibold))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(day.formatted(date: .complete, time: .omitted) + (special ? ", special day" : "") + (busy ? ", has plans" : ""))
-                    .accessibilityHint("Opens Your day on this date")
+                    .buttonStyle(.plain).foregroundStyle(accent).frame(minHeight: 32)
+                    .disabled(!canEditPlanner)
+                    .accessibilityLabel("Add an event on this day")
                 }
+                if let holiday {
+                    Label(holiday.title, systemImage: "flag.fill").font(.caption.weight(.medium)).foregroundStyle(HubSpecialDays.tint)
+                }
+                if events.isEmpty && holiday == nil {
+                    Text("Nothing planned.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                ForEach(events) { item in eventRow(item) }
             }
-            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
-                let dx = value.translation.width
-                guard abs(dx) > 50, abs(dx) > abs(value.translation.height) * 1.5 else { return }
-                withAnimation(.easeInOut(duration: 0.22)) {
-                    homeWeekStart = calendar.date(byAdding: .day, value: dx < 0 ? 7 : -7, to: homeWeekStart) ?? homeWeekStart
-                }
-                UISelectionFeedbackGenerator().selectionChanged()
-            })
-            .accessibilityIdentifier("hub.home.week")
         }
     }
 
-    private func homeDayGroup(_ title: LocalizedStringKey, _ events: [HubHomePlanner.Item]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            ForEach(events.prefix(3)) { item in
-                let zone = item.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
-                let special = HubSpecialDays.isSpecial(item)
-                Button { plannerEditor = PlannerEdit(item: item, kind: .event) } label: {
-                    HStack(spacing: 10) {
-                        Group {
-                            if special { Image(systemName: HubSpecialDays.symbol(for: item)).foregroundStyle(HubSpecialDays.tint) }
-                            else if let start = HubPlannerDraft.parseInstant(item.start) { Text(start, style: .time).monospacedDigit() }
-                            else { Text("All day").foregroundStyle(.secondary) }
-                        }
-                        .font(.caption.weight(.semibold))
-                        .environment(\.timeZone, zone)
-                        .frame(width: 52, alignment: .leading)
-                        Text(item.title).font(.subheadline).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: 34)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!canEditPlanner || item.version == nil)
-            }
-            if events.count > 3 {
-                Text("+\(events.count - 3) more").font(.caption).foregroundStyle(.secondary)
-            }
+    private func calendarModeButton(_ title: LocalizedStringKey, month: Bool) -> some View {
+        let selected = calendarExpanded == month
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) { calendarExpanded = month }
+        } label: {
+            Text(title).font(.caption.weight(.semibold))
+                .foregroundStyle(selected ? HubWorkspacePalette.onAccent : Color.secondary)
+                .padding(.horizontal, 10).frame(minHeight: 28)
+                .background { if selected { Capsule().fill(accent) } }
+                .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// Weeks start on Monday, the way the week strip shows them.
@@ -3208,7 +3177,8 @@ struct HubHomeView: View {
         }
     }
 
-    private func agendaWeek(busyDays events: [HubHomePlanner.Item]) -> some View {
+    /// Home and the Your day page each draw a week; each keeps its own selection animation.
+    private func agendaWeek(busyDays events: [HubHomePlanner.Item], geometryID: String = "agendaDay") -> some View {
         let calendar = Calendar.current
         let days = weekDays(of: agendaDate)
         return HStack(spacing: 4) {
@@ -3234,7 +3204,7 @@ struct HubHomeView: View {
                     .background {
                         if selected {
                             RoundedRectangle(cornerRadius: 14, style: .continuous).fill(accent)
-                                .matchedGeometryEffect(id: "agendaDay", in: plannerNamespace)
+                                .matchedGeometryEffect(id: geometryID, in: plannerNamespace)
                         } else if special {
                             RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HubSpecialDays.tint.opacity(0.12))
                         } else if today {
