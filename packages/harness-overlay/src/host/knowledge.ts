@@ -5,7 +5,7 @@ import { join,dirname } from "node:path";
 import { readFile,lstat } from "node:fs/promises";
 import { randomUUID,createHash } from "node:crypto";
 import { KnowledgeStore, digest, atomicJson } from "./knowledge-store.ts";
-import { KnowledgeCurator, validateSettings, redactKnowledgeSecrets } from "./knowledge-curator.ts";
+import { KnowledgeCurator, validateSettings, redactKnowledgeSecrets, librarianContext } from "./knowledge-curator.ts";
 import { knowledgeActivity } from "./knowledge-activity.ts";
 import { createMemoryGenerator } from "./memory-worker.ts";
 import { knowledgeTurnSources } from "./knowledge-episodes.ts";
@@ -127,6 +127,10 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
     const since=Date.now();await atomicJson(path,{since});return since;
   };
   void ready.then(autoProfileSince).catch(()=>{});
+  curator.aboutUser=()=>{
+    const characters=ctx.hubCharacters??ctx.get?.("hubCharacters");if(!characters)return "";
+    return librarianContext(characters.store?.snapshot?.(),characters.instructions?.text?.("USER.md")??"");
+  };
   curator.afterOrganize=async()=>{
     const characters=ctx.hubCharacters??ctx.get?.("hubCharacters");if(!characters)return;
     const since=await autoProfileSince(),snapshot=await store.organization.snapshot();

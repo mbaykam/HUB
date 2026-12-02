@@ -62,6 +62,24 @@ test('store and curator readiness resolve while reads work; explicit repair stil
   assert.equal(await readFile(path,'utf8'),edited);
 });
 
+test('a pass cut short by a lagging projection gets its librarian note back from the saved plan, without a model call',async t=>{
+  const {store}=await fixture(t);
+  const curator=new KnowledgeCurator(store,async()=>{throw Error('No model call expected');});
+  t.after(()=>curator.dispose());
+  await curator.initialize();
+  const saved=(await store.organization.state()).revisions[0];
+  curator.jobs.set('lost',{id:'lost',status:'done',outcome:'organized',revision:saved.id,source:saved.source,attempts:1,updatedAt:0,
+    reason:'Organization saved; Obsidian projection is pending and can be repaired without another model call'});
+  assert.equal(await curator.recoverProjectionLosses(),1);
+  assert.equal(curator.jobs.get('lost').reason,saved.plan.reason);
+  assert.equal(await curator.recoverProjectionLosses(),0,'Recovered once');
+  const {librarianContext}=await import('../packages/harness-overlay/src/host/knowledge-curator.ts');
+  const context=librarianContext({mainId:'m',characters:[{id:'m',name:'Vera'}]},'# About Mete\n- Lives in Adana\n'+'x'.repeat(900));
+  assert.match(context,/HUB, the user's personal assistant system; Vera is the assistant/);
+  assert.match(context,/About Mete · Lives in Adana/);
+  assert.ok(context.length<800,'A few lines, not the whole profile');
+});
+
 test('after an explicit external reconciliation, repair completes without another model call',async t=>{
   const {store,path,clean}=await fixture(t);
   await writeFile(path,clean);
