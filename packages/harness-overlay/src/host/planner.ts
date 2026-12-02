@@ -3,7 +3,7 @@ import {join} from "node:path";
 import {randomUUID,createHash} from "node:crypto";
 import type {IncomingMessage,ServerResponse} from "node:http";
 import type {PlannerItem,WorkPlan,PlannerSnapshot,PlannerCommand} from "../planner-contract.ts";
-import {plannerDate,PLANNER_REPEATS} from "../planner-contract.ts";
+import {plannerDate,PLANNER_REPEATS,plannerDay,plannerLocalTime,plannerOccursOn} from "../planner-contract.ts";
 import {effectiveKnowledgeCharacter} from "./knowledge-identity.ts";
 
 const uuid=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
@@ -83,6 +83,31 @@ Helpers report verified results only to their parent assistant, never directly t
 
 Use one notification per event, not a stream, and do not notify for replies the user is reading in the open chat. When the user asks to keep usage low, do the smallest useful action and ask before adding substantial or background work.`;
 
+/** The user's next seven days (events, to-dos due) and special days in the
+ * following month, as a few lines for the assistant's context. */
+export function agendaContext(items:readonly PlannerItem[],now:number,zone:string){
+  const open=items.filter(i=>!i.deleted&&i.state==="open");
+  const short=(text:string)=>text.replace(/\s+/g," ").trim().slice(0,80);
+  const weekday=(day:string)=>new Date(day+"T12:00:00Z").toLocaleDateString("en-GB",{weekday:"short",timeZone:"UTC"});
+  const today=plannerDay(new Date(now),zone),lines:string[]=[];let count=0;
+  for(let d=0;d<7&&count<25;d++){
+    const day=plannerDay(new Date(now+d*86400_000),zone);
+    const events=open.filter(i=>i.kind==="event"&&plannerOccursOn(i,day)).sort((a,b)=>(a.start??"").localeCompare(b.start??""));
+    if(!events.length)continue;count+=events.length;
+    lines.push(`- ${day} ${weekday(day)}${d===0?" (today)":d===1?" (tomorrow)":""}: `+events.map(e=>`${e.start?plannerLocalTime(e.start,zone).slice(11)+" ":""}${short(e.title)}${e.repeat==="yearly"?" (yearly)":""}${e.location?" @ "+short(e.location):""}`).join("; "));
+  }
+  const weekEnd=plannerDay(new Date(now+6*86400_000),zone);
+  const due=open.filter(i=>i.kind==="todo"&&i.date&&i.date<=weekEnd).sort((a,b)=>a.date!.localeCompare(b.date!)).slice(0,10);
+  if(due.length)lines.push("- To-dos due: "+due.map(t=>`${short(t.title)} (${t.date!<today?"overdue "+t.date:t.date})`).join("; "));
+  const later:string[]=[];
+  for(let d=7;d<38&&later.length<6;d++){
+    const day=plannerDay(new Date(now+d*86400_000),zone);
+    for(const e of open)if(e.kind==="event"&&e.repeat==="yearly"&&plannerOccursOn(e,day))later.push(`${short(e.title)} on ${day}`);
+  }
+  if(later.length)lines.push("- Coming up: "+later.join("; "));
+  return `The user's agenda (today is ${today} ${weekday(today)}, ${zone}). Use hub_planner for details or changes; mention something here only when it helps the conversation.\n${lines.length?lines.join("\n"):"- Nothing planned in the next seven days."}`;
+}
+
 export function installPlanner(ctx:any,characters:any){
   const store=new PlannerStore(join(characters.store.root,"..","hub-planner")),ready=store.load();void ready.catch(()=>{});
   // The notification watcher reads the agenda for reminders and the morning brief.
@@ -102,6 +127,12 @@ export function installPlanner(ctx:any,characters:any){
   const offTools=[ctx.tools.register({name:"hub_planner",description:"Manage the user's personal to-dos and calendar agenda. List first; save edits a complete item with its id/version; omit id/version for a new item. Use explicit UTC/offset times and an IANA timezone, or date for an all-day event. Near/later groups personal to-dos. An event may repeat yearly, monthly or weekly (birthdays: yearly). Complete/reopen/remove/restore require id/version; removal is recoverable. Calendar entries do not execute tasks. Keep internal work steps in hub_work_plan. Do not add commitments without the user's intent.",parameters:{type:"object",properties:{action:{enum:["list","save","complete","reopen","remove","restore"]},item:{type:"object",properties:{id:{type:"string"},version:{type:"integer"},kind:{enum:["todo","event"]},title:{type:"string"},details:{type:"string"},horizon:{enum:["near","later"]},date:{type:"string"},start:{type:"string"},end:{type:"string"},timeZone:{type:"string"},repeat:{enum:["yearly","monthly","weekly"]},location:{type:"string",description:"Where an event happens: an address or place name; the phone opens it in Google Maps"}},required:["kind","title","details","horizon","timeZone"],additionalProperties:false},id:{type:"string"},version:{type:"integer"}},required:["action"],additionalProperties:false},output,async execute(args:any,exec:any){check(exec,"hub_planner");await ready;exec.signal.throwIfAborted();if(args.action==="list")return {items:store.snapshot().items,meaning:"Personal agenda only; execution schedules are in Tasks."};if(args.action==="save"&&args.item?.id===undefined){if(!exec.callId)throw Error("A new item needs its native operation identity");const hash=createHash("sha256").update(exec.agent.session.header.id+":"+exec.callId).digest("hex"),id=hash.slice(0,8)+"-"+hash.slice(8,12)+"-"+hash.slice(12,16)+"-"+hash.slice(16,20)+"-"+hash.slice(20,32);args={...args,item:{...args.item,id,version:0}};}return store.change(args,exec.agent.session.header.id);}}),
     ctx.tools.register({name:"hub_work_plan",description:"Read or update YOUR observable work steps for the current conversation. Use read to get the saved version (0 if absent). Update with a short title, version and complete steps (pending/active/done/blocked), at most one active step. Host binds this to your actual agent and durable parent; never supply another session. Explain actions/results, not private reasoning. Keep the user's personal to-dos in hub_planner.",parameters:{type:"object",properties:{action:{enum:["read","update"]},version:{type:"integer"},title:{type:"string"},steps:{type:"array",maxItems:30,items:{type:"object",properties:{title:{type:"string"},state:{enum:["pending","active","done","blocked"]}},required:["title","state"],additionalProperties:false}}},required:["action"],additionalProperties:false},output,async execute(args:any,exec:any){const character=check(exec,"hub_work_plan");await ready;exec.signal.throwIfAborted();const sessionId=exec.agent.session.header.id,rootSessionId=await rootSession(sessionId,exec.agent),old=store.snapshot(rootSessionId).plans.find(p=>p.sessionId===sessionId);if(args.action==="read")return {plan:old??null,version:old?.version??0};if(args.action!=="update"||Object.keys(args).some(k=>!["action","version","title","steps"].includes(k)))throw Error("Invalid work plan update");return store.plan({sessionId,rootSessionId,characterId:character?.id,version:args.version,title:args.title,steps:args.steps});}})];
   const offPrompt=ctx.systemPrompt.section({name:"hub:planner-guide",order:92,text:(context:any)=>context.scope?.id?.startsWith("hub-memory-")?"":CHARACTER_TOOL_GUIDE});
+  // The coming week, so the assistant knows the user's plans without looking them up.
+  const zone=()=>{try{const phone=characters.nativePush?.preferences?.()?.timeZone;if(phone&&phone!=="UTC")return phone;}catch{}return Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";};
+  const offAgenda=ctx.systemPrompt.section({name:"hub:agenda-now",order:92.5,text:(context:any)=>{
+    if(/^hub-(memory|automation|goal)-/.test(context.scope?.id??""))return "";
+    try{return agendaContext(store.snapshot().items,Date.now(),zone());}catch{return "";}
+  }});
   let events=Promise.resolve();
   const offEvents=ctx.on("session/event",(source:any,event:any)=>{
     if(!["todo/write","turn/end"].includes(event.type))return;
@@ -124,5 +155,5 @@ export function installPlanner(ctx:any,characters:any){
     send(200,store.snapshot(root));
     }catch(error){send(409,{error:"planner-operation-failed",detail:(error as Error).message.slice(0,300)});}
   }});
-  return async()=>{offRoute();offEvents();offPrompt();offTools.forEach(off=>off());await ready.catch(()=>{});await events;await store.drain();};
+  return async()=>{offRoute();offEvents();offPrompt();offAgenda();offTools.forEach(off=>off());await ready.catch(()=>{});await events;await store.drain();};
 }

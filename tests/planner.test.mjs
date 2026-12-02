@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {PlannerStore,installPlanner} from '../packages/harness-overlay/src/host/planner.ts';
+import {PlannerStore,installPlanner,agendaContext} from '../packages/harness-overlay/src/host/planner.ts';
 import {plannerDay,plannerItemDay,plannerOccursOn} from '../packages/harness-overlay/src/planner-contract.ts';
 const draft=(extra={})=>({id:randomUUID(),version:0,kind:'todo',title:'Read the fixture brief',details:'',horizon:'near',timeZone:'Europe/Istanbul',...extra});
 async function fixture(t){const root=await mkdtemp(join(tmpdir(),'hub-eval-planner-'));t.after(()=>rm(root,{recursive:true,force:true}));const store=new PlannerStore(root);await store.load();return{root,store};}
@@ -50,6 +50,24 @@ test('birthdays repeat every year; removed and finished items can be deleted for
  assert.deepEqual(reloaded.snapshot().items.map(i=>i.title),['Doğum günü'],'Clearing keeps open items');
 });
 
+test('the assistant sees the coming week: events by day, to-dos due and birthdays ahead',()=>{
+ const item=(extra)=>({id:randomUUID(),version:1,kind:'event',title:'x',details:'',horizon:'near',timeZone:'Europe/Istanbul',state:'open',deleted:false,createdAt:0,updatedAt:0,...extra});
+ const now=Date.parse('2026-12-02T09:00:00Z');
+ const text=agendaContext([
+  item({title:'DevFest Adana',start:'2026-12-11T06:00:00.000Z',location:'Adana'}),
+  item({title:'Dişçi',start:'2026-12-03T11:30:00.000Z'}),
+  item({title:'Doğum günü: Annanne',date:'2025-12-31',repeat:'yearly'}),
+  item({title:'Removed',date:'2026-12-04',deleted:true}),
+  item({kind:'todo',title:'Faturayı öde',date:'2026-12-01'}),
+ ],now,'Europe/Istanbul');
+ assert.match(text,/today is 2026-12-02 Wed, Europe\/Istanbul/);
+ assert.match(text,/2026-12-03 Thu \(tomorrow\): 14:30 Dişçi/);
+ assert.match(text,/To-dos due: Faturayı öde \(overdue 2026-12-01\)/);
+ assert.match(text,/Coming up: Doğum günü: Annanne on 2026-12-31/);
+ assert.doesNotMatch(text,/DevFest|Removed/,'Only the next seven days, never removed items');
+ assert.match(agendaContext([],now,'UTC'),/Nothing planned in the next seven days/);
+});
+
 test('concurrent item updates cannot overwrite a newer edit; multiple active plan steps and lineage changes are rejected',async t=>{
  const {store}=await fixture(t),created=await store.change({action:'save',item:draft()}),item=draft({id:created.id,version:1});
  const replies=await Promise.allSettled([store.change({action:'save',item:{...item,title:'First edit'}}),store.change({action:'save',item:{...item,title:'Second edit'}})]);assert.equal(replies.filter(r=>r.status==='fulfilled').length,1);
@@ -61,7 +79,7 @@ test('agent tools bind plans to actual durable parents and enforce unchanged per
  const {root}=await fixture(t),tools=new Map(),routes=new Map(),events=new Map();let guide;const allowed={id:randomUUID(),tools:{mode:'inherit'}},blocked={id:randomUUID(),tools:{mode:'allow',names:[]}};
  const main={id:'fixture-main',session:{header:{id:'fixture-main'}}},worker={id:'fixture-worker',session:{header:{id:'fixture-worker',parentSession:'fixture-main',origin:'subagent'}}};
  const ctx={tools:{register(t){tools.set(t.name,t);return()=>tools.delete(t.name)}},agents:{get:id=>id===main.id?main:undefined},hubCharacters:{effectiveCharacter:id=>id==='blocked'?blocked:allowed},sessionPersistence:{async inspect(id){assert.equal(id,'fixture-main');return{meta:main.session.header}}},
-  systemPrompt:{section(s){guide=typeof s.text==="function"?s.text({}):s.text;return()=>{}}},on(name,fn){events.set(name,fn);return()=>{}},connection:{requestRejection:r=>r.headers.authorization==='Bearer fixture'?undefined:401},webServer:{register(r){routes.set(r.path,r);return()=>{}}}};
+  systemPrompt:{section(s){if(s.name==="hub:planner-guide")guide=typeof s.text==="function"?s.text({}):s.text;return()=>{}}},on(name,fn){events.set(name,fn);return()=>{}},connection:{requestRejection:r=>r.headers.authorization==='Bearer fixture'?undefined:401},webServer:{register(r){routes.set(r.path,r);return()=>{}}}};
  const dispose=installPlanner(ctx,{store:{root:join(root,'characters')}});t.after(dispose);assert.match(guide,/personal commitments/);
  assert.match(guide,/choose hub_work_plan or native todo_write, not both/);
  assert.match(guide,/Helpers report verified results only to their parent assistant/);
