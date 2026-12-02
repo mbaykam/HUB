@@ -18,6 +18,21 @@ final class HubBriefingTests: XCTestCase {
         XCTAssertFalse(old.writing)
     }
 
+    func testKnowledgeActivityReadsAsWhatLinkedWhereAndWhy() throws {
+        let json = #"{"id":"a","status":"done","outcome":"organized","updatedAt":1,"warnings":["Saved organization is awaiting its Obsidian projection."],"changes":["#
+            + #"{"kind":"tag","action":"saved","title":"OCR"},"#
+            + #"{"kind":"assignment","action":"changed","title":"Notları sürekli düzenlemesini istemiyor → Assistant Preferences","id":"m1"},"#
+            + #"{"kind":"link","action":"saved evidence","title":"Notları sürekli düzenlemesini istemiyor → Helper Kullanımı · aynı tercih","id":"m1","targetId":"c1"},"#
+            + #"{"kind":"reflection","action":"saved","title":"Seyrek otomasyon istiyor."}]}"#
+        let entry = try JSONDecoder().decode(HubKnowledgeActivity.Entry.self, from: Data(json.utf8))
+        let summary = entry.summary
+        XCTAssertEqual(summary.subject, "Notları sürekli düzenlemesini istemiyor")
+        XCTAssertEqual(summary.links, [.init(target: "Helper Kullanımı", why: "aynı tercih", targetId: "c1")])
+        XCTAssertEqual(summary.placedIn, ["Assistant Preferences"])
+        XCTAssertEqual(summary.tags, ["OCR"])
+        XCTAssertEqual(summary.insight, "Seyrek otomasyon istiyor.")
+    }
+
     func testSiriRouteDecodes() throws {
         let json = #"{"kind":"ask","request":"Adana'da yarın hava nasıl?","depth":"quick","mode":"fast","by":"model"}"#
         let route = try JSONDecoder().decode(HubSiriRoute.self, from: Data(json.utf8))

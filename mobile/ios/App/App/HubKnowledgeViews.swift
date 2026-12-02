@@ -1894,29 +1894,26 @@ struct HubKnowledgeActivityView: View {
                 }
                 Spacer(minLength: 0)
             }
-            if let reason = entry.reason, !reason.isEmpty {
-                Text(reason).font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            }
             if let error = entry.error, entry.status == "failed" { failure(error).font(.footnote) }
-            if !entry.changes.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(entry.changes.indices, id: \.self) { index in
-                        changeRow(entry.changes[index])
-                    }
-                }
-                .padding(.leading, 4)
-            }
-            ForEach(entry.warnings.indices, id: \.self) { index in
-                Label(entry.warnings[index], systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
-            }
+            compactSummary(entry.summary)
             HStack(spacing: 14) {
-                if let source = entry.source { sourceRow(source).font(.footnote) }
+                if let source = entry.source { sourceRow(source).font(.caption) }
                 if entry.status == "review" {
                     Button("Review proposed changes") { reviewEntry = entry }.font(.footnote.weight(.semibold))
                 }
             }
             DisclosureGroup("Details") {
                 VStack(alignment: .leading, spacing: 3) {
+                    if let reason = entry.reason, !reason.isEmpty { Text(reason).textSelection(.enabled) }
+                    if !entry.changes.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(entry.changes.indices, id: \.self) { index in changeRow(entry.changes[index]) }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    ForEach(entry.warnings.indices, id: \.self) { index in
+                        Label(entry.warnings[index], systemImage: "info.circle")
+                    }
                     Text([stateLabel(entry.status), entry.outcome].compactMap { $0 }.joined(separator: " · "))
                     Text("Started: \(activityDate(entry.startedAt))")
                     Text("Finished: \(activityDate(entry.finishedAt))")
@@ -1935,6 +1932,38 @@ struct HubKnowledgeActivityView: View {
         .padding(12)
         .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(HubWorkspacePalette.border.opacity(0.06)))
+    }
+
+    /// The short version: the note, "→ where it links · why", where it was
+    /// filed, and its tags on one line.
+    @ViewBuilder private func compactSummary(_ summary: HubKnowledgeActivity.Entry.Summary) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let subject = summary.subject {
+                Text(subject).font(.callout.weight(.medium)).lineLimit(2)
+            }
+            ForEach(Array(summary.links.prefix(5).enumerated()), id: \.offset) { _, link in
+                Button {
+                    if let id = link.targetId { openRecord?(id) }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "arrow.turn.down.right").font(.caption2).foregroundStyle(HubWorkspacePalette.accent)
+                        (Text(link.target).fontWeight(.medium) + Text(link.why.map { " · " + $0 } ?? "").foregroundColor(.secondary))
+                            .font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(link.targetId == nil || openRecord == nil)
+            }
+            if summary.links.count > 5 {
+                Text("+\(summary.links.count - 5) more links").font(.caption).foregroundStyle(.secondary)
+            }
+            if !summary.placedIn.isEmpty {
+                Label(summary.placedIn.joined(separator: ", "), systemImage: "folder").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if !summary.tags.isEmpty {
+                Text(summary.tags.prefix(6).map { "#" + $0 }.joined(separator: "  ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
     }
 
     private func entryIcon(_ entry: HubKnowledgeActivity.Entry, review: Bool) -> (String, Color) {

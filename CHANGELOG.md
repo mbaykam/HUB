@@ -4,6 +4,7 @@
 
 - Vera knows your coming week without looking it up: the next seven days of events, to-dos due and birthdays in the month ahead are in her context.
 - Home's Your day card has a full calendar: a week or the whole month (one tap switches), swiped sideways into the weeks or months ahead, with dots for plans, warm marks for birthdays and holidays, and the chosen day's plans underneath with an Add button.
+- Knowledge AI Activity is short: each entry shows the note, "→ what it was linked to · why", where it was filed and its tags; the technical notes moved under Details.
 - Notifications: one screen everywhere (the old one from the Options menu is gone), its status updates live, it can turn notifications off, quick changes save in order, and the descriptions name Siri answers and awaited mail. An answer to a Siri question arrives as "Vera answered".
 
 ## 1.10.44

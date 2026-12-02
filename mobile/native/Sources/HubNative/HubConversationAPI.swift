@@ -561,6 +561,49 @@ public struct HubKnowledgeActivity: Decodable {
     public let historyNotice: String
 }
 
+extension HubKnowledgeActivity.Entry {
+    /// What Knowledge AI did, in short: the note it worked on, what it linked
+    /// that note to and why, where it filed it, and its tags.
+    public struct Summary: Equatable {
+        public struct Link: Equatable { public let target: String; public let why: String?; public let targetId: String? }
+        public var subject: String?
+        public var links: [Link] = []
+        public var placedIn: [String] = []
+        public var tags: [String] = []
+        public var notes: [String] = []
+        public var insight: String?
+    }
+
+    public var summary: Summary {
+        var value = Summary()
+        for change in changes {
+            switch change.kind ?? "" {
+            case "link", "assignment":
+                // "Source → Target · why" (the why only on links).
+                let parts = change.title.components(separatedBy: " → ")
+                let source = parts.count > 1 ? parts[0].trimmingCharacters(in: .whitespaces) : nil
+                let rest = parts.count > 1 ? parts.dropFirst().joined(separator: " → ") : change.title
+                let pieces = rest.components(separatedBy: " · ")
+                let target = pieces[0].trimmingCharacters(in: .whitespaces)
+                if value.subject == nil, let source, !source.isEmpty { value.subject = source }
+                if change.kind == "assignment" {
+                    if !target.isEmpty, !value.placedIn.contains(target) { value.placedIn.append(target) }
+                } else if !target.isEmpty {
+                    let why = pieces.count > 1 ? pieces.dropFirst().joined(separator: " · ").trimmingCharacters(in: .whitespaces) : nil
+                    value.links.append(.init(target: target, why: why?.isEmpty == true ? nil : why, targetId: change.targetId))
+                }
+            case "domain": value.placedIn.append(change.title)
+            case "tag": value.tags.append(change.title)
+            case "note": value.notes.append(change.title)
+            case "reflection": if value.insight == nil { value.insight = change.title }
+            default: break
+            }
+        }
+        if value.subject == nil { value.subject = value.notes.first }
+        return value
+    }
+}
+
 public struct HubKnowledgeCurationReview: Decodable {
     public struct Source: Decodable {
         public let content: String
