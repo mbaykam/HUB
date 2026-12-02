@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.46
+
+- Knowledge AI writes its note as a short list: what the source is about, then "→ where: why" for each link, the shelf it used and each new note.
+- When the Obsidian copy lagged behind, Knowledge AI's note was replaced by a technical error and the notes it picked from the conversation were never saved (19 of the last 20 organized passes). Both are kept now, and the lost ones are restored from the saved plans without a new model call.
+- Knowledge AI knows whose library it keeps: a few lines on HUB, the assistant's name and the user's profile (about 120 tokens).
+
 ## 1.10.45
 
 - Vera knows your coming week without looking it up: the next seven days of events, to-dos due and birthdays in the month ahead are in her context.

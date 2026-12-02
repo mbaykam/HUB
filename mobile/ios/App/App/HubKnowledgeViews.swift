@@ -1895,7 +1895,13 @@ struct HubKnowledgeActivityView: View {
                 Spacer(minLength: 0)
             }
             if let error = entry.error, entry.status == "failed" { failure(error).font(.footnote) }
-            compactSummary(entry.summary)
+            // From HUB 1.10.46 Knowledge AI writes its note as a short list
+            // ("→ where: why"); older entries are summed up from their changes.
+            if let note = entry.reason, note.contains("→") {
+                Text(note).font(.footnote).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            } else {
+                compactSummary(entry.summary)
+            }
             HStack(spacing: 14) {
                 if let source = entry.source { sourceRow(source).font(.caption) }
                 if entry.status == "review" {
@@ -1904,7 +1910,7 @@ struct HubKnowledgeActivityView: View {
             }
             DisclosureGroup("Details") {
                 VStack(alignment: .leading, spacing: 3) {
-                    if let reason = entry.reason, !reason.isEmpty { Text(reason).textSelection(.enabled) }
+                    if let reason = entry.reason, !reason.isEmpty, !reason.contains("→") { Text(reason).textSelection(.enabled) }
                     if !entry.changes.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(entry.changes.indices, id: \.self) { index in changeRow(entry.changes[index]) }
