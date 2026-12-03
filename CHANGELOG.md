@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.48
+
+From the research on multimodal second brains (items 1–3 of its adoption list):
+- Knowledge reads the text in images (screenshots, photos of pages and signs) with the PC's own OCR, free and offline, once per image; Knowledge AI can then file and quote it like a PDF.
+- Knowledge search follows saved links one step from its best hits, so a related note shows up even without shared words.
+- A newer fact (a move, a new job, a changed preference) marks the older memory outdated instead of piling up beside it; the old note is kept and never edited. Vera sees each recalled memory's date and whether it is outdated.
+
 ## 1.10.47
 
 - iPhone build 45: Coming up lists everything ahead on the agenda for the next three months (DevFest Adana as well as birthdays and holidays), on Home's Your day card and the Your day page; a tap shows that day.
