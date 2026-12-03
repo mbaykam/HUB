@@ -11,6 +11,8 @@ import type {AgentTurnInput} from "../agent-turn-contract.ts";
 import {voiceRuntimeEnvironment,type VoiceSubprocess} from "./voice-sidecar.ts";
 
 const MAX=25_000_000;
+/** Which reader made an image's text; a new reader re-reads the images. */
+const OCR_EXTRACTOR="windows-ocr-1";
 const mime:Record<string,string>={".html":"text/html",".htm":"text/html",".js":"text/javascript",".json":"application/json",".css":"text/css",".svg":"image/svg+xml",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".gif":"image/gif",".pdf":"application/pdf",".mp3":"audio/mpeg",".wav":"audio/wav",".mp4":"video/mp4",".txt":"text/plain",".md":"text/markdown",".csv":"text/csv"};
 export function knowledgeUrls(text:string){const values=new Set<string>();for(const match of text.matchAll(/https?:\/\/[^\s<>"'\]\)]+/g)){try{const url=new URL(match[0].replace(/[.,;!?]+$/,""));if(!url.username&&!url.password&&url.href.length<=2000)values.add(url.href);}catch{}}return [...values].slice(0,30);}
 /** Originals belong to the real vault; only lookup metadata stays outside it. */
@@ -48,7 +50,23 @@ export class KnowledgeAssets{
     const asset:KnowledgeAsset={id,name:clean,path,mediaType,bytes:bytes.length};await writeFile(join(this.root,"assets",id+".json"),JSON.stringify(asset),{flag:"wx",mode:0o600}).catch((e:any)=>{if(e.code!=="EEXIST")throw e;});return asset;
   }
   async read(path:string){const full=await this.path(path),info=await lstat(full);if(!info.isFile()||info.size>MAX)throw Error("Attachment unavailable");const bytes=await readFile(full);return {bytes,mediaType:mime[extname(path).toLowerCase()]??"application/octet-stream",name:basename(path)};}
+  /** Text read from an image (screenshot, photo of a page or sign) with the
+   * PC's own OCR, done once per file: the result is kept by the file's hash
+   * with the tool and version that made it, so a better reader can redo it. */
+  async imageText(asset:KnowledgeAsset):Promise<string>{
+    if(!asset.mediaType.startsWith("image/")||process.platform!=="win32")return "";
+    const cache=join(this.root,"derived",asset.id+".ocr.json");
+    try{const saved=JSON.parse(await readFile(cache,"utf8"));if(saved.extractor===OCR_EXTRACTOR&&typeof saved.text==="string")return saved.text;}catch{}
+    const bundled=fileURLToPath(new URL("../voice/knowledge_ocr.ps1",import.meta.url)),script=existsSync(bundled)?bundled:fileURLToPath(new URL("../../voice/knowledge_ocr.ps1",import.meta.url));
+    if(!existsSync(script))return "";
+    const read=await new Promise<{ok:boolean;text:string}>(done=>execFile("powershell.exe",["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",script,"-Path",join(this.vault,asset.path)],
+      {windowsHide:true,timeout:30000,maxBuffer:200000,encoding:"utf8"},(error,stdout)=>done({ok:!error,text:error?"":String(stdout).replace(/\r/g,"").trim().slice(0,18000)})));
+    // Only a finished read is kept (also "no text"); a failure is tried again next time.
+    if(read.ok)try{await mkdir(join(this.root,"derived"),{recursive:true});await writeFile(cache,JSON.stringify({extractor:OCR_EXTRACTOR,assetId:asset.id,text:read.text,at:Date.now()}),{mode:0o600});}catch{}
+    return read.text;
+  }
   async extract(asset:KnowledgeAsset){
+    if(asset.mediaType.startsWith("image/"))return this.imageText(asset);
     if(/\.(txt|md|csv|json|log|html|xml|yaml|yml|ts|js|py)$/i.test(asset.name)){const {bytes}=await this.read(asset.path);try{return new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(0,24000),{stream:bytes.length>24000}).replace(/\u0000/g,"");}catch{return "";}}
     if(!/\.(pdf|docx|xlsx)$/i.test(asset.name))return "";
     const python=join(homedir(),".dsh","runtimes","pipecat",process.platform==="win32"?"Scripts/python.exe":"bin/python");
@@ -92,7 +110,7 @@ export async function withKnowledgeAssetExcerpts(source:KnowledgeSource,assets:K
       const after=await assets.read(original.path);if(createHash("sha256").update(after.bytes).digest("hex")!==asset.id)continue;
       const matching=source.spans?.map(s=>s.text.slice(0,100)).filter(s=>s.trim().length>=40).map(s=>content.indexOf(s)).find(at=>at>=0),start=Math.max(0,(matching??0)-100);
       const length=Math.min(6000,remaining),text=content.slice(start,start+length);remaining-=text.length;
-      excerpts.push({assetId:asset.id,text,start,contentHash:createHash("sha256").update(content).digest("hex"),method:"local-text",truncated:start>0||text.length<content.length||content.length>=18000});
+      excerpts.push({assetId:asset.id,text,start,contentHash:createHash("sha256").update(content).digest("hex"),method:original.mediaType.startsWith("image/")?"local-ocr":"local-text",truncated:start>0||text.length<content.length||content.length>=18000});
     }catch{/* A missing/unsupported attachment cannot invent evidence or discard the conversation. */}
   }
   return {...source,assetExcerpts:excerpts};

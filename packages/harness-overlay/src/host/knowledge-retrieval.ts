@@ -5,7 +5,23 @@ import type {KnowledgeLexicalIndex} from "./knowledge-lexical-index.ts";
 const stop=new Set("the and for with this that what which about have has how your you are was were ben bir bu ile ve için ne hangi şey gibi daha bana bunu şunu mı mi mu mü".split(" "));
 const terms=(query:string)=>[...new Set(knowledgeTextForms(query).flatMap(q=>q.match(/[\p{L}\p{N}]{2,40}/gu)??[]))].filter(t=>!stop.has(t)).slice(0,80);
 const words=(text:string)=>" "+text.replace(/[^\p{L}\p{N}]+/gu," ").trim()+" ";
-export interface RankedKnowledge {kind:"lexical"|"semantic"|"domain-navigation";score:number;chunk?:KnowledgeSemanticHit["chunk"]}
+export interface RankedKnowledge {kind:"lexical"|"semantic"|"domain-navigation"|"linked";score:number;chunk?:KnowledgeSemanticHit["chunk"];via?:string}
+
+/** Adds the notes the top three hits are linked to (one hop, at most three),
+ * scored at half their parent's score, then keeps the best `limit`. */
+export function expandKnowledgeLinks<T extends {id:string;modifiedAt:number;retrieval:RankedKnowledge}>(ranked:T[],notes:readonly Omit<T,"retrieval">[],relations:readonly {source:string;target:string}[],limit:number):T[]{
+  if(!ranked.length||!relations.length)return ranked;
+  const have=new Set(ranked.map(n=>n.id)),byId=new Map(notes.map(n=>[n.id,n])),added:T[]=[];
+  for(const hit of ranked.slice(0,3)){
+    for(const r of relations){
+      const other=r.source===hit.id?r.target:r.target===hit.id?r.source:undefined;
+      const note=other?byId.get(other):undefined;
+      if(!note||have.has(note.id)||added.length>=3)continue;
+      have.add(note.id);added.push({...note,retrieval:{kind:"linked",score:hit.retrieval.score*.5,via:hit.id}} as T);
+    }
+  }
+  return [...ranked,...added].sort((a,b)=>b.retrieval.score-a.retrieval.score||b.modifiedAt-a.modifiedAt||a.id.localeCompare(b.id)).slice(0,limit);
+}
 export function fuseKnowledgeRanks<T extends {id:string;title:string;body:string;modifiedAt:number}>(notes:T[],query:string,registry:KnowledgeDomainState,semantic:KnowledgeSemanticHit[],limit:number,index?:KnowledgeLexicalIndex){
   const tokens=terms(query),queries=knowledgeTextForms(query).map(words),requested=new Set(registry.domains.filter(d=>[d.title,...d.aliases].some(alias=>knowledgeTextForms(alias).some(a=>a.length>=2&&queries.some(q=>q.includes(words(a)))))).map(d=>d.id));
   const domains=new Map(registry.domains.map(d=>[d.id,d])),memberships=new Map<string,Set<string>>();

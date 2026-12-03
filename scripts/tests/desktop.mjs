@@ -109,6 +109,7 @@ const taskFiles = Object.freeze({
     "planner-ui.test.mjs",
     "maps.test.mjs",
     "siri.test.mjs",
+    "knowledge-multimodal-recall.test.mjs",
     "briefing-and-name.test.mjs",
     "character-request.test.mjs",
     "voice-titles.test.mjs",

@@ -4,7 +4,7 @@ import { resolve, relative, join, basename } from "node:path";
 import type { KnowledgeGraph, KnowledgeNode, KnowledgeNote, KnowledgePlan, KnowledgeSource,KnowledgeSemanticHit,KnowledgeSimilarityCoverage } from "../knowledge-contract.ts";
 import {KnowledgeAssets} from "./knowledge-assets.ts";
 import {boundedKnowledgeRecall} from "./knowledge-recall.ts";
-import {fuseKnowledgeRanks,knowledgeExcerptSpans} from "./knowledge-retrieval.ts";
+import {fuseKnowledgeRanks,knowledgeExcerptSpans,expandKnowledgeLinks} from "./knowledge-retrieval.ts";
 import {KnowledgeLexicalIndex} from "./knowledge-lexical-index.ts";
 import {KnowledgeLinkIndex,KnowledgeTopology} from "./knowledge-topology.ts";
 import {matchesKnowledgeScope,type KnowledgeRecordScope} from "../knowledge-record-scope.ts";
@@ -232,7 +232,16 @@ export class KnowledgeStore {
   async search(query: string, limit = 12,coverage?:ScanCoverage,scope:KnowledgeRecordScope="all") {
     const notes=(await this.scan(coverage,false,true)).filter(n=>n.body.trim()&&matchesKnowledgeScope(n,scope)),registry=await this.organization.domains();if(coverage)coverage.indexed=notes.length;let semantic:KnowledgeSemanticHit[]=[];
     if(this.rank)try{semantic=await boundedKnowledgeRecall(this.rank(query,notes,Math.max(24,limit)),AbortSignal.timeout(850));}catch{/* Lexical fallback is bounded independently of a late local index. */}
-    const result=await this.lexicalIndex.withSnapshot(notes,()=>fuseKnowledgeRanks(notes,query,registry,semantic,limit,this.lexicalIndex)),blocked=await this.admission.blocked();return result.filter(n=>!blocked.has(n.id));
+    const ranked=await this.lexicalIndex.withSnapshot(notes,()=>fuseKnowledgeRanks(notes,query,registry,semantic,limit,this.lexicalIndex)),blocked=await this.admission.blocked();
+    // One hop along saved links: a note the best hits are linked to often holds
+    // the rest of the answer even when it shares no words with the question.
+    let relations:{source:string;target:string}[]=[];try{relations=await this.organization.relations();}catch{}
+    const expanded=expandKnowledgeLinks(ranked,notes,relations,limit);
+    // An outdated memory still answers "what was it before", but ranks below the current one.
+    const outdated=await this.outdated(notes);
+    const result=outdated.size?expanded.map(n=>outdated.has(n.id)?{...n,retrieval:{...n.retrieval,score:n.retrieval.score*.25},outdated:outdated.get(n.id)}:n)
+      .sort((a,b)=>b.retrieval.score-a.retrieval.score||b.modifiedAt-a.modifiedAt||a.id.localeCompare(b.id)):expanded;
+    return result.filter(n=>!blocked.has(n.id));
   }
   async citations(note:Stored,query:string,budget=1200,exact?:{start:number;end:number;text:string}[]):Promise<KnowledgeEvidence[]>{
     const spans=exact??knowledgeExcerptSpans(note.body,query,budget,note.retrieval?.chunk);
@@ -241,6 +250,20 @@ export class KnowledgeStore {
       if(body===note.body){const result:KnowledgeEvidence[]=[];for(const range of conversationTextRanges(original))for(const span of spans){const start=Math.max(range.start,span.start),end=Math.min(range.end,span.end);if(start<end){const at=start-range.start,quote=range.message.text.slice(at,at+end-start);result.push({sourceId:note.id,contentHash:digest(range.message.text),messageId:range.message.id,start:at,end:at+quote.length,quote,role:range.message.role==="status"?"task":range.message.role,occurredAt:range.message.at});}}return result;}
     }
     return spans.map(span=>({sourceId:note.id,contentHash:digest(note.body),quote:span.text,start:span.start,end:span.end,occurredAt:Math.floor(note.modifiedAt),...(note.kind==="conversation"?{locator:"external-markdown:"+note.permalink}:{})}));
+  }
+  /** Older memories replaced by newer ones: append-only, the old note is never
+   * rewritten. A replacement whose new note was undone no longer counts. */
+  async supersessions():Promise<{oldId:string;newId:string;revision:string;at:number}[]>{
+    try{const value=JSON.parse(await readFile(join(this.root,"supersessions.json"),"utf8"));return Array.isArray(value)?value:[];}catch{return [];}
+  }
+  recordSupersessions(list:{oldId:string;newId:string;revision:string;at:number}[]){
+    return this.exclusive(async()=>{const all=[...await this.supersessions(),...list].slice(-5000);await atomicJson(join(this.root,"supersessions.json"),all);});
+  }
+  /** Which notes are outdated, and by what, among those that still exist. */
+  async outdated(notes:readonly {id:string;title:string}[]){
+    const byId=new Map(notes.map(n=>[n.id,n])),out=new Map<string,{by:string;title:string;at:number}>();
+    for(const s of await this.supersessions()){const newer=byId.get(s.newId);if(newer&&byId.has(s.oldId))out.set(s.oldId,{by:s.newId,title:newer.title,at:s.at});}
+    return out;
   }
   /** Small relevant memory, stable human preferences and one-hop real links. */
   async recall(query:string,topicContext="",coverage?:ScanCoverage){
@@ -255,7 +278,10 @@ export class KnowledgeStore {
       const related=linkIndex.resolve(link[1]!,note);if(related&&selected.length<7&&neighbors<2&&!selected.some(n=>n.note.id===related.id)){add(related,"linked-note");neighbors++;}
     }
     const adjacency=new Map<string,Set<string>>();for(const edge of await this.organization.relations())for(const [from,to]of [[edge.source,edge.target],[edge.target,edge.source]]){if(!adjacency.has(from!))adjacency.set(from!,new Set());adjacency.get(from!)!.add(to!);}for(const {note} of [...selected])for(const id of adjacency.get(note.id)??[]){const related=byId.get(id);if(related&&selected.length<7&&neighbors<2&&!selected.some(n=>n.note.id===related.id)){add(related,"linked-note");neighbors++;}}
-    const result=await Promise.all(selected.slice(0,7).map(async s=>({...s,reason:s.note.retrieval?.kind==="domain-navigation"?"domain-navigation":s.reason,citations:await this.citations(s.note,query+" "+topicContext),note:{...s.note,body:memoryExcerpt(s.note.body,query+" "+topicContext,1200,s.note.retrieval?.chunk)}}))),blocked=await this.admission.blocked();return result.filter(s=>!blocked.has(s.note.id));
+    // Dates and replacements travel with each memory, so the assistant tells the current fact from an old one.
+    const outdated=await this.outdated(notes);
+    const result=await Promise.all(selected.slice(0,7).map(async s=>({...s,reason:s.note.retrieval?.kind==="domain-navigation"?"domain-navigation":s.reason,
+      freshness:outdated.has(s.note.id)?`outdated since ${new Date(outdated.get(s.note.id)!.at).toISOString().slice(0,10)}, replaced by "${outdated.get(s.note.id)!.title}"`:`as of ${new Date(s.note.modifiedAt).toISOString().slice(0,10)}`,citations:await this.citations(s.note,query+" "+topicContext),note:{...s.note,body:memoryExcerpt(s.note.body,query+" "+topicContext,1200,s.note.retrieval?.chunk)}}))),blocked=await this.admission.blocked();return result.filter(s=>!blocked.has(s.note.id));
   }
   /** Resolve legacy provenance from retained transaction receipts without
    * rewriting a note, its original conversation, or the old registry. */
