@@ -121,7 +121,7 @@ export function installCamofoxTools(tools:Pick<ToolRuntime,"register">,runtime:C
   const observations=new Map<string,Set<string>>();
   const who=(exec:ToolRunContext)=>{if(!exec.agent?.id)throw new Error("A native agent is required");return "hub-"+createHash("sha256").update(exec.agent.id).digest("hex").slice(0,24);};
   const owned=(userId:string,id:unknown)=>{if(typeof id!=="string" || !tabs.get(userId)?.has(id))throw new Error("Use a tab created by this character's task");return encodeURIComponent(id);};
-  const add=(name:string,description:string,properties:Record<string,unknown>,required:string[],run:(a:any,e:ToolRunContext)=>Promise<unknown>,meta?:(a:any,v:any)=>unknown)=>offs.push(tools.register({name,description,parameters:{type:"object",properties,required,additionalProperties:false},output:{schema:{type:"object"},render:(_a,v)=>[{type:"text",text:JSON.stringify(v).slice(0,32000)}],...(meta?{presentationMeta:(a:any,v:any)=>{try{return meta(a,v);}catch{return undefined;}}}:{})} as any,execute:run}));
+  const add=(name:string,description:string,properties:Record<string,unknown>,required:string[],run:(a:any,e:ToolRunContext)=>Promise<unknown>,meta?:(a:any,v:any)=>unknown)=>offs.push(tools.register({name,description,parameters:{type:"object",properties,required,additionalProperties:false},output:{schema:{type:"object"},render:(_a:any,v:any)=>[{type:"text",text:JSON.stringify(v).slice(0,32000)}],...(meta?{presentationMeta:(a:any,v:any)=>{try{return meta(a,v);}catch{return undefined;}}}:{})} as any,execute:run}));
   // Visible window only while the user watches the PC screen; switching
   // restarts the browser context, so it only happens when no tab is open.
   const headed=new Set<string>();
@@ -197,7 +197,7 @@ export function installCamofoxTools(tools:Pick<ToolRuntime,"register">,runtime:C
     const search=async(query:string)=>{
       const fast=fastWebSearch(query,signal,fetcher).catch(()=>{signal.throwIfAborted();return undefined;});
       const fromGoogle=google(query).catch(()=>undefined);late.push(fromGoogle);
-      let timer:ReturnType<typeof setTimeout>|undefined;
+      let timer:any;
       const inTime=await Promise.race([fromGoogle,new Promise<undefined>(r=>{timer=setTimeout(r,googleWait);})]);clearTimeout(timer);
       const other=await fast;
       if(inTime&&inTime.length>=3)return {engine:"Google",results:directGoogleLinks(inTime,other?.results??[])};
