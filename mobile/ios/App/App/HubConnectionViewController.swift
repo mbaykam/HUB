@@ -800,8 +800,12 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         }
     }
 
+    /// A new call starts without a call screen: the call bar shows it at once
+    /// (with your words as you speak) and its chat opens when it connects.
+    /// During a call, the same button opens the call's controls.
     private func openHomeVoice() {
-        if home.connection == .connected || voice?.isActive == true { showVoice() }
+        if voice?.isActive == true { showVoice() }
+        else if home.connection == .connected { showVoice(quiet: true) }
         else { performHomeConnectionAction() }
     }
 
@@ -982,7 +986,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         syncVoiceSummary()
         // A call started without the voice screen has no other place to show
         // its progress: note each status, and say why if it ends unconnected.
-        let quietStart = sheet == nil && openChatWhenVoiceConnects && (openCameraWhenVoiceConnects || shareWhenVoiceConnects != nil)
+        let quietStart = sheet == nil && openChatWhenVoiceConnects
         if quietStart, model.status != lastQuietStatus {
             lastQuietStatus = model.status
             HubDiagnostics.note("voice", "status", model.status)
@@ -1001,7 +1005,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         }
         guard openChatWhenVoiceConnects, model.connectedSessionID != nil,
               let destination = model.conversationDestination() else { return }
-        if quietStart { HubDiagnostics.note("voice", "connected", shareWhenVoiceConnects.map { "share \($0)" } ?? "camera") }
+        if quietStart { HubDiagnostics.note("voice", "connected", shareWhenVoiceConnects.map { "share \($0)" } ?? (openCameraWhenVoiceConnects ? "camera" : "voice")) }
         callOnlyForScreen = quietStart && shareWhenVoiceConnects == .screen
         lastQuietStatus = nil
         openChatWhenVoiceConnects = false
@@ -1126,7 +1130,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         guard let api, let server, let deviceState else { showConnection(); return }
         guard connected else { showConnection(error: "Complete HUB sign-in before starting voice."); return }
         shareWhenVoiceConnects = share
-        presentVoice(api: api, server: server, deviceState: deviceState, checkpoint: nil, sessionID: sessionID, quiet: share != nil)
+        // The chat is already on screen; its call bar takes over the message box.
+        presentVoice(api: api, server: server, deviceState: deviceState, checkpoint: nil, sessionID: sessionID, quiet: true)
     }
 
     private func presentVoice(api: HubVoiceAPI, server: HubServer, deviceState: HubDeviceState, checkpoint: HubVoiceCheckpoint?, pending: HubVoiceAdmission? = nil, resumeOnlyIfActive: Bool = false, sessionID: String? = nil, quiet: Bool = false) {

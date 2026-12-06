@@ -2,6 +2,8 @@
 
 ## 1.10.48
 
+- iPhone build 46: a voice call starts without the call screen. The call bar appears at once with your words as you speak, and the chat opens as soon as the call connects; in a chat the call starts right there. During a call the call button still opens its controls.
+
 From the research on multimodal second brains (items 1–3 of its adoption list):
 - Knowledge reads the text in images (screenshots, photos of pages and signs) with the PC's own OCR, free and offline, once per image; Knowledge AI can then file and quote it like a PDF.
 - Knowledge search follows saved links one step from its best hits, so a related note shows up even without shared words.
