@@ -6,6 +6,8 @@ import ModelIO
 import HubNative
 import UniformTypeIdentifiers
 import PDFKit
+import AVKit
+import QuickLook
 
 @MainActor
 struct HubConversationAppsView: View {
@@ -215,13 +217,29 @@ struct HubConversationAppsView: View {
                     }
             } else if HubModel3DView.canShow(file.name) {
                 HubModel3DView(bytes: fileBytes, name: file.name)
+                    .id(file.sha256)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if fileBytes.count <= 400_000, let preview = String(data: fileBytes, encoding: .utf8) {
+            } else if HubImageFileView.canShow(file.name), let image = UIImage(data: fileBytes) {
+                HubImageFileView(image: image)
+                    .id(file.sha256)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("hub.output.image")
+            } else if HubMediaFileView.canShow(file.name) {
+                HubMediaFileView(bytes: fileBytes, name: file.name)
+                    .id(file.sha256)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("hub.output.media")
+            } else if !HubQuickLookFileView.preferred(file.name), fileBytes.count <= 400_000,
+                      let preview = String(data: fileBytes, encoding: .utf8) {
                 ScrollView { Text(preview).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16) }
             } else {
-                Text("Save or share this file to open it in another app.").foregroundStyle(.secondary).padding()
-                Spacer()
+                // Office documents, spreadsheets, long text and anything else
+                // the phone itself can preview.
+                HubQuickLookFileView(bytes: fileBytes, name: file.name)
+                    .id(file.sha256)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("hub.output.quickLook")
             }
         } else if fileError {
             Text(fileFailureMessage ?? "Could not load this output.")
@@ -358,7 +376,7 @@ struct HubModel3DView: UIViewRepresentable {
     let bytes: Data
     let name: String
 
-    static let extensions: Set<String> = ["stl", "obj", "ply", "usdz", "usd", "usdc", "usda"]
+    static let extensions: Set<String> = ["stl", "obj", "ply", "usdz", "usd", "usdc", "usda", "glb"]
     static func canShow(_ name: String) -> Bool { extensions.contains((name as NSString).pathExtension.lowercased()) }
 
     func makeUIView(context: Context) -> SCNView {
@@ -373,8 +391,48 @@ struct HubModel3DView: UIViewRepresentable {
 
     func updateUIView(_ view: SCNView, context: Context) {}
 
+    private static func matte(_ color: [Float]?) -> SCNMaterial {
+        let material = SCNMaterial()
+        if let color, color.count == 4 {
+            material.diffuse.contents = UIColor(red: CGFloat(color[0]), green: CGFloat(color[1]),
+                                                blue: CGFloat(color[2]), alpha: CGFloat(color[3]))
+            if color[3] < 1 { material.transparency = CGFloat(color[3]); material.isDoubleSided = true }
+        } else {
+            material.diffuse.contents = UIColor(red: 0.62, green: 0.70, blue: 0.95, alpha: 1)
+        }
+        material.lightingModel = .physicallyBased
+        material.roughness.contents = 0.6
+        return material
+    }
+
+    /// GLB (what Blender exports) is read by HubGLB; SceneKit cannot open it.
+    private static func glbScene(_ bytes: Data) -> SCNScene {
+        let scene = SCNScene()
+        guard let meshes = try? HubGLB.meshes(bytes) else { return scene }
+        for mesh in meshes where !mesh.indices.isEmpty {
+            let count = mesh.positions.count / 3
+            let positions = mesh.positions.withUnsafeBufferPointer { Data(buffer: $0) }
+            let normals = mesh.normals.withUnsafeBufferPointer { Data(buffer: $0) }
+            let indices = mesh.indices.withUnsafeBufferPointer { Data(buffer: $0) }
+            let stride = MemoryLayout<Float>.size * 3
+            let geometry = SCNGeometry(sources: [
+                SCNGeometrySource(data: positions, semantic: .vertex, vectorCount: count, usesFloatComponents: true,
+                                  componentsPerVector: 3, bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0, dataStride: stride),
+                SCNGeometrySource(data: normals, semantic: .normal, vectorCount: count, usesFloatComponents: true,
+                                  componentsPerVector: 3, bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0, dataStride: stride)
+            ], elements: [
+                SCNGeometryElement(data: indices, primitiveType: .triangles, primitiveCount: mesh.indices.count / 3,
+                                   bytesPerIndex: MemoryLayout<UInt32>.size)
+            ])
+            geometry.materials = [matte(mesh.color)]
+            scene.rootNode.addChildNode(SCNNode(geometry: geometry))
+        }
+        return scene
+    }
+
     private static func scene(_ bytes: Data, name: String) -> SCNScene {
         let ext = (name as NSString).pathExtension.lowercased()
+        if ext == "glb" { return glbScene(bytes) }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + ext)
         defer { try? FileManager.default.removeItem(at: url) }
         guard (try? bytes.write(to: url)) != nil else { return SCNScene() }
@@ -385,13 +443,188 @@ struct HubModel3DView: UIViewRepresentable {
         scene.rootNode.enumerateHierarchy { node, _ in
             guard let geometry = node.geometry else { return }
             if geometry.materials.isEmpty || ["stl", "ply"].contains(ext) {
-                let material = SCNMaterial()
-                material.diffuse.contents = UIColor(red: 0.62, green: 0.70, blue: 0.95, alpha: 1)
-                material.lightingModel = .physicallyBased
-                material.roughness.contents = 0.6
-                geometry.materials = [material]
+                geometry.materials = [matte(nil)]
             }
         }
         return scene
+    }
+}
+
+/// A picture HUB sent: pinch or double tap to zoom.
+struct HubImageFileView: UIViewRepresentable {
+    let image: UIImage
+
+    static let extensions: Set<String> = ["png", "jpg", "jpeg", "gif", "heic", "heif", "webp", "bmp", "tif", "tiff"]
+    static func canShow(_ name: String) -> Bool { extensions.contains((name as NSString).pathExtension.lowercased()) }
+
+    func makeUIView(context: Context) -> UIScrollView {
+        let scroll = UIScrollView()
+        scroll.delegate = context.coordinator
+        scroll.minimumZoomScale = 1
+        scroll.maximumZoomScale = 8
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.showsVerticalScrollIndicator = false
+        let imageView = UIImageView(image: image)
+        imageView.contentMode = .scaleAspectFit
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(imageView)
+        NSLayoutConstraint.activate([
+            imageView.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            imageView.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            imageView.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            imageView.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            imageView.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            imageView.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
+        ])
+        context.coordinator.imageView = imageView
+        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.toggleZoom(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        scroll.addGestureRecognizer(doubleTap)
+        return scroll
+    }
+
+    func updateUIView(_ view: UIScrollView, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        weak var imageView: UIImageView?
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+        @objc func toggleZoom(_ gesture: UITapGestureRecognizer) {
+            guard let scroll = gesture.view as? UIScrollView else { return }
+            if scroll.zoomScale > 1 {
+                scroll.setZoomScale(1, animated: true)
+            } else {
+                let point = gesture.location(in: imageView)
+                let size = CGSize(width: scroll.bounds.width / 3, height: scroll.bounds.height / 3)
+                scroll.zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2,
+                                       width: size.width, height: size.height), animated: true)
+            }
+        }
+    }
+}
+
+/// A copy of an output in the app's temporary folder, for viewers that read
+/// files rather than bytes; removed when the viewer goes away.
+final class HubTemporaryOutput {
+    let url: URL
+
+    init?(bytes: Data, name: String) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hub-output-" + UUID().uuidString, isDirectory: true)
+        let safe = (name as NSString).lastPathComponent.replacingOccurrences(of: "/", with: "_")
+        url = folder.appendingPathComponent(safe.isEmpty ? "output" : safe)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try bytes.write(to: url, options: .completeFileProtection)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            return nil
+        }
+    }
+
+    deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+}
+
+/// A video or recording HUB sent, with the system player controls.
+struct HubMediaFileView: View {
+    let bytes: Data
+    let name: String
+    @State private var file: HubTemporaryOutput?
+    @State private var player: AVPlayer?
+    @State private var failed = false
+
+    static let audio: Set<String> = ["mp3", "m4a", "wav", "aac", "aif", "aiff", "caf"]
+    static let extensions: Set<String> = audio.union(["mp4", "mov", "m4v"])
+    static func canShow(_ name: String) -> Bool { extensions.contains((name as NSString).pathExtension.lowercased()) }
+
+    var body: some View {
+        Group {
+            if let player {
+                VStack(spacing: 16) {
+                    if Self.audio.contains((name as NSString).pathExtension.lowercased()) {
+                        Spacer()
+                        Image(systemName: "waveform").font(.system(size: 56)).foregroundStyle(.secondary)
+                        Text(name).font(.headline).lineLimit(2).multilineTextAlignment(.center).padding(.horizontal)
+                        VideoPlayer(player: player).frame(height: 90).padding(.horizontal)
+                        Spacer()
+                    } else {
+                        VideoPlayer(player: player).ignoresSafeArea(.container, edges: .bottom)
+                    }
+                }
+            } else if failed {
+                Text("This file could not be prepared for playback. You can still save or share it.")
+                    .foregroundStyle(.secondary).padding()
+                Spacer()
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            guard file == nil else { return }
+            if let prepared = HubTemporaryOutput(bytes: bytes, name: name) {
+                file = prepared
+                player = AVPlayer(url: prepared.url)
+            } else {
+                failed = true
+            }
+        }
+        .onDisappear { player?.pause() }
+    }
+}
+
+/// Office documents, spreadsheets and other files the phone can preview itself.
+struct HubQuickLookFileView: View {
+    let bytes: Data
+    let name: String
+    @State private var file: HubTemporaryOutput?
+    @State private var checked = false
+
+    /// Types that look better in the system preview than as raw text.
+    static let preferredExtensions: Set<String> = ["csv", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key"]
+    static func preferred(_ name: String) -> Bool { preferredExtensions.contains((name as NSString).pathExtension.lowercased()) }
+
+    var body: some View {
+        Group {
+            if let file {
+                HubQuickLookPreview(url: file.url).ignoresSafeArea(.container, edges: .bottom)
+            } else if checked {
+                Text("The phone cannot preview this kind of file. Save or share it to open it in another app.")
+                    .foregroundStyle(.secondary).padding()
+                Spacer()
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            guard !checked else { return }
+            if let prepared = HubTemporaryOutput(bytes: bytes, name: name),
+               QLPreviewController.canPreview(prepared.url as NSURL) {
+                file = prepared
+            }
+            checked = true
+        }
+    }
+}
+
+private struct HubQuickLookPreview: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> QLPreviewController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: QLPreviewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let url: URL
+        init(url: URL) { self.url = url }
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { url as NSURL }
     }
 }
