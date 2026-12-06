@@ -85,15 +85,21 @@ const clip=(text:string,max:number)=>text.length>max?text.slice(0,max)+`\n[… $
 
 /** The conversation so far as one prompt for a fresh CLI run. Images listed in
  * labels are sent alongside the prompt and referred to by number. */
+// The newest tool results are what the model is working from right now (a
+// research result is up to ~24k characters), so they stay whole; older ones
+// are shortened to keep long chats light.
+export const RECENT_TOOL_RESULTS={count:8,maxChars:30000,olderChars:4000};
 export function conversationPrompt(messages:any[],labels?:Labels){
   const parts:string[]=[];
+  let results=0;
+  for(const message of messages)if(message.role!=="system")for(const block of message.content??[])if(block.type==="tool-result")results++;
   for(const message of messages){
     if(message.role==="system")continue;
     for(const block of message.content??[]){
       if(block.type==="text"&&block.text.trim())parts.push(`${message.role==="assistant"?"Assistant":"User"}: ${block.text}`);
       else if(block.type==="image")parts.push(`${message.role==="assistant"?"Assistant":"User"}: ${imageText(block,labels)}`);
       else if(block.type==="tool-call")parts.push(`Assistant called ${block.name}(${clip(block.arguments??"",2000)})`);
-      else if(block.type==="tool-result")parts.push(`${block.isError?"Tool error":"Tool result"}: ${clip(textOf(block.content,labels),4000)}`);
+      else if(block.type==="tool-result")parts.push(`${block.isError?"Tool error":"Tool result"}: ${clip(textOf(block.content,labels),results-->RECENT_TOOL_RESULTS.count?RECENT_TOOL_RESULTS.olderChars:RECENT_TOOL_RESULTS.maxChars)}`);
     }
   }
   if(parts.length===1&&parts[0]!.startsWith("User: "))return parts[0]!.slice(6);
