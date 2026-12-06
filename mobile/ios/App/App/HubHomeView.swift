@@ -1519,8 +1519,21 @@ struct HubHomeView: View {
                             HubLivingBrainView(graph: graph, height: 130, active: panel == .tools, openRecord: selectKnowledgeNode,
                                                openExplorer: showKnowledge)
                             let chats = graph.nodes.filter { $0.kind == "conversation" }.count
-                            Text("\(graph.nodes.count - chats) brain notes · \(chats) chats")
-                                .font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                Text("\(graph.nodes.count - chats) brain notes · \(chats) chats")
+                                if model.refreshing { ProgressView().controlSize(.mini).accessibilityLabel("Updating") }
+                            }
+                            .font(.caption).foregroundStyle(.secondary)
+                        } else if model.incomplete || model.connection != .connected {
+                            Button("Retry", action: connect)
+                                .font(.footnote.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 130)
+                                .disabled(model.connection == .connecting)
+                        } else {
+                            RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(0.08))
+                                .frame(height: 130)
+                                .overlay(ProgressView())
+                                .accessibilityLabel("Loading Knowledge")
                         }
                     }
                     VStack(spacing: 8) {

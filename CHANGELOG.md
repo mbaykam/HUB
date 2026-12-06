@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.10.49
+
+- Web research reads pages again when Google is slow. Each search now runs Google in the browser and a browserless search at the same time; Google is used only if it answers within 6 seconds (8 for deep research), and reading pages gets its own 15 seconds (30 for deep) after the searches. Before, a cold browser could spend the whole minute on searching and read nothing, as in the "Michael Saylor" chat (56 s, 0 pages).
+- Google's redirect links are replaced by the same result's direct address when the other engine found it too, so the page is read with a plain fetch instead of a browser tab.
+- With Claude Code models, the newest 8 tool results reach the model whole (up to 30,000 characters each); before, every result was cut to 4,000 characters, so most of a research result never reached the model.
+- iPhone build 47: under a reply that used the web, a Sources row shows the sites read, the time taken and about how many tokens it cost; tap it for every page with its link and the searches. A chat's Activity shows the same line for each research step.
+- iPhone build 47: an HTML file HUB sends opens as a page (it showed raw code, or nothing above 400 KB), with a Full screen button. Self-contained pages may use their own embedded data and play narration; they still cannot reach the network.
+- iPhone build 47: coming back to Home from a chat no longer shows "Connecting" and locks the panels for a moment; within three minutes of a good check the data refreshes in place. The right panel's Knowledge card shows a placeholder while loading and a Retry button if it could not load.
+
 ## 1.10.48
 
 - iPhone build 46: a voice call starts without the call screen. The call bar appears at once with your words as you speak, and the chat opens as soon as the call connects; in a chat the call starts right there. During a call the call button still opens its controls.

@@ -1186,7 +1186,77 @@ public struct HubChatActivity: Identifiable, Codable {
     public let detail: String?
     public let turn: Int?
     public let failed: Bool
+    /// The pages a web search or research step found or read (HUB 1.10.49+).
+    public var web: HubWebSources? = nil
     public var id: Int { sequence }
+}
+
+/// What one web search or research step did, for the Sources list under a
+/// reply: the searches, each page with its link, how many pages could not be
+/// read, the time taken and roughly how many tokens the result cost.
+public struct HubWebSources: Codable, Equatable {
+    public struct Source: Codable, Equatable, Identifiable {
+        public let n: Int
+        public let title: String
+        public let url: String
+        public let site: String
+        public var id: String { url }
+    }
+    public let queries: [String]
+    public let sources: [Source]
+    public let failed: Int
+    public let elapsedMs: Int
+    public let tokens: Int
+    /// A plain search (titles and links) rather than pages that were read.
+    public let search: Bool?
+
+    public init(queries: [String], sources: [Source], failed: Int, elapsedMs: Int, tokens: Int, search: Bool? = nil) {
+        self.queries = queries; self.sources = sources; self.failed = failed
+        self.elapsedMs = elapsedMs; self.tokens = tokens; self.search = search
+    }
+
+    /// Only web links, at most 40, with sane numbers.
+    var validated: HubWebSources {
+        let links = sources.filter { source in
+            guard let url = URL(string: source.url), let scheme = url.scheme?.lowercased() else { return false }
+            return scheme == "https" || scheme == "http"
+        }
+        return HubWebSources(queries: Array(queries.prefix(8)), sources: Array(links.prefix(40)), failed: max(0, failed),
+                             elapsedMs: max(0, elapsedMs), tokens: max(0, tokens), search: search)
+    }
+
+    /// One line for the activity list, e.g. "Read 6 pages in 14 s · about 3.1k tokens".
+    public var summary: String {
+        var parts: [String] = []
+        if search == true { parts.append("Found \(sources.count) results") }
+        else { parts.append("Read \(sources.count) \(sources.count == 1 ? "page" : "pages")" + (elapsedMs > 0 ? " in \(Self.seconds(elapsedMs))" : "")) }
+        if failed > 0 { parts.append("\(failed) not readable") }
+        if tokens > 0 { parts.append("about \(Self.tokenCount(tokens)) tokens") }
+        return parts.joined(separator: " · ")
+    }
+
+    public static func seconds(_ milliseconds: Int) -> String {
+        milliseconds < 10_000 ? String(format: "%.1f s", Double(milliseconds) / 1_000) : "\(Int((Double(milliseconds) / 1_000).rounded())) s"
+    }
+
+    public static func tokenCount(_ tokens: Int) -> String {
+        tokens < 1_000 ? "\(tokens)" : String(format: "%.1fk", Double(tokens) / 1_000)
+    }
+
+    /// Everything one turn searched and read, newest last, pages read once.
+    public static func combined(_ entries: [HubChatActivity]) -> HubWebSources? {
+        let steps = entries.compactMap(\.web)
+        guard !steps.isEmpty else { return nil }
+        let read = steps.filter { $0.search != true }
+        // Pages actually read come first; search-only results only when nothing was read.
+        let pool = read.isEmpty ? steps : read
+        var seen: Set<String> = []
+        let sources = pool.flatMap(\.sources).filter { seen.insert($0.url).inserted }
+        return HubWebSources(queries: steps.flatMap(\.queries), sources: sources,
+                             failed: pool.reduce(0) { $0 + $1.failed },
+                             elapsedMs: steps.reduce(0) { $0 + $1.elapsedMs },
+                             tokens: steps.reduce(0) { $0 + $1.tokens }, search: read.isEmpty ? true : nil)
+    }
 }
 
 public struct HubChatScreenshot: Decodable, Identifiable {
@@ -1797,6 +1867,18 @@ struct HubChatStreamFrame: Decodable {
                     let name: String?
                     let bytes: Int?
                     let sha256: String?
+                    /// A web search or research result (HUB 1.10.49+). Read
+                    /// leniently: a malformed one is dropped, never the event.
+                    let research: HubWebSources?
+                    private enum Keys: String, CodingKey { case kind, name, bytes, sha256 }
+                    init(from decoder: Decoder) throws {
+                        let container = try decoder.container(keyedBy: Keys.self)
+                        kind = try? container.decodeIfPresent(String.self, forKey: .kind)
+                        name = try? container.decodeIfPresent(String.self, forKey: .name)
+                        bytes = try? container.decodeIfPresent(Int.self, forKey: .bytes)
+                        sha256 = try? container.decodeIfPresent(String.self, forKey: .sha256)
+                        research = kind == "hub-research" ? (try? HubWebSources(from: decoder))?.validated : nil
+                    }
                 }
                 struct Chunk: Decodable {
                     let type: String
@@ -1907,7 +1989,7 @@ struct HubChatStreamFrame: Decodable {
                     detail = payload?.arguments
                 case "tool/result":
                     activityTitle = payload?.error == nil ? "Tool result" : "Tool failed"
-                    detail = payload?.error?.code
+                    detail = payload?.error?.code ?? payload?.meta?.research?.summary
                 case "request/context":
                     activityTitle = "Context updated"
                     detail = nil
@@ -1937,7 +2019,8 @@ struct HubChatStreamFrame: Decodable {
                 if let activityTitle {
                     activity = HubChatActivity(sequence: seq, title: activityTitle, detail: detail,
                                                turn: payload?.turn, failed: failure != nil || payload?.error != nil ||
-                                                (type == "command/done" && payload?.kind == "error"))
+                                                (type == "command/done" && payload?.kind == "error"),
+                                               web: type == "tool/result" && payload?.error == nil ? payload?.meta?.research : nil)
                 } else {
                     activity = nil
                 }

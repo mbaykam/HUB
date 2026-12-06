@@ -126,6 +126,7 @@ const taskFiles = Object.freeze({
     "native-push.test.mjs",
     "knowledge-delete-note.test.mjs",
     "web-research.test.mjs",
+    "web-research-speed.test.mjs",
     "chat-history.test.mjs",
     "chat-choices.test.mjs",
     "modeling.test.mjs",

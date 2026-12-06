@@ -34,6 +34,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private let recovery = UIStackView()
     private let recoveryVoice = UIButton(type: .system)
     private var probe: Task<Void, Never>?
+    /// When HUB last answered Home's connection check (system uptime).
+    private var lastHomeCheck: TimeInterval?
     private var api: HubVoiceAPI?
     private var uiAPI: HubInstalledUIAPI?
     private var connectionGeneration = 0
@@ -547,11 +549,31 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         if !firstAppearance { returnHome() }
     }
 
-    private func refreshHome() {
+    private func refreshHome(force: Bool = false) {
         #if DEBUG && targetEnvironment(simulator)
         if showHomeFixture { return }
         #endif
         guard showingHome, !home.sending, !home.plannerSaving else { return }
+        // Back on Home within a few minutes of a good connection check: keep
+        // everything usable and refresh the data behind it.
+        if !force, connected, server != nil, let conversationAPI, let last = lastHomeCheck,
+           ProcessInfo.processInfo.systemUptime - last < 180, let attempt = homeState.renew() {
+            home.refreshing = true
+            home.incomplete = false
+            probe?.cancel()
+            probe = Task { [weak self] in
+                guard let self else { return }
+                async let knowledge: Void = self.loadHomeKnowledge(conversationAPI, attempt: attempt)
+                async let planner: Void = self.loadHomePlanner(conversationAPI, attempt: attempt)
+                async let chats: Void = self.loadHomeChats(conversationAPI, attempt: attempt)
+                async let work: Void = self.loadHomeWork(conversationAPI, attempt: attempt)
+                _ = await (knowledge, planner, chats, work)
+                guard !Task.isCancelled, self.showingHome, self.homeState.isCurrent(attempt) else { return }
+                self.home.refreshing = false
+                if !self.home.incomplete { self.lastHomeCheck = ProcessInfo.processInfo.systemUptime }
+            }
+            return
+        }
         let started = ProcessInfo.processInfo.systemUptime
         let attempt = homeState.begin(hasServer: server != nil)
         connected = false
@@ -566,6 +588,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 guard let self, !Task.isCancelled, self.showingHome,
                       self.homeState.resolve(.connected, attempt: attempt) else { return }
                 self.connected = true
+                self.lastHomeCheck = ProcessInfo.processInfo.systemUptime
                 self.home.connection = .connected
                 self.home.refreshing = true
                 self.message.text = "Connected"
@@ -592,7 +615,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 // itself instead of showing the sign-in page.
                 if Self.needsSignIn(error), await self.renewSessionWithAccessToken(server),
                    !Task.isCancelled, self.showingHome {
-                    self.refreshHome()
+                    self.refreshHome(force: true)
                     return
                 }
                 self.homeConnectionFailed(error, attempt: attempt)
@@ -791,11 +814,11 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.lastAccessRenewal = nil
-                    if await self.renewSessionWithAccessToken(server) { self.refreshHome() }
+                    if await self.renewSessionWithAccessToken(server) { self.refreshHome(force: true) }
                     else { self.loadSignIn(server) }
                 }
             }
-        case .unavailable, .connected: refreshHome()
+        case .unavailable, .connected: refreshHome(force: true)
         case .connecting: break
         }
     }

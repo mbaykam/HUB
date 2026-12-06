@@ -26,6 +26,7 @@ struct HubConversationAppsView: View {
     @State private var failed = false
     @State private var attempt = 0
     @State private var fileFailureMessage: String?
+    @State private var htmlFullScreen = false
     private let directFile: Bool
 
     init(api: HubConversationAPI, sessionID: String, pushed: Bool = false, initialFile: HubConversationFile? = nil) {
@@ -180,6 +181,13 @@ struct HubConversationAppsView: View {
             HStack {
                 Button("Save to Files") { exportError = false; exporting = true }
                 Spacer()
+                if Self.isHTML(file.name) {
+                    Button { htmlFullScreen = true } label: {
+                        Label("Full screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                    }
+                    .accessibilityIdentifier("hub.output.fullScreen")
+                    Spacer()
+                }
                 HubShareFileButton(bytes: fileBytes, name: file.name, label: "Share output")
             }.padding(.horizontal, 16)
             if exportError { Text("Could not save this output.").font(.footnote) }
@@ -194,6 +202,17 @@ struct HubConversationAppsView: View {
                         .foregroundStyle(.secondary).padding()
                     Spacer()
                 }
+            } else if Self.isHTML(file.name), let html = String(data: fileBytes, encoding: .utf8) {
+                // A page HUB made (a report, an interactive explainer) opens as
+                // a page, edge to edge, with a button for the whole screen.
+                HubContainedDocumentView(document: HubContainedDocumentView.normalized(html))
+                    .id(file.sha256)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(.container, edges: .bottom)
+                    .accessibilityIdentifier("hub.output.html")
+                    .fullScreenCover(isPresented: $htmlFullScreen) {
+                        HubFullScreenPage(html: HubContainedDocumentView.normalized(html)) { htmlFullScreen = false }
+                    }
             } else if HubModel3DView.canShow(file.name) {
                 HubModel3DView(bytes: fileBytes, name: file.name)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -219,6 +238,33 @@ struct HubConversationAppsView: View {
         let appID: String?
         let fileID: String?
         let attempt: Int
+    }
+
+    static func isHTML(_ name: String) -> Bool {
+        ["html", "htm"].contains((name as NSString).pathExtension.lowercased())
+    }
+}
+
+/// An HTML output across the whole screen, with one button to come back.
+struct HubFullScreenPage: View {
+    let html: String
+    let close: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            HubContainedDocumentView(document: html).ignoresSafeArea()
+            Button(action: close) {
+                Image(systemName: "xmark").font(.subheadline.weight(.semibold))
+                    .frame(width: 36, height: 36)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 14).padding(.top, 6)
+            .accessibilityLabel("Exit full screen")
+            .accessibilityIdentifier("hub.output.exitFullScreen")
+        }
+        .statusBarHidden()
     }
 }
 
@@ -249,12 +295,16 @@ struct HubContainedDocumentView: UIViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         config.userContentController = WKUserContentController()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // Explainers play their narration inline once the user taps play.
+        config.allowsInlineMediaPlayback = true
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         view.isOpaque = false
+        // Self-contained pages may read their own embedded data (data: and
+        // blob: addresses) and run workers from it; the network stays closed.
         let csp = """
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; object-src 'none'; frame-src about:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; worker-src data: blob:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; object-src 'none'; frame-src about:; connect-src data: blob:; form-action 'none'; base-uri 'none'">
             """
         let prefix = "<!doctype html><html><head>"
         let html = prefix + csp + document.dropFirst(prefix.count)

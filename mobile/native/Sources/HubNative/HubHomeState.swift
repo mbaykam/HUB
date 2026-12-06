@@ -22,6 +22,14 @@ public struct HubHomeState: Equatable, Sendable {
         return generation
     }
 
+    /// A new load while staying connected: coming back to Home after a chat
+    /// refreshes its data in place instead of showing "Connecting" again.
+    public mutating func renew() -> UInt64? {
+        guard connection == .connected else { return nil }
+        generation &+= 1
+        return generation
+    }
+
     @discardableResult
     public mutating func resolve(_ result: HubHomeConnection, attempt: UInt64) -> Bool {
         guard isCurrent(attempt), connection == .connecting else { return false }

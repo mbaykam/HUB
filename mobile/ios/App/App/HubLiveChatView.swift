@@ -882,6 +882,9 @@ struct HubLiveChatView: View {
                                         screenshotImage(screenshot)
                                     }
                                     if let turn = message.turn, messages.last(where: { $0.turn == turn && $0.role == "assistant" })?.id == message.id {
+                                        if let web = HubWebSources.combined(activity[turn] ?? []) {
+                                            HubWebSourcesView(web: web)
+                                        }
                                         if turn != currentTurn, let entries = activity[turn], !entries.isEmpty {
                                             transcriptActivity(entries)
                                         }
@@ -3594,5 +3597,84 @@ enum HubChatDrafts {
         } else {
             UserDefaults.standard.set(String(text.prefix(20_000)), forKey: key(sessionID))
         }
+    }
+}
+
+/// The web pages behind a reply: which sites were read, how long it took and
+/// roughly what it cost. Tap to see every page with its link and the searches.
+struct HubWebSourcesView: View {
+    let web: HubWebSources
+    @State private var open = false
+    @Environment(\.openURL) private var openURL
+
+    private var sites: [String] {
+        var seen: Set<String> = []
+        return web.sources.map(\.site).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.easeInOut(duration: 0.2)) { open.toggle() } } label: {
+                HStack(spacing: 8) {
+                    HStack(spacing: -6) {
+                        ForEach(Array(sites.prefix(4)), id: \.self) { site in
+                            Text(String(site.prefix(1)).uppercased())
+                                .font(.caption2.weight(.bold))
+                                .frame(width: 20, height: 20)
+                                .background(Circle().fill(HubWorkspacePalette.accent.opacity(0.22)))
+                                .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
+                        }
+                    }
+                    Text(headline).font(.footnote.weight(.medium)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Capsule().fill(Color.secondary.opacity(0.1)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Sources: \(web.summary)")
+            .accessibilityIdentifier("hub.chat.sources")
+            if open {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(web.summary).font(.caption).foregroundStyle(.secondary)
+                    ForEach(web.sources) { source in
+                        Button {
+                            if let url = URL(string: source.url) { openURL(url) }
+                        } label: {
+                            HStack(alignment: .top, spacing: 8) {
+                                Text("\(source.n)").font(.caption.monospacedDigit().weight(.semibold))
+                                    .frame(width: 18, alignment: .trailing).foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(source.title.isEmpty ? source.site : source.title).font(.subheadline).lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                    Text(source.site).font(.caption).foregroundStyle(HubWorkspacePalette.accent)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if !web.queries.isEmpty {
+                        Text("Searched: " + web.queries.map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", "))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.secondary.opacity(0.07)))
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private var headline: String {
+        var parts = [web.search == true ? "\(web.sources.count) results" : "\(sites.count) \(sites.count == 1 ? "site" : "sites")"]
+        if web.elapsedMs > 0 { parts.append(HubWebSources.seconds(web.elapsedMs)) }
+        if web.tokens > 0 { parts.append("~\(HubWebSources.tokenCount(web.tokens)) tokens") }
+        return parts.joined(separator: " · ")
     }
 }
