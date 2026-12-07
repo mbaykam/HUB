@@ -86,6 +86,14 @@ async def test_provisional_audio_cannot_interrupt_on_a_different_stt_word_and_us
     gate.remember_spoken(' sever misin diye sordum')
     assert not gate.accepts_transcript('sever misin diye',final=True),'Three words of the reply are its echo, even after a caller was heard'
     assert gate.accepts_transcript('dur bir saniye',final=True)
+    # Real call, 7 Dec 2026: the reply "İyiyim, teşekkür ederim. Sen nasılsın?"
+    # came back from the loudspeaker as "Teşekkür ederim." and cut the reply.
+    gate.spoken_words.clear();gate.spoken_text='';gate.remember_spoken('İyiyim, teşekkür ederim. Sen nasılsın?')
+    assert not gate.accepts_transcript('Teşekkür ederim.',final=True),'Two words exactly as the reply says them are its echo'
+    assert not gate.accepts_transcript('sen nasılsın',final=True)
+    assert gate.accepts_transcript('Teşekkür',final=True),'One repeated word is still the caller'
+    assert gate.accepts_transcript('ederim teşekkür',final=True),'Not in the reply’s order'
+    assert gate.accepts_transcript('bekle bir dakika',final=True)
     nonzero=[f.audio for f in sent if any(f.audio)]
     assert b''.join(nonzero).endswith(pcm(human)),'Held first syllables must be replayed, not truncated'
     guard.clear_pending()

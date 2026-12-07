@@ -59,9 +59,12 @@ class PlaybackGate:
         words = re.findall(r"[^\W_]+", text.casefold())
         if self.barge_in and self.foreground() and self.acoustic.watching:
             # Admitted audio can still carry the loudspeaker's echo under the
-            # caller's voice. A caller may repeat a word or two of the reply,
-            # but three or more words that follow it are the reply itself.
-            return self.acoustic.human and bool(words) and not (len(words) >= 3 and self.repeats_reply(words))
+            # caller's voice. A caller may repeat one word of the reply, but
+            # two or more words exactly as the reply says them ("teşekkür
+            # ederim" from "İyiyim, teşekkür ederim") are its echo, and so are
+            # three or more that mostly follow it.
+            return self.acoustic.human and bool(words) and not (
+                len(words) >= 2 and self.says_reply_phrase(words) or len(words) >= 3 and self.repeats_reply(words))
         if not self.blocked:
             return True
         if not words:
@@ -74,6 +77,11 @@ class PlaybackGate:
         if len(words) >= 3 and self.repeats_reply(words):
             return False
         return len(words) >= 2 or final and len(candidate) >= 3
+
+    def says_reply_phrase(self, words):
+        """These words appear one after another, whole, in what is being said."""
+        n = len(words)
+        return any(self.spoken_words[i:i + n] == words for i in range(len(self.spoken_words) - n + 1))
 
     def repeats_reply(self, words):
         """Most of these words appear, in order, in what is being said."""
