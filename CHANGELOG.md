@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.50
+
+- Voice calls no longer take two words of Vera's own reply, heard back from the phone's loudspeaker, as the caller. In a call on 7 December the reply "İyiyim, teşekkür ederim. Sen nasılsın?" came back as "Teşekkür ederim." and cut the reply; only three or more reply words were treated as echo. Now two or more words that appear one after another in the reply are dropped while it plays; one repeated word, or the same words in another order, still count as you.
+- iPhone build 48: files HUB sends open in the app: pictures (zoom with a pinch or double tap), video and audio, Word, Excel, PowerPoint, CSV and other files the phone can preview, and GLB 3D models (Blender exports) with their base colors. Before, these offered only Save or Share.
+
 ## 1.10.49
 
 - Web research reads pages again when Google is slow. Each search now runs Google in the browser and a browserless search at the same time; Google is used only if it answers within 6 seconds (8 for deep research), and reading pages gets its own 15 seconds (30 for deep) after the searches. Before, a cold browser could spend the whole minute on searching and read nothing, as in the "Michael Saylor" chat (56 s, 0 pages).
