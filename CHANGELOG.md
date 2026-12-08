@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.51
+
+- Vera can search for pictures. A new picture search tool reads Bing Images in HUB's own browser and falls back to Openverse and Wikimedia Commons, returning each picture's link, thumbnail and source page. Before, asking for photos sent Vera through web search and page reads that were blocked or returned no pictures.
+- HUB's browser (Camofox) now gets up to 45 seconds to start, and the error says to retry once while it is still starting.
+- iPhone build 49: a picture Vera sends shows in the chat instead of only its name; tap it to open it full size.
+- iPhone build 49: tapping Other on a question keeps the question and its options in view while you type the answer. A question you close stays as a small button above the message box until your next message, so you can open it again.
+- iPhone build 49: while Vera works, each step shows what it is about (the search, the site, the file or the command); all steps are listed instead of the last five, and a tap shows a step in full. Models that share their thinking show it live under the steps, and each finished step keeps it in Activity and the turn history.
 ## 1.10.50
 
 - Voice calls no longer take two words of Vera's own reply, heard back from the phone's loudspeaker, as the caller. In a call on 7 December the reply "İyiyim, teşekkür ederim. Sen nasılsın?" came back as "Teşekkür ederim." and cut the reply; only three or more reply words were treated as echo. Now two or more words that appear one after another in the reply are dropped while it plays; one repeated word, or the same words in another order, still count as you.
