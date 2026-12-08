@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 import PDFKit
 import AVKit
 import QuickLook
+import ImageIO
 
 @MainActor
 struct HubConversationAppsView: View {
@@ -626,5 +627,61 @@ private struct HubQuickLookPreview: UIViewControllerRepresentable {
         init(url: URL) { self.url = url }
         func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
         func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { url as NSURL }
+    }
+}
+/// A picture Vera sent, shown inside the chat. Downloaded once per version and
+/// scaled down for the chat; the full file opens on tap.
+struct HubSentImagePreview: View {
+    let api: HubConversationAPI
+    let sessionID: String
+    let file: HubConversationFile
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    static let maxBytes = 15_000_000
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 60_000_000
+        return cache
+    }()
+    private var key: NSString { (file.id + ":" + file.sha256) as NSString }
+
+    var body: some View {
+        Group {
+            if let image = image ?? Self.cache.object(forKey: key) {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: min(320, max(140, 300 * image.size.height / max(image.size.width, 1))))
+                    .clipped()
+                    .accessibilityLabel(Text(file.name))
+            } else if failed {
+                EmptyView()
+            } else {
+                Rectangle().fill(Color.secondary.opacity(0.12))
+                    .frame(maxWidth: .infinity).frame(height: 180)
+                    .overlay(ProgressView())
+            }
+        }
+        .task(id: key) {
+            guard Self.cache.object(forKey: key) == nil else { return }
+            do {
+                let data = try await api.conversationFileBytes(sessionID: sessionID, file: file)
+                guard !Task.isCancelled, let small = Self.thumbnail(data) else { failed = true; return }
+                Self.cache.setObject(small, forKey: key, cost: Int(small.size.width * small.size.height * small.scale * small.scale * 4))
+                image = small
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+        }
+    }
+
+    private static func thumbnail(_ data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1000,
+              ] as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
     }
 }

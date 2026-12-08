@@ -1513,8 +1513,14 @@ struct HubLiveChatView: View {
             composerFocused = false
             openedOutput = receipt
         } label: {
+            VStack(alignment: .leading, spacing: 0) {
+            // Pictures show themselves in the chat; tap for full size.
+            if HubImageFileView.canShow(receipt.file.name) && receipt.file.bytes <= HubSentImagePreview.maxBytes {
+                HubSentImagePreview(api: api, sessionID: chat.sessionId, file: receipt.file)
+            }
             HStack(spacing: 12) {
-                Image(systemName: HubModel3DView.canShow(receipt.file.name) ? "cube.transparent" : "doc.fill")
+                Image(systemName: HubModel3DView.canShow(receipt.file.name) ? "cube.transparent"
+                      : HubImageFileView.canShow(receipt.file.name) ? "photo" : "doc.fill")
                     .font(.title3).foregroundStyle(accent)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(receipt.file.name).font(.subheadline.weight(.semibold)).lineLimit(2)
@@ -1526,7 +1532,9 @@ struct HubLiveChatView: View {
                 Image(systemName: "chevron.right").foregroundStyle(.secondary)
             }
             .frame(minHeight: 44).padding(14)
+            }
             .background(panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("hub.chat.sentFile.\(receipt.id)")
