@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webResearch, researchPresentation } from "../packages/harness-overlay/src/host/web-research.ts";
-import { directGoogleLinks } from "../packages/harness-overlay/src/host/camofox.ts";
+import { directGoogleLinks, imageSearch } from "../packages/harness-overlay/src/host/camofox.ts";
 import { conversationPrompt, RECENT_TOOL_RESULTS } from "../packages/harness-overlay/src/host/claude-code-provider.ts";
 
 const html = n => `<html><head><title>Saylor ${n}</title></head><body><article><p>Michael Saylor said bitcoin crash buying more ${n}. ${"Context about the market. ".repeat(40)}</p></article></body></html>`;
@@ -25,6 +25,22 @@ test("Google redirect links become direct links when another engine found the sa
   const out = directGoogleLinks(google, other);
   assert.equal(out[0].url, "https://www.coindesk.com/markets/x");
   assert.equal(out[1].url, "https://www.google.com/goto?url=def");
+});
+
+test("picture search reads Bing Images and falls back to Wikimedia Commons", async () => {
+  // The wardrobe chat (8 Dec): with no picture tool, scraping image search
+  // pages by hand was blocked again and again.
+  const item = (n, extra = "") => `<a class="iusc" m="{&quot;purl&quot;:&quot;https://blog.example/${n}&quot;,&quot;murl&quot;:&quot;https://img.example/${n}.jpg&quot;,&quot;turl&quot;:&quot;https://tse.example/${n}&quot;,&quot;t&quot;:&quot;Workwear look ${n} &amp;amp; jacket&quot;${extra}}">`;
+  const bing = `<html>${item(1)}${item(1)}${item(2)}<a m="{&quot;murl&quot;:&quot;javascript:alert(1)&quot;}">${item(3)}</html>`;
+  const found = await imageSearch("workwear", 2, AbortSignal.timeout(5000), async () => new Response(bing));
+  assert.equal(found.engine, "Bing Images");
+  assert.deepEqual(found.images.map(i => i.image), ["https://img.example/1.jpg", "https://img.example/2.jpg"]);
+  assert.equal(found.images[0].page, "https://blog.example/1");
+  assert.match(found.images[0].title, /Workwear look 1 & jacket/);
+  const commons = { query: { pages: { 7: { title: "File:Chore coat.jpg", imageinfo: [{ url: "https://upload.example/a.jpg", thumburl: "https://upload.example/a-1200.jpg", descriptionurl: "https://commons.example/a" }] } } } };
+  const fallback = await imageSearch("chore coat", 3, AbortSignal.timeout(5000), async url => url.includes("bing.com") ? new Response("blocked", { status: 403 }) : new Response(JSON.stringify(commons)));
+  assert.equal(fallback.engine, "Wikimedia Commons");
+  assert.deepEqual(fallback.images, [{ title: "Chore coat.jpg", image: "https://upload.example/a-1200.jpg", page: "https://commons.example/a" }]);
 });
 
 test("the phone gets a compact list of what was searched and read", () => {
