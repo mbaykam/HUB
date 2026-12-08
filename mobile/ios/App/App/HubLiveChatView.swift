@@ -50,6 +50,7 @@ struct HubLiveChatView: View {
     @State private var stopRequest: StopRequest?
     /// The choice question the user hid or chose to answer by typing.
     @State private var setAsideChoice: Int?
+    @State private var writingChoice: Int?
     @State private var error: String?
     @State private var history = HubChatHistoryWindow()
     @State private var openedOutput: HubChatSentFile?
@@ -1329,8 +1330,10 @@ struct HubLiveChatView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let choice = pendingChoice {
-                HubChoiceBar(choice: choice, answer: answerChoice, other: {
-                    setAsideChoice = choice.sequence
+                // Other keeps the question and its options in view while the
+                // answer is typed; only the close button sets it aside.
+                HubChoiceBar(choice: choice, writing: writingChoice == choice.sequence, answer: answerChoice, other: {
+                    writingChoice = choice.sequence
                     composerFocused = true
                 }, dismiss: { setAsideChoice = choice.sequence })
                 .disabled(sending || deliveryUncertain)
@@ -3493,6 +3496,7 @@ struct HubShareRequestCard: View {
 /// keyboard for a different answer.
 struct HubChoiceBar: View {
     let choice: HubChatChoice
+    var writing = false
     let answer: (String) -> Void
     let other: () -> Void
     let dismiss: () -> Void
@@ -3528,9 +3532,13 @@ struct HubChoiceBar: View {
                             Label("Other", systemImage: "keyboard").font(.subheadline).lineLimit(1)
                                 .padding(.horizontal, 14).frame(minHeight: 40)
                         }
-                        .hubGlassButton()
+                        .hubGlassButton(prominent: writing)
+                        .accessibilityIdentifier("hub.chat.choice.other")
                     }
                 }
+            }
+            if writing {
+                Text("Type your answer below and send it.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(12)
