@@ -30,6 +30,15 @@ const routeKey=(route:ResumeRoute)=>JSON.stringify([route.provider,route.model,r
 export const subscriptionRoute=(route:ResumeRoute)=>["claude-code","openai-codex"].includes(route.provider)&&!!route.model;
 const waiting=(c:ResumeCheckpoint)=>c.state==="waiting"||c.state==="waiting-unknown";
 const genuineUser=(e:ResumeEvent)=>e.type==="user/message"&&e.data?.source?.kind==="user";
+/** The continuation request this turn is running, if any. A continuation message
+ * from an earlier turn is history: the user's next message is spliced in only
+ * after these checks run, so treating the old one as current failed every later
+ * turn and dropped the user's message (8 December, wardrobe chat). */
+export function currentResumeId(events:readonly ResumeEvent[]):string|undefined{
+  let start=-1;for(const e of events)if(e.type==="turn/start"&&e.seq>start)start=e.seq;
+  const last=[...events].reverse().find(genuineUser),id=last?.data?.source?.rpcId;
+  return typeof id==="string"&&id.startsWith("hub-quota-resume-")&&last!.seq>start?id:undefined;
+}
 const userEvidence=(events:readonly ResumeEvent[])=>{const e=[...events].reverse().find(genuineUser);return e?{seq:e.seq,digest:hash(e.data)}:undefined;};
 const historyEvidence=(events:readonly ResumeEvent[],endSeq:number)=>hash(events.filter(e=>e.seq<=endSeq&&e.type!=="hub/quota-resume"));
 
@@ -261,18 +270,18 @@ export function installChatQuotaResume(ctx:any,characters:any):()=>void{
   const attach=(agent:any)=>{
     if(attached.has(agent.id)||agent.session.header.origin==="subagent")return;
     const off=agent.ctx.on("system-prompt/assemble",async(_assembly:any,_context:any,next:()=>Promise<any>)=>{
-      const s=inspection(agent),last=s?[...s.events].reverse().find(genuineUser):undefined,id=last?.data?.source?.rpcId;
-      if(typeof id!=="string"||!id.startsWith("hub-quota-resume-"))return next();
+      const s=inspection(agent),id=s?currentResumeId(s.events):undefined;
+      if(!id)return next();
       if(disposed||!s)throw Error("Subscription continuation unavailable.");
       engine.assertContinuation(s,id);return next();
     },{prepend:true});
     const offGuide=agent.ctx.systemPrompt.section({name:"hub:quota-resume",order:998,text:()=>{
-      const last=agent.session.snapshotEvents().findLast(genuineUser);return last?.data?.source?.rpcId?.startsWith("hub-quota-resume-")?QUOTA_RESUME_INSTRUCTION:"";
+      return currentResumeId(agent.session.snapshotEvents())?QUOTA_RESUME_INSTRUCTION:"";
     }});
     const offRequest=agent.ctx.on("agent/request",async({agent:subject}:any,next:()=>Promise<any>)=>{
       const config=await next();if(subject.id!==agent.id)return config;
-      const last=[...agent.session.snapshotEvents()].reverse().find(genuineUser),id=last?.data?.source?.rpcId;
-      if(typeof id==="string"&&id.startsWith("hub-quota-resume-")){
+      const id=currentResumeId(agent.session.snapshotEvents());
+      if(id){
         try{engine.assertRequestRoute(agent.id,id,config);}catch(e){void engine.invalidate(agent.id,"route-changed").catch(()=>{});throw e;}
       }
       return config;
@@ -294,8 +303,8 @@ export function installChatQuotaResume(ctx:any,characters:any):()=>void{
   const offStream=ctx.on("llm/stream",(options:any,next:()=>unknown)=>{
     const agent=options.sessionId&&ctx.agents.get(options.sessionId);
     if(agent&&!options.purpose){
-      const last=[...agent.session.snapshotEvents()].reverse().find(genuineUser),id=last?.data?.source?.rpcId;
-      if(typeof id==="string"&&id.startsWith("hub-quota-resume-")){
+      const id=currentResumeId(agent.session.snapshotEvents());
+      if(id){
         const current=inspection(agent);if(!current)throw Error("Subscription continuation unavailable.");
         try{engine.assertContinuation(current,id);engine.assertRequestRoute(agent.id,id,options);engine.assertToolAuthority(agent.id,id,options.tools??[]);}
         catch(e){void engine.invalidate(agent.id,"authority-changed").catch(()=>{});throw e;}

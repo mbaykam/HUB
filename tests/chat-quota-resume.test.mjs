@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {ChatQuotaResume,quotaReset,toolCheckpoint,installChatQuotaResume,continuationPrompt,readSubscriptionReset,publicResumeRecord,QUOTA_RESUME_INSTRUCTION} from '../packages/harness-overlay/src/host/chat-quota-resume.ts';
+import {ChatQuotaResume,quotaReset,toolCheckpoint,installChatQuotaResume,continuationPrompt,currentResumeId,readSubscriptionReset,publicResumeRecord,QUOTA_RESUME_INSTRUCTION} from '../packages/harness-overlay/src/host/chat-quota-resume.ts';
 const route={provider:'claude-code',model:'sonnet',reasoningEffort:'high'};
 const limit=reset=>({kind:'error',error:{code:'subscription-limit',message:'Subscription limit reached',subscriptionLimit:{kind:'subscription-quota',...route,...(reset?{resetsAt:reset}:{})}}});
 const ev=(seq,type,data={})=>({seq,type,data});
@@ -183,4 +183,15 @@ test('the continuation reaches the real session controller, which requires a sig
  assert.deepEqual(sent,[request]);
  // The old port called prompt(request) alone, which threw before sending.
  await assert.rejects(controller.prompt(request),TypeError);
+});
+test('a continuation message from an earlier turn does not block the user next turn', () => {
+  const resume = { seq: 5, type: 'user/message', data: { source: { kind: 'user', rpcId: 'hub-quota-resume-abc' } } };
+  const during = [{ seq: 1, type: 'turn/start' }, { seq: 2, type: 'turn/end' }, { seq: 4, type: 'turn/start' }, resume];
+  assert.equal(currentResumeId(during), 'hub-quota-resume-abc');
+  // 8 December: the continuation failed, then each "Devam" failed with "user review required"
+  // because its message is spliced in only after the checks ran.
+  const later = [...during, { seq: 6, type: 'turn/end' }, { seq: 7, type: 'agent/inbox/spliced' }, { seq: 8, type: 'turn/start' }];
+  assert.equal(currentResumeId(later), undefined);
+  const user = [...later, { seq: 9, type: 'user/message', data: { source: { kind: 'user', rpcId: 'phone-1' } } }];
+  assert.equal(currentResumeId(user), undefined);
 });

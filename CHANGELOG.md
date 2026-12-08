@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.53
+
+- A chat whose automatic continuation after a subscription limit failed no longer rejects every later message with "This turn failed" ("Subscription continuation cancelled; user review required"). HUB treated the old continuation message as the current one, because your new message is added only after that check; the turn failed and your message was dropped. In the wardrobe chat on 8 December, "Devam et", "Hey." and "Devam" were lost this way. The continuation checks now apply only to the turn the continuation started.
+
 ## 1.10.52
 
 - Opus and other Claude Code models now send a summary of their thinking, so the iPhone shows it live under the steps (build 49). Claude Code had been sending the thinking sections empty, so a chat showed only the three dots while the model thought.
