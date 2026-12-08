@@ -2174,7 +2174,8 @@ struct HubChatTimeline {
             if current.utf8.count + delta.text.utf8.count <= 512_000 {
                 blocks[delta.index] = current + delta.text
             }
-        }        if let thinking = event.thinking, (0..<256).contains(thinking.index) {
+        }
+        if let thinking = event.thinking, (0..<256).contains(thinking.index) {
             let current = thoughts[thinking.index, default: ""]
             if current.utf8.count + thinking.text.utf8.count <= 256_000 {
                 thoughts[thinking.index] = current + thinking.text
