@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.52
+
+- Opus and other Claude Code models now send a summary of their thinking, so the iPhone shows it live under the steps (build 49). Claude Code had been sending the thinking sections empty, so a chat showed only the three dots while the model thought.
+
 ## 1.10.51
 
 - Vera can search for pictures. A new picture search tool reads Bing Images in HUB's own browser and falls back to Openverse and Wikimedia Commons, returning each picture's link, thumbnail and source page. Before, asking for photos sent Vera through web search and page reads that were blocked or returned no pictures.

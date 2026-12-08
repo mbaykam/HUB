@@ -304,7 +304,8 @@ export class ClaudeCodeAdapter {
     const mcp=JSON.stringify({mcpServers:{hub:{type:"http",url:`http://127.0.0.1:${port}/mcp/${run.token}`,headers:{authorization:"Bearer "+run.secret}}}});
     const effort=options.reasoningEffort&&EFFORTS.includes(options.reasoningEffort)?["--effort",options.reasoningEffort]:[];
     const args=["-p","--input-format","stream-json","--output-format","stream-json","--verbose","--include-partial-messages",
-      "--model",options.model,...effort,"--tools","","--strict-mcp-config","--mcp-config",mcp,"--allowedTools","mcp__hub",
+      // Newer Claude models omit thinking text unless asked; the phone shows the summary live.
+      "--model",options.model,...effort,"--thinking-display","summarized","--tools","","--strict-mcp-config","--mcp-config",mcp,"--allowedTools","mcp__hub",
       "--system-prompt-file",systemFile,"--setting-sources","","--max-turns","100"];
     const proc=this.launch(this.command,args,{cwd:run.dir,env:{...process.env,MCP_TOOL_TIMEOUT:"3600000",CLAUDE_CODE_ENTRYPOINT:"sdk-ts"}});
     run.proc=proc;let stderr="",result=false;
