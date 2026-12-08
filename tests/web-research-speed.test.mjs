@@ -30,15 +30,24 @@ test("Google redirect links become direct links when another engine found the sa
 test("picture search reads Bing Images and falls back to Wikimedia Commons", async () => {
   // The wardrobe chat (8 Dec): with no picture tool, scraping image search
   // pages by hand was blocked again and again.
-  const item = (n, extra = "") => `<a class="iusc" m="{&quot;purl&quot;:&quot;https://blog.example/${n}&quot;,&quot;murl&quot;:&quot;https://img.example/${n}.jpg&quot;,&quot;turl&quot;:&quot;https://tse.example/${n}&quot;,&quot;t&quot;:&quot;Workwear look ${n} &amp;amp; jacket&quot;${extra}}">`;
-  const bing = `<html>${item(1)}${item(1)}${item(2)}<a m="{&quot;murl&quot;:&quot;javascript:alert(1)&quot;}">${item(3)}</html>`;
-  const found = await imageSearch("workwear", 2, AbortSignal.timeout(5000), async () => new Response(bing));
+  // Bing's grid is read in the browser tab: each result's `m` attribute.
+  const m = n => JSON.stringify({ purl: `https://blog.example/${n}`, murl: `https://img.example/${n}.jpg`, turl: `https://tse.example/${n}`, t: `Workwear look ${n} &amp; jacket` });
+  const browser = async () => [m(1), m(1), m(2), JSON.stringify({ murl: "javascript:alert(1)" }), m(3)];
+  const noFetch = async () => { throw new Error("must not fetch"); };
+  const found = await imageSearch("workwear", 2, AbortSignal.timeout(5000), noFetch, browser);
   assert.equal(found.engine, "Bing Images");
   assert.deepEqual(found.images.map(i => i.image), ["https://img.example/1.jpg", "https://img.example/2.jpg"]);
   assert.equal(found.images[0].page, "https://blog.example/1");
   assert.match(found.images[0].title, /Workwear look 1 & jacket/);
+  // Browser down: Openverse; Openverse down too: Wikimedia Commons.
+  const openverse = { results: [{ title: "Chore coat", url: "https://cdn.example/c.jpg", thumbnail: "https://api.example/t", foreign_landing_url: "https://flickr.example/c" }] };
+  const down = async () => { throw new Error("Camofox did not become ready"); };
+  const viaOpenverse = await imageSearch("chore coat", 3, AbortSignal.timeout(5000), async () => new Response(JSON.stringify(openverse)), down);
+  assert.equal(viaOpenverse.engine, "Openverse");
+  assert.equal(viaOpenverse.images[0].page, "https://flickr.example/c");
+  assert.match(viaOpenverse.skipped[0], /Bing Images \(Camofox did not become ready/);
   const commons = { query: { pages: { 7: { title: "File:Chore coat.jpg", imageinfo: [{ url: "https://upload.example/a.jpg", thumburl: "https://upload.example/a-1200.jpg", descriptionurl: "https://commons.example/a" }] } } } };
-  const fallback = await imageSearch("chore coat", 3, AbortSignal.timeout(5000), async url => url.includes("bing.com") ? new Response("blocked", { status: 403 }) : new Response(JSON.stringify(commons)));
+  const fallback = await imageSearch("chore coat", 3, AbortSignal.timeout(5000), async url => url.includes("openverse") ? new Response("", { status: 429 }) : new Response(JSON.stringify(commons)));
   assert.equal(fallback.engine, "Wikimedia Commons");
   assert.deepEqual(fallback.images, [{ title: "Chore coat.jpg", image: "https://upload.example/a-1200.jpg", page: "https://commons.example/a" }]);
 });
