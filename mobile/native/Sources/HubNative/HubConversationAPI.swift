@@ -943,6 +943,8 @@ public struct HubChatSnapshot: Codable {
     /// Live surface replacements can remove rows outside the opening window.
     /// Optional for compatibility with caches written before tombstone support.
     public var invalidations: [HubChatInvalidation]? = nil
+    /// What the model is thinking in the step still running, when it shares it.
+    public var thinking: String? = nil
 
     public var latestUserMessageID: String? { messages.last(where: { $0.role == "user" })?.id }
     public var latestMessageTurn: Int? {
@@ -1189,6 +1191,10 @@ public struct HubChatActivity: Identifiable, Codable {
     /// The pages a web search or research step found or read (HUB 1.10.49+).
     public var web: HubWebSources? = nil
     public var id: Int { sequence }
+
+    /// The title of the entry holding what the model thought in one step.
+    public static let thinkingTitle = "Thinking"
+    static let thinkingLimit = 20_000
 }
 
 /// What one web search or research step did, for the Sources list under a
@@ -1928,6 +1934,8 @@ struct HubChatStreamFrame: Decodable {
             let seq: Int
             let message: HubChatMessage?
             let delta: (index: Int, text: String)?
+            /// Live reasoning text from models that share their thinking.
+            let thinking: (index: Int, text: String)?
             let failure: String?
             let wasStopped: Bool
             let announcesScreenshot: Bool
@@ -1962,6 +1970,13 @@ struct HubChatStreamFrame: Decodable {
                     delta = (index, texts.joined())
                 } else {
                     delta = nil
+                }
+                if let chunk = payload?.chunk, chunk.type == "reasoning-delta", let index = chunk.index, let text = chunk.text {
+                    thinking = (index, text)
+                } else if type == "chunkrow/reasoning-chunks", let index = payload?.index, let texts = payload?.texts {
+                    thinking = (index, texts.joined())
+                } else {
+                    thinking = nil
                 }
                 wasStopped = type == "turn/end" && payload?.reason?.kind == "aborted"
                 failure = type == "turn/end" && payload?.reason?.kind == "error"
@@ -2012,6 +2027,12 @@ struct HubChatStreamFrame: Decodable {
                 case "turn/end":
                     activityTitle = failure == nil ? nil : "This turn failed"
                     detail = failure
+                case "assistant/message":
+                    let thought = (payload?.message?.content ?? payload?.content ?? [])
+                        .filter { $0.type == "reasoning" }.compactMap(\.text).joined(separator: "\n")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    activityTitle = thought.isEmpty ? nil : HubChatActivity.thinkingTitle
+                    detail = thought.isEmpty ? nil : String(thought.prefix(HubChatActivity.thinkingLimit))
                 default:
                     activityTitle = nil
                     detail = nil
@@ -2076,6 +2097,7 @@ struct HubChatTimeline {
     private var messages: [HubChatMessage] = []
     private var sentFiles: [HubChatSentFile] = []
     private var blocks: [Int: String] = [:]
+    private var thoughts: [Int: String] = [:]
     private var running = false
     private var failure: String?
     private var lastTurnEndSequence: Int?
@@ -2118,7 +2140,7 @@ struct HubChatTimeline {
             activity.removeAll { $0.sequence >= replace.start && $0.sequence < replace.end }
             sentFiles.removeAll { $0.sequence >= replace.start && $0.sequence < replace.end }
             usageReceipts = usageReceipts.filter { !(replace.start..<replace.end).contains($0.key) }
-            blocks.removeAll()
+            blocks.removeAll(); thoughts.removeAll()
         }
         if event.announcesScreenshot { latestScreenshotSequence = event.seq }
         if let file = event.sentFile, !sentFiles.contains(where: { $0.id == file.id }) { sentFiles.append(file) }
@@ -2135,15 +2157,15 @@ struct HubChatTimeline {
             running = true
             failure = nil
             lastTurnWasStopped = false
-            blocks.removeAll()
+            blocks.removeAll(); thoughts.removeAll()
         case "step/start", "assistant/message", "llm/retry":
-            blocks.removeAll()
+            blocks.removeAll(); thoughts.removeAll()
         case "turn/end":
             running = false
             failure = event.failure
             lastTurnEndSequence = event.seq
             lastTurnWasStopped = event.wasStopped
-            blocks.removeAll()
+            blocks.removeAll(); thoughts.removeAll()
         default: break
         }
         if let message = event.message { messages.append(message) }
@@ -2151,6 +2173,11 @@ struct HubChatTimeline {
             let current = blocks[delta.index, default: ""]
             if current.utf8.count + delta.text.utf8.count <= 512_000 {
                 blocks[delta.index] = current + delta.text
+            }
+        }        if let thinking = event.thinking, (0..<256).contains(thinking.index) {
+            let current = thoughts[thinking.index, default: ""]
+            if current.utf8.count + thinking.text.utf8.count <= 256_000 {
+                thoughts[thinking.index] = current + thinking.text
             }
         }
     }
@@ -2164,7 +2191,8 @@ struct HubChatTimeline {
                         partial: blocks.keys.sorted().compactMap { blocks[$0] }.joined(), failure: failure,
                         lastTurnEndSequence: lastTurnEndSequence, lastTurnWasStopped: lastTurnWasStopped,
                         latestScreenshotSequence: latestScreenshotSequence, sentFiles: sentFiles, historyCursor: historyCursor,
-                        firstSequence: firstSequence, activity: activity, title: title, model: model, usageByTurn: totals, invalidations: invalidations)
+                        firstSequence: firstSequence, activity: activity, title: title, model: model, usageByTurn: totals, invalidations: invalidations,
+                        thinking: thoughts.keys.sorted().compactMap { thoughts[$0] }.joined())
     }
 }
 

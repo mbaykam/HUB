@@ -970,8 +970,9 @@ struct HubLiveChatView: View {
                                     if let asked { return entry.sequence > asked }
                                     return currentTurn != nil && entry.turn == currentTurn
                                 })
-                                if !steps.isEmpty { HubLiveStepsView(steps: steps) }
-                                if snapshot.partial.isEmpty && steps.isEmpty { HubThinkingIndicator() }
+                                let thinking = snapshot.partial.isEmpty ? (snapshot.thinking ?? "") : ""
+                                if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking) }
+                                if snapshot.partial.isEmpty && steps.isEmpty && thinking.isEmpty { HubThinkingIndicator() }
                             }
                             // Messages HUB has not taken in yet stay in the chat,
                             // marked as waiting, instead of disappearing.
@@ -1338,6 +1339,24 @@ struct HubLiveChatView: View {
                 }, dismiss: { setAsideChoice = choice.sequence })
                 .disabled(sending || deliveryUncertain)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let hidden = hiddenChoice {
+                // A question set aside stays unanswered until the next message,
+                // so it can be brought back while Vera keeps working.
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) { setAsideChoice = nil }
+                } label: {
+                    Label(hidden.question, systemImage: "questionmark.bubble")
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.vertical, 7)
+                        .padding(.horizontal, 12)
+                        .background(HubWorkspacePalette.accent.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(HubWorkspacePalette.accent)
+                .accessibilityLabel("Show the question again: " + hidden.question)
+                .accessibilityIdentifier("hub.chat.choice.reopen")
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
             if let notice = dictation.notice {
@@ -1580,6 +1599,14 @@ struct HubLiveChatView: View {
         guard !connectionLost, let snapshot,
               let choice = HubChatChoice.pending(in: snapshot.activity, afterUserMessage: snapshot.latestUserMessageID),
               choice.sequence != setAsideChoice else { return nil }
+        return choice
+    }
+
+    /// The unanswered question the user closed, which a button can reopen.
+    private var hiddenChoice: HubChatChoice? {
+        guard !connectionLost, let snapshot, let setAsideChoice,
+              let choice = HubChatChoice.pending(in: snapshot.activity, afterUserMessage: snapshot.latestUserMessageID),
+              choice.sequence == setAsideChoice else { return nil }
         return choice
     }
 
@@ -2886,7 +2913,7 @@ struct HubZoomableImage: UIViewRepresentable {
 /// The Trajectory tab: what happened in each turn, in order.
 enum HubTrajectory {
     struct Step: Identifiable {
-        enum Kind { case tool, instructions, context, retry, command, failure }
+        enum Kind { case tool, thinking, instructions, context, retry, command, failure }
         let id: Int
         let kind: Kind
         let title: String
@@ -2948,6 +2975,8 @@ enum HubTrajectory {
                 steps.append(Step(id: entry.sequence, kind: .retry, title: entry.title == "Retrying model request" ? "Retried the model" : "Model busy; waiting to retry", rawName: nil, detail: entry.detail, result: nil, failed: false))
             case "Command started", "Command finished", "Command failed":
                 steps.append(Step(id: entry.sequence, kind: .command, title: entry.title, rawName: nil, detail: entry.detail, result: nil, failed: entry.failed))
+            case HubChatActivity.thinkingTitle:
+                steps.append(Step(id: entry.sequence, kind: .thinking, title: "Thought it through", rawName: nil, detail: entry.detail, result: nil, failed: false))
             case "This turn failed":
                 steps.append(Step(id: entry.sequence, kind: .failure, title: "This turn failed", rawName: nil, detail: entry.detail, result: nil, failed: true))
             default:
@@ -3037,6 +3066,7 @@ struct HubTrajectoryTurnCard: View {
         if step.failed { return ("exclamationmark.circle.fill", .orange) }
         switch step.kind {
         case .tool: return (step.result == nil && running ? "circle.dotted" : "checkmark.circle.fill", HubWorkspacePalette.accent)
+        case .thinking: return ("brain", .secondary)
         case .instructions: return ("doc.text", .secondary)
         case .context: return ("arrow.triangle.2.circlepath", .secondary)
         case .retry: return ("arrow.clockwise", .orange)
@@ -3088,40 +3118,88 @@ struct HubTrajectoryTurnCard: View {
     }
 }
 
-/// Plain-language steps for the turn that is still running.
+/// Plain-language steps for the turn that is still running, each with what it
+/// worked on: the search, the page, the file or the command.
 enum HubLiveSteps {
     struct Step: Identifiable {
         let id: Int
         let title: String
+        let detail: String?
         let failed: Bool
+        var thought = false
     }
+
+    static let shown = 8
 
     static func steps(_ entries: [HubChatActivity]) -> [Step] {
         var result: [Step] = []
         for entry in entries {
             switch entry.title {
-            case "System prompt", "Context updated", "Tool result", "Command finished": continue
+            case "System prompt", "Context updated", "Tool result", "Command finished", "This turn failed": continue
             case "Tool failed":
-                if let last = result.popLast() {
-                    result.append(Step(id: last.id, title: last.title, failed: true))
+                if let index = result.lastIndex(where: { !$0.thought }) {
+                    let last = result[index]
+                    let reason = entry.detail.map { "Failed: " + $0 }
+                    result[index] = Step(id: last.id, title: last.title, detail: reason ?? last.detail, failed: true)
                 }
             case "Waiting to retry model request", "Retrying model request":
-                result.append(Step(id: entry.sequence, title: "Retrying the model", failed: false))
+                result.append(Step(id: entry.sequence, title: "Retrying the model", detail: short(entry.detail), failed: false))
             case "Command started":
-                result.append(Step(id: entry.sequence, title: "Running a command", failed: false))
+                result.append(Step(id: entry.sequence, title: "Running a command", detail: short(entry.detail), failed: false))
             case "Command failed":
-                result.append(Step(id: entry.sequence, title: "A command failed", failed: true))
-            case "This turn failed": continue
+                result.append(Step(id: entry.sequence, title: "A command failed", detail: short(entry.detail), failed: true))
+            case HubChatActivity.thinkingTitle:
+                result.append(Step(id: entry.sequence, title: "Thought it through", detail: short(entry.detail, limit: 4_000), failed: false, thought: true))
             default:
-                result.append(Step(id: entry.sequence, title: describe(tool: entry.title), failed: entry.failed))
+                result.append(Step(id: entry.sequence, title: describe(tool: entry.title),
+                                   detail: subject(of: entry.detail), failed: entry.failed))
             }
         }
-        return Array(result.suffix(5))
+        return result
+    }
+
+    /// The part of a tool call's arguments that says what it is about.
+    static func subject(of arguments: String?) -> String? {
+        guard let arguments, !arguments.isEmpty else { return nil }
+        guard let data = arguments.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return short(arguments)
+        }
+        let keys = ["query", "q", "queries", "question", "url", "urls", "path", "file", "filename", "name",
+                    "command", "cmd", "action", "title", "task", "prompt", "message", "text", "goal", "id"]
+        var parts: [String] = []
+        for key in keys {
+            guard parts.count < 2, let value = object[key] else { continue }
+            if let text = value as? String, !text.isEmpty {
+                parts.append(key == "url" ? site(text) : text)
+            } else if let list = value as? [Any] {
+                let texts = list.compactMap { $0 as? String }.filter { !$0.isEmpty }
+                if !texts.isEmpty { parts.append(texts.prefix(3).map { key == "urls" ? site($0) : $0 }.joined(separator: " · ")) }
+            } else if let number = value as? NSNumber, key == "id" {
+                parts.append(number.stringValue)
+            }
+        }
+        return short(parts.isEmpty ? nil : parts.joined(separator: " — "))
+    }
+
+    private static func site(_ link: String) -> String {
+        guard let url = URL(string: link), let host = url.host else { return link }
+        let path = url.path == "/" ? "" : url.path
+        return (host.hasPrefix("www.") ? String(host.dropFirst(4)) : host) + path
+    }
+
+    private static func short(_ text: String?, limit: Int = 300) -> String? {
+        guard let text else { return nil }
+        let clean = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !clean.isEmpty else { return nil }
+        return clean.count > limit ? String(clean.prefix(limit)) + "…" : clean
     }
 
     static func describe(tool name: String) -> String {
         let key = name.lowercased()
         let known: [(String, String)] = [
+            ("image_search", "Searching for pictures"),
+            ("ask_choice", "Asking you a question"),
             ("phone_context", "Checking your phone"),
             ("view_screen", "Looking at your screen"),
             ("highlight_screen", "Pointing at your screen"),
@@ -3142,6 +3220,8 @@ enum HubLiveSteps {
             ("web_search", "Searching the web"),
             ("search", "Searching"),
             ("fetch", "Reading a web page"),
+            ("snapshot", "Reading a web page"),
+            ("open", "Opening a web page"),
             ("browser", "Using the browser"),
             ("screenshot", "Taking a screenshot"),
             ("read", "Reading files"),
@@ -3161,36 +3241,96 @@ enum HubLiveSteps {
 
 struct HubLiveStepsView: View {
     let steps: [HubLiveSteps.Step]
+    /// What the model is thinking right now, when it shares it.
+    var thinking: String = ""
+    @State private var showAll = false
+    @State private var opened: Set<Int> = []
+    @State private var thoughtOpen = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                let current = index == steps.count - 1
-                HStack(spacing: 8) {
-                    Group {
-                        if step.failed {
-                            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-                        } else if current {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(HubWorkspacePalette.accent.opacity(0.7))
-                        }
-                    }
-                    .frame(width: 16, height: 16)
-                    Text(step.title)
-                        .font(.footnote.weight(current ? .semibold : .regular))
-                        .foregroundStyle(current ? Color.primary : Color.secondary)
-                        .lineLimit(1)
-                }
+        let hidden = showAll ? 0 : max(0, steps.count - HubLiveSteps.shown)
+        let visible = Array(steps.suffix(steps.count - hidden))
+        let thought = thinking.trimmingCharacters(in: .whitespacesAndNewlines)
+        VStack(alignment: .leading, spacing: 8) {
+            if hidden > 0 {
+                Button("\(hidden) earlier step\(hidden == 1 ? "" : "s")") { withAnimation { showAll = true } }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(HubWorkspacePalette.accent)
+                    .accessibilityIdentifier("hub.chat.liveSteps.earlier")
             }
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, step in
+                let current = thought.isEmpty && index == visible.count - 1
+                row(step, current: current)
+            }
+            if !thought.isEmpty { thinkingRow(thought) }
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(HubWorkspacePalette.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .animation(.easeOut(duration: 0.2), value: steps.map(\.id))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Working: " + steps.map(\.title).joined(separator: ", "))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Working: " + steps.suffix(3).map(\.title).joined(separator: ", "))
         .accessibilityIdentifier("hub.chat.liveSteps")
+    }
+
+    private func row(_ step: HubLiveSteps.Step, current: Bool) -> some View {
+        let open = opened.contains(step.id)
+        return HStack(alignment: .top, spacing: 8) {
+            Group {
+                if step.failed {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                } else if current {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(HubWorkspacePalette.accent.opacity(0.7))
+                }
+            }
+            .frame(width: 16, height: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.title)
+                    .font(.footnote.weight(current ? .semibold : .regular))
+                    .foregroundStyle(current ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                if let detail = step.detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(open ? nil : 2)
+                        .textSelection(.enabled)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard step.detail != nil else { return }
+            withAnimation(.easeOut(duration: 0.15)) {
+                if open { opened.remove(step.id) } else { opened.insert(step.id) }
+            }
+        }
+    }
+
+    private func thinkingRow(_ thought: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            ProgressView().controlSize(.mini).frame(width: 16, height: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Thinking").font(.footnote.weight(.semibold))
+                // The newest lines while closed, everything when opened.
+                Text(thoughtOpen ? thought : String(thought.suffix(420)))
+                    .font(.caption)
+                    .italic()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(thoughtOpen ? nil : 4)
+                    .truncationMode(.head)
+                    .textSelection(.enabled)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { thoughtOpen.toggle() } }
+        .accessibilityIdentifier("hub.chat.liveThinking")
     }
 }
 

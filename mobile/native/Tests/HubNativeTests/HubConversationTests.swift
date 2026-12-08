@@ -495,6 +495,27 @@ final class HubConversationTests: XCTestCase {
         XCTAssertTrue(timeline.snapshot.running)
     }
 
+    func testReasoningStreamsLiveAndStaysWithTheStep() throws {
+        let decoder = JSONDecoder()
+        var timeline = HubChatTimeline()
+        let events = [
+            #"{"type":"turn/start","seq":1,"data":{}}"#,
+            #"{"type":"assistant/chunk","seq":2,"data":{"turn":1,"chunk":{"type":"reasoning-delta","index":0,"text":"Checking the "}}}"#,
+            #"{"type":"chunkrow/reasoning-chunks","seq":3,"data":{"index":0,"texts":["photos ","first."]}}"#,
+        ]
+        for source in events {
+            timeline.apply(try decoder.decode(HubChatStreamFrame.Entry.Event.self, from: Data(source.utf8)))
+        }
+        XCTAssertEqual(timeline.snapshot.thinking, "Checking the photos first.")
+        XCTAssertEqual(timeline.snapshot.partial, "")
+        let message = #"{"type":"assistant/message","seq":4,"data":{"turn":1,"message":{"content":[{"type":"reasoning","text":"Checking the photos first."},{"type":"text","text":"Done"}]}}}"#
+        timeline.apply(try decoder.decode(HubChatStreamFrame.Entry.Event.self, from: Data(message.utf8)))
+        XCTAssertEqual(timeline.snapshot.thinking, "")
+        XCTAssertEqual(timeline.snapshot.activity.last?.title, HubChatActivity.thinkingTitle)
+        XCTAssertEqual(timeline.snapshot.activity.last?.detail, "Checking the photos first.")
+        XCTAssertEqual(timeline.snapshot.messages.last?.text, "Done")
+    }
+
     func testTurnEndKeepsCancellationSeparateFromFailureAndContinuesQueuedWork() throws {
         let decoder = JSONDecoder()
         var timeline = HubChatTimeline()
