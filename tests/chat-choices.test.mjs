@@ -15,8 +15,8 @@ test("a choice needs one question and two to five distinct short options", () =>
   assert.match(CHOICE_GUIDE, /Never keep results back until the user answers/);
   assert.match(choiceResult(true), /say the question and the options out loud/);
   assert.match(CHOICE_GUIDE, /sending their files or photos to an outside service/);
-  assert.match(CHOICE_GUIDE, /required, not optional, whenever you would otherwise end a reply with a yes\/no/);
-  assert.match(CHOICE_GUIDE, /Do not ask such a question in prose/);
+  assert.match(CHOICE_GUIDE, /Use hub_ask_choice sparingly/);
+  assert.match(CHOICE_GUIDE, /do not ask "should I…\?" or offer a next step out of habit/);
 });
 
 test("photo to 3D accepts absolute photo paths and writes next to the photo", async () => {

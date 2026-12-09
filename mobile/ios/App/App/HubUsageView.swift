@@ -252,3 +252,80 @@ struct HubUsageView: View {
         }
     }
 }
+
+
+/// The chat header's usage ring, like the Claude app's: how much of the
+/// selected model's tightest limit is used. Tap for the full Usage page.
+@MainActor
+struct HubUsageGauge: View {
+    let api: HubConversationAPI
+    let model: HubChatModelSelection?
+    @State private var usage: HubUsageSnapshot?
+    @State private var open = false
+
+    struct Reading: Equatable { let used: Double; let label: String }
+
+    var body: some View {
+        Group {
+            if let reading = Self.reading(usage, model: model) {
+                let used = max(0, min(100, reading.used))
+                Button { open = true } label: {
+                    ZStack {
+                        Circle().stroke(Color.secondary.opacity(0.25), lineWidth: 3)
+                        Circle().trim(from: 0, to: used / 100)
+                            .stroke(used >= 90 ? Color.red : used >= 75 ? Color.orange : HubWorkspacePalette.accent,
+                                    style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text("\(Int(used.rounded()))").font(.system(size: 10, weight: .semibold)).monospacedDigit()
+                    }
+                    .frame(width: 24, height: 24)
+                    .frame(width: 40, height: 40)
+                    .hubGlassCircle()
+                }
+                .accessibilityLabel("Usage: \(Int(used.rounded())) percent of \(reading.label) used")
+                .accessibilityHint("Shows usage limits.")
+                .accessibilityIdentifier("hub.chat.usage")
+            }
+        }
+        .task(id: model?.provider) {
+            while !Task.isCancelled {
+                if let value = try? await api.usage(), !Task.isCancelled { usage = value }
+                try? await Task.sleep(nanoseconds: 300_000_000_000)
+            }
+        }
+        .sheet(isPresented: $open) {
+            NavigationView { HubUsageView(api: api, embedded: true)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { open = false } } } }
+            .navigationViewStyle(.stack)
+        }
+    }
+
+    /// The most-used limit that applies to the model; nil hides the ring.
+    static func reading(_ usage: HubUsageSnapshot?, model: HubChatModelSelection?) -> Reading? {
+        guard let usage, let model else { return nil }
+        let provider = model.provider.lowercased(), name = model.model.lowercased()
+        if provider.contains("claude") || provider.contains("anthropic") {
+            guard let claude = usage.claudeCode else { return nil }
+            let windows = (claude.windows ?? []).filter { window in
+                switch window.id {
+                case "seven_day_opus": return name.contains("opus")
+                case "seven_day_sonnet": return name.contains("sonnet")
+                default: return true
+                }
+            }
+            guard let top = windows.max(by: { $0.usedPercent < $1.usedPercent }) else { return nil }
+            return Reading(used: top.usedPercent, label: top.id == "five_hour" ? "the 5-hour limit" : "the weekly limit")
+        }
+        if provider.contains("codex") || provider.contains("openai") || provider.contains("chatgpt") {
+            guard usage.codex.state == "ready" else { return nil }
+            let windows = (usage.codex.rateLimits ?? []).flatMap(\.windows)
+            guard let top = windows.min(by: { $0.remainingPercent < $1.remainingPercent }) else { return nil }
+            return Reading(used: 100 - top.remainingPercent, label: "the Codex limit")
+        }
+        for (key, value) in [("openrouter", usage.openRouter), ("unlid", usage.unlid)] where provider.contains(key) {
+            guard value.state == "ready", let limit = value.limit, limit.amount > 0 else { return nil }
+            return Reading(used: (1 - limit.remaining / limit.amount) * 100, label: "the spending limit")
+        }
+        return nil
+    }
+}

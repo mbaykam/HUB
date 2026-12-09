@@ -325,7 +325,11 @@ struct HubLiveChatView: View {
                 composerFocused = true
             }
         }) {
-            HubChatCommandsView(api: api, sessionID: chat.sessionId) { name in
+            HubChatCommandsView(api: api, sessionID: chat.sessionId, useSkill: { title in
+                focusAfterCommandPick = true
+                let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                draft = "Use the \"\(title)\" skill: " + text
+            }) { name in
                 focusAfterCommandPick = true
                 let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                 if text.isEmpty || (text.hasPrefix("/") && !text.contains(where: \.isWhitespace)) {
@@ -419,6 +423,7 @@ struct HubLiveChatView: View {
                     }
                 }
                 Spacer(minLength: 4)
+                HubUsageGauge(api: api, model: selectedModel ?? snapshot?.model)
                 // Unlock: the whole chat answers with the unrestricted model
                 // until it is locked again.
                 // One tap: Smart, Fast or Unrestricted for this chat.
@@ -473,32 +478,7 @@ struct HubLiveChatView: View {
                     }
                     .accessibilityLabel("Hide keyboard")
                 }
-                if !callActive {
-                    Button {
-                        composerFocused = false
-                        videoCall()
-                    } label: {
-                        Image(systemName: "video.fill").font(.body.weight(.semibold))
-                            .frame(width: 40, height: 40)
-                            .hubGlassCircle()
-                    }
-                    .accessibilityLabel("Video call")
-                    .accessibilityHint("Talk to HUB and show it your camera; it can point at things in the room.")
-                    .accessibilityIdentifier("hub.chat.video")
-                }
                 Menu {
-                    #if canImport(ScreenCaptureKit)
-                    if #available(iOS 27.0, *) {
-                        // Starts a call in this chat (no voice screen) and opens Apple's screen picker.
-                        Button {
-                            composerFocused = false
-                            dictation.cancel()
-                            voiceInChat(.screen)
-                        } label: { Label("Share iPhone screen", systemImage: "rectangle.on.rectangle") }
-                        .disabled(connectionLost)
-                        .accessibilityIdentifier("hub.chat.shareScreen")
-                    }
-                    #endif
                     Button {
                         composerFocused = false
                         withAnimation(.easeOut(duration: 0.2)) { screenOpen.toggle() }
@@ -1451,6 +1431,35 @@ struct HubLiveChatView: View {
                         dictation.toggle(api: api)
                     }
                     .disabled(!dictation.isActive && connectionLost)
+                    if !dictation.isActive && !callActive {
+                        // One button for sharing: the menu asks camera or screen.
+                        Menu {
+                            Button {
+                                composerFocused = false
+                                videoCall()
+                            } label: { Label("Share camera", systemImage: "camera") }
+                            .accessibilityIdentifier("hub.chat.video")
+                            #if canImport(ScreenCaptureKit)
+                            if #available(iOS 27.0, *) {
+                                // Starts a call in this chat (no voice screen) and opens Apple's screen picker.
+                                Button {
+                                    composerFocused = false
+                                    voiceInChat(.screen)
+                                } label: { Label("Share iPhone screen", systemImage: "rectangle.on.rectangle") }
+                                .accessibilityIdentifier("hub.chat.shareScreen")
+                            }
+                            #endif
+                        } label: {
+                            Image(systemName: "video")
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                .accessibilityElement(children: .ignore)
+                        }
+                        .disabled(connectionLost)
+                        .accessibilityLabel("Share camera or screen")
+                        .accessibilityHint("Starts a call where HUB sees your camera or iPhone screen.")
+                        .accessibilityIdentifier("hub.chat.share")
+                    }
                     if !dictation.isActive {
                         Button {
                             dictation.cancel()
@@ -2073,10 +2082,13 @@ struct HubLiveChatView: View {
 private struct HubChatCommandsView: View {
     let api: HubConversationAPI
     let sessionID: String
+    let useSkill: (String) -> Void
     let select: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var commands: [HubChatCommand]?
     @State private var skills: [HubChatSkill]?
+    @State private var hubSkills: [HubKnowledgeSkillCatalog.Skill]?
+    @State private var tools: [HubCharacterSettings.Tool]?
     @State private var query = ""
     @State private var loading = true
     @State private var attempt = 0
@@ -2100,13 +2112,54 @@ private struct HubChatCommandsView: View {
                     let names = Set(commands?.map(\.name) ?? [])
                     Section("Skills") {
                         let matching = skills.filter { !names.contains($0.name) && matches($0.name, description: $0.description) }
-                        if matching.isEmpty { Text("No matching skills").foregroundStyle(.secondary) }
+                        if matching.isEmpty { Text(skills.isEmpty ? "No slash skills" : "No matching skills").foregroundStyle(.secondary) }
                         ForEach(matching) { skill in option(skill.name, description: skill.description, hint: nil) }
                     }
                 } else if !loading {
                     Text("Skills could not be loaded.").foregroundStyle(.secondary)
                 }
-                if !loading && (commands == nil || skills == nil) {
+                if let hubSkills {
+                    Section {
+                        let matching = hubSkills.filter { matches($0.name + " " + $0.title, description: $0.description) }
+                        if matching.isEmpty { Text(hubSkills.isEmpty ? "No saved skills yet" : "No matching skills").foregroundStyle(.secondary) }
+                        ForEach(matching) { skill in
+                            Button {
+                                useSkill(skill.title.isEmpty ? skill.name : skill.title)
+                                dismiss()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(skill.title.isEmpty ? skill.name : skill.title).font(.body)
+                                    Text(skill.description).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .accessibilityIdentifier("hub.chat.commands.hubSkill")
+                        }
+                    } header: {
+                        Text("HUB skills")
+                    } footer: {
+                        Text("Skills HUB saved or learned. Tap one to ask Vera to use it.")
+                    }
+                } else if !loading {
+                    Text("HUB skills could not be loaded.").foregroundStyle(.secondary)
+                }
+                if let tools, !tools.isEmpty {
+                    Section {
+                        let matching = tools.filter { matches($0.name, description: $0.description) }
+                        if matching.isEmpty { Text("No matching abilities").foregroundStyle(.secondary) }
+                        ForEach(matching) { tool in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(HubLiveSteps.describe(tool: tool.name)).font(.body)
+                                Text(tool.description).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                            }
+                            .accessibilityIdentifier("hub.chat.commands.ability")
+                        }
+                    } header: {
+                        Text("What HUB can do")
+                    } footer: {
+                        Text("Tools Vera uses on her own when a task needs them.")
+                    }
+                }
+                if !loading && (commands == nil || skills == nil || hubSkills == nil) {
                     Button("Retry") { attempt += 1 }
                 }
             }
@@ -2122,10 +2175,16 @@ private struct HubChatCommandsView: View {
             loading = true
             async let commandCatalog = try? api.chatCommands(sessionID: sessionID)
             async let skillCatalog = try? api.chatSkills(sessionID: sessionID)
-            let (commands, skills) = await (commandCatalog, skillCatalog)
+            async let hubCatalog = try? api.knowledgeSkills()
+            async let settingsCatalog = try? api.characterSettings()
+            let (commands, skills, hubSkills, settings) = await (commandCatalog, skillCatalog, hubCatalog, settingsCatalog)
             guard !Task.isCancelled else { return }
             self.commands = commands
             self.skills = skills
+            self.hubSkills = hubSkills?.skills.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            self.tools = settings?.tools?.sorted {
+                HubLiveSteps.describe(tool: $0.name).localizedCaseInsensitiveCompare(HubLiveSteps.describe(tool: $1.name)) == .orderedAscending
+            }
             loading = false
         }
     }
