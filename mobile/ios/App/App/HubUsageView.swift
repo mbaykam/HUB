@@ -304,9 +304,9 @@ struct HubUsageGauge: View {
 
     /// The most-used limit that applies to the model; nil hides the ring.
     static func reading(_ usage: HubUsageSnapshot?, provider: String?, model: String?) -> Reading? {
-        guard let usage, let provider else { return nil }
-        let provider = provider.lowercased(), name = (model ?? "").lowercased()
-        if provider.contains("claude") || provider.contains("anthropic") {
+        guard let usage, let route = provider?.lowercased() else { return nil }
+        let name = (model ?? "").lowercased()
+        if route.contains("claude") || route.contains("anthropic") {
             guard let claude = usage.claudeCode else { return nil }
             let windows = (claude.windows ?? []).filter { window in
                 switch window.id {
@@ -318,13 +318,13 @@ struct HubUsageGauge: View {
             guard let top = windows.max(by: { $0.usedPercent < $1.usedPercent }) else { return nil }
             return Reading(used: top.usedPercent, label: top.id == "five_hour" ? "the 5-hour limit" : "the weekly limit")
         }
-        if provider.contains("codex") || provider.contains("openai") || provider.contains("chatgpt") {
+        if route.contains("codex") || route.contains("openai") || route.contains("chatgpt") {
             guard usage.codex.state == "ready" else { return nil }
             let windows = (usage.codex.rateLimits ?? []).flatMap(\.windows)
             guard let top = windows.min(by: { $0.remainingPercent < $1.remainingPercent }) else { return nil }
             return Reading(used: 100 - top.remainingPercent, label: "the Codex limit")
         }
-        for (key, value) in [("openrouter", usage.openRouter), ("unlid", usage.unlid)] where provider.contains(key) {
+        for (key, value) in [("openrouter", usage.openRouter), ("unlid", usage.unlid)] where route.contains(key) {
             guard value.state == "ready", let limit = value.limit, limit.amount > 0 else { return nil }
             return Reading(used: (1 - limit.remaining / limit.amount) * 100, label: "the spending limit")
         }
