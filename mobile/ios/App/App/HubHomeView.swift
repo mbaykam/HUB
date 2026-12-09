@@ -2642,7 +2642,8 @@ struct HubHomeView: View {
     @ViewBuilder private var connectionRow: some View {
         switch model.connection {
         case .connected:
-            if model.refreshing {
+            // Data already on screen refreshes quietly, like other chat apps.
+            if model.refreshing && model.conversations == nil {
                 Text("Updating your workspace…").font(.footnote).foregroundStyle(.secondary)
             } else if model.incomplete {
                 Button("Retry loading workspace data", action: connect).font(.footnote)

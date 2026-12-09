@@ -43,6 +43,8 @@ struct HubLiveChatView: View {
     @State private var openedInitialAction = false
     @State private var connectionLost = false
     @State private var reconnecting = false
+    /// Opening from the saved copy: the connection check stays quiet unless it is slow.
+    @State private var quietCheck = false
     @State private var attempt = 0
     @State private var sending = false
     @State private var awaitingAfter: String?
@@ -406,6 +408,15 @@ struct HubLiveChatView: View {
         }
     }
 
+    /// The answering model for the usage ring: the chat's own selection, or
+    /// else the route of the character answering it ("provider / model").
+    private var usageRoute: (provider: String?, model: String?) {
+        if let selection = selectedModel ?? snapshot?.model { return (selection.provider, selection.model) }
+        guard let slots = modelSlots,
+              let route = slots.characters.first(where: { $0.id == (slots.currentId ?? slots.selectedId) })?.model else { return (nil, nil) }
+        let parts = route.components(separatedBy: " / ")
+        return (parts.first, parts.count > 1 ? parts[1] : nil)
+    }
     private var chatHeader: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -423,7 +434,7 @@ struct HubLiveChatView: View {
                     }
                 }
                 Spacer(minLength: 4)
-                HubUsageGauge(api: api, model: selectedModel ?? snapshot?.model)
+                HubUsageGauge(api: api, provider: usageRoute.provider, model: usageRoute.model)
                 // Unlock: the whole chat answers with the unrestricted model
                 // until it is locked again.
                 // One tap: Smart, Fast or Unrestricted for this chat.
@@ -569,7 +580,7 @@ struct HubLiveChatView: View {
                     .padding(.horizontal, 16).padding(.bottom, 4)
             }
             Divider()
-            if connectionLost {
+            if connectionLost && !(reconnecting && quietCheck) {
                 HStack {
                     Text(reconnecting ? "Checking conversation connection…" : "Connection interrupted").font(.footnote)
                     Spacer()
@@ -1823,6 +1834,11 @@ struct HubLiveChatView: View {
                 snapshot = cached.snapshot
                 connectionLost = true
                 reconnecting = true
+                quietCheck = true
+                Task {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    quietCheck = false
+                }
             } else {
                 cachedMessages = api.cachedChat(sessionID: conversation)
             }

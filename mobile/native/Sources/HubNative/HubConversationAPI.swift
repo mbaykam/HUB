@@ -1,6 +1,6 @@
 import Foundation
 
-public struct HubConversationChoice: Decodable, Equatable {
+public struct HubConversationChoice: Codable, Equatable {
     public let sessionId: String
     public let title: String
     public let updatedAt: Double

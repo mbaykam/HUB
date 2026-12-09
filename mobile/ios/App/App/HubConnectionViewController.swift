@@ -541,7 +541,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         home.planner = nil
         home.plannerSaving = false
         home.plannerError = nil
-        home.conversations = nil
+        // The last chat list shows at once; the live one replaces it.
+        home.conversations = Self.savedChats(for: value)
         home.work = nil
         home.workUnavailable = false
         home.uncertainChat = nil
@@ -557,7 +558,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         // Back on Home within a few minutes of a good connection check: keep
         // everything usable and refresh the data behind it.
         if !force, connected, server != nil, let conversationAPI, let last = lastHomeCheck,
-           ProcessInfo.processInfo.systemUptime - last < 180, let attempt = homeState.renew() {
+           ProcessInfo.processInfo.systemUptime - last < 1_800, let attempt = homeState.renew() {
             home.refreshing = true
             home.incomplete = false
             probe?.cancel()
@@ -758,8 +759,23 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private func loadHomeChats(_ api: HubConversationAPI, attempt: UInt64) async {
         do {
             let value = try await api.list()
-            if showingHome, !Task.isCancelled, homeState.isCurrent(attempt) { home.conversations = value.conversations }
+            if showingHome, !Task.isCancelled, homeState.isCurrent(attempt) {
+                home.conversations = value.conversations
+                if let server { Self.saveChats(value.conversations, for: server) }
+            }
         } catch { homeDataFailed(error, attempt: attempt) }
+    }
+
+    private static func chatsKey(_ server: HubServer) -> String { "hub.home.chats." + server.origin.absoluteString }
+
+    private static func savedChats(for server: HubServer) -> [HubConversationChoice]? {
+        guard let data = UserDefaults.standard.data(forKey: chatsKey(server)) else { return nil }
+        return try? JSONDecoder().decode([HubConversationChoice].self, from: data)
+    }
+
+    private static func saveChats(_ chats: [HubConversationChoice], for server: HubServer) {
+        guard let data = try? JSONEncoder().encode(Array(chats.prefix(300))) else { return }
+        UserDefaults.standard.set(data, forKey: chatsKey(server))
     }
 
     private func loadHomeWork(_ api: HubConversationAPI, attempt: UInt64) async {
@@ -792,7 +808,10 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         connected = false
         home.connection = homeState.connection
         home.refreshing = false
-        if signIn { home.knowledge = nil; home.planner = nil; home.conversations = nil; home.work = nil }
+        if signIn {
+            home.knowledge = nil; home.planner = nil; home.conversations = nil; home.work = nil
+            if let server { UserDefaults.standard.removeObject(forKey: Self.chatsKey(server)) }
+        }
     }
 
     private func saveWebSession(_ expected: HubServer) async {

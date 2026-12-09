@@ -259,7 +259,9 @@ struct HubUsageView: View {
 @MainActor
 struct HubUsageGauge: View {
     let api: HubConversationAPI
-    let model: HubChatModelSelection?
+    /// The chat's provider and model, e.g. "claude-code" and "opus".
+    let provider: String?
+    let model: String?
     @State private var usage: HubUsageSnapshot?
     @State private var open = false
 
@@ -267,7 +269,7 @@ struct HubUsageGauge: View {
 
     var body: some View {
         Group {
-            if let reading = Self.reading(usage, model: model) {
+            if let reading = Self.reading(usage, provider: provider, model: model) {
                 let used = max(0, min(100, reading.used))
                 Button { open = true } label: {
                     ZStack {
@@ -287,7 +289,7 @@ struct HubUsageGauge: View {
                 .accessibilityIdentifier("hub.chat.usage")
             }
         }
-        .task(id: model?.provider) {
+        .task {
             while !Task.isCancelled {
                 if let value = try? await api.usage(), !Task.isCancelled { usage = value }
                 try? await Task.sleep(nanoseconds: 300_000_000_000)
@@ -301,9 +303,9 @@ struct HubUsageGauge: View {
     }
 
     /// The most-used limit that applies to the model; nil hides the ring.
-    static func reading(_ usage: HubUsageSnapshot?, model: HubChatModelSelection?) -> Reading? {
-        guard let usage, let model else { return nil }
-        let provider = model.provider.lowercased(), name = model.model.lowercased()
+    static func reading(_ usage: HubUsageSnapshot?, provider: String?, model: String?) -> Reading? {
+        guard let usage, let provider else { return nil }
+        let provider = provider.lowercased(), name = (model ?? "").lowercased()
         if provider.contains("claude") || provider.contains("anthropic") {
             guard let claude = usage.claudeCode else { return nil }
             let windows = (claude.windows ?? []).filter { window in
