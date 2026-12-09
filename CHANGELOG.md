@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.54
+
+- Vera asks with the question box only when you really have to choose before she can go on, or before a step that needs your consent (sending your files to an outside service, using a free quota, anything costly or hard to undo). The old rule made the box required for every yes/no or suggested next step, so it appeared for questions that fit in a sentence. Simple follow-ups now go in the reply, or are left out.
+- iPhone build 50: Commands & skills also lists HUB's saved skills (tap one to ask Vera to use it) and what HUB can do on its own. Before, its Skills list was empty because HUB's skills are kept in Knowledge.
+- iPhone build 50: the camera button moves from the top of the chat to the message box, next to dictation; tapping it asks whether to share the camera or the iPhone screen.
+- iPhone build 50: the chat header shows a usage ring for the selected model's tightest limit (Claude 5-hour or weekly, Codex, or a spending cap); tap it for Usage limits.
+
 ## 1.10.53
 
 - A chat whose automatic continuation after a subscription limit failed no longer rejects every later message with "This turn failed" ("Subscription continuation cancelled; user review required"). HUB treated the old continuation message as the current one, because your new message is added only after that check; the turn failed and your message was dropped. In the wardrobe chat on 8 December, "Devam et", "Hey." and "Devam" were lost this way. The continuation checks now apply only to the turn the continuation started.
