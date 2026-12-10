@@ -27,6 +27,7 @@ export interface ResumePort {
 const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const validTime=(value:unknown):value is number=>typeof value==="number"&&Number.isSafeInteger(value)&&value>0&&value<8640000000000000;
 const routeKey=(route:ResumeRoute)=>JSON.stringify([route.provider,route.model,route.reasoningEffort??null]);
+const otherSelection=(e:ResumeEvent,c:{route:ResumeRoute})=>e.type==="model/selection"&&routeKey((e as any).data??{})!==routeKey(c.route);
 export const subscriptionRoute=(route:ResumeRoute)=>["claude-code","openai-codex"].includes(route.provider)&&!!route.model;
 const waiting=(c:ResumeCheckpoint)=>c.state==="waiting"||c.state==="waiting-unknown";
 const genuineUser=(e:ResumeEvent)=>e.type==="user/message"&&e.data?.source?.kind==="user";
@@ -125,6 +126,8 @@ export class ChatQuotaResume {
   });}
   // A new message also settles a checkpoint waiting for review: the user has carried on.
   invalidate(id:string,reason:ResumeReason){return this.run(async()=>{const r=this.records.get(id),state=r?.checkpoint?.state;if(r?.checkpoint&&(waiting(r.checkpoint)||state==="dispatching"||state==="consumed"||state==="needs-review"&&reason==="new-user-message"))await this.transition(r,"cancelled",reason);});}
+  /** Every turn re-records its model; only a different one cancels the continuation. */
+  observeSelection(id:string,route:any){return this.run(async()=>{const r=this.records.get(id),c=r?.checkpoint;if(!r||!c||route&&routeKey(route)===routeKey(c.route))return;const state=c.state;if(waiting(c)||state==="dispatching"||state==="consumed")await this.transition(r,"cancelled","route-changed");});}
   cancelPending(id:string,revision:number){return this.run(async()=>{
     const r=this.record(id);if(r.revision!==revision)throw Object.assign(Error("Settings changed; reload and try again."),{code:"revision-conflict"});
     if(r.checkpoint&&(waiting(r.checkpoint)||r.checkpoint.state==="dispatching"||r.checkpoint.state==="consumed"))await this.transition(r,"cancelled","manual-stop");
@@ -166,7 +169,7 @@ export class ChatQuotaResume {
     if(routeKey(s.route)!==routeKey(c.route))return "route-changed";
     if(s.authority!==c.authority)return "authority-changed";
     if(hash(userEvidence(s.events))!==hash(c.lastUser))return "new-user-message";
-    if(historyEvidence(s.events,c.endSeq)!==c.historyDigest||s.events.some(e=>e.seq>c.endSeq&&["turn/start","turn/end","model/selection","session/archive","session/archived"].includes(e.type)))return "history-changed";
+    if(historyEvidence(s.events,c.endSeq)!==c.historyDigest||s.events.some(e=>e.seq>c.endSeq&&(["turn/start","turn/end","session/archive","session/archived"].includes(e.type)||otherSelection(e,c))))return "history-changed";
   }
   tick(){return this.run(async()=>{
     for(const r of this.records.values()){
@@ -208,7 +211,7 @@ export class ChatQuotaResume {
     const r=this.records.get(s.sessionId),c=r?.checkpoint;
     if(this.unavailable||!r?.enabled||!c||c.requestId!==requestId||!["dispatching","consumed"].includes(c.state)||s.archived||!s.eligible||s.authority!==c.authority||routeKey(s.route)!==routeKey(c.route))throw Error("Subscription continuation cancelled; user review required.");
     const later=s.events.filter(e=>e.seq>c.endSeq&&genuineUser(e));
-    if(later.length!==1||later[0]?.data?.source?.rpcId!==requestId||historyEvidence(s.events,c.endSeq)!==c.historyDigest||s.events.some(e=>e.seq>c.endSeq&&["model/selection","session/archive","session/archived"].includes(e.type)))throw Error("Subscription continuation history changed; user review required.");
+    if(later.length!==1||later[0]?.data?.source?.rpcId!==requestId||historyEvidence(s.events,c.endSeq)!==c.historyDigest||s.events.some(e=>e.seq>c.endSeq&&(["session/archive","session/archived"].includes(e.type)||otherSelection(e,c))))throw Error("Subscription continuation history changed; user review required.");
   }
 }
 
@@ -293,7 +296,7 @@ export function installChatQuotaResume(ctx:any,characters:any):()=>void{
   const offEvents=ctx.on("session/event",(session:any,event:ResumeEvent)=>{
     if(disposed)return;const id=session.header.id;
     if(event.type==="user/message"&&genuineUser(event)&&!event.data?.source?.rpcId?.startsWith("hub-quota-resume-"))void engine.invalidate(id,"new-user-message").catch(()=>{});
-    else if(event.type==="model/selection")void engine.invalidate(id,"route-changed").catch(()=>{});
+    else if(event.type==="model/selection")void engine.observeSelection(id,event.data).catch(()=>{});
     else if(["session/archive","session/archived"].includes(event.type))void engine.invalidate(id,"archived").catch(()=>{});
     else if(event.type==="turn/end"){
       if(["aborted","interrupted"].includes(event.data?.reason?.kind))void engine.invalidate(id,"manual-stop").catch(()=>{});

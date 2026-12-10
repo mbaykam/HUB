@@ -122,10 +122,15 @@ test('automatic continuation cannot rearm same quota episode and assembly reject
   assert.doesNotThrow(()=>f.engine.assertRequestRoute('chat',c.requestId,route));
   assert.throws(()=>f.engine.assertRequestRoute('chat',c.requestId,{provider:'openrouter',model:route.model}));
   assert.throws(()=>f.engine.assertRequestRoute('chat',c.requestId,{...route,reasoningEffort:'low'}));
-  assert.throws(()=>f.engine.assertContinuation({...continued,events:[...continued.events,ev(5,'model/selection',route)]},c.requestId));
+  // Each turn re-records its model: the same route is not a change (wardrobe chat, 10 December).
+  assert.doesNotThrow(()=>f.engine.assertContinuation({...continued,events:[...continued.events,ev(5,'model/selection',route)]},c.requestId));
+  assert.throws(()=>f.engine.assertContinuation({...continued,events:[...continued.events,ev(5,'model/selection',{...route,model:'opus'})]},c.requestId));
+  await f.engine.observeSelection('chat',route);assert.equal((await f.engine.read('chat')).checkpoint.state,'consumed');
+  assert.doesNotThrow(()=>f.engine.assertRequestRoute('chat',c.requestId,route));
   assert.throws(()=>f.engine.assertContinuation({...continued,authority:'changed'},c.requestId));
   assert.throws(()=>f.engine.assertContinuation({...continued,events:[...continued.events,ev(5,'user/message',{source:{kind:'user',rpcId:'new'}})]},c.requestId));
   f.snapshot={...continued,events:[...continued.events,ev(5,'turn/end',{turn:2,reason:limit(3000000)})]};await f.engine.observeEnd('chat',5);await f.engine.tick();assert.equal(f.prompts.length,1);assert.equal((await f.engine.read('chat')).checkpoint.endSeq,2);
+  await f.engine.observeSelection('chat',{...route,model:'opus'});assert.equal((await f.engine.read('chat')).checkpoint.state,'cancelled');
  }finally{await f.clean();}
 });
 

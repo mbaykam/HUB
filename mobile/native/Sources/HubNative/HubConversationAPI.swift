@@ -2059,6 +2059,12 @@ struct HubChatStreamFrame: Decodable {
                 }
                 let content = payload.message?.content ?? payload.content ?? []
                 let text = content.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n")
+                // HUB's own note that resumes work after a subscription limit
+                // is for the model, not a message the user wrote.
+                if type == "user/message" && text.hasPrefix("[HUB subscription continuation at recorded turn") {
+                    message = nil
+                    return
+                }
                 var seen: Set<String> = []
                 let photos = content.filter { $0.type == "image" }.compactMap(\.attachment)
                     .filter { seen.insert($0.attachmentId).inserted }
