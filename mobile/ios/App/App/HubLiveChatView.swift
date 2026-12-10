@@ -957,9 +957,14 @@ struct HubLiveChatView: View {
                             if let failure = snapshot.failure { Text(failure).font(.footnote).foregroundStyle(.red) }
                             if snapshot.running && !connectionLost {
                                 let asked = messages.last(where: { $0.role == "user" }).flatMap { Int($0.id) }
+                                // Only the running turn's steps: its newest
+                                // activity, even before its message arrives,
+                                // so an earlier request's steps never carry over.
+                                let liveTurn = snapshot.activity.compactMap(\.turn).max()
                                 let steps = HubLiveSteps.steps(snapshot.activity.filter { entry in
+                                    if let liveTurn, entry.turn != liveTurn { return false }
                                     if let asked { return entry.sequence > asked }
-                                    return currentTurn != nil && entry.turn == currentTurn
+                                    return liveTurn != nil || (currentTurn != nil && entry.turn == currentTurn)
                                 })
                                 let thinking = snapshot.partial.isEmpty ? (snapshot.thinking ?? "") : ""
                                 if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking) }

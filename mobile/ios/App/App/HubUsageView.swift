@@ -287,6 +287,10 @@ struct HubUsageGauge: View {
                 .accessibilityLabel("Usage: \(Int(used.rounded())) percent of \(reading.label) used")
                 .accessibilityHint("Shows usage limits.")
                 .accessibilityIdentifier("hub.chat.usage")
+            } else {
+                // An empty Group is no view at all, so its .task would never
+                // run and the ring would never load. Keep a zero-size anchor.
+                Color.clear.frame(width: 0, height: 0)
             }
         }
         .task {
