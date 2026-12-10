@@ -17,7 +17,7 @@ export interface ResumeCheckpoint {
   historyDigest:string;completedToolIds:string[];resetsAt?:number;availableAt?:number;requestId:string;state:ResumeState;
   reason?:ResumeReason;attempts:number;usageChecks:number;nextUsageCheck:number;
 }
-export interface ResumeRecord {sessionId:string;revision:number;enabled:boolean;checkpoint?:ResumeCheckpoint}
+export interface ResumeRecord {sessionId:string;revision:number;enabled:boolean;chosen?:boolean;checkpoint?:ResumeCheckpoint}
 export interface ResumePort {
   inspect(sessionId:string):Promise<ResumeInspection|undefined>;
   prompt(request:{requestId:string;sessionId:string;mode:"queue";content:{type:"text";text:string}[]}):Promise<{accepted:boolean}>;
@@ -92,7 +92,7 @@ export function toolCheckpoint(events:readonly ResumeEvent[]):{safe:boolean;comp
 export class ChatQuotaResume {
   private records=new Map<string,ResumeRecord>();private serial:Promise<unknown>=Promise.resolve();private unavailable=false;
   readonly ready:Promise<void>;
-  /** defaultEnabled: a chat nobody set continues after its quota resets (HUB turns this on; the per-chat switch can still turn it off). */
+  /** defaultEnabled: a chat nobody set continues after its quota resets. HUB leaves it off; the per-chat switch turns it on. */
   constructor(readonly file:string,readonly port:ResumePort,readonly now=()=>Date.now(),readonly defaultEnabled=false){
     this.ready=this.load();void this.ready.catch(()=>{});
   }
@@ -105,6 +105,8 @@ export class ChatQuotaResume {
         if(!Number.isSafeInteger(c.endSeq)||!Number.isSafeInteger(c.failedTurn)||typeof c.requestId!=="string"||!c.route||!subscriptionRoute(c.route)||typeof c.authority!=="string"||!c.lastUser||typeof c.historyDigest!=="string"||!Array.isArray(c.completedToolIds)||!Number.isSafeInteger(c.attempts)||!Number.isSafeInteger(c.usageChecks)||!Number.isFinite(c.nextUsageCheck)||!["waiting","waiting-unknown","dispatching","consumed","cancelled","needs-review"].includes(c.state)||c.resetsAt!==undefined&&!validTime(c.resetsAt)||c.availableAt!==undefined&&!validTime(c.availableAt)||!Number.isSafeInteger(c.lastUser.seq)||typeof c.lastUser.digest!=="string"||!c.completedToolIds.every((id:unknown)=>typeof id==="string")||c.attempts<0||c.attempts>1||c.usageChecks<0||c.usageChecks>288)throw Error("Invalid quota checkpoint");
         if(c.state==="dispatching"){c.state="needs-review";c.reason="uncertain-dispatch";r.revision++;}
       }
+      // Only a switch the user flipped keeps its value; chats armed by the old default-on start off (1.10.56).
+      if(r.chosen!==true)r.enabled=this.defaultEnabled;
       if(this.records.has(r.sessionId))throw Error("Duplicate quota resume record");this.records.set(r.sessionId,r);
     }
     await this.save();
@@ -120,7 +122,7 @@ export class ChatQuotaResume {
   setEnabled(id:string,revision:number,enabled:boolean){return this.run(async()=>{
     const r=this.record(id);if(r.revision!==revision)throw Object.assign(Error("Settings changed; reload and try again."),{code:"revision-conflict"});
     if(r.enabled===enabled)return structuredClone(r);
-    r.enabled=enabled;r.revision++;this.records.set(id,r);
+    r.enabled=enabled;r.chosen=true;r.revision++;this.records.set(id,r);
     if(!enabled&&r.checkpoint&&["waiting","waiting-unknown","dispatching","consumed"].includes(r.checkpoint.state))await this.transition(r,"cancelled","disabled");else await this.save();
     return structuredClone(r);
   });}
@@ -269,7 +271,7 @@ export function installChatQuotaResume(ctx:any,characters:any):()=>void{
   // /api/hub/chat-quota-resume. It is never appended to the chat's journal: the
   // core cannot mark a custom event ignorable, so a chat holding one could not
   // be opened again after HUB restarted (1.10.47 fix).
-  const engine=new ChatQuotaResume(root,{inspect,prompt:continuationPrompt(ctx.sessionController),usage:r=>readSubscriptionReset(ctx,r),publish:async()=>{}},undefined,true);
+  const engine=new ChatQuotaResume(root,{inspect,prompt:continuationPrompt(ctx.sessionController),usage:r=>readSubscriptionReset(ctx,r),publish:async()=>{}});
   const attach=(agent:any)=>{
     if(attached.has(agent.id)||agent.session.header.origin==="subagent")return;
     const off=agent.ctx.on("system-prompt/assemble",async(_assembly:any,_context:any,next:()=>Promise<any>)=>{

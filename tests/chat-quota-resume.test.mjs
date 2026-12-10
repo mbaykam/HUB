@@ -155,8 +155,8 @@ test('installer registers authenticated bounded endpoint and actual created hook
   assert.equal((await request('POST',{origin:'https://evil.invalid'},'{}')).status,403);
   assert.equal((await request('GET',{},'','../bad')).status,400);
   assert.equal((await request('POST',{},JSON.stringify({sessionId:'chat',revision:0,enabled:true,provider:'openrouter'}))).status,400);
-  // HUB continues chats after a quota reset unless the user turns it off for a chat.
-  const initial=await request('GET');assert.equal(initial.status,200);assert.equal(initial.value.enabled,true);assert.equal(initial.value.eligible,true);
+  // Off until the user turns it on for a chat (1.10.56).
+  const initial=await request('GET');assert.equal(initial.status,200);assert.equal(initial.value.enabled,false);assert.equal(initial.value.eligible,true);
   const offChat=await request('POST',{},JSON.stringify({sessionId:'chat',revision:0,enabled:false}));assert.equal(offChat.status,200);assert.equal(offChat.value.enabled,false);
   const on=await request('POST',{},JSON.stringify({sessionId:'chat',revision:offChat.value.revision,enabled:true}));assert.equal(on.status,200);assert.equal(on.value.enabled,true);
   assert.equal((await request('POST',{},JSON.stringify({sessionId:'chat',revision:0,enabled:false}))).status,409);
@@ -176,6 +176,18 @@ test('a chat nobody configured is armed by default when HUB enables continuation
     const port = { inspect: async () => undefined, prompt: async () => {}, usage: async () => undefined };
     assert.equal((await new ChatQuotaResume(join(dir, 'a.json'), port, () => 0, true).read('fresh')).enabled, true);
     assert.equal((await new ChatQuotaResume(join(dir, 'b.json'), port).read('fresh')).enabled, false);
+    // A chat armed by the old default-on starts off; a switch the user flipped stays.
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(join(dir, 'c.json'), JSON.stringify({ version: 1, records: [
+      { sessionId: 'old', revision: 3, enabled: true },
+      { sessionId: 'mine', revision: 1, enabled: true, chosen: true }] }));
+    const loaded = new ChatQuotaResume(join(dir, 'c.json'), port); await loaded.ready;
+    assert.equal((await loaded.read('old')).enabled, false);
+    assert.equal((await loaded.read('mine')).enabled, true);
+    const set = new ChatQuotaResume(join(dir, 'd.json'), port); await set.ready;
+    await set.setEnabled('x', 0, true);
+    const again = new ChatQuotaResume(join(dir, 'd.json'), port); await again.ready;
+    assert.equal((await again.read('x')).enabled, true);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

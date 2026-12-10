@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.56
+
+- Continue after limit is now off unless you turn it on for a chat (chat menu, "Continue after limit"). Chats that were on only because of the old default are off too.
+- When it is on, the continuation after a subscription limit resets works again. Every turn records its model at the start, and the continuation took that record for a model change and cancelled itself ("Subscription continuation route changed; no model request was sent"). In the wardrobe chat on 10 December this turned the 17:30 continuation into "This turn failed". Only a different model now cancels it.
+- iPhone build 53: HUB's own "[HUB subscription continuation …]" note no longer appears in the chat as if you had written it.
 ## 1.10.55
 
 - When Vera recommends, compares or lists things you could buy, wear, visit or eat, the reply starts with a photo of each one (name and price under it), like the ChatGPT, Gemini and Claude apps. Photos come from the item's own page or HUB's picture search, never a guessed link; without a photo the answer still comes in full. This applies to every chat.
