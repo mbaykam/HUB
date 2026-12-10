@@ -27,8 +27,10 @@ concurrency:
 jobs:
   screens:
     if: github.repository == 'mbaykam/HUB' && (github.ref == 'refs/heads/codex/ios-native-workspace' || github.ref == 'refs/heads/codex/ios-native-screens')
-    runs-on: xcode-27
-    timeout-minutes: 35
+    # The free hosted macOS runner (public repository); the xcode-27 larger
+    # runner stopped being acquired on 2026-12-10.
+    runs-on: macos-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mobile
