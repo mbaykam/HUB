@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.55
+
+- When Vera recommends, compares or lists things you could buy, wear, visit or eat, the reply starts with a photo of each one (name and price under it), like the ChatGPT, Gemini and Claude apps. Photos come from the item's own page or HUB's picture search, never a guessed link; without a photo the answer still comes in full. This applies to every chat.
+- iPhone build 52: the usage ring in the chat header now appears. It loaded its numbers only after it was shown, and it was shown only after the numbers loaded, so it never appeared.
+- iPhone build 52: the steps card under a running reply shows only the current request's steps. Before, a new request could continue the previous request's list ("27 earlier steps").
+- iPhone build 51: the chat list opens from the phone's copy straight away, and the connection and "Updating your workspace" banners stay away while things are already on screen.
 ## 1.10.54
 
 - Vera asks with the question box only when you really have to choose before she can go on, or before a step that needs your consent (sending your files to an outside service, using a free quota, anything costly or hard to undo). The old rule made the box required for every yes/no or suggested next step, so it appeared for questions that fit in a sentence. Simple follow-ups now go in the reply, or are left out.
