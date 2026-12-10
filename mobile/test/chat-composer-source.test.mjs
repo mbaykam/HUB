@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {appSource,between} from './app-source.mjs';
 
 // Windows checks the source contract; layout itself is verified on the simulator and device.
-const view = await readFile(new URL('../ios/App/App/HubLiveChatView.swift', import.meta.url), 'utf8');
+const view = await appSource();
 
 test('the message field spans the composer, with its controls on a row below', () => {
-  const composer = view.slice(view.indexOf('private var composer: some View'), view.indexOf('private func settleAtLatest'));
+  const composer = between(view, 'var composer: some View', 'func settleAtLatest');
   const field = composer.indexOf('HubComposerField(text: $draft');
   const controls = composer.indexOf('// Keep controls below the field');
   assert.ok(field > 0 && controls > field, 'field first, controls after it');

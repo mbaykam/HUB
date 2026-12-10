@@ -1,0 +1,58 @@
+// Waits for the simulator screens of a commit and downloads them as PNGs.
+// Works headless on the HUB machine: only git, gh and Node are needed.
+//
+//   node mobile/scripts/fetch-screens.mjs            # this checkout's HEAD
+//   node mobile/scripts/fetch-screens.mjs <sha>      # another pushed commit
+//
+// Screens land in mobile/build/screens/<sha7>/ with index.json describing
+// each capture. See mobile/SCREEN_REVIEW.md for how to review them.
+import {execFileSync} from 'node:child_process';
+import {mkdir,readFile,readdir,rm} from 'node:fs/promises';
+import {resolve} from 'node:path';
+
+const repo='mbaykam/HUB';
+const workflows=['ios-native-screens.yml','ios-native-workspace-check.yml'];
+const gh=(...args)=>execFileSync('gh',args,{encoding:'utf8',maxBuffer:20_000_000,stdio:['ignore','pipe','pipe']}).trim();
+const sha=(process.argv[2]??execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'})).trim();
+if(!/^[a-f0-9]{40}$/.test(sha))throw Error('Give a full 40-character commit SHA.');
+const sleep=ms=>new Promise(done=>setTimeout(done,ms));
+
+function runsFor(){
+  const found=[];
+  for(const workflow of workflows){
+    try{
+      const runs=JSON.parse(gh('run','list','-R',repo,'--workflow',workflow,'--commit',sha,'-L','5',
+        '--json','databaseId,status,conclusion,createdAt,url'));
+      for(const run of runs)found.push({...run,workflow});
+    }catch{}
+  }
+  // Prefer the fast screens run, then the newest.
+  return found.sort((a,b)=>(a.workflow===workflows[0]?-1:0)-(b.workflow===workflows[0]?-1:0)||b.createdAt.localeCompare(a.createdAt));
+}
+
+const deadline=Date.now()+60*60_000;
+let run;
+for(;;){
+  const runs=runsFor();
+  run=runs.find(candidate=>candidate.status==='completed')??runs[0];
+  if(run?.status==='completed')break;
+  if(Date.now()>deadline)throw Error('No finished simulator run for '+sha+' within an hour.');
+  console.log(run?`Waiting for ${run.workflow} (${run.status}) ${run.url}`:'No run for '+sha.slice(0,7)+' yet; has it been pushed?');
+  await sleep(run?45_000:20_000);
+}
+
+const target=resolve('mobile/build/screens',sha.slice(0,7));
+await rm(target,{recursive:true,force:true});
+await mkdir(target,{recursive:true});
+try{
+  gh('run','download',String(run.databaseId),'-R',repo,'-n','HUB-native-screens-'+sha,'-D',target);
+}catch(error){
+  console.error('No screens artifact on run '+run.url+' ('+run.conclusion+'): '+String(error.stderr??error.message).trim());
+  process.exit(1);
+}
+const files=(await readdir(target)).filter(name=>name.endsWith('.png')).sort();
+const index=JSON.parse(await readFile(resolve(target,'index.json'),'utf8').catch(()=>'{"screens":[]}'));
+console.log(`Run ${run.conclusion}: ${run.url}`);
+console.log(`${files.length} screens in ${target} (simulator only; not physical-device acceptance)`);
+for(const screen of index.screens??[])console.log('  '+screen.file);
+if(run.conclusion!=='success')process.exitCode=2;

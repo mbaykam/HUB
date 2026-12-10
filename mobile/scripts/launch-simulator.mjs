@@ -8,10 +8,46 @@ const run=(command,args,timeout=60000)=>execFileSync(command,args,{encoding:'utf
 const sim=(...args)=>run('xcrun',['simctl',...args]);
 const nativeDevelopment=process.env.HUB_NATIVE_WORKSPACE_SIMULATOR==='1';
 const workspaceUITest=nativeDevelopment && process.env.HUB_NATIVE_WORKSPACE_UI_TEST==='1';
+// Screens-only runs: just the UI tests (no first-launch proof), optionally
+// limited to one test, so a design round trip takes minutes, not a full check.
+const screensOnly=workspaceUITest && process.env.HUB_SCREENS_ONLY==='1';
+const onlyTest=process.env.HUB_SCREENS_TEST??'';
+if(onlyTest&&!/^test[A-Za-z0-9_]+$/.test(onlyTest))throw Error('HUB_SCREENS_TEST must be one UI test method name.');
+
+// Every XCTAttachment screenshot leaves the Mac-only result bundle as a PNG
+// named after its test and capture, so a headless reviewer can look at it.
+async function exportScreens(resultBundle,folder){
+  const raw=resolve(folder,'screens-raw'),out=resolve(folder,'screens');
+  await mkdir(raw,{recursive:true});await mkdir(out,{recursive:true});
+  try{
+    run('xcrun',['xcresulttool','export','attachments','--path',resultBundle,'--output-path',raw],120000);
+  }catch(error){console.warn('No screenshots exported: '+String(error.stderr??error.message).slice(0,400));return [];}
+  const manifest=JSON.parse(await readFile(resolve(raw,'manifest.json'),'utf8').catch(()=>'[]'));
+  const index=[],used=new Set();
+  const slug=text=>String(text).replace(/\.[a-z0-9]+$/i,'').replace(/_\d+_[0-9A-F-]{36}$/i,'')
+    .replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,60)||'screen';
+  for(const test of manifest){
+    const testName=slug(String(test.testIdentifier??'test').split('/').pop().replace(/\(\)$/,'').replace(/^test/,''));
+    for(const attachment of test.attachments??[]){
+      const file=String(attachment.exportedFileName??'');
+      if(!/\.(png|jpe?g|heic)$/i.test(file)||file.includes('/')||file.includes('..'))continue;
+      let name=testName+'--'+slug(attachment.suggestedHumanReadableName??file),n=1;
+      while(used.has(name))name=testName+'--'+slug(attachment.suggestedHumanReadableName??file)+'-'+(++n);
+      used.add(name);
+      const target=name+file.slice(file.lastIndexOf('.')).toLowerCase();
+      await copyFile(resolve(raw,file),resolve(out,target));
+      index.push({file:target,test:test.testIdentifier,capture:attachment.suggestedHumanReadableName??null});
+    }
+  }
+  await writeFile(resolve(out,'index.json'),JSON.stringify({...source,simulatorOnly:true,physicalAcceptance:false,screens:index},null,2));
+  console.log('Exported '+index.length+' screenshots to '+out);
+  return index;
+}
 let source;
 if(nativeDevelopment){
   const {GITHUB_REPOSITORY:repository,GITHUB_REF:ref,GITHUB_SHA:sha,GITHUB_RUN_ID:runId}=process.env;
-  if(repository!=='mbaykam/HUB'||ref!=='refs/heads/codex/ios-native-workspace'||!/^[a-f0-9]{40}$/.test(sha??'')||
+  const allowedRefs=['refs/heads/codex/ios-native-workspace',...(screensOnly?['refs/heads/codex/ios-native-screens']:[])];
+  if(repository!=='mbaykam/HUB'||!allowedRefs.includes(ref)||!/^[a-f0-9]{40}$/.test(sha??'')||
       !/^\d{1,15}$/.test(runId??'')||run('git',['rev-parse','HEAD'])!==sha)throw Error('Unexpected development build source.');
   source={repository,sha,runId,source:'same-run unsigned development build'};
   await mkdir('mobile/build/simulator-download',{recursive:true});
@@ -85,14 +121,21 @@ try{
     const result=resolve(folder,'workspace-ui.xcresult');
     run('xcodebuild',['test-without-building','-project','mobile/ios/App/App.xcodeproj','-scheme','App',
       '-destination','platform=iOS Simulator,id='+device,'-derivedDataPath','mobile/build/DerivedData',
-      '-parallel-testing-enabled','NO','-only-testing:HubWorkspaceUITests',
+      '-parallel-testing-enabled','NO',
+      '-only-testing:HubWorkspaceUITests'+(onlyTest?'/HubWorkspaceUITests/'+onlyTest:''),
       // Five UI tests run serially; slow hosted runners need more than 10 minutes.
       '-resultBundlePath',result,'CODE_SIGNING_ALLOWED=NO'],1200000);
-    await writeFile(resolve(folder,'workspace-ui-proof.json'),JSON.stringify({...source,runtime:selected.runtime,
-      isolatedSimulator:true,nativeHomeFixture:true,physicalAcceptance:false,drawersPlannerComposerKeyboardPassed:true,
-      knowledgeNoteAndReviewPassed:true,generalPreferencesPassed:true,chatStopAndDraftPassed:true,
-      knowledgeSkillsPassed:true,chatFileOutputPassed:true,voiceProfileEditorPassed:true,usageLimitsPassed:true},null,2));
+    await exportScreens(result,folder);
     try{sim('terminate',device,'com.mbaykam.hub');}catch{}
+    if(screensOnly){
+      await writeFile(resolve(folder,'screens-proof.json'),JSON.stringify({...source,runtime:selected.runtime,
+        isolatedSimulator:true,nativeHomeFixture:true,physicalAcceptance:false,onlyTest:onlyTest||null,uiTestsPassed:true},null,2));
+    }else{
+      await writeFile(resolve(folder,'workspace-ui-proof.json'),JSON.stringify({...source,runtime:selected.runtime,
+        isolatedSimulator:true,nativeHomeFixture:true,physicalAcceptance:false,drawersPlannerComposerKeyboardPassed:true,
+        knowledgeNoteAndReviewPassed:true,generalPreferencesPassed:true,chatStopAndDraftPassed:true,
+        knowledgeSkillsPassed:true,chatFileOutputPassed:true,voiceProfileEditorPassed:true,usageLimitsPassed:true},null,2));
+    }
   }else{
     stage='install';console.log('Installing the verified existing bundle');
     if(!nativeDevelopment){
@@ -100,6 +143,9 @@ try{
     }
     run('xcrun',['simctl','install',device,app],120000);
   }
+  if(screensOnly){
+    console.log('Screens-only run finished; the first-launch proof was not attempted.');
+  }else{
   const testInstalledUI=process.env.TEST_INSTALLED_UI==='1';
   const launchArguments = [];
   if(testInstalledUI){
@@ -152,12 +198,15 @@ try{
   }
   await writeFile(resolve(folder,'launch-proof.json'),JSON.stringify({...source,runtime:selected.runtime,baselineMode,displayMode,hostArchitecture:process.arch,bundleId:info.CFBundleIdentifier,appProcessAlive:true,screenshot:'native-first-launch.png',isolatedSimulator:true,freshOS:nativeDevelopment,serverSetupAttempted:testInstalledUI,syntheticOfflineOrigin:testInstalledUI,nativeHomeFixture:nativeDevelopment,physicalAcceptance:false,signedIPhoneDelivery:false},null,2));
   console.log('Isolated native simulator launched HUB and captured its initial UI; no account/server/microphone setup was attempted.');
+  }
 }catch(error){
   await writeFile(resolve(folder,'launch-failure.json'),JSON.stringify({...source,stage,runtime:selected.runtime,baselineMode,code:error.code??null,signal:error.signal??null,message:String(error.message).slice(0,4000),stdout:String(error.stdout??'').slice(-12000),stderr:String(error.stderr??'').slice(-12000)},null,2));
   if(stage==='xctest'){
     // Keep the whole XCUITest transcript and the per-test failure summary; the
     // JSON above only holds the tail, which hides the failing step.
     await writeFile(resolve(folder,'xctest-output.txt'),String(error.stdout??'')+'\n--- stderr ---\n'+String(error.stderr??'')).catch(()=>{});
+    // Screens captured before a failure are often what explains it.
+    await exportScreens(resolve(folder,'workspace-ui.xcresult'),folder).catch(exportError=>console.warn('Screens export failed: '+exportError.message));
     try{
       const summary=run('xcrun',['xcresulttool','get','test-results','tests','--path',resolve(folder,'workspace-ui.xcresult')],60000);
       await writeFile(resolve(folder,'xctest-results.json'),summary);

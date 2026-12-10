@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {appSource} from './app-source.mjs';
 const load = path => readFile(new URL(path, import.meta.url), 'utf8');
-const chat = await load('../ios/App/App/HubLiveChatView.swift');
+const chat = await appSource();
 const helpers = await load('../ios/App/App/HubHelperTransparencyView.swift');
 const quota = await load('../native/Sources/HubNative/HubChatQuotaResume.swift');
 const project = await load('../ios/App/App.xcodeproj/project.pbxproj');

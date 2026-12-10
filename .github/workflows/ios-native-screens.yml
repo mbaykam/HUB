@@ -1,0 +1,76 @@
+name: Native iPhone screens
+
+# A fast design round trip: build for the simulator, run the UI tests (or one
+# of them) on fixtures and publish every captured screen as a PNG. It skips the
+# source checks, package tests and first-launch proof that the full check runs.
+#
+# Round trip from a machine without a Mac or screen:
+#   git push --force publish HEAD:codex/ios-native-screens
+#   node mobile/scripts/fetch-screens.mjs
+on:
+  push:
+    branches: [codex/ios-native-screens]
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "One UI test method (for example testNativeScreenTourForVisualReview); empty runs all"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-native-screens-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    if: github.repository == 'mbaykam/HUB' && (github.ref == 'refs/heads/codex/ios-native-workspace' || github.ref == 'refs/heads/codex/ios-native-screens')
+    runs-on: xcode-27
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+        with:
+          version: 11.7.0
+          run_install: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm ios:prepare
+      - run: pnpm ios:build:simulator
+        env:
+          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+      - name: Capture the screens on an isolated iPhone
+        working-directory: .
+        env:
+          HUB_NATIVE_WORKSPACE_SIMULATOR: '1'
+          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+          HUB_SCREENS_ONLY: '1'
+          HUB_SCREENS_TEST: ${{ inputs.test }}
+        run: node mobile/scripts/launch-simulator.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: HUB-native-screens-${{ github.sha }}
+          path: mobile/build/simulator-launch/screens/
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: HUB-native-screens-failure-${{ github.sha }}
+          path: |
+            mobile/build/simulator-launch/*.json
+            mobile/build/simulator-launch/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
