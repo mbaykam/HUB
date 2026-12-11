@@ -189,6 +189,7 @@ struct HubHomeView: View {
         GeometryReader { geometry in
             mainLayers
                 .simultaneousGesture(homeSwipe(size: geometry.size))
+                .background(channelSwipeCatcher)
         }
         .foregroundStyle(.primary)
         .tint(accent)

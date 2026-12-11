@@ -148,6 +148,14 @@ extension HubHomeView {
                     .accessibilityIdentifier("hub.home.month")
             } else {
                 agendaWeek(busyDays: open, geometryID: "homeAgendaDay").accessibilityIdentifier("hub.home.week")
+                    .background(GeometryReader { proxy in
+                        // The week strip swipes between weeks, so the channel
+                        // swipe does not start on it.
+                        Color.clear
+                            .onAppear { channels.noSwipeAreas["week"] = proxy.frame(in: .global) }
+                            .onChange(of: proxy.frame(in: .global)) { channels.noSwipeAreas["week"] = $0 }
+                            .onDisappear { channels.noSwipeAreas["week"] = nil }
+                    })
             }
             // The chosen day's plans.
             VStack(alignment: .leading, spacing: 6) {

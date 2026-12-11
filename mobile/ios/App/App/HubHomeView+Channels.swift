@@ -38,7 +38,7 @@ extension HubHomeView {
                 }
             }
             .onEnded { value in
-                let dx = value.translation.width, dy = value.translation.height
+                let dx = value.translation.width
                 let predicted = value.predictedEndTranslation.width
                 if leavingChat {
                     leavingChat = false
@@ -53,14 +53,19 @@ extension HubHomeView {
                     }
                     return
                 }
-                // Home only, and a clearly sideways swipe that started on the
-                // right half (the week strip scrolls sideways on its own).
-                guard selectedChat == nil, !pageOpen, !graphMode, value.startLocation.x > size.width * 0.45,
-                      min(dx, predicted) < -70, abs(dx) > abs(dy) * 1.5 else { return }
-                // Open once the swipe has fully ended, so the touch that made it
-                // is not still held by Home when the list slides in.
-                DispatchQueue.main.async { openChannelList() }
             }
+    }
+
+    /// Home's swipe to the left. It is caught on the window, not by SwiftUI,
+    /// so that it can cancel the touch it started on: a swipe that begins on
+    /// a to-do or a note opens the channels and does not also open that row.
+    var channelSwipeCatcher: some View {
+        HubHomeSwipeCatcher(active: selectedChat == nil && !pageOpen && !graphMode && plannerEditor == nil,
+                            excluded: { [channels] in Array(channels.noSwipeAreas.values) }) {
+            openChannelList()
+        }
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
     }
 
     /// Opens a channel's thread; HUB makes it the first time.
@@ -223,6 +228,90 @@ extension HubHomeView {
                 goHome()
                 return
             }
+        }
+    }
+}
+
+/// A pan on the window that opens the channel list from Home: a clearly
+/// sideways swipe to the left that starts on the right half of the screen,
+/// outside the areas that swipe sideways on their own (the week strip).
+/// Because it cancels the touches under it, the row a swipe started on is
+/// not tapped when the finger lifts.
+struct HubHomeSwipeCatcher: UIViewRepresentable {
+    var active: Bool
+    var excluded: () -> [CGRect]
+    var open: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.isUserInteractionEnabled = false
+        view.coordinator = context.coordinator
+        context.coordinator.parent = self
+        return view
+    }
+
+    func updateUIView(_ view: Anchor, context: Context) {
+        context.coordinator.parent = self
+        view.coordinator = context.coordinator
+    }
+
+    static func dismantleUIView(_ view: Anchor, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class Anchor: UIView {
+        weak var coordinator: Coordinator?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            coordinator?.attach(to: window)
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: HubHomeSwipeCatcher?
+        private lazy var pan: UIPanGestureRecognizer = {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(changed(_:)))
+            pan.delegate = self
+            pan.cancelsTouchesInView = true
+            pan.maximumNumberOfTouches = 1
+            return pan
+        }()
+
+        func attach(to window: UIWindow?) {
+            guard pan.view !== window else { return }
+            detach()
+            window?.addGestureRecognizer(pan)
+        }
+
+        func detach() {
+            pan.view?.removeGestureRecognizer(pan)
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let parent, parent.active, let view = gesture.view, gesture === pan else { return false }
+            // Keyboard, sheets and alerts sit above Home; leave them alone.
+            let root = view.window?.rootViewController
+            if root?.presentedViewController != nil { return false }
+            if let stack = root as? UINavigationController, stack.viewControllers.count > 1 { return false }
+            let move = pan.translation(in: view)
+            let start = CGPoint(x: pan.location(in: view).x - move.x, y: pan.location(in: view).y - move.y)
+            guard move.x < 0, abs(move.x) > abs(move.y) * 1.5, start.x > view.bounds.width * 0.45 else { return false }
+            return !parent.excluded().contains { $0.contains(start) }
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        @objc func changed(_ gesture: UIPanGestureRecognizer) {
+            guard gesture.state == .ended, let view = gesture.view else { return }
+            let dx = gesture.translation(in: view).x
+            let flick = gesture.velocity(in: view).x
+            guard dx < -70 || (dx < -30 && flick < -500) else { return }
+            parent?.open()
         }
     }
 }
