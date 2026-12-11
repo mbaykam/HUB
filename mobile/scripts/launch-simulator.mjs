@@ -123,10 +123,17 @@ try{
       '-destination','platform=iOS Simulator,id='+device,'-derivedDataPath','mobile/build/DerivedData',
       '-parallel-testing-enabled','NO',
       '-only-testing:HubWorkspaceUITests'+(onlyTest?'/HubWorkspaceUITests/'+onlyTest:''),
-      // Five UI tests run serially; slow hosted runners need more than 10 minutes.
-      '-resultBundlePath',result,'CODE_SIGNING_ALLOWED=NO'],1200000);
+      // The UI tests run serially; the full suite now takes ~17 minutes on hosted runners.
+      '-resultBundlePath',result,'CODE_SIGNING_ALLOWED=NO'],1800000);
     await exportScreens(result,folder);
     try{sim('terminate',device,'com.mbaykam.hub');}catch{}
+    // xcodebuild can leave the device shut down after a long test run; the
+    // first-launch proof below needs it booted again.
+    const state=Object.values(JSON.parse(sim('list','devices','-j')).devices).flat().find(entry=>entry.udid===device)?.state;
+    if(!screensOnly&&state!=='Booted'){
+      stage='reboot';console.log('Rebooting the simulator after the UI tests ('+state+')');
+      sim('boot',device);run('xcrun',['simctl','bootstatus',device,'-b'],480000);
+    }
     if(screensOnly){
       await writeFile(resolve(folder,'screens-proof.json'),JSON.stringify({...source,runtime:selected.runtime,
         isolatedSimulator:true,nativeHomeFixture:true,physicalAcceptance:false,onlyTest:onlyTest||null,uiTestsPassed:true},null,2));
