@@ -138,7 +138,7 @@ extension HubHomeView {
             .min { $0.1 < $1.1 }
         let todos = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "todo" && ($0.horizon ?? "near") == "near" }.count
         let event = next.map { "\($0.1.formatted(date: .omitted, time: .shortened)) \($0.0.title)" } ?? String(localized: "Nothing else today")
-        return todos == 0 ? event : event + " · " + String(localized: "\(todos) to-dos")
+        return todos == 0 ? event : event + " · " + (todos == 1 ? String(localized: "1 to-do") : String(localized: "\(todos) to-dos"))
     }
 
     /// Pulling down past Home's top shows Main's conversation above it.
@@ -306,8 +306,28 @@ struct HubHomeSwipeCatcher: UIViewRepresentable {
             true
         }
 
+        /// Ends what the views under the finger were tracking (a row's tap,
+        /// a long press), the way a scroll does: switching a recognizer off
+        /// and on again cancels it.
+        private func cancelTouches(under point: CGPoint, in window: UIView) {
+            var next = window.hitTest(point, with: nil)
+            while let view = next {
+                for recognizer in view.gestureRecognizers ?? [] where recognizer !== pan && !(recognizer is UIPanGestureRecognizer) {
+                    guard recognizer.isEnabled else { continue }
+                    recognizer.isEnabled = false
+                    recognizer.isEnabled = true
+                }
+                next = view.superview
+            }
+        }
+
         @objc func changed(_ gesture: UIPanGestureRecognizer) {
-            guard gesture.state == .ended, let view = gesture.view else { return }
+            guard let view = gesture.view else { return }
+            if gesture.state == .began {
+                cancelTouches(under: gesture.location(in: view), in: view)
+                return
+            }
+            guard gesture.state == .ended else { return }
             let dx = gesture.translation(in: view).x
             let flick = gesture.velocity(in: view).x
             guard dx < -70 || (dx < -30 && flick < -500) else { return }
