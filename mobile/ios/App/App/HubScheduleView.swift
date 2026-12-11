@@ -472,3 +472,275 @@ private struct HubHeartbeatEditor: View {
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 }
+
+@MainActor
+private struct HubTasksView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var tasks: HubWorkspaceTasks?
+    @State private var failed = false
+    @State private var attempt = 0
+    @State private var changing = false
+    @State private var changeError = false
+    @State private var pending: PendingAction?
+    @State private var taskEditor: TaskEdit?
+    @State private var exportingOutput = false
+    @State private var output: HubWorkspaceTask.OutputFile?
+    @State private var outputError: String?
+    @State private var loadingOutput: String?
+    var load: () async throws -> HubWorkspaceTasks
+    let api: HubConversationAPI
+    let openChat: (HubConversationChoice) -> Void
+    var pushed = false
+
+    private struct PendingAction {
+        let action: HubWorkspaceTaskAction
+        let label: String
+        let task: HubWorkspaceTask
+        let routine: Bool
+        var approvalID: String?
+        var approvalDescription: String?
+    }
+
+    private struct TaskEdit: Identifiable {
+        let id = UUID()
+        let taskID: String?
+        let routine: Bool
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !pushed {
+                HStack {
+                    Text("Tasks").font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("Done") { dismiss() }
+                }
+            }
+            if let tasks {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        taskSection("Goals", tasks.goals, routine: false)
+                        taskSection("Routines", tasks.routines, routine: true)
+                    }
+                }
+                Button("Refresh") { attempt += 1 }
+                if let outputError { Text(outputError).font(.footnote).foregroundStyle(.secondary) }
+                if changeError { Text("Could not confirm the change. Refresh the task before trying again.").font(.footnote) }
+            } else if failed {
+                Button("Retry loading tasks") { failed = false; attempt += 1 }
+            } else {
+                ProgressView("Loading tasks…")
+            }
+        }
+        .task(id: attempt) {
+            do {
+                let result = try await load()
+                if !Task.isCancelled { tasks = result; failed = false }
+            } catch {
+                if !Task.isCancelled { tasks = nil; failed = true }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .foregroundStyle(.primary)
+        .hubBackdrop()
+        .navigationTitle("Tasks")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $taskEditor) { edit in
+            if edit.routine {
+                HubRoutineEditorView(api: api, id: edit.taskID, goals: tasks?.goals ?? []) { attempt += 1 }
+            } else {
+                HubGoalEditorView(api: api, id: edit.taskID) { attempt += 1 }
+            }
+        }
+        .fileExporter(isPresented: $exportingOutput, document: output.map { HubFileDocument(bytes: $0.data) },
+                      contentType: output.flatMap { UTType(filenameExtension: ($0.name as NSString).pathExtension) } ?? .data,
+                      defaultFilename: output?.name, onCompletion: { result in
+            output = nil
+            if case .failure = result { outputError = "Could not save the file to the chosen location." }
+        })
+        .confirmationDialog(pending?.label ?? "Confirm task action",
+                            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                            titleVisibility: .visible, presenting: pending) { command in
+            Button(command.label, role: destructive(command.action) ? .destructive : nil) {
+                Task { await change(command) }
+            }
+        } message: { command in
+            Text(command.approvalDescription ?? command.task.title)
+        }
+    }
+
+    private func taskSection(_ title: String, _ items: [HubWorkspaceTask], routine: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { taskEditor = TaskEdit(taskID: nil, routine: routine) } label: {
+                    Label(routine ? "New routine" : "New goal", systemImage: "plus").frame(minHeight: 44)
+                }
+            }
+            let visible = items.filter { $0.state != "archived" }.sorted { $0.updatedAt > $1.updatedAt }
+            if visible.isEmpty { Text("No \(title.lowercased())").foregroundStyle(.secondary) }
+            ForEach(visible) { task in
+                DisclosureGroup {
+                    if let detail = task.objective ?? task.prompt { Text(detail).textSelection(.enabled) }
+                    if let reason = task.reason ?? task.lastError { Text(reason).font(.footnote).foregroundStyle(.secondary) }
+                    if let nextAt = task.nextAt, task.state == "active" {
+                        Text(Date(timeIntervalSince1970: nextAt / 1_000).formatted()).foregroundStyle(.secondary)
+                    }
+                    taskDetails(task, routine: routine)
+                    taskActions(task, routine: routine)
+                    if (routine ? !["running", "checking"].contains(task.status) : !["stopped", "archived"].contains(task.state)) {
+                        Button(routine ? "Edit routine" : "Edit goal") {
+                            taskEditor = TaskEdit(taskID: task.id, routine: routine)
+                        }
+                        .frame(minHeight: 44)
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(task.title).font(.body.weight(.medium))
+                        HStack(spacing: 6) {
+                            Circle().fill(hubTaskStatusColor(task.status)).frame(width: 7, height: 7).accessibilityHidden(true)
+                            Text(hubTaskStatusLabel(task.status)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(minHeight: 44, alignment: .leading)
+                }
+                Divider()
+            }
+        }
+    }
+
+    @ViewBuilder private func taskDetails(_ task: HubWorkspaceTask, routine: Bool) -> some View {
+        if let checkpoint = task.checkpoint {
+            DisclosureGroup("Checkpoint") {
+                Text(checkpoint.summary).textSelection(.enabled)
+                Text(checkpoint.nextAction).font(.footnote)
+                if let result = checkpoint.result { Text(result).textSelection(.enabled) }
+            }
+        }
+        if let plan = task.plan, !plan.isEmpty {
+            DisclosureGroup("Milestones") {
+                ForEach(plan) { step in
+                    Label(step.title, systemImage: step.status == "done" ? "checkmark.circle" : "circle")
+                }
+            }
+        }
+        if let evidence = task.evidence, !evidence.isEmpty {
+            DisclosureGroup("Evidence & output") {
+                ForEach(evidence.reversed()) { entry in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(entry.label).font(.subheadline.weight(.semibold))
+                        Text(Date(timeIntervalSince1970: entry.at / 1_000).formatted()).font(.caption).foregroundStyle(.secondary)
+                        Text(entry.detail).textSelection(.enabled)
+                        if entry.kind == "file", entry.sha256 != nil {
+                            Button(loadingOutput == entry.id ? "Preparing file…" : "Save to Files") {
+                                Task { await saveOutput(task, evidence: entry) }
+                            }
+                            .disabled(loadingOutput != nil || exportingOutput)
+                        }
+                    }
+                    .padding(.vertical, 5)
+                }
+            }
+        }
+        if let runs = task.runs ?? task.rounds, !runs.isEmpty {
+            DisclosureGroup("Runs") {
+                ForEach(Array(runs.suffix(20).reversed())) { run in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(run.status.capitalized).font(.subheadline.bold())
+                        Text(Date(timeIntervalSince1970: run.at / 1000).formatted()).font(.caption)
+                        Text("Estimated cost $\(run.estimatedCost, specifier: "%.4f")").font(.caption)
+                        if let detail = run.result ?? run.summary ?? run.error {
+                            Text(detail).lineLimit(4)
+                        }
+                        Button("Open work session") {
+                            openChat(HubConversationChoice(sessionId: run.sessionId, title: task.title, updatedAt: run.at))
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+        }
+        if !routine, let approvals = task.approvals?.filter({ $0.status == "pending" }), !approvals.isEmpty {
+            DisclosureGroup("Pending approvals") {
+                ForEach(approvals) { approval in
+                    Text(approval.description)
+                    Text(approval.tool).font(.caption)
+                    if let arguments = approval.arguments, !arguments.displayText.isEmpty {
+                        Text(arguments.displayText).font(.footnote.monospaced()).textSelection(.enabled)
+                        taskAction("Approve once", action: .approve, task: task, routine: false, approval: approval)
+                    }
+                    taskAction("Deny request", action: .deny, task: task, routine: false, approval: approval)
+                }
+            }
+        }
+    }
+
+    private func saveOutput(_ task: HubWorkspaceTask, evidence: HubWorkspaceTask.Evidence) async {
+        guard loadingOutput == nil, !exportingOutput else { return }
+        output = nil
+        loadingOutput = evidence.id
+        outputError = nil
+        defer { loadingOutput = nil }
+        do {
+            output = try await api.workspaceTaskOutput(goalID: task.id, evidence: evidence)
+            exportingOutput = true
+        } catch {
+            outputError = "Could not retrieve the verified file. Refresh the goal and try again."
+        }
+    }
+
+    @ViewBuilder private func taskActions(_ task: HubWorkspaceTask, routine: Bool) -> some View {
+        if task.state == "active" { taskAction("Pause", action: .pause, task: task, routine: routine) }
+        if task.state == "paused" { taskAction("Resume", action: .resume, task: task, routine: routine) }
+        if task.status == "waiting-credit" {
+            taskAction("Credits restored", action: .resumeCredit, task: task, routine: routine)
+        }
+        if routine {
+            if task.state != "cancelled" {
+                taskAction("Run once", action: .runOnce, task: task, routine: true)
+                taskAction("Cancel routine", action: .cancel, task: task, routine: true)
+            }
+        } else {
+            if task.state == "draft" { taskAction("Start goal", action: .start, task: task, routine: false) }
+            if ["active", "paused", "draft"].contains(task.state) {
+                taskAction("Stop goal", action: .stop, task: task, routine: false)
+            }
+            if ["completed", "stopped"].contains(task.state) {
+                taskAction("Archive goal", action: .archive, task: task, routine: false)
+            }
+            if task.status == "needs-approval", task.approvals?.contains(where: { $0.status == "pending" }) != true {
+                taskAction("Accept result", action: .acceptResult, task: task, routine: false)
+            }
+        }
+    }
+
+    private func taskAction(_ label: String, action: HubWorkspaceTaskAction, task: HubWorkspaceTask,
+                            routine: Bool, approval: HubWorkspaceTask.Approval? = nil) -> some View {
+        Button(label) {
+            let command = PendingAction(action: action, label: label, task: task, routine: routine,
+                                        approvalID: approval?.id, approvalDescription: approval?.description)
+            if action == .pause { Task { await change(command) } }
+            else { pending = command }
+        }
+        .disabled(changing || (routine ? tasks?.routinesRevision : task.revision) == nil)
+    }
+
+    private func destructive(_ action: HubWorkspaceTaskAction) -> Bool {
+        [.stop, .archive, .cancel, .deny].contains(action)
+    }
+
+    private func change(_ command: PendingAction) async {
+        guard !changing, let revision = command.routine ? tasks?.routinesRevision : command.task.revision else { return }
+        changing = true
+        changeError = false
+        defer { changing = false }
+        do {
+            try await api.changeWorkspaceTask(command.action, id: command.task.id, revision: revision,
+                                              routine: command.routine, approvalID: command.approvalID)
+        }
+        catch { changeError = true }
+        attempt += 1
+    }
+}
