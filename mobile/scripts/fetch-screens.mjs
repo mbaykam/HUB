@@ -48,6 +48,14 @@ try{
   gh('run','download',String(run.databaseId),'-R',repo,'-n','HUB-native-screens-'+sha,'-D',target);
 }catch(error){
   console.error('No screens artifact on run '+run.url+' ('+run.conclusion+'): '+String(error.stderr??error.message).trim());
+  // Show why: compile errors, failed tests, or a job that never got a runner.
+  try{
+    const log=gh('run','view',String(run.databaseId),'-R',repo,'--log-failed');
+    const lines=[...new Set(log.split('\n').map(line=>line.replace(/^.*?\d{4}-\d\d-\d\dT[\d:.]+Z\s?/,''))
+      .filter(line=>/\.swift:\d+:\d+: error:|error:|Test Case .* failed|\*\* TEST FAILED|xcodebuild failed/.test(line)))];
+    for(const line of lines.slice(0,40))console.error('  '+line.replace(/^.*\/mobile\/ios\/App\//,''));
+    if(!lines.length)console.error('  '+gh('run','view',String(run.databaseId),'-R',repo).split('\n').filter(line=>/ANNOTATIONS|X |acquired/.test(line)).join('\n  '));
+  }catch{}
   process.exit(1);
 }
 const files=(await readdir(target)).filter(name=>name.endsWith('.png')).sort();
