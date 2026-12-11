@@ -97,15 +97,27 @@ extension HubHomeView {
     }
 
     func threadContext(for sessionID: String) -> HubThreadContext? {
+        let channels = self.channels
         if let channel = channels.channel(forThread: sessionID) {
-            return HubThreadContext(channelID: channel.id, name: channel.name, isMain: channel.isMain,
-                                    strip: channel.isMain ? homeStrip : nil, home: channel.isMain ? goHome : nil,
-                                    info: { channels.info = channel })
+            var context = HubThreadContext(channelID: channel.id, name: channel.name, isMain: channel.isMain)
+            if channel.isMain {
+                context.strip = homeStrip
+                let home: () -> Void = { self.goHome() }
+                context.home = home
+            }
+            let info: () -> Void = { channels.info = channel }
+            context.info = info
+            return context
         }
         guard channels.oldChats.contains(sessionID) else { return nil }
         let channel = channels.channel(forOldChat: sessionID)
-        return HubThreadContext(channelID: channel.id, name: channel.name, isMain: false, readOnly: true,
-                                info: { channels.info = channel }, openThread: { openChannel(channel) })
+        var context = HubThreadContext(channelID: channel.id, name: channel.name, isMain: false)
+        context.readOnly = true
+        let info: () -> Void = { channels.info = channel }
+        let openThread: () -> Void = { self.openChannel(channel) }
+        context.info = info
+        context.openThread = openThread
+        return context
     }
 
     /// Home folded into one line: the next event today and the to-dos left.
