@@ -190,15 +190,16 @@ final class HubWorkspaceUITests: XCTestCase {
 
         app.navigationBars["General"].buttons["Settings"].tap()
         // One assistant with three models instead of characters and personalities.
-        XCTAssertFalse(app.descendants(matching: .any)["hub.settings.voice-personalities"].exists)
-        let models = app.descendants(matching: .any)["hub.settings.models"].firstMatch
-        XCTAssertTrue(models.waitForExistence(timeout: 5))
+        // Settings rows are buttons; querying every descendant has timed out on hosted runners.
+        let models = app.buttons["hub.settings.models"].firstMatch
+        XCTAssertTrue(models.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["hub.settings.voice-personalities"].exists)
         models.tap()
         XCTAssertTrue(app.descendants(matching: .any)["hub.settings.models.chat"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.descendants(matching: .any)["hub.settings.models.voice"].exists)
         capture("Models")
         app.navigationBars["Models"].buttons["Settings"].tap()
-        let usage = app.descendants(matching: .any)["hub.settings.usage"].firstMatch
+        let usage = app.buttons["hub.settings.usage"].firstMatch
         if !usage.isHittable { app.swipeUp() }
         XCTAssertTrue(usage.waitForExistence(timeout: 5))
         usage.tap()
