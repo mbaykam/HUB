@@ -241,17 +241,16 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertGreaterThan(chapter.frame.minX, thesis.frame.minX - 1)
         capture("Channels")
 
-        let thesisInfo = app.buttons["Thesis info"]
+        let thesisInfo = app.buttons["hub.channelInfo.\(Self.thesis)"]
         print("HUB-DIAG info frame=\(thesisInfo.frame) hittable=\(thesisInfo.isHittable) row=\(thesis.frame)")
-        if thesisInfo.isHittable { thesisInfo.tap() } else {
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: thesis.frame.maxX + 22, dy: thesis.frame.midY)).tap()
-        }
+        thesisInfo.tap()
         if !app.navigationBars["Thesis"].waitForExistence(timeout: 5) {
             capture("Channels after info tap")
-            print("HUB-DIAG tree: \(app.debugDescription)")
+            print("HUB-DIAG the row info button did not open channel info")
             thesis.press(forDuration: 1.2)
-            app.buttons["Channel info"].tap()
+            let menuInfo = app.buttons["Channel info"]
+            if menuInfo.waitForExistence(timeout: 3) { menuInfo.tap() }
+            print("HUB-DIAG after menu: nav=\(app.navigationBars["Thesis"].waitForExistence(timeout: 5))")
         }
         XCTAssertTrue(app.navigationBars["Thesis"].waitForExistence(timeout: 5))
         let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Outline.txt")).firstMatch

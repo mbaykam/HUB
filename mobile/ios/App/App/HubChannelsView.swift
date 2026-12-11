@@ -137,7 +137,7 @@ struct HubChannelsView<Info: View>: View {
     }
 
     func row(_ channel: HubChannelRef, depth: Int, project: HubProject? = nil, detail: String? = nil) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 4) {
             Button { open(channel) } label: {
                 HStack(spacing: 12) {
                     Image(systemName: channel.isMain ? "house" : depth > 0 ? "arrow.turn.down.right" : "number")
@@ -155,22 +155,27 @@ struct HubChannelsView<Info: View>: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.primary)
             .disabled(channels.opening != nil)
             .accessibilityIdentifier("hub.channel.\(channel.id)")
-            Button { channels.listInfo = channel } label: {
-                Image(systemName: "info.circle").frame(width: 44, height: 44)
+            .contextMenu {
+                if let project {
+                    Button { naming = HubChannelNaming(parent: channel) } label: { Label("New sub-channel", systemImage: "plus") }
+                    Button { channels.listInfo = channel } label: { Label("Channel info", systemImage: "info.circle") }
+                    Button(role: .destructive) { removing = project } label: { Label("Remove channel", systemImage: "trash") }
+                }
             }
-            .buttonStyle(.plain)
+            // The whole 44-point square answers a tap, not just the glyph.
+            Button { channels.listInfo = channel } label: {
+                Image(systemName: "info.circle")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
             .accessibilityLabel("\(channel.name) info")
-        }
-        .contextMenu {
-            if let project {
-                Button { naming = HubChannelNaming(parent: channel) } label: { Label("New sub-channel", systemImage: "plus") }
-                Button { channels.listInfo = channel } label: { Label("Channel info", systemImage: "info.circle") }
-                Button(role: .destructive) { removing = project } label: { Label("Remove channel", systemImage: "trash") }
-            }
+            .accessibilityIdentifier("hub.channelInfo.\(channel.id)")
         }
     }
 }
