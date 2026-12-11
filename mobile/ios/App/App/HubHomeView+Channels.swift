@@ -184,6 +184,11 @@ extension HubHomeView {
             })
     }
 
+    struct KnowledgeAppsRequest: Equatable {
+        let connected: Bool
+        let notes: Int
+    }
+
     func returnToHome() {
         hideKeyboard()
         closePanel()

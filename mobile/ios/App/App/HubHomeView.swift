@@ -354,6 +354,9 @@ struct HubHomeView: View {
         .task(id: KnowledgeAppsRequest(connected: model.connection == .connected, notes: model.knowledge?.nodes.count ?? -1)) {
             await loadKnowledgeApps()
         }
+        // Channels load once connected, so Main's thread is known before the
+        // channel list opens.
+        .task(id: model.connection == .connected) { if model.connection == .connected { await loadProjects() } }
         .hubPage(item: $libraryPlanOpen) { plan, pushed in
             HubLibraryPlanView(plan: plan, busy: libraryDeciding, error: libraryError, pushed: pushed,
                                apply: { decideLibrary(plan, approve: true) }, notNow: { decideLibrary(plan, approve: false) })
