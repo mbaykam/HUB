@@ -122,6 +122,10 @@ try{
     run('xcodebuild',['test-without-building','-project','mobile/ios/App/App.xcodeproj','-scheme','App',
       '-destination','platform=iOS Simulator,id='+device,'-derivedDataPath','mobile/build/DerivedData',
       '-parallel-testing-enabled','NO',
+      // Hosted runners intermittently time out XCUITest's accessibility snapshots
+      // ("Timed out while evaluating UI query") in a different test each run.
+      // Rerun only a failed test once; a real failure fails both attempts.
+      '-retry-tests-on-failure','-test-iterations','2',
       '-only-testing:HubWorkspaceUITests'+(onlyTest?'/HubWorkspaceUITests/'+onlyTest:''),
       // The UI tests run serially; the full suite now takes ~17 minutes on hosted runners.
       '-resultBundlePath',result,'CODE_SIGNING_ALLOWED=NO'],1800000);
