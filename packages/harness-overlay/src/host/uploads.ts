@@ -11,6 +11,8 @@ export interface UploadPorts {
   reject(request: IncomingMessage): 401 | 403 | undefined;
   session(id: string): Promise<boolean>;
   saveImages(inputs: { data: Uint8Array; name: string; mediaType: string }[]): Promise<Record<string, unknown>[]>;
+  /** Keeps a copy with the conversation's channel; never fails the upload. */
+  kept?(sessionId: string, name: string, data: Uint8Array): Promise<unknown>;
 }
 function send(res: ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" });
@@ -78,7 +80,9 @@ export function createUploadsHandler(ports: UploadPorts) {
               await ports.assets.bindImage(image.attachmentId, asset);
             }
             const value: UploadReceipt = { id, sessionId, assetId: asset.id, name: asset.name, bytes: asset.bytes, mediaType: asset.mediaType, ...(image ? { image } : {}) };
-            await ports.assets.bindUpload(value); return value;
+            await ports.assets.bindUpload(value);
+            if (ports.kept) await ports.kept(sessionId, asset.name, data).catch(() => {});
+            return value;
           })();
           pending.set(id, job); void job.finally(() => { if (pending.get(id) === job) pending.delete(id); }).catch(() => {});
         }

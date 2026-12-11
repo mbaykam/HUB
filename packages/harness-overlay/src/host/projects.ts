@@ -14,6 +14,8 @@ import {homedir} from "node:os";
 import {join} from "node:path";
 import {randomUUID,createHash} from "node:crypto";
 import type {IncomingMessage,ServerResponse} from "node:http";
+import {createUserMessage} from "@deepseek-ai/dsh-llm";
+import {createBackgroundDelivery,createThreadOpener,channelFilesHandler,threadPrompt,readThreadState,writeThreadState,isBackgroundResultTurn,BACKGROUND_RESULT_PLUGIN,MAX_THREAD_STATE} from "./channels.ts";
 
 export interface HubProject {
   id: string;
@@ -23,10 +25,20 @@ export interface HubProject {
   sessionIds: string[];
   createdAt: number;
   updatedAt: number;
+  /** A sub-channel's parent channel. Its folder sits inside the parent's. */
+  parentId?: string;
+  /** The channel's one ongoing thread (a normal session id). */
+  threadSessionId?: string;
+  threadStartedAt?: number;
 }
-export interface ProjectsFile { revision: number; projects: HubProject[] }
+/** Main is the channel every chat without a project belongs to. */
+export interface MainChannel { threadSessionId?: string; threadStartedAt?: number }
+export interface ProjectsFile { revision: number; projects: HubProject[]; main?: MainChannel }
+export const MAIN_CHANNEL = "main";
+export const MAX_CHANNEL_DEPTH = 3;
 export type ProjectCommand =
-  | {action: "create"; name: string; instructions?: string}
+  | {action: "create"; name: string; instructions?: string; parentId?: string}
+  | {action: "thread"; id: string; sessionId: string}
   | {action: "rename"; id: string; name: string}
   | {action: "instructions"; id: string; instructions: string}
   | {action: "note"; id: string; content: string}
@@ -66,7 +78,35 @@ export class ProjectsStore {
     } catch (error: any) { if (error?.code !== "ENOENT") throw error; }
   }
   snapshot(): ProjectsFile { return structuredClone(this.state); }
-  projectFor(sessionId: string): HubProject | undefined { return this.state.projects.find(p => p.sessionIds.includes(sessionId)); }
+  projectFor(sessionId: string): HubProject | undefined { return this.state.projects.find(p => p.threadSessionId === sessionId || p.sessionIds.includes(sessionId)); }
+  /** The channel whose thread this session is ("main" for Main's), if any. */
+  threadOf(sessionId: string): string | undefined {
+    if (!sessionId) return undefined;
+    if (this.state.main?.threadSessionId === sessionId) return MAIN_CHANNEL;
+    return this.state.projects.find(p => p.threadSessionId === sessionId)?.id;
+  }
+  /** The channel a session belongs to: its project's channel, or Main. */
+  channelOf(sessionId: string): string { return this.projectFor(sessionId)?.id ?? MAIN_CHANNEL; }
+  /** A channel and its parents, nearest first. */
+  lineage(channelId: string): string[] {
+    const out: string[] = [];
+    for (let id: string | undefined = channelId; id && id !== MAIN_CHANNEL && !out.includes(id) && out.length < 8;) {
+      out.push(id);
+      id = this.state.projects.find(p => p.id === id)?.parentId;
+    }
+    return out.length ? out : [MAIN_CHANNEL];
+  }
+  /** Main's files live beside the other channels, in "<root>/Main". */
+  mainFolder(): string { return join(this.root, "Main"); }
+  folderOf(channelId: string): string | undefined { return channelId === MAIN_CHANNEL ? this.mainFolder() : this.state.projects.find(p => p.id === channelId)?.folder; }
+  /** A channel and every sub-channel under it. */
+  subtree(channelId: string): HubProject[] {
+    const out: HubProject[] = [], visit = (id: string) => { for (const p of this.state.projects) if (p.parentId === id && !out.includes(p)) { out.push(p); visit(p.id); } };
+    const self = this.state.projects.find(p => p.id === channelId);
+    if (self) { out.push(self); visit(self.id); }
+    return out;
+  }
+  channelName(channelId: string): string { return channelId === MAIN_CHANNEL ? "Main" : this.state.projects.find(p => p.id === channelId)?.name ?? "Main"; }
 
   async readNote(project: HubProject): Promise<string> {
     try { return (await readFile(join(project.folder, NOTE_FILE), "utf8")).slice(0, MAX_NOTE); }
@@ -99,11 +139,19 @@ export class ProjectsStore {
     switch (command?.action) {
       case "create": {
         if (state.projects.length >= 200) throw Error("You already have 200 projects; remove one first");
-        const name = cleanName(command.name), base = folderName(name);
-        let folder = join(this.root, base);
-        for (let n = 2; await exists(folder) && n < 1000; n++) folder = join(this.root, `${base} (${n})`);
+        const parent = command.parentId ? find(command.parentId) : undefined;
+        if (parent) {
+          let depth = 1;
+          for (let up = parent.parentId; up && depth < 10; up = state.projects.find(p => p.id === up)?.parentId) depth++;
+          if (depth >= MAX_CHANNEL_DEPTH) throw Error(`Sub-channels go at most ${MAX_CHANNEL_DEPTH} levels deep`);
+        }
+        const name = cleanName(command.name), base = folderName(name), home = parent?.folder ?? this.root;
+        let folder = join(home, base);
+        const taken = async (path: string) => path === this.mainFolder() || await exists(path);
+        for (let n = 2; await taken(folder) && n < 1000; n++) folder = join(home, `${base} (${n})`);
         await mkdir(folder, {recursive: true});
         const project: HubProject = {id: randomUUID(), name, folder, instructions: cleanText(command.instructions ?? "", MAX_INSTRUCTIONS, "The instructions").trim(), sessionIds: [], createdAt: now, updatedAt: now};
+        if (parent) project.parentId = parent.id;
         await this.writeNote(project, `# ${name}\n\n`);
         state.projects.unshift(project);
         break;
@@ -111,10 +159,30 @@ export class ProjectsStore {
       case "rename": { const p = find(command.id); p.name = cleanName(command.name); p.updatedAt = now; break; }
       case "instructions": { const p = find(command.id); p.instructions = cleanText(command.instructions, MAX_INSTRUCTIONS, "The instructions").trim(); p.updatedAt = now; break; }
       case "note": { const p = find(command.id); await this.writeNote(p, command.content); p.updatedAt = now; break; }
-      case "remove": { const p = find(command.id); state.projects = state.projects.filter(x => x !== p); break; }
+      case "remove": {
+        // Sub-channels move up to the removed channel's parent; nothing is deleted.
+        const p = find(command.id);
+        state.projects = state.projects.filter(x => x !== p);
+        for (const child of state.projects) if (child.parentId === p.id) { if (p.parentId) child.parentId = p.parentId; else delete child.parentId; }
+        break;
+      }
+      case "thread": {
+        if (!validSession(command.sessionId)) throw Error("Choose a conversation");
+        if (command.id === MAIN_CHANNEL) {
+          state.main = {...state.main, threadSessionId: command.sessionId, threadStartedAt: now};
+        } else {
+          const p = find(command.id);
+          p.threadSessionId = command.sessionId;
+          p.threadStartedAt = now;
+          p.sessionIds = p.sessionIds.filter(s => s !== command.sessionId);
+          p.updatedAt = now;
+        }
+        break;
+      }
       case "add": {
         const p = find(command.id);
         if (!validSession(command.sessionId)) throw Error("Choose a conversation");
+        if (state.main?.threadSessionId === command.sessionId || state.projects.some(x => x.threadSessionId === command.sessionId)) throw Error("A channel's thread stays in its channel");
         for (const other of state.projects) other.sessionIds = other.sessionIds.filter(s => s !== command.sessionId);
         p.sessionIds.unshift(command.sessionId);
         if (p.sessionIds.length > 5000) p.sessionIds.length = 5000;
@@ -158,15 +226,44 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
   characters.projects = store;
   /** Sub-agents and forks belong to their parent chat's project. */
   const projectOf = (header: any): HubProject | undefined => store.projectFor(header?.id) ?? (header?.parentSession ? store.projectFor(header.parentSession) : undefined);
+  const output = {schema: {type: "object"}, render: (_a: any, v: any) => [{type: "text", text: JSON.stringify(v)}]};
   // Prompt sections are synchronous; the note is a small local file the user
   // may also edit on the PC, so it is read fresh each time.
   const offPrompt = ctx.systemPrompt.section({name: "hub:project", order: 89, text: (context: any) => {
     const scope = context.scope, id = scope?.id;
     if (typeof id !== "string" || id.startsWith("hub-")) return "";
     const project = projectOf(scope?.session?.header ?? {id});
-    return project ? projectPrompt(project, store.readNoteNow(project)) : "";
+    const thread = store.threadOf(id), parts = [project ? projectPrompt(project, store.readNoteNow(project)) : ""];
+    if (thread) parts.push(threadPrompt(store.channelName(thread), store.folderOf(thread) ?? "", readThreadState(store, thread)));
+    return parts.filter(Boolean).join("\n\n");
   }});
-  const output = {schema: {type: "object"}, render: (_a: any, v: any) => [{type: "text", text: JSON.stringify(v)}]};
+  const offThreadState = ctx.tools.register({
+    name: "hub_thread_state",
+    description: `Read or replace this channel thread's state note: a few short lines on the current focus, open items and recent decisions, always shown to the thread. Replace it with the complete, current note (under ${MAX_THREAD_STATE} characters) when the focus changes, an item opens or closes, or something is decided. Only works in a channel's thread.`,
+    parameters: {type: "object", properties: {action: {enum: ["read", "replace"]}, content: {type: "string"}}, required: ["action"], additionalProperties: false},
+    output,
+    async execute(args: any, exec: any) {
+      if (!exec.agent) throw Error("This tool needs an active conversation");
+      await ready;
+      const header = exec.agent.session.header, thread = store.threadOf(header.id) ?? (header.parentSession ? store.threadOf(header.parentSession) : undefined);
+      if (!thread) throw Error("This conversation is not a channel's thread.");
+      if (args.action === "read") return {channel: store.channelName(thread), state: readThreadState(store, thread)};
+      if (typeof args.content !== "string") throw Error("Give the new thread state");
+      await writeThreadState(store, thread, args.content.trim() + "\n");
+      return {saved: true, channel: store.channelName(thread), characters: args.content.trim().length};
+    },
+  });
+  const controller = () => characters.host?.sessionController ?? ctx.sessionController;
+  const openThread = createThreadOpener(store, controller);
+  const delivery = createBackgroundDelivery(store, {
+    async agent(sessionId) { const found = await controller()?.resolveAgent?.(sessionId); return found?.agent ?? ctx.agents?.get?.(sessionId); },
+    message: text => createUserMessage({source: {kind: "plugin", plugin: BACKGROUND_RESULT_PLUGIN}, content: [{type: "text", text}]}),
+  });
+  // A thread answering a background result explains it; it starts no tools.
+  const offGuard = ctx.tools.guard?.((exec: any) => isBackgroundResultTurn(exec.agent) ? "This is a background result. Explain it to the user; do not start tools or new work." : undefined) ?? (() => {});
+  const offFinished = ctx.on?.("session/event", (session: any, event: any) => {
+    if (event?.type === "turn/end" && delivery.pending(session?.header?.id)) void delivery.finished(session.header.id, session.snapshotEvents()).catch(() => {});
+  }, {global: true}) ?? (() => {});
   const offTool = ctx.tools.register({
     name: "hub_project_note",
     description: "Read or update the shared note of the project this conversation belongs to. Use replace with the complete, reorganised note (Markdown, under 20000 characters), or append to add a short dated entry. Only works in a chat that is part of a project.",
@@ -186,7 +283,8 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
       return {saved: true, project: project.name, characters: next.length};
     },
   });
-  const chatTools = installChatTools(ctx, characters, store, ready, projectOf, output);
+  const chatTools = installChatTools(ctx, characters, store, ready, projectOf, output, delivery);
+  const offFiles = ctx.webServer.register({kind: "exact", path: "/api/hub/channel-files", handler: channelFilesHandler(ctx, store, ready)});
   const offRoute = ctx.webServer.register({kind: "exact", path: "/api/hub/projects", async handler(req: IncomingMessage, res: ServerResponse) {
     const send = (code: number, data: unknown) => { res.writeHead(code, {"content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff"}); res.end(JSON.stringify(data)); };
     const rejected = ctx.connection.requestRejection(req);
@@ -197,13 +295,22 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
         if (!req.headers["content-type"]?.startsWith("application/json")) { send(415, {error: "json-required"}); return; }
         const chunks: Buffer[] = []; let size = 0;
         for await (const chunk of req) { size += chunk.length; if (size > 64_000) throw Error("Project edit is too large"); chunks.push(chunk); }
-        await store.change(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        const command = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        // Threads are opened by HUB itself; the phone only asks for one.
+        if (command?.action === "thread") throw Error("Unknown project action");
+        if (command?.action === "openThread") {
+          const threadSessionId = await openThread(String(command.id ?? ""));
+          const snapshot = store.snapshot();
+          send(200, {revision: snapshot.revision, main: snapshot.main ?? {}, threadSessionId, projects: await Promise.all(snapshot.projects.map(async p => ({...p, note: await store.readNote(p).catch(() => "")})))});
+          return;
+        }
+        await store.change(command);
       } else if (req.method !== "GET") { send(405, {error: "method-not-allowed"}); return; }
       const snapshot = store.snapshot();
-      send(200, {revision: snapshot.revision, projects: await Promise.all(snapshot.projects.map(async p => ({...p, note: await store.readNote(p).catch(() => "")})))});
+      send(200, {revision: snapshot.revision, main: snapshot.main ?? {}, projects: await Promise.all(snapshot.projects.map(async p => ({...p, note: await store.readNote(p).catch(() => "")})))});
     } catch (error) { send(409, {error: "project-operation-failed", detail: (error as Error).message.slice(0, 300)}); }
   }});
-  return async () => { offRoute(); offTool(); chatTools(); offPrompt(); await ready.catch(() => {}); };
+  return async () => { offRoute(); offFiles(); offTool(); offThreadState(); offGuard(); offFinished(); chatTools(); offPrompt(); await ready.catch(() => {}); };
 }
 
 /** True when the newest message in this chat came from the user, not a tool or automation. */
@@ -228,7 +335,7 @@ export function findProject(projects: HubProject[], ref: unknown): HubProject | 
  * Lets a chat open new chats and organise projects for the user. These act
  * only on the user's own request in the current turn, from a top-level chat.
  */
-function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready: Promise<void>, projectOf: (header: any) => HubProject | undefined, output: any) {
+function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready: Promise<void>, projectOf: (header: any) => HubProject | undefined, output: any, delivery?: {track(sessionId: string, thread: string, brief: string): void}) {
   const controller = () => characters.host?.sessionController ?? ctx.sessionController;
   const topLevel = (exec: any) => {
     const header = exec.agent?.session?.header;
@@ -239,7 +346,7 @@ function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready
   const opened = new Map<string, number>();
   const offNew = ctx.tools.register({
     name: "hub_new_chat",
-    description: "Open a new, separate chat for the user when they ask (\"start a new chat about X\", \"continue this in a fresh chat\"). message is the first message of the new chat: a self-contained brief with everything it needs, because the new chat cannot see this one. project: a project name or id to put it in, \"same\" (default: this chat's project, if any) or \"none\". The new chat starts working on the brief right away and appears in the user's chat list. Tell the user it was opened; do not do its work here too.",
+    description: "From a channel's thread: start long or multi-step work in the background; it runs out of sight and its result comes back into this thread. From an older chat: open a new, separate chat for the user when they ask (\"start a new chat about X\", \"continue this in a fresh chat\"). message is the first message of the new chat: a self-contained brief with everything it needs, because the new chat cannot see this one. project: a project name or id to put it in, \"same\" (default: this chat's project, if any) or \"none\". The new chat starts working on the brief right away and appears in the user's chat list. Tell the user it was opened; do not do its work here too.",
     parameters: {type: "object", properties: {message: {type: "string"}, project: {type: "string"}}, required: ["message"], additionalProperties: false},
     output,
     async execute(args: any, exec: any) {
@@ -260,8 +367,11 @@ function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready
       if (created?.sessionId !== sessionId) throw Error("HUB could not open the chat");
       opened.set(turnKey, count);
       if (target) await store.change({action: "add", id: target.id, sessionId});
-      await sessions.prompt({requestId: randomUUID(), sessionId, mode: "queue", content: [{type: "text", text: `(Opened by HUB from another chat at your request.)\n\n${brief}`}]}, AbortSignal.timeout(30_000));
-      return {opened: true, sessionId, project: target?.name ?? null};
+      // From a channel's thread this is background work: its result comes back here.
+      const fromThread = store.threadOf(header.id) !== undefined;
+      if (fromThread) delivery?.track(sessionId, header.id, brief);
+      await sessions.prompt({requestId: randomUUID(), sessionId, mode: "queue", content: [{type: "text", text: fromThread ? `(Background work HUB started from the user's channel thread. Do the work and end with a short report of the result; it is passed back to that thread.)\n\n${brief}` : `(Opened by HUB from another chat at your request.)\n\n${brief}`}]}, AbortSignal.timeout(30_000));
+      return fromThread ? {started: true, background: true, sessionId, project: target?.name ?? null, notice: "Running in the background; its result comes back into this thread."} : {opened: true, sessionId, project: target?.name ?? null};
     },
   });
   // "We talked about this before": find that chat and send the user back to it

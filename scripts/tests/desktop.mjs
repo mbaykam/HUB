@@ -103,6 +103,7 @@ const taskFiles = Object.freeze({
     "window-theme.test.mjs",
   ]),
   host: Object.freeze([
+    "channels.test.mjs",
     "home-knowledge-ui.test.mjs",
     "knowledge-preview-2d.test.mjs",
     "planner.test.mjs",
@@ -318,18 +319,28 @@ async function main() {
   await run(process.execPath, [
     "scripts/harness/build-product-packages.mjs",
   ]);
+  // Every group runs even when an earlier one fails, so one broken group
+  // cannot hide the others (the memory tests live in host). The run still
+  // fails at the end, naming each failed group.
+  const failed = [];
   for (const task of tasks) {
     const files = taskFiles[task];
     if (files === undefined) continue;
     console.log(`\nDesktop test task: ${task}`);
-    await run(process.execPath, [
-      "--experimental-transform-types",
-      "--import",
-      "./scripts/register-path-aliases.mts",
-      "--test",
-      ...files.map((file) => `tests/${file}`),
-    ]);
+    try {
+      await run(process.execPath, [
+        "--experimental-transform-types",
+        "--import",
+        "./scripts/register-path-aliases.mts",
+        "--test",
+        ...files.map((file) => `tests/${file}`),
+      ]);
+    } catch (error) {
+      failed.push(task);
+      console.error(`Desktop test task ${task} failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
+  if (failed.length) throw new Error(`Desktop test groups failed: ${failed.join(", ")}`);
 }
 
 main().catch((error) => {
