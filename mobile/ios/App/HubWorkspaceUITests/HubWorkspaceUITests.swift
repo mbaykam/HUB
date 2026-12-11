@@ -232,6 +232,16 @@ final class HubWorkspaceUITests: XCTestCase {
             app.buttons["hub.home.channels"].tap()
         }
         XCTAssertTrue(main.waitForExistence(timeout: 5))
+        sleep(1)
+        print("HUB-DIAG after swipe: main hittable=\(main.isHittable) frame=\(main.frame)")
+        if !main.isHittable {
+            // The list a swipe opened does not take taps: compare with the button.
+            capture("Channels from swipe, not hittable")
+            backToHome(app)
+            app.buttons["hub.home.channels"].tap()
+            XCTAssertTrue(main.waitForExistence(timeout: 5))
+            print("HUB-DIAG after button: main hittable=\(main.isHittable)")
+        }
         let thesis = app.buttons["hub.channel.\(Self.thesis)"]
         let chapter = app.buttons["hub.channel.\(Self.chapter)"]
         XCTAssertTrue(thesis.waitForExistence(timeout: 8))

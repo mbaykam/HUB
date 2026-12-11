@@ -57,7 +57,9 @@ extension HubHomeView {
                 // right half (the week strip scrolls sideways on its own).
                 guard selectedChat == nil, !pageOpen, !graphMode, value.startLocation.x > size.width * 0.45,
                       min(dx, predicted) < -70, abs(dx) > abs(dy) * 1.5 else { return }
-                openChannelList()
+                // Open once the swipe has fully ended, so the touch that made it
+                // is not still held by Home when the list slides in.
+                DispatchQueue.main.async { openChannelList() }
             }
     }
 
