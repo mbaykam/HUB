@@ -144,7 +144,7 @@ extension HubHomeView {
                 Divider()
                 Button { settingsOpen = true } label: { Label("Settings", systemImage: "gearshape") }
             } label: {
-                Image(systemName: "square.grid.2x2").font(.body.weight(.semibold))
+                Image(systemName: "line.3.horizontal").font(.body.weight(.semibold))
                     .frame(width: 40, height: 40)
                     .hubGlassCircle()
                     .frame(width: 44, height: 44)
