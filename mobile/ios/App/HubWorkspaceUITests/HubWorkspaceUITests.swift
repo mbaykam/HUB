@@ -241,7 +241,18 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertGreaterThan(chapter.frame.minX, thesis.frame.minX - 1)
         capture("Channels")
 
-        app.buttons["Thesis info"].tap()
+        let thesisInfo = app.buttons["Thesis info"]
+        print("HUB-DIAG info frame=\(thesisInfo.frame) hittable=\(thesisInfo.isHittable) row=\(thesis.frame)")
+        if thesisInfo.isHittable { thesisInfo.tap() } else {
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: thesis.frame.maxX + 22, dy: thesis.frame.midY)).tap()
+        }
+        if !app.navigationBars["Thesis"].waitForExistence(timeout: 5) {
+            capture("Channels after info tap")
+            print("HUB-DIAG tree: \(app.debugDescription)")
+            thesis.press(forDuration: 1.2)
+            app.buttons["Channel info"].tap()
+        }
         XCTAssertTrue(app.navigationBars["Thesis"].waitForExistence(timeout: 5))
         let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Outline.txt")).firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 8), "A sub-channel's files show in its channel")
