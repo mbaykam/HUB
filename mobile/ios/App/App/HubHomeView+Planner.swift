@@ -373,7 +373,7 @@ extension HubHomeView {
         let special = HubSpecialDays.isSpecial(item)
         let tone = special ? HubSpecialDays.tint : Color(hue: HubBrainSimulation.unit(item.id) * 0.25 + 0.55, saturation: 0.55, brightness: 0.95)
         return Button {
-            plannerEditor = PlannerEdit(item: item, kind: .event)
+            editPlanner(item, kind: .event)
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .trailing, spacing: 2) {
@@ -412,7 +412,7 @@ extension HubHomeView {
         .buttonStyle(.plain)
         .disabled(!canEditPlanner || item.version == nil)
         .contextMenu {
-            Button { plannerEditor = PlannerEdit(item: item, kind: .event) } label: { Label("Edit", systemImage: "pencil") }
+            Button { editPlanner(item, kind: .event) } label: { Label("Edit", systemImage: "pencil") }
             if let place = item.location, !place.isEmpty {
                 Button { HubMaps.directions(to: place) } label: { Label("Directions in Google Maps", systemImage: "map") }
             }
@@ -595,7 +595,7 @@ extension HubHomeView {
             }
             .accessibilityLabel("Complete \(item.title)")
             Button {
-                plannerEditor = PlannerEdit(item: item, kind: .todo)
+                editPlanner(item, kind: .todo)
             } label: {
                 HStack(spacing: 8) {
                     Text(item.title).font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
@@ -615,7 +615,7 @@ extension HubHomeView {
         .buttonStyle(.plain)
         .disabled(!canEditPlanner || item.version == nil)
         .contextMenu {
-            Button { plannerEditor = PlannerEdit(item: item, kind: .todo) } label: { Label("Edit", systemImage: "pencil") }
+            Button { editPlanner(item, kind: .todo) } label: { Label("Edit", systemImage: "pencil") }
             Button { completeTodo(item) } label: { Label("Mark done", systemImage: "checkmark.circle") }
             Button(role: .destructive) { Task { _ = await removePlannerItem(item) } } label: { Label("Delete", systemImage: "trash") }
         }

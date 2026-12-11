@@ -56,6 +56,8 @@ final class HubChannelsModel: ObservableObject {
     /// Screen areas that swipe sideways on their own, where Home's swipe to
     /// the channels does not start. Not published: Home reads it on a touch.
     var noSwipeAreas: [String: CGRect] = [:]
+    /// Set while Home's swipe to the channels is under way.
+    var swipingSince: Date?
 
     var mainID: String? { snapshot?.main?.threadSessionId ?? mainThreadID }
 

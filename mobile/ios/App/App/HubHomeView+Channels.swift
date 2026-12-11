@@ -16,6 +16,13 @@ extension HubHomeView {
         channels.listOpen = false
     }
 
+    /// Opens a planner item, unless the touch was the start of a swipe to
+    /// the channels.
+    func editPlanner(_ item: HubHomePlanner.Item?, kind: HubPlannerDraft.Kind) {
+        guard channels.swipingSince == nil else { return }
+        plannerEditor = PlannerEdit(item: item, kind: kind)
+    }
+
     func openChannelList() {
         hideKeyboard()
         Task { await loadProjects() }
@@ -61,7 +68,11 @@ extension HubHomeView {
     /// a to-do or a note opens the channels and does not also open that row.
     var channelSwipeCatcher: some View {
         HubHomeSwipeCatcher(active: selectedChat == nil && !pageOpen && !graphMode && plannerEditor == nil,
-                            excluded: { [channels] in Array(channels.noSwipeAreas.values) }) {
+                            excluded: { [channels] in Array(channels.noSwipeAreas.values) },
+                            swiping: { [channels] in channels.swipingSince = $0 ? Date() : nil }) {
+            // Anything Home opened since the swipe began came from the touch
+            // the swipe started on, not from a tap.
+            plannerEditor = nil
             openChannelList()
         }
         .frame(width: 0, height: 0)
@@ -240,6 +251,8 @@ extension HubHomeView {
 struct HubHomeSwipeCatcher: UIViewRepresentable {
     var active: Bool
     var excluded: () -> [CGRect]
+    /// Told when a swipe starts (true) and a moment after it ends (false).
+    var swiping: (Bool) -> Void
     var open: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -323,8 +336,16 @@ struct HubHomeSwipeCatcher: UIViewRepresentable {
 
         @objc func changed(_ gesture: UIPanGestureRecognizer) {
             guard let view = gesture.view else { return }
-            if gesture.state == .began {
+            switch gesture.state {
+            case .began:
+                parent?.swiping(true)
                 cancelTouches(under: gesture.location(in: view), in: view)
+                return
+            case .ended, .cancelled, .failed:
+                // The row's own touch ends with the swipe; keep taps off until
+                // that has passed.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.parent?.swiping(false) }
+            default:
                 return
             }
             guard gesture.state == .ended else { return }
