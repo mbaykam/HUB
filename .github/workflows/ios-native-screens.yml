@@ -30,6 +30,9 @@ jobs:
     # The app needs Xcode 27; macos-latest (Xcode 26.6) does not compile it.
     runs-on: xcode-27
     timeout-minutes: 45
+    # Only to publish the PNGs on the ci-screens branch (see the last step).
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: mobile
@@ -75,3 +78,22 @@ jobs:
             mobile/build/simulator-launch/*.txt
           if-no-files-found: ignore
           retention-days: 7
+      # Some review machines can reach GitHub over git but not the storage
+      # that serves artifacts, so the PNGs also go to the ci-screens branch:
+      #   git fetch origin ci-screens && git worktree add /tmp/screens FETCH_HEAD
+      - name: Publish the screens on the ci-screens branch
+        if: always()
+        working-directory: .
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dir=mobile/build/simulator-launch/screens
+          [ -d "$dir" ] && [ -n "$(ls -A "$dir")" ] || { echo "No screens to publish"; exit 0; }
+          cd "$dir"
+          echo "$GITHUB_SHA" > COMMIT
+          git init -q -b ci-screens
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Screens for $GITHUB_SHA"
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-screens
