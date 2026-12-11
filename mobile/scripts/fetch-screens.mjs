@@ -33,8 +33,9 @@ function runsFor(){
 const deadline=Date.now()+60*60_000;
 let run;
 for(;;){
-  const runs=runsFor();
-  run=runs.find(candidate=>candidate.status==='completed')??runs[0];
+  // A cancelled run has no screens; wait for the preferred run that is still going.
+  const runs=runsFor().filter(candidate=>candidate.conclusion!=='cancelled');
+  run=runs[0];
   if(run?.status==='completed')break;
   if(Date.now()>deadline)throw Error('No finished simulator run for '+sha+' within an hour.');
   console.log(run?`Waiting for ${run.workflow} (${run.status}) ${run.url}`:'No run for '+sha.slice(0,7)+' yet; has it been pushed?');
