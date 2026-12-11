@@ -1,0 +1,220 @@
+{
+  "repository": "mbaykam/HUB",
+  "sha": "2f71a7bacec9bee0e5c313b6a0de475e990da5cd",
+  "runId": "48861603708",
+  "source": "same-run unsigned development build",
+  "simulatorOnly": true,
+  "physicalAcceptance": false,
+  "screens": [
+    {
+      "file": "channelsopentheirthreadandinfo--main-thread.png",
+      "test": "HubWorkspaceUITests/testChannelsOpenTheirThreadAndInfo()",
+      "capture": "Main thread_0_B05E4CF4-924F-40CE-8ECD-A73937A71777.png"
+    },
+    {
+      "file": "channelsopentheirthreadandinfo--old-chat-read-only.png",
+      "test": "HubWorkspaceUITests/testChannelsOpenTheirThreadAndInfo()",
+      "capture": "Old chat read-only_0_5FF7ED37-3306-40F8-B042-02B931A5C563.png"
+    },
+    {
+      "file": "channelsopentheirthreadandinfo--thread-with-day-dividers.png",
+      "test": "HubWorkspaceUITests/testChannelsOpenTheirThreadAndInfo()",
+      "capture": "Thread with day dividers_0_83D5FF19-892A-4BCD-92E2-28456EF849B6.png"
+    },
+    {
+      "file": "channelsopentheirthreadandinfo--project-instructions-and-note.png",
+      "test": "HubWorkspaceUITests/testChannelsOpenTheirThreadAndInfo()",
+      "capture": "Project instructions and note_0_6CB19C72-1DEA-46FF-9FE1-EB7F3E7A005D.png"
+    },
+    {
+      "file": "channelsopentheirthreadandinfo--channel-info-older-chats.png",
+      "test": "HubWorkspaceUITests/testChannelsOpenTheirThreadAndInfo()",
+      "capture": "Channel info older chats_0_54F7E82C-5555-416E-952E-2CB095BD69D3.png"
+    },
+    {
+      "file": "channelsopentheirthreadandinfo--channel-info.png",
+      "test": "HubWorkspaceUITests/testChannelsOpenTheirThreadAndInfo()",
+      "capture": "Channel info_0_C507DC08-9E66-426B-8E82-32E712E1B568.png"
+    },
+    {
+      "file": "channelsopentheirthreadandinfo--channels.png",
+      "test": "HubWorkspaceUITests/testChannelsOpenTheirThreadAndInfo()",
+      "capture": "Channels_0_54847AD3-30EC-4E53-97FB-500DE92BCC41.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--channels-from-home.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Channels from Home_0_F0E84116-91A6-43D9-BD02-C2FCBC7A1411.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--video-call-marks.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Video call marks_0_DBA6359F-5DC9-454F-A634-D6010A58451A.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--video-call-overlays.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Video call overlays_0_EF6FB2C5-35DA-4467-A4C0-78E40EBDD60A.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--call-bar.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Call bar_0_E0226BC7-3C48-4353-8547-9D113E2E3A2D.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--chat-canvas-closed.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Chat canvas closed_0_93C49874-8EDC-4BF5-B8F7-DD8BB511FFD6.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--chat-canvas-expanded.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Chat canvas expanded_0_F728EF5E-30BE-4615-AC3A-665649409220.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--chat-canvas.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Chat canvas_0_D2E08061-5E67-4977-99E1-89044B7B257D.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--chat-canvas-state.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Chat canvas state_0_FBC280B3-47D0-4810-BC9B-C43E17E64C2A.png"
+    },
+    {
+      "file": "homescrollsupintomainandback--main-from-home.png",
+      "test": "HubWorkspaceUITests/testHomeScrollsUpIntoMainAndBack()",
+      "capture": "Main from Home_0_D1E49B85-E012-46A6-9A21-78845E3549FD.png"
+    },
+    {
+      "file": "nativechatstopwaitsfortheturntoendandkeepsthedraft--conversation-file-output.png",
+      "test": "HubWorkspaceUITests/testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft()",
+      "capture": "Conversation file output_0_B0897DBE-7603-43F9-B169-F6F751064362.png"
+    },
+    {
+      "file": "nativechatstopwaitsfortheturntoendandkeepsthedraft--trajectory.png",
+      "test": "HubWorkspaceUITests/testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft()",
+      "capture": "Trajectory_0_2633FAA2-D495-4F2F-9A0C-BB53F84263A9.png"
+    },
+    {
+      "file": "nativechatstopwaitsfortheturntoendandkeepsthedraft--conversation-after-stop.png",
+      "test": "HubWorkspaceUITests/testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft()",
+      "capture": "Conversation after Stop_0_9EEBAF00-8C74-44EB-A98E-53F202A4BFD1.png"
+    },
+    {
+      "file": "nativechatstopwaitsfortheturntoendandkeepsthedraft--conversation-before-stop.png",
+      "test": "HubWorkspaceUITests/testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft()",
+      "capture": "Conversation before Stop_0_0F61EBBD-99D1-4C5E-BDC8-2C028F6FA94D.png"
+    },
+    {
+      "file": "nativegeneralsettingsdisplaysharedhubpreferences--usage-limits.png",
+      "test": "HubWorkspaceUITests/testNativeGeneralSettingsDisplaySharedHUBPreferences()",
+      "capture": "Usage limits_0_D8F39317-968E-44D8-94BB-EC3A52DC9C33.png"
+    },
+    {
+      "file": "nativegeneralsettingsdisplaysharedhubpreferences--claude-code-limits.png",
+      "test": "HubWorkspaceUITests/testNativeGeneralSettingsDisplaySharedHUBPreferences()",
+      "capture": "Claude Code limits_0_56E08B88-F58D-42D4-A062-4AAD72C81E91.png"
+    },
+    {
+      "file": "nativegeneralsettingsdisplaysharedhubpreferences--models.png",
+      "test": "HubWorkspaceUITests/testNativeGeneralSettingsDisplaySharedHUBPreferences()",
+      "capture": "Models_0_C3E9E4C1-97C4-4DF8-A1AD-E02185B3D256.png"
+    },
+    {
+      "file": "nativegeneralsettingsdisplaysharedhubpreferences--general-settings.png",
+      "test": "HubWorkspaceUITests/testNativeGeneralSettingsDisplaySharedHUBPreferences()",
+      "capture": "General settings_0_499FD34C-25B0-4558-8F54-2CFBB34D3F51.png"
+    },
+    {
+      "file": "nativehomedrawersplannerandkeyboard--composer-keyboard.png",
+      "test": "HubWorkspaceUITests/testNativeHomeDrawersPlannerAndKeyboard()",
+      "capture": "Composer keyboard_0_E6767815-3844-426F-BE92-C4F89038A0FE.png"
+    },
+    {
+      "file": "nativehomedrawersplannerandkeyboard--workspace-tools.png",
+      "test": "HubWorkspaceUITests/testNativeHomeDrawersPlannerAndKeyboard()",
+      "capture": "Workspace tools_0_E32B4832-1A8A-4979-9EC5-6E87E3155322.png"
+    },
+    {
+      "file": "nativehomedrawersplannerandkeyboard--home.png",
+      "test": "HubWorkspaceUITests/testNativeHomeDrawersPlannerAndKeyboard()",
+      "capture": "Home_0_902FB7F1-C3A4-4BB5-A4E1-98697ECBD286.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-review.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge review_0_DFCF35D2-9EAD-4DFA-A7A0-64401E0634FF.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-ai-activity.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge AI activity_0_D2AB618F-1951-4699-9731-F21A6A762474.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-local-graph.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge local graph_0_64CD83F1-A978-43D1-B004-6AE92CDE5B67.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-graph.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge graph_0_0025CB16-C26B-4445-A2E7-93490E91CED5.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-brain.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge brain_0_21DB1815-C65C-452E-B344-594A45719DC9.png"
+    },
+    {
+      "file": "nativeknowledgeskillsfindsexistingworkflows--knowledge-skills.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeSkillsFindsExistingWorkflows()",
+      "capture": "Knowledge Skills_0_629AA73F-5220-4FC3-BB4D-E02AD9247F67.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--characters.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Characters_0_7940EDA7-171F-4A08-939F-8843A18295D7.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--telegram.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Telegram_0_40457852-DD5D-44EE-AEA4-74EEFE9B8BDA.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--knowledge-ai.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Knowledge AI_0_B8A6AA6C-B00F-4CEC-A3C8-8A2BAD8AE5F2.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--speech.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Speech_0_30E4D9C4-0B00-4F2D-941C-9604F950CC93.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--tools.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Tools_0_176EAA9C-D999-43AC-813D-F1CC42B1193E.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--instructions.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Instructions_0_40F9DAA4-7D0E-4687-BFC6-1FAEB40AF283.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--models-providers.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Models & providers_0_A27AE3AD-F3B9-458A-83E0-A0DF4BC9940E.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--settings.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Settings_0_6FEB53A0-F908-4229-81FF-E9094EBE4431.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--schedule.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Schedule_0_D9C2FB6E-364D-4791-A6B1-E5D2E8AE3571.png"
+    }
+  ]
+}
