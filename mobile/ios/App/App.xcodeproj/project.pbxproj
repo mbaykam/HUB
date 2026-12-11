@@ -52,6 +52,9 @@
 		A3E200000000000000000006 /* HubHomeView+Knowledge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E200000000000000000005 /* HubHomeView+Knowledge.swift */; };
 		A3E200000000000000000004 /* HubHomeView+History.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E200000000000000000003 /* HubHomeView+History.swift */; };
 		A3E200000000000000000002 /* HubHomeView+Widgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E200000000000000000001 /* HubHomeView+Widgets.swift */; };
+		A3F1C0000000000000000006 /* HubHomeView+Channels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3F1C0000000000000000005 /* HubHomeView+Channels.swift */; };
+		A3F1C0000000000000000004 /* HubChannelInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3F1C0000000000000000003 /* HubChannelInfoView.swift */; };
+		A3F1C0000000000000000002 /* HubChannelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3F1C0000000000000000001 /* HubChannelsView.swift */; };
 		A3E10000000000000000000E /* HubLibraryPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E10000000000000000000D /* HubLibraryPlanView.swift */; };
 		A3E10000000000000000000C /* HubScreenLiveViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E10000000000000000000B /* HubScreenLiveViews.swift */; };
 		A3E10000000000000000000A /* HubScheduleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E100000000000000000009 /* HubScheduleView.swift */; };
@@ -145,6 +148,9 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A3E200000000000000000005 /* HubHomeView+Knowledge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubHomeView+Knowledge.swift"; sourceTree = "<group>"; };
 		A3E200000000000000000003 /* HubHomeView+History.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubHomeView+History.swift"; sourceTree = "<group>"; };
 		A3E200000000000000000001 /* HubHomeView+Widgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubHomeView+Widgets.swift"; sourceTree = "<group>"; };
+		A3F1C0000000000000000005 /* HubHomeView+Channels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubHomeView+Channels.swift"; sourceTree = "<group>"; };
+		A3F1C0000000000000000003 /* HubChannelInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubChannelInfoView.swift; sourceTree = "<group>"; };
+		A3F1C0000000000000000001 /* HubChannelsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubChannelsView.swift; sourceTree = "<group>"; };
 		A3E10000000000000000000D /* HubLibraryPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLibraryPlanView.swift; sourceTree = "<group>"; };
 		A3E10000000000000000000B /* HubScreenLiveViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubScreenLiveViews.swift; sourceTree = "<group>"; };
 		A3E100000000000000000009 /* HubScheduleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubScheduleView.swift; sourceTree = "<group>"; };
@@ -283,6 +289,9 @@ A17000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A3E200000000000000000005 /* HubHomeView+Knowledge.swift */,
 				A3E200000000000000000003 /* HubHomeView+History.swift */,
 				A3E200000000000000000001 /* HubHomeView+Widgets.swift */,
+				A3F1C0000000000000000005 /* HubHomeView+Channels.swift */,
+				A3F1C0000000000000000003 /* HubChannelInfoView.swift */,
+				A3F1C0000000000000000001 /* HubChannelsView.swift */,
 				A3E10000000000000000000D /* HubLibraryPlanView.swift */,
 				A3E10000000000000000000B /* HubScreenLiveViews.swift */,
 				A3E100000000000000000009 /* HubScheduleView.swift */,
@@ -490,6 +499,9 @@ A17000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 				A3E200000000000000000006 /* HubHomeView+Knowledge.swift in Sources */,
 				A3E200000000000000000004 /* HubHomeView+History.swift in Sources */,
 				A3E200000000000000000002 /* HubHomeView+Widgets.swift in Sources */,
+				A3F1C0000000000000000006 /* HubHomeView+Channels.swift in Sources */,
+				A3F1C0000000000000000004 /* HubChannelInfoView.swift in Sources */,
+				A3F1C0000000000000000002 /* HubChannelsView.swift in Sources */,
 				A3E10000000000000000000E /* HubLibraryPlanView.swift in Sources */,
 				A3E10000000000000000000C /* HubScreenLiveViews.swift in Sources */,
 				A3E10000000000000000000A /* HubScheduleView.swift in Sources */,

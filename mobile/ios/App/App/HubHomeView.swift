@@ -30,6 +30,8 @@ final class HubHomeModel: ObservableObject {
     @Published var notesRequest: HubNotesRequest?
     /// Set by the New Chat shortcut: show Home with the composer ready.
     @Published var composerRequest = 0
+    /// Main's thread, as the last message sent from Home reported it.
+    @Published var mainThreadID: String?
 }
 
 struct HubNotesRequest: Identifiable, Equatable {
@@ -75,15 +77,7 @@ struct HubHomeView: View {
     /// Starts a call inside a chat (its messages stay), optionally sharing the screen or camera.
     var voiceInChat: (String, HubVoiceCallControl?) -> Void = { _, _ in }
 
-    enum Panel {
-        case history
-        case tools
-
-        var edge: Edge { self == .history ? .leading : .trailing }
-    }
-
-    @State var panel: Panel?
-    @State var draggingPanel: Panel?
+    @StateObject var channels = HubChannelsModel()
     @State var homeScrollOffset: CGFloat?
     @AppStorage("hub.home.dayCollapsed") var dayCollapsed = false
     @AppStorage("hub.home.workCollapsed") var workCollapsed = false
@@ -97,7 +91,6 @@ struct HubHomeView: View {
     @State var briefingTopicsOpen = false
     @StateObject var briefing = HubBriefingModel()
     @State var keyboardShownAt = Date.distantPast
-    @State var panelDrag: CGFloat = 0
     /// A swipe from the left edge of a chat back to Home, and how far it went.
     @State var leavingChat = false
     @State var chatSwipe: CGFloat = 0
@@ -150,31 +143,11 @@ struct HubHomeView: View {
     @State var chatPreferences = HubChatPreferences.defaults
     @State var openPhoneOptions = false
     @State var knowledgeActivityOpen = false
-    @State var historyQuery = ""
-    @State var historyResults: HubConversationCatalog?
-    @State var historyFailed = false
-    @State var historyAttempt = 0
-    @State var bookmarks: HubChatBookmarks?
-    @State var bookmarksError = false
-    @State var bookmarksBusy = false
     @State var creatingChat = false
-    @State var workspaces: [HubWorkspaceItem]?
-    @State var archivedSessions: Set<String> = []
-    @State var sessionToArchive: HubConversationChoice?
-    @State var workspaceChats: [String: HubConversationChoice] = [:]
-    @State var workspaceAttempt = 0
-    @State var workspaceError: String?
-    @State var workspaceBusy = false
     @State var projects: [HubProject]?
-    @State var projectsExpanded = true
-    @State var expandedProjects: Set<String> = []
-    @State var projectsAttempt = 0
     @State var projectError: String?
     @State var projectBusy = false
-    @State var newProjectOpen = false
-    @State var newProjectName = ""
     @State var projectToEdit: HubProject?
-    @State var projectToRemove: HubProject?
     @State var todoDraft = ""
     @State var todoDraftID = UUID()
     @State var todoHorizon = HubHomePlanner.Horizon.near
@@ -214,11 +187,8 @@ struct HubHomeView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            ZStack {
-                mainLayers
-                panelLayer(width: min(geometry.size.width * 0.85, 380))
-            }
-            .simultaneousGesture(edgeSwipe(size: geometry.size))
+            mainLayers
+                .simultaneousGesture(homeSwipe(size: geometry.size))
         }
         .foregroundStyle(.primary)
         .tint(accent)
@@ -235,7 +205,7 @@ struct HubHomeView: View {
         // Pages slide in from the right over Home or a chat. The call bar sits
         // inside Home and the chat (which make room for it above their message
         // box) and, while a page is open, at the bottom of that page.
-        HubNavigationRoot { presentationsAndListeners(sheets(AnyView(callLayers))) }
+        HubNavigationRoot { presentationsAndListeners(channelPages(sheets(AnyView(callLayers)))) }
             .safeAreaInset(edge: .bottom, spacing: 0) { if pageOpen { callBar } }
             .animation(.easeInOut(duration: 0.2), value: model.voiceCall == nil)
     }
@@ -251,9 +221,9 @@ struct HubHomeView: View {
         }
     }
 
-    /// A page is open over Home or the chat (the side panels stay closed then).
+    /// A page is open over Home or the chat.
     var pageOpen: Bool {
-        knowledgeOpen || tasksOpen || plannerOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
+        channels.listOpen || channels.info != nil || knowledgeOpen || tasksOpen || plannerOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
             knowledgeAppsOpen || notesOpen != nil || libraryPlanOpen != nil || projectToEdit != nil || briefingTopicsOpen
     }
 
@@ -261,13 +231,13 @@ struct HubHomeView: View {
         ZStack {
             workspaceContent
                 .opacity(selectedChat == nil ? 1 : min(1, chatSwipe / 320))
-                .allowsHitTesting(selectedChat == nil && panel == nil)
-                .accessibilityHidden(selectedChat != nil || panel != nil)
+                .allowsHitTesting(selectedChat == nil)
+                .accessibilityHidden(selectedChat != nil)
             if let selectedChat {
                 HubLiveChatView(chat: selectedChat.request.choice, api: selectedChat.api,
                                 back: { unsent in
                                     if selectedChat.request.composerAction != nil, model.draft.isEmpty { model.draft = unsent }
-                                    self.selectedChat = nil
+                                    goHome()
                                 }, voice: { voiceInChat(selectedChat.request.choice.sessionId, nil) }, videoCall: { voiceControl(.camera) },
                                 voiceInChat: { share in voiceInChat(selectedChat.request.choice.sessionId, share) }, openChat: showChat, attachments: attachments,
                                 requestID: selectedChat.request.id, initialDraft: selectedChat.request.initialDraft,
@@ -275,8 +245,11 @@ struct HubHomeView: View {
                                 callActive: model.voiceCall != nil) { name in
                     if chatAPI() === selectedChat.api { updateChatTitle(selectedChat.request.choice.sessionId, name: name) }
                 }
+                    .environment(\.hubThread, threadContext(for: selectedChat.request.choice.sessionId))
                     .id(selectedChat.request.choice.sessionId)
                     .background(HubChatPalette.background.ignoresSafeArea())
+                    .transition(channels.mainFromTop && selectedChat.request.choice.sessionId == channels.mainID
+                                ? .move(edge: .top) : .opacity)
                     .offset(x: chatSwipe)
                     .shadow(color: .black.opacity(chatSwipe > 0 ? 0.25 : 0), radius: 16)
             }
@@ -409,31 +382,6 @@ struct HubHomeView: View {
             }
         }
         .erased()
-        .alert("New project", isPresented: $newProjectOpen) {
-            TextField("Project name", text: $newProjectName)
-            Button("Create") {
-                let name = newProjectName
-                Task { await createProject(name) }
-            }
-            .disabled(newProjectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("HUB makes a folder for it on your PC and keeps a shared note every chat in the project can use.")
-        }
-        .alert("Remove project?", isPresented: Binding(
-            get: { projectToRemove != nil }, set: { if !$0 { projectToRemove = nil } }), presenting: projectToRemove) { project in
-            Button("Remove", role: .destructive) { Task { try? await changeProjects(.remove(id: project.id)) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { project in
-            Text("\(project.name) leaves the list. Its chats go back to your history, and its folder and note stay on your PC.")
-        }
-        .alert("Archive conversation?", isPresented: Binding(
-            get: { sessionToArchive != nil }, set: { if !$0 { sessionToArchive = nil } }), presenting: sessionToArchive) { chat in
-            Button("Archive", role: .destructive) { Task { await archiveSession(chat.sessionId) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { chat in
-            Text("\(chat.title) will be hidden from the conversation lists. Its messages are kept on HUB.")
-        }
         .task(id: model.connection == .connected ? chatAPI().map { ObjectIdentifier($0) } : nil) {
             guard model.connection == .connected, let api = chatAPI(),
                   let value = try? await api.chatPreferences(), !Task.isCancelled else { return }
@@ -484,19 +432,12 @@ struct HubHomeView: View {
                 usageOpen = false
                 knowledgeActivityOpen = false
                 selectedChat = nil
-                bookmarks = nil
                 settingsOpen = false
                 plannerOpen = false
                 plannerEditor = nil
-                workspaces = nil
-                archivedSessions = []
-                sessionToArchive = nil
-                workspaceChats = [:]
                 projects = nil
-                expandedProjects = []
-                newProjectOpen = false
+                channels.snapshot = nil
                 projectToEdit = nil
-                projectToRemove = nil
                 knowledgeApps = nil
                 knowledgeAppsOpen = false
                 runningApp = nil
@@ -507,112 +448,4 @@ struct HubHomeView: View {
     }
 
     var workspaceContent: some View { AnyView(homeContent) }
-
-    static let panelSpring = Animation.spring(response: 0.34, dampingFraction: 0.86)
-    static let edgeWidth: CGFloat = 30
-
-    /// The side panels float above Home and an open chat alike. While a
-    /// finger drags from the screen edge the panel follows it.
-    @ViewBuilder func panelLayer(width: CGFloat) -> some View {
-        if let shown = panel ?? draggingPanel {
-            let offset = panelOffset(shown, width: width)
-            let progress = max(0, min(1, 1 - abs(offset) / width))
-            ZStack(alignment: shown.edge == .trailing ? .trailing : .leading) {
-                Color.black.opacity(0.46 * progress)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { closePanel() }
-                    .accessibilityHidden(true)
-                panelContent(shown)
-                    .frame(width: width)
-                    .offset(x: offset)
-                    .shadow(color: .black.opacity(0.25 * progress), radius: 18)
-                    .transition(.move(edge: shown.edge))
-            }
-        }
-    }
-
-    func panelOffset(_ shown: Panel, width: CGFloat) -> CGFloat {
-        if panel == nil {
-            // Opening from the edge: the panel slides in with the finger.
-            return shown == .history ? -width + min(max(panelDrag, 0), width) : width - min(max(-panelDrag, 0), width)
-        }
-        // Closing: dragging back toward its own edge.
-        return shown == .history ? min(0, panelDrag) : max(0, panelDrag)
-    }
-
-    /// Left edge: chat history. Right edge: workspace tools, in a chat too.
-    /// With history open over a chat, a left-edge swipe goes back Home.
-    func edgeSwipe(size: CGSize) -> some Gesture {
-        let width = min(size.width * 0.85, 380)
-        return DragGesture(minimumDistance: 10)
-            .onChanged { value in
-                let dx = value.translation.width, dy = value.translation.height
-                if leavingChat { chatSwipe = max(0, dx); return }
-                if panel == nil && draggingPanel == nil {
-                    // On a page the left edge swipe goes back, and the graph takes its own drags.
-                    guard !pageOpen, !graphMode, abs(dx) > abs(dy) * 1.2 else { return }
-                    if value.startLocation.x < Self.edgeWidth && dx > 0 && selectedChat != nil {
-                        // In a chat the left edge goes back Home; from Home it opens the chat list.
-                        hideKeyboard()
-                        leavingChat = true
-                        chatSwipe = dx
-                        return
-                    }
-                    if value.startLocation.x < Self.edgeWidth && dx > 0 { beginPanelDrag(.history) }
-                    else if value.startLocation.x > size.width - Self.edgeWidth && dx < 0 { beginPanelDrag(.tools) }
-                    else { return }
-                }
-                if draggingPanel != nil || (panel != nil && abs(dx) > 12 && abs(dx) > abs(dy) * 1.5) { panelDrag = dx }
-                else if panel != nil && panelDrag != 0 && abs(dy) > abs(dx) { panelDrag = 0 }
-            }
-            .onEnded { value in
-                let dx = value.translation.width, predicted = value.predictedEndTranslation.width
-                if leavingChat {
-                    leavingChat = false
-                    if max(dx, predicted) > size.width * 0.35 {
-                        withAnimation(.easeOut(duration: 0.2)) { chatSwipe = size.width }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                            selectedChat = nil
-                            chatSwipe = 0
-                        }
-                    } else {
-                        withAnimation(Self.panelSpring) { chatSwipe = 0 }
-                    }
-                    return
-                }
-                if let opening = draggingPanel {
-                    let travel = opening == .history ? max(dx, predicted) : -min(dx, predicted)
-                    withAnimation(Self.panelSpring) {
-                        if travel > width * 0.3 { panel = opening }
-                        draggingPanel = nil
-                        panelDrag = 0
-                    }
-                    return
-                }
-                guard let open = panel else { panelDrag = 0; return }
-                // Scrolling the panel's list is a vertical drag; only a mostly
-                // sideways drag of real length may close the panel.
-                let dy = value.translation.height
-                guard abs(dx) > 30, abs(dx) > abs(dy) * 1.5 else {
-                    withAnimation(Self.panelSpring) { panelDrag = 0 }
-                    return
-                }
-                if open == .history, selectedChat != nil, value.startLocation.x < Self.edgeWidth, dx > 50, abs(dx) > abs(value.translation.height) {
-                    // Second swipe from the left edge: leave the chat for Home.
-                    selectedChat = nil
-                    closePanel()
-                    return
-                }
-                let travel = open == .history ? -min(dx, predicted) : max(dx, predicted)
-                if travel > width * 0.3 { closePanel() }
-                else { withAnimation(Self.panelSpring) { panelDrag = 0 } }
-            }
-    }
-
-    func beginPanelDrag(_ destination: Panel) {
-        hideKeyboard()
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        draggingPanel = destination
-    }
 }

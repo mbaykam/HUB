@@ -36,16 +36,17 @@ final class HubWorkspaceUITests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for: [menuClosed()], timeout: 5), .completed)
 
-        app.buttons["Chat history"].tap()
-        XCTAssertTrue(app.buttons["hub.history.fixture-work"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["New chat"].exists)
-        XCTAssertFalse(app.images["star"].exists)
-        capture("Chat history")
-        app.buttons["Close panel"].tap()
+        // No side drawers: the header's Channels button opens the channel list.
+        XCTAssertFalse(app.buttons["Close panel"].exists)
+        app.buttons["hub.home.channels"].tap()
+        XCTAssertTrue(app.buttons["hub.channel.main"].waitForExistence(timeout: 5))
+        backToHome(app)
         app.buttons["Workspace tools"].tap()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
         capture("Workspace tools")
-        app.buttons["Close panel"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+        let toolsClosed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Settings"])
+        XCTAssertEqual(XCTWaiter.wait(for: [toolsClosed], timeout: 5), .completed)
 
         // Home's Your day card is short: today, tomorrow and the to-dos for soon.
         let todo = app.buttons["hub.planner.todo.11111111-1111-4111-8111-111111111111"]
@@ -217,45 +218,116 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Usage limits")
     }
 
+    /// Swiping left on Home opens the channels: Main on top, then channels
+    /// with their sub-channels. Each opens its one thread.
     @MainActor
-    func testProjectsSitAtTheTopOfTheHistoryPanelWithoutFolderPicking() {
-        let app = readFixtureApp(extraArguments: [])
-        let history = app.buttons["Chat history"]
-        XCTAssertTrue(history.waitForExistence(timeout: 20))
-        history.tap()
-        let project = app.buttons["hub.project.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11"]
-        XCTAssertTrue(project.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["hub.projects.new"].exists)
-        XCTAssertFalse(app.buttons["New workspace"].exists)
-        // Projects come before the dated history.
-        let chat = app.buttons["hub.history.fixture-work"]
-        XCTAssertTrue(chat.waitForExistence(timeout: 5))
-        XCTAssertLessThan(project.frame.minY, chat.frame.minY)
-        project.tap()
-        XCTAssertTrue(app.buttons["hub.history.fixture-project-chat"].waitForExistence(timeout: 5))
-        capture("Projects")
-        app.buttons["Options for Thesis"].tap()
+    func testChannelsOpenTheirThreadAndInfo() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
+        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 20))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.55))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.55)))
+        let main = app.buttons["hub.channel.main"]
+        if !main.waitForExistence(timeout: 5) {
+            capture("Home after swipe left")
+            app.buttons["hub.home.channels"].tap()
+        }
+        XCTAssertTrue(main.waitForExistence(timeout: 5))
+        let thesis = app.buttons["hub.channel.\(Self.thesis)"]
+        let chapter = app.buttons["hub.channel.\(Self.chapter)"]
+        XCTAssertTrue(thesis.waitForExistence(timeout: 8))
+        XCTAssertTrue(chapter.exists, "Sub-channels sit under their channel")
+        XCTAssertLessThan(main.frame.minY, thesis.frame.minY)
+        XCTAssertLessThan(thesis.frame.minY, chapter.frame.minY)
+        XCTAssertGreaterThan(chapter.frame.minX, thesis.frame.minX - 1)
+        capture("Channels")
+
+        app.buttons["Thesis info"].tap()
+        XCTAssertTrue(app.navigationBars["Thesis"].waitForExistence(timeout: 5))
+        let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Outline.txt")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 8), "A sub-channel's files show in its channel")
+        capture("Channel info")
+        let oldChat = app.buttons["hub.oldChat.fixture-project-chat"]
+        if !oldChat.waitForExistence(timeout: 3) || !oldChat.isHittable { app.swipeUp() }
+        XCTAssertTrue(oldChat.waitForExistence(timeout: 8), "The project's older chats are filed in its channel")
+        XCTAssertFalse(app.buttons["hub.oldChat.fixture-old-trip"].exists, "Chats outside the project stay in Main")
+        capture("Channel info older chats")
+        app.swipeDown()
         app.buttons["Instructions and note"].tap()
         XCTAssertTrue(app.textViews["hub.project.note"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Folder on your PC"].exists)
         capture("Project instructions and note")
-        // The project page slides in over Home; its back button returns.
-        backToHome(app)
-        app.buttons["Chat history"].tap()
-        XCTAssertTrue(app.buttons["hub.projects.toggle"].waitForExistence(timeout: 5))
-        app.buttons["hub.projects.toggle"].tap()
-        XCTAssertFalse(project.waitForExistence(timeout: 1))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Thesis"].waitForExistence(timeout: 5))
+        let done = app.navigationBars["Thesis"].buttons["Done"]
+        if done.exists { done.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+
+        // Thesis opens its thread, with a line between days.
+        XCTAssertTrue(thesis.waitForExistence(timeout: 5))
+        thesis.tap()
+        XCTAssertTrue(app.staticTexts["Add a short limitations section."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Yesterday"].exists && app.staticTexts["Today"].exists, "Day dividers")
+        XCTAssertTrue(app.buttons["hub.chat.channelInfo"].exists)
+        XCTAssertEqual(app.webViews.count, 0)
+        capture("Thread with day dividers")
+        app.buttons["hub.chat.home"].tap()
+        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 5))
+
+        // Main's older chats open read-only, with a way into the thread.
+        app.buttons["hub.home.channels"].tap()
+        XCTAssertTrue(app.buttons["Main info"].waitForExistence(timeout: 5))
+        app.buttons["Main info"].tap()
+        let trip = app.buttons["hub.oldChat.fixture-old-trip"]
+        if !trip.waitForExistence(timeout: 5) || !trip.isHittable { app.swipeUp() }
+        XCTAssertTrue(trip.waitForExistence(timeout: 5))
+        trip.tap()
+        let readOnly = app.buttons["hub.chat.readOnly"]
+        XCTAssertTrue(readOnly.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.descendants(matching: .any)["hub.chat.draft"].exists, "Old chats take no new messages")
+        XCTAssertTrue(app.staticTexts["Ideas for a long weekend in October?"].waitForExistence(timeout: 5))
+        capture("Old chat read-only")
+        readOnly.tap()
+        XCTAssertTrue(app.buttons["hub.chat.homeStrip"].waitForExistence(timeout: 8))
+        capture("Main thread")
+    }
+
+    /// Scrolling up from Home shows Main's past conversation with Home as a
+    /// slim line on top; that line, or the Home button, brings Home back.
+    @MainActor
+    func testHomeScrollsUpIntoMainAndBack() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
+        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 20))
+        let strip = app.buttons["hub.chat.homeStrip"]
+        for _ in 0..<2 where !strip.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+            _ = strip.waitForExistence(timeout: 4)
+        }
+        XCTAssertTrue(strip.exists, "Pulling Home down opens Main's conversation")
+        XCTAssertTrue(app.staticTexts["Fixture request"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["hub.chat.home"].exists)
+        capture("Main from Home")
+        strip.tap()
+        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 5))
+        XCTAssertFalse(strip.exists)
+    }
+
+    private static let thesis = "7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11"
+    private static let chapter = "4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33"
+
+    /// Opens Main's thread from the channel list.
+    @MainActor
+    private func openMain(_ app: XCUIApplication) {
+        let channels = app.buttons["hub.home.channels"]
+        XCTAssertTrue(channels.waitForExistence(timeout: 20))
+        channels.tap()
+        let main = app.buttons["hub.channel.main"]
+        XCTAssertTrue(main.waitForExistence(timeout: 5))
+        main.tap()
     }
 
     @MainActor
     func testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft() {
         let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
-        let history = app.buttons["Chat history"]
-        XCTAssertTrue(history.waitForExistence(timeout: 20))
-        history.tap()
-        let conversation = app.buttons["hub.history.fixture-work"]
-        XCTAssertTrue(conversation.waitForExistence(timeout: 5))
-        conversation.tap()
+        openMain(app)
         XCTAssertTrue(app.staticTexts["Collecting fixture references…"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.images["Fixture screenshot.png"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["Save screenshot to Files"].exists)
@@ -329,12 +401,7 @@ final class HubWorkspaceUITests: XCTestCase {
     @MainActor
     func testChatShowsAnInteractiveVisualFromTheModel() {
         let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-canvas-fixture", "--hub-native-voice-bar-fixture"])
-        let history = app.buttons["Chat history"]
-        XCTAssertTrue(history.waitForExistence(timeout: 20))
-        history.tap()
-        let conversation = app.buttons["hub.history.fixture-work"]
-        XCTAssertTrue(conversation.waitForExistence(timeout: 5))
-        conversation.tap()
+        openMain(app)
         let title = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", "Pendulum simulator")).firstMatch
         let found = title.waitForExistence(timeout: 15)
@@ -382,20 +449,19 @@ final class HubWorkspaceUITests: XCTestCase {
         // During the call there is one bar: the chat's own message box steps aside.
         XCTAssertFalse(app.buttons["hub.chat.more"].exists, "One bar during a call")
 
-        // In a chat, the right edge opens the tools and the left edge goes back
-        // Home; on Home the left edge opens the chat list.
-        func edgeSwipe(from x: CGFloat, to endX: CGFloat) {
+        // No side drawers: in a chat the left edge goes back Home, and on
+        // Home a swipe to the left opens the channels.
+        func swipe(from x: CGFloat, to endX: CGFloat) {
             app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.55))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: endX, dy: 0.55)))
         }
-        edgeSwipe(from: 0.995, to: 0.3)
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
-        app.buttons["Close panel"].tap()
-        edgeSwipe(from: 0.005, to: 0.8)
+        swipe(from: 0.995, to: 0.3)
+        XCTAssertFalse(app.buttons["Close panel"].waitForExistence(timeout: 2), "The right edge opens no drawer")
+        swipe(from: 0.005, to: 0.8)
         XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 5))
-        edgeSwipe(from: 0.005, to: 0.7)
-        XCTAssertTrue(app.buttons["New chat"].waitForExistence(timeout: 5))
-        capture("History from Home")
+        swipe(from: 0.9, to: 0.15)
+        XCTAssertTrue(app.buttons["hub.channel.main"].waitForExistence(timeout: 5))
+        capture("Channels from Home")
     }
 
     /// Screenshots of the task and settings screens for visual review. A

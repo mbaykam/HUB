@@ -32,6 +32,7 @@ struct HubLiveChatView: View {
     var callActive = false
     let renamed: (String) -> Void
     @ObservedObject var activity = HubAppActivity.shared
+    @Environment(\.hubThread) var thread
     @FocusState var composerFocused: Bool
     @StateObject var dictation = HubDictation()
     @State var dictationBase = ""

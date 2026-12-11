@@ -52,8 +52,10 @@ extension HubLiveChatView {
                             let usage = olderUsage.merging(snapshot.usageByTurn) { $0.combining($1) }
                             let currentTurn = snapshot.running ? snapshot.latestMessageTurn : nil
                             let sentFiles = history.sentFiles + snapshot.sentFiles
+                            let dayStarts = HubDayDivider.starts(messages)
                             ForEach(messages) { message in
                                 VStack(alignment: .leading, spacing: 8) {
+                                if let day = dayStarts[message.id] { HubDayDividerRow(date: day) }
                                 if message.role == "user" {
                                     HStack {
                                         Spacer(minLength: 48)
@@ -265,6 +267,13 @@ extension HubLiveChatView {
                 }
                 .onPreferenceChange(LatestChatOffset.self) { offset in
                     latestVisible = offset.map { $0 <= viewport.size.height + 24 && $0 >= 0 } ?? false
+                    // In Main, pulling on past the newest message opens Home again below it.
+                    if dragging, let home = thread?.home, let offset, latestVisible,
+                       offset < min(viewport.size.height, contentHeight) - 120 {
+                        dragging = false
+                        home()
+                        return
+                    }
                     // When content gets shorter (the "Sending…" bubble, the steps or
                     // the thinking dots go away), the view can stay scrolled past
                     // its end and show an empty screen. Settle back on the last line.

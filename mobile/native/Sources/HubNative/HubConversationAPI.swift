@@ -792,6 +792,11 @@ public struct HubChatMessage: Identifiable, Codable {
     public let text: String
     public let turn: Int?
     public let photos: [Photo]
+    /// When the message was written (milliseconds since 1970), where HUB says.
+    public var at: Double? = nil
+
+    /// The message's day, for a thread's day dividers.
+    public var date: Date? { at.map { Date(timeIntervalSince1970: $0 / 1000) } }
 }
 
 public struct HubChatCommand: Decodable, Identifiable {
@@ -1431,6 +1436,8 @@ public struct HubWorkspaceItem: Decodable, Identifiable {
 
 /// A named group of chats with shared instructions and a shared note. HUB
 /// keeps its files in a folder it creates on the PC; the phone never picks one.
+/// A HUB project is a channel: Main sits above them all, and a channel
+/// can hold sub-channels (parentId). Each channel has one ongoing thread.
 public struct HubProject: Decodable, Identifiable, Equatable {
     public let id: String
     public let name: String
@@ -1438,20 +1445,33 @@ public struct HubProject: Decodable, Identifiable, Equatable {
     public let instructions: String
     public let sessionIds: [String]
     public let note: String
+    public var parentId: String? = nil
+    public var threadSessionId: String? = nil
 
-    public init(id: String, name: String, folder: String, instructions: String, sessionIds: [String], note: String) {
+    public init(id: String, name: String, folder: String, instructions: String, sessionIds: [String], note: String,
+                parentId: String? = nil, threadSessionId: String? = nil) {
         self.id = id; self.name = name; self.folder = folder
         self.instructions = instructions; self.sessionIds = sessionIds; self.note = note
+        self.parentId = parentId; self.threadSessionId = threadSessionId
     }
+}
+
+public struct HubMainChannel: Decodable, Equatable {
+    public var threadSessionId: String? = nil
+    public init(threadSessionId: String? = nil) { self.threadSessionId = threadSessionId }
 }
 
 public struct HubProjectsSnapshot: Decodable {
     public let revision: Int
     public let projects: [HubProject]
+    /// Main's own thread; Main has no folder of its own in this list.
+    public var main: HubMainChannel? = nil
+    /// Set when this answer opened (or found) a channel's thread.
+    public var threadSessionId: String? = nil
 }
 
 public enum HubProjectChange {
-    case create(name: String)
+    case create(name: String, parentID: String? = nil)
     case rename(id: String, name: String)
     case instructions(id: String, text: String)
     case note(id: String, text: String)
@@ -1461,7 +1481,8 @@ public enum HubProjectChange {
 
     var command: [String: String] {
         switch self {
-        case .create(let name): return ["action": "create", "name": name]
+        case .create(let name, let parentID):
+            return parentID.map { ["action": "create", "name": name, "parentId": $0] } ?? ["action": "create", "name": name]
         case .rename(let id, let name): return ["action": "rename", "id": id, "name": name]
         case .instructions(let id, let text): return ["action": "instructions", "id": id, "instructions": text]
         case .note(let id, let text): return ["action": "note", "id": id, "content": text]
@@ -1948,7 +1969,7 @@ struct HubChatStreamFrame: Decodable {
             let usage: (turn: Int, receipt: Payload.Usage)?
 
             struct Replacement: Decodable { let op: String; let start: Int; let end: Int }
-            private enum CodingKeys: String, CodingKey { case type, seq, data, surfaceOp }
+            private enum CodingKeys: String, CodingKey { case type, seq, data, surfaceOp, time }
 
             init(from decoder: Decoder) throws {
                 let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -2070,7 +2091,8 @@ struct HubChatStreamFrame: Decodable {
                     .filter { seen.insert($0.attachmentId).inserted }
                 message = text.isEmpty && photos.isEmpty ? nil : HubChatMessage(
                     id: String(seq), role: type == "user/message" ? "user" : "assistant",
-                    text: text, turn: payload.turn, photos: photos)
+                    text: text, turn: payload.turn, photos: photos,
+                    at: (try? values.decodeIfPresent(Double.self, forKey: .time)) ?? nil)
             }
         }
         let event: Event
@@ -3735,7 +3757,7 @@ public final class HubConversationAPI {
         return branch
     }
 
-    private func promptText(_ draft: String) throws -> String {
+    func promptText(_ draft: String) throws -> String {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf8.count <= 32_768 else { throw HubChatSendError.invalidDraft }
         return text

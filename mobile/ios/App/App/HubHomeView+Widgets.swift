@@ -95,8 +95,6 @@ extension HubHomeView {
                 }
             }
         }
-        .overlay(alignment: .leading) { edgeGrabber(.history) }
-        .overlay(alignment: .trailing) { edgeGrabber(.tools) }
         .animation(.easeInOut(duration: 0.28), value: graphMode)
         .onChange(of: model.connection) { connection in
             if connection != .connected { graphMode = false }
@@ -133,25 +131,41 @@ extension HubHomeView {
         }
     }
 
-    /// Just the greeting: the chat list and the tools open with a swipe from
-    /// the left and right edges (or a tap on the thin grabbers there).
+    /// The greeting, with the workspace tools on the left and the channel
+    /// list on the right (a swipe to the left opens it too).
     var homeHeader: some View {
-        greeting
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .padding(.horizontal, 14)
-            .padding(.bottom, 4)
-    }
-
-    /// Thin grabbers on Home's left and right edges, where the chat list and
-    /// the tools slide in from; a tap opens them too.
-    func edgeGrabber(_ destination: Panel) -> some View {
-        Button { showPanel(destination) } label: {
-            Capsule().fill(HubWorkspacePalette.border.opacity(0.22)).frame(width: 4, height: 40)
-                .frame(width: 22, height: 88)
-                .contentShape(Rectangle())
+        HStack(spacing: 8) {
+            Menu {
+                Button(action: showKnowledge) { Label("Knowledge", systemImage: "brain") }
+                Button { tasksOpen = true } label: { Label("Schedule", systemImage: "calendar.badge.clock") }
+                Button { knowledgeActivityOpen = true } label: { Label("Activity", systemImage: "clock.arrow.circlepath") }
+                Button { usageOpen = true } label: { Label("Usage", systemImage: "chart.bar.xaxis") }
+                Button { knowledgeAppsOpen = true } label: { Label("Apps", systemImage: "square.grid.2x2") }
+                Divider()
+                Button { settingsOpen = true } label: { Label("Settings", systemImage: "gearshape") }
+            } label: {
+                Image(systemName: "square.grid.2x2").font(.body.weight(.semibold))
+                    .frame(width: 40, height: 40)
+                    .hubGlassCircle()
+                    .frame(width: 44, height: 44)
+            }
+            .disabled(model.connection != .connected)
+            .accessibilityLabel("Workspace tools")
+            greeting.frame(maxWidth: .infinity)
+            Button(action: openChannelList) {
+                Image(systemName: "number").font(.body.weight(.semibold))
+                    .frame(width: 40, height: 40)
+                    .hubGlassCircle()
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.connection != .connected)
+            .accessibilityLabel("Channels")
+            .accessibilityIdentifier("hub.home.channels")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(destination == .history ? "Chat history" : "Workspace tools")
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 4)
     }
 
     /// Knowledge's way in, down by the thumb: shows the graph, or the cards again.
@@ -231,6 +245,7 @@ extension HubHomeView {
         // ignored for a moment after focus.
         .onPreferenceChange(HomeScrollOffset.self) { offset in
             defer { homeScrollOffset = offset }
+            homePulled(offset)
             guard composerFocused || todoFocused, let offset, let last = homeScrollOffset, abs(offset - last) > 4,
                   Date().timeIntervalSince(keyboardShownAt) > 0.7 else { return }
             hideKeyboard()
@@ -315,7 +330,7 @@ extension HubHomeView {
 
     /// Home is on screen with nothing covering it.
     var homeVisible: Bool {
-        selectedChat == nil && panel == nil && !knowledgeOpen && !plannerOpen && !tasksOpen &&
+        selectedChat == nil && !channels.listOpen && channels.info == nil && !knowledgeOpen && !plannerOpen && !tasksOpen &&
             !settingsOpen && !usageOpen && !knowledgeActivityOpen && !knowledgeAppsOpen && runningApp == nil &&
             notesOpen == nil && !briefingTopicsOpen
     }

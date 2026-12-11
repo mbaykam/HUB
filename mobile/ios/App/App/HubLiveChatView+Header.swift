@@ -34,16 +34,46 @@ extension HubLiveChatView {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button { composerFocused = false; back(deliveryUncertain || sending ? "" : draft) } label: {
-                    Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                    // Main's round Home button: Home opens up again below the thread.
+                    Image(systemName: thread?.isMain == true ? "house" : "chevron.left").font(.body.weight(.semibold))
                         .frame(width: 40, height: 40)
                         .hubGlassCircle()
                 }
                 .accessibilityLabel("Home")
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(renamedTitle ?? snapshot?.title ?? chat.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    let subtitle = [character, (selectedModel ?? snapshot?.model)?.model].compactMap { $0 }.joined(separator: " · ")
-                    if !subtitle.isEmpty {
-                        Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                .accessibilityIdentifier("hub.chat.home")
+                if let strip = thread?.strip, let home = thread?.home {
+                    // Home, folded into one line above Main's conversation.
+                    Button(action: home) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Main").font(.subheadline.weight(.semibold))
+                            Text(strip).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows Home")
+                    .accessibilityIdentifier("hub.chat.homeStrip")
+                } else {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(thread.map { $0.readOnly ? renamedTitle ?? snapshot?.title ?? chat.title : $0.name }
+                             ?? renamedTitle ?? snapshot?.title ?? chat.title)
+                            .font(.subheadline.weight(.semibold)).lineLimit(1)
+                        let subtitle = [thread?.readOnly == true ? thread?.name : nil, character, (selectedModel ?? snapshot?.model)?.model]
+                            .compactMap { $0 }.joined(separator: " · ")
+                        if !subtitle.isEmpty {
+                            Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    if let info = thread?.info {
+                        Button(action: info) {
+                            Image(systemName: "info.circle").font(.body).frame(width: 36, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Channel info")
+                        .accessibilityIdentifier("hub.chat.channelInfo")
                     }
                 }
                 Spacer(minLength: 4)

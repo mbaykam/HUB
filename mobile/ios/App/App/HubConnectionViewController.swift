@@ -899,12 +899,14 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         home.sendError = nil
         sendTask = Task { [weak self] in
             do {
-                let id = try await conversationAPI.sendNewChat(draft)
+                // Home is Main's thread: what you type there goes into it.
+                let id = try await conversationAPI.sendToMain(draft)
                 guard let self, generation == self.connectionGeneration else { return }
                 self.home.sending = false
                 self.home.draft = ""
+                self.home.mainThreadID = id
                 self.home.openNativeChat = HubNativeChatRequest(choice: HubConversationChoice(
-                    sessionId: id, title: "New chat", updatedAt: Date().timeIntervalSince1970 * 1000))
+                    sessionId: id, title: "Main", updatedAt: Date().timeIntervalSince1970 * 1000))
             } catch {
                 guard let self, generation == self.connectionGeneration else { return }
                 self.home.sending = false
@@ -1450,12 +1452,50 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
                 {"id":"seven_day","usedPercent":86,"resetsAt":1795154400,"status":"allowed_warning"}]}}
             """#.utf8)
         }
-        if request.httpMethod == "GET", url.path == "/api/hub/projects" {
+        if url.path == "/api/hub/projects" {
+            // Channels: Thesis with a Chapter 2 sub-channel; Main's thread is
+            // the chat fixture's conversation.
+            let thesis = "7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11", chapter = "4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33"
+            let threads = ["main": "fixture-work", thesis: "fixture-thesis-thread", chapter: "fixture-chapter-thread"]
+            var opened = ""
+            if request.httpMethod == "POST" {
+                guard let command = requestJSON(), command["action"] as? String == "openThread",
+                      let id = command["id"] as? String, let thread = threads[id] else { return nil }
+                opened = #","threadSessionId":"\#(thread)""#
+            }
             return Data(#"""
-            {"revision":2,"projects":[
+            {"revision":2,"main":{"threadSessionId":"fixture-work"}\#(opened),"projects":[
                 {"id":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11","name":"Thesis","folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Thesis",
                  "instructions":"Answer formally.","sessionIds":["fixture-project-chat"],"note":"# Thesis\n\nDraft due 1 March.",
-                 "createdAt":0,"updatedAt":0}]}
+                 "threadSessionId":"fixture-thesis-thread","createdAt":0,"updatedAt":0},
+                {"id":"4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33","name":"Chapter 2","parentId":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11",
+                 "folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Thesis\\Chapter 2","instructions":"","sessionIds":[],"note":"",
+                 "createdAt":0,"updatedAt":0},
+                {"id":"9a0c2e51-7b3d-4f8a-a1c6-5e2d9b4f7a10","name":"Home move","folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Home move",
+                 "instructions":"","sessionIds":[],"note":"","createdAt":0,"updatedAt":0}]}
+            """#.utf8)
+        }
+        if request.httpMethod == "GET", url.path == "/api/hub/channel-files" {
+            let now = Int(Date().timeIntervalSince1970 * 1000)
+            if request.value(forHTTPHeaderField: "x-hub-channel-file") != nil {
+                let bytes = Data("Chapter 2 outline\n\n1. Method\n2. Results".utf8)
+                return try? JSONSerialization.data(withJSONObject: ["name": "Outline.txt", "bytes": bytes.count,
+                    "sha256": HubAttachmentStore.digest(bytes), "data": bytes.base64EncodedString()])
+            }
+            return Data("""
+            {"channelId":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11","files":[
+             {"path":"Attachments/Survey results.xlsx","name":"Survey results.xlsx","bytes":48213,"modifiedAt":\(now - 3_600_000),"channelId":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11"},
+             {"path":"Chapter 2/Outline.txt","name":"Outline.txt","bytes":41,"modifiedAt":\(now - 90_000_000),"channelId":"4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33"},
+             {"path":"Draft v3.docx","name":"Draft v3.docx","bytes":220311,"modifiedAt":\(now - 400_000_000),"channelId":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11"}]}
+            """.utf8)
+        }
+        if request.httpMethod == "GET", url.path == "/api/hub/conversations" {
+            return Data(#"""
+            {"hasMore":false,"conversations":[
+             {"sessionId":"fixture-work","title":"Collect reading notes","updatedAt":1794500000000},
+             {"sessionId":"fixture-project-chat","title":"Literature review plan","updatedAt":1794400000000},
+             {"sessionId":"fixture-old-trip","title":"Trip ideas for October","updatedAt":1794300000000},
+             {"sessionId":"fixture-old-bike","title":"Bike repair checklist","updatedAt":1794200000000}]}
             """#.utf8)
         }
         if request.httpMethod == "GET", url.path == "/api/hub/voice/profiles" {
@@ -1622,6 +1662,18 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         return rpcResult(rpcID, value: ["writable": true, "namespaces": namespaces])
     }
 
+    private func requestJSON() -> [String: Any]? {
+        var body = request.httpBody
+        if body == nil, let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4_096)
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count > 0 { body = Data(buffer.prefix(count)) }
+        }
+        return body.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+    }
+
     private func rpcEnvelope(_ method: String) -> [String: Any]? {
         let body: Data
         if let bytes = request.httpBody {
@@ -1658,12 +1710,12 @@ private actor HubWorkspaceChatFixture {
 
     nonisolated func frames(_ session: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
-            guard session == "fixture-work" else {
+            guard ["fixture-work", "fixture-thesis-thread", "fixture-old-trip"].contains(session) else {
                 continuation.finish(throwing: URLError(.resourceUnavailable))
                 return
             }
             let id = UUID()
-            let registration = Task { await self.register(id, continuation: continuation) }
+            let registration = Task { await self.register(id, session: session, continuation: continuation) }
             continuation.onTermination = { _ in
                 registration.cancel()
                 Task { await self.remove(id) }
@@ -1671,11 +1723,41 @@ private actor HubWorkspaceChatFixture {
         }
     }
 
-    private func register(_ id: UUID, continuation: Stream.Continuation) {
+    private func register(_ id: UUID, session: String, continuation: Stream.Continuation) {
         guard !Task.isCancelled else { return }
+        let now = Int(Date().timeIntervalSince1970 * 1000), day = 86_400_000
+        if session == "fixture-thesis-thread" {
+            // A channel's thread over two days, for its day dividers.
+            let thread = #"""
+            {"type":"snapshot","records":[
+             {"event":{"type":"user/message","seq":1,"time":\#(now - day),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Can you outline chapter 2 from the survey results?"}]}}},
+             {"event":{"type":"assistant/message","seq":2,"time":\#(now - day + 40_000),"data":{"turn":1,"message":{"content":[{"type":"text","text":"Here is a first outline: method, results by question, and what the survey cannot show. I saved it as Outline.txt in Chapter 2."}]}}}},
+             {"event":{"type":"turn/end","seq":3,"data":{"reason":{"kind":"completed"}}}},
+             {"event":{"type":"user/message","seq":4,"time":\#(now - 600_000),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Add a short limitations section."}]}}},
+             {"event":{"type":"assistant/message","seq":5,"time":\#(now - 560_000),"data":{"turn":2,"message":{"content":[{"type":"text","text":"Done. The limitations section is at the end of the outline: a small sample and answers given by people in one city."}]}}}},
+             {"event":{"type":"turn/end","seq":6,"data":{"reason":{"kind":"completed"}}}}
+            ]}
+            """#
+            if case .terminated = continuation.yield(Data(thread.utf8)) { return }
+            observers[id] = continuation
+            return
+        }
+        if session == "fixture-old-trip" {
+            // A chat from before threads: read-only now.
+            let old = #"""
+            {"type":"snapshot","records":[
+             {"event":{"type":"user/message","seq":1,"time":\#(now - 40 * day),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Ideas for a long weekend in October?"}]}}},
+             {"event":{"type":"assistant/message","seq":2,"time":\#(now - 40 * day + 30_000),"data":{"turn":1,"message":{"content":[{"type":"text","text":"Three that fit a long weekend: Cappadocia, the Aegean coast around Ayvalık, or a quiet week in Bozcaada."}]}}}},
+             {"event":{"type":"turn/end","seq":3,"data":{"reason":{"kind":"completed"}}}}
+            ]}
+            """#
+            if case .terminated = continuation.yield(Data(old.utf8)) { return }
+            observers[id] = continuation
+            return
+        }
         let initial = #"""
         {"type":"snapshot","records":[
-         {"event":{"type":"user/message","seq":1,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Fixture request"}]}}},
+         {"event":{"type":"user/message","seq":1,"time":\#(now - 120_000),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Fixture request"}]}}},
          {"event":{"type":"turn/start","seq":2,"data":{}}},
          {"event":{"type":"assistant/chunk","seq":3,"data":{"chunk":{"type":"text-delta","index":0,"text":"Collecting fixture references…"}}}}
         ]}

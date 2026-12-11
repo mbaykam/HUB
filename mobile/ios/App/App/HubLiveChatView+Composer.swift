@@ -8,7 +8,27 @@ import ImageIO
 
 // The message box, choices, queue and attachments.
 extension HubLiveChatView {
-    var composer: some View {
+    /// An old chat can be read, not answered: new messages go in its channel's thread.
+    @ViewBuilder var composer: some View {
+        if let thread, thread.readOnly {
+            HStack(spacing: 12) {
+                Text("This chat is from before threads.").font(.subheadline).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                if let open = thread.openThread {
+                    Button("Continue in \(thread.name)", action: open)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("hub.chat.readOnly")
+        } else {
+            composerBar
+        }
+    }
+
+    var composerBar: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let choice = pendingChoice {
                 // Other keeps the question and its options in view while the
