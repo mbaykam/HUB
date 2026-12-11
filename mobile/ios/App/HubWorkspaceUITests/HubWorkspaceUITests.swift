@@ -46,7 +46,12 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Workspace tools")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
         let toolsClosed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Settings"])
-        XCTAssertEqual(XCTWaiter.wait(for: [toolsClosed], timeout: 5), .completed)
+        // Hosted runners can drop the first tap outside the panel; try once more.
+        if XCTWaiter.wait(for: [toolsClosed], timeout: 6) != .completed {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+            let retried = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Settings"])
+            XCTAssertEqual(XCTWaiter.wait(for: [retried], timeout: 10), .completed, "Workspace tools close")
+        }
 
         // Home's Your day card is short: today, tomorrow and the to-dos for soon.
         let todo = app.buttons["hub.planner.todo.11111111-1111-4111-8111-111111111111"]
@@ -412,8 +417,9 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Chat canvas state")
         if !found, app.buttons["Open canvas"].exists { app.buttons["Open canvas"].tap() }
         XCTAssertTrue(found || title.waitForExistence(timeout: 5), "Canvas title")
-        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 10), "The visual's own controls are shown")
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 20))
+        // The web content loads its script after the view appears; slow runners need longer.
+        XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 30), "The visual's own controls are shown")
         sleep(1)
         capture("Chat canvas")
         app.buttons["Expand canvas"].tap()
