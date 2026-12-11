@@ -232,16 +232,7 @@ final class HubWorkspaceUITests: XCTestCase {
             app.buttons["hub.home.channels"].tap()
         }
         XCTAssertTrue(main.waitForExistence(timeout: 5))
-        sleep(1)
-        print("HUB-DIAG after swipe: main hittable=\(main.isHittable) frame=\(main.frame)")
-        if !main.isHittable {
-            // The list a swipe opened does not take taps: compare with the button.
-            capture("Channels from swipe, not hittable")
-            backToHome(app)
-            app.buttons["hub.home.channels"].tap()
-            XCTAssertTrue(main.waitForExistence(timeout: 5))
-            print("HUB-DIAG after button: main hittable=\(main.isHittable)")
-        }
+        XCTAssertTrue(waitUntilHittable(main, timeout: 3), "The list a swipe opens takes taps")
         let thesis = app.buttons["hub.channel.\(Self.thesis)"]
         let chapter = app.buttons["hub.channel.\(Self.chapter)"]
         XCTAssertTrue(thesis.waitForExistence(timeout: 8))
@@ -252,16 +243,8 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Channels")
 
         let thesisInfo = app.buttons["hub.channelInfo.\(Self.thesis)"]
-        print("HUB-DIAG info frame=\(thesisInfo.frame) hittable=\(thesisInfo.isHittable) row=\(thesis.frame)")
+        XCTAssertTrue(waitUntilHittable(thesisInfo, timeout: 3))
         thesisInfo.tap()
-        if !app.navigationBars["Thesis"].waitForExistence(timeout: 5) {
-            capture("Channels after info tap")
-            print("HUB-DIAG the row info button did not open channel info")
-            thesis.press(forDuration: 1.2)
-            let menuInfo = app.buttons["Channel info"]
-            if menuInfo.waitForExistence(timeout: 3) { menuInfo.tap() }
-            print("HUB-DIAG after menu: nav=\(app.navigationBars["Thesis"].waitForExistence(timeout: 5))")
-        }
         XCTAssertTrue(app.navigationBars["Thesis"].waitForExistence(timeout: 5))
         let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Outline.txt")).firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 8), "A sub-channel's files show in its channel")
