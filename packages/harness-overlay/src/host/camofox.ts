@@ -16,14 +16,23 @@ export function externalWebUrl(value:unknown):string{
   if(/^(localhost|127\.|0\.|\[?::1|169\.254\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(url.hostname))throw new Error("Private-network browsing is unavailable in Camofox");
   return url.href;
 }
+/** Process ids listening on 127.0.0.1:<port> in `netstat -ano -p TCP` output. */
+export function listeningPids(netstat:string,port:number):number[]{
+  const pids=new Set<number>();
+  for(const line of netstat.split(/\r?\n/)){const m=line.trim().match(/^TCP\s+(?:127\.0\.0\.1|0\.0\.0\.0):(\d+)\s+\S+\s+LISTENING\s+(\d+)$/i);if(m&&Number(m[1])===port){const pid=Number(m[2]);if(pid>4&&pid!==process.pid)pids.add(pid);}}
+  return [...pids];
+}
 export class CamofoxRuntime {
   #flight:Promise<void>|undefined;
   readonly subprocess:VoiceSubprocess;readonly signal:AbortSignal;readonly fetcher:typeof fetch;readonly root:string;
   constructor(subprocess:VoiceSubprocess,signal:AbortSignal,fetcher:typeof fetch=fetch,root=join(process.env.DSH_HOME??join(homedir(),".dsh"),"hub-camofox")){this.subprocess=subprocess;this.signal=signal;this.fetcher=fetcher;this.root=root;}
-  async status(){const installed=await readFile(join(this.root,"runtime.json"),"utf8").then(raw=>typeof JSON.parse(raw).launcher==="string").catch(()=>false);try{const r=await this.fetcher(ORIGIN+"/health",{signal:AbortSignal.any([this.signal,AbortSignal.timeout(3000)])});const s=await r.json(),ready=r.ok&&s.ok===true&&s.engine==="camoufox";return {installed:installed||ready,ready,version:typeof s.version==="string"?s.version:undefined};}catch{return {installed,ready:false};}}
+  async status(timeout=3000){const installed=await readFile(join(this.root,"runtime.json"),"utf8").then(raw=>typeof JSON.parse(raw).launcher==="string").catch(()=>false);try{const r=await this.fetcher(ORIGIN+"/health",{signal:AbortSignal.any([this.signal,AbortSignal.timeout(timeout)])});const s=await r.json(),ready=r.ok&&s.ok===true&&s.engine==="camoufox";return {installed:installed||ready,ready,version:typeof s.version==="string"?s.version:undefined};}catch(error:any){this.signal.throwIfAborted();return {installed,ready:false,hung:error?.name==="TimeoutError"};}}
   async ensure(){
-    if((await this.status()).ready)return;
+    const first=await this.status();if(first.ready)return;
     this.#flight??=(async()=>{
+      // A frozen Camofox keeps its port but never answers, so a new one cannot
+      // start. Confirm with a longer probe, then stop whatever holds the port.
+      if(first.hung){const again=await this.status(10000);if(again.ready)return;if(again.hung)await this.stopFrozen();}
       const c=await readFile(join(this.root,"runtime.json"),"utf8").then(raw=>JSON.parse(raw)).catch(()=>{throw Error("Camofox is not configured for this HUB data folder. Install or configure its browser runtime on the HUB host, then retry. No page action was started.");});
       if(typeof c.launcher!=="string" || !isAbsolute(c.launcher) || !c.launcher.endsWith("camofox.cmd") || /["\r\n&|<>^%]/.test(c.launcher))throw new Error("Install the pinned Camofox Windows runtime first");
       const executable=await this.subprocess.resolveExecutable("cmd.exe",{},this.signal);
@@ -38,7 +47,10 @@ export class CamofoxRuntime {
     })();try{await this.#flight;}finally{this.#flight=undefined;}
   }
   async request(path:string,method:string,body:unknown,signal:AbortSignal){
-    signal.throwIfAborted();await this.ensure();const r=await this.response(path,method,body,signal,45000);
+    signal.throwIfAborted();await this.ensure();let r=await this.response(path,method,body,signal,45000);
+    // Right after the last tab closes, Camofox briefly fails to open a page
+    // (500 from newPage). No tab exists yet, so opening again is safe.
+    for(let i=0;i<6&&r.status===500&&method==="POST"&&path==="/tabs";i++){await r.body?.cancel().catch(()=>{});await new Promise(done=>setTimeout(done,750));signal.throwIfAborted();r=await this.response(path,method,body,signal,45000);}
     if(!r.ok)throw new Error(`Camofox request failed (${r.status}). ${r.status===404?"This tab may have closed after a browser restart; open a new task tab.":"Read a fresh snapshot before retrying an element action; do not repeat a consequential click blindly."}`);
     return r.status===204?{}:r.json();
   }
@@ -53,6 +65,20 @@ export class CamofoxRuntime {
       }
       throw Error("The browser connection was interrupted. Read a fresh snapshot or open a new tab. Check whether the previous action happened before repeating a click or form submission.");
     }
+  }
+  private async output(argv:string[],signal:AbortSignal){
+    const executable=(await this.subprocess.resolveExecutable(argv[0]!,{},signal)).replaceAll("/","\\");
+    const child=this.subprocess.spawn({argv:[executable,...argv.slice(1)],cwd:this.root,stdio:{stdin:"ignore",stdout:"pipe",stderr:{maxBytes:4000}},graceMs:1000,signal,env:process.env});
+    let out="";try{if(child.stdout)for await(const chunk of child.stdout)out+=chunk;await child.done;}finally{child.terminate();}
+    return out;
+  }
+  /** Stop the frozen Camofox that still listens on its port (Windows host only). */
+  async stopFrozen(){
+    if(process.platform!=="win32")return false;
+    const signal=AbortSignal.any([this.signal,AbortSignal.timeout(15000)]);
+    const pids=listeningPids(await this.output(["netstat.exe","-ano","-p","TCP"],signal),9377);
+    for(const pid of pids)await this.output(["taskkill.exe","/PID",String(pid),"/T","/F"],signal).catch(()=>"");
+    return pids.length>0;
   }
   async screenshot(path:string,signal:AbortSignal){
     signal.throwIfAborted();await this.ensure();const response=await this.response(path,"GET",undefined,signal,30000);

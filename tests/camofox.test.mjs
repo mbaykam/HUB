@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {CamofoxRuntime,installCamofoxTools,externalWebUrl} from '@minke/harness-overlay/host/camofox.ts';
+import {CamofoxRuntime,installCamofoxTools,externalWebUrl,listeningPids} from '@minke/harness-overlay/host/camofox.ts';
+import {mkdtempSync,writeFileSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
 test('browser accepts public web URLs and rejects script, credential and private-network URLs',()=>{assert.equal(externalWebUrl('https://example.org'),'https://example.org/');for(const url of ['javascript:alert(1)','file:///c:/private','https://name:password@example.org','http://127.0.0.1','http://0x7f000001','http://192.168.1.1','http://[::1]'])assert.throws(()=>externalWebUrl(url));});
 test('Camofox tabs are isolated per native task and DELETE carries the required owner body',async()=>{
  const calls=[];const runtime=new CamofoxRuntime({},new AbortController().signal,async(url,options)=>{calls.push({url,method:options.method,body:options.body?JSON.parse(options.body):null});return new Response(JSON.stringify(url.endsWith('/health')?{ok:true,engine:'camoufox'}:url.endsWith('/tabs')?{tabId:'owned-tab'}:{snapshot:'Read page evidence'}));});
@@ -47,4 +48,26 @@ test('browser restart races retry only a refused read/open, never an uncertain f
  await assert.rejects(runtime.request('/tabs/one/click','POST',{ref:'e1'},signal),/Check whether the previous action happened/);
  await assert.rejects(runtime.request('/uncertain','GET',undefined,signal),/connection was interrupted/);
  assert.equal(attempts.get('POST/tabs'),2);assert.equal(attempts.get('GET/tabs/one/snapshot'),2);assert.equal(attempts.get('POST/tabs/one/click'),1);assert.equal(attempts.get('GET/uncertain'),1);assert.ok(health>=6);
+});
+
+test('netstat parsing finds only the process listening on the Camofox port',()=>{
+ const out=['  Proto  Local Address          Foreign Address        State           PID','  TCP    127.0.0.1:9377         0.0.0.0:0              LISTENING       10948','  TCP    127.0.0.1:9377         127.0.0.1:51000        ESTABLISHED     10948','  TCP    127.0.0.1:93770        0.0.0.0:0              LISTENING       222','  TCP    0.0.0.0:9377           0.0.0.0:0              LISTENING       4'].join('\r\n');
+ assert.deepEqual(listeningPids(out,9377),[10948]);
+});
+test('opening a tab retries the brief newPage failure after the last tab closed (1.10.57)',async()=>{
+ let opens=0;const runtime=new CamofoxRuntime({},new AbortController().signal,async(url,options)=>{if(url.endsWith('/health'))return new Response(JSON.stringify({ok:true,engine:'camoufox'}));if(url.endsWith('/tabs')&&options.method==='POST'){opens++;return opens<3?new Response(JSON.stringify({error:'browserContext.newPage: Protocol error'}),{status:500}):new Response(JSON.stringify({tabId:'t1'}));}return new Response('{}');});
+ assert.deepEqual(await runtime.request('/tabs','POST',{userId:'u',url:'https://example.org/'},new AbortController().signal),{tabId:'t1'});
+ assert.equal(opens,3);
+ // Other requests are never repeated: a 500 on an element action stays an error.
+ const actions=new CamofoxRuntime({},new AbortController().signal,async(url)=>url.endsWith('/health')?new Response(JSON.stringify({ok:true,engine:'camoufox'})):new Response('{}',{status:500}));
+ await assert.rejects(actions.request('/tabs/t1/click','POST',{ref:'e1'},new AbortController().signal),/500/);
+});
+test('a frozen Camofox is stopped and started again instead of failing every browser task (1.10.57)',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'camofox-'));writeFileSync(join(root,'runtime.json'),JSON.stringify({launcher:'C:\\hub\\camofox.cmd'}));
+ let frozen=true,stopped=0,spawned=0;const timeout=()=>{throw new DOMException('timed out','TimeoutError');};
+ const subprocess={resolveExecutable:async()=>'C:/Windows/System32/cmd.exe',spawn(){spawned++;frozen=false;return {done:new Promise(()=>{}),terminate(){},waitForExit:async()=>true};}};
+ const runtime=new CamofoxRuntime(subprocess,new AbortController().signal,async(url)=>{if(url.endsWith('/health')){if(frozen||stopped===0)return timeout();return new Response(JSON.stringify({ok:true,engine:'camoufox'}));}return new Response(JSON.stringify({tabId:'t2'}));},root);
+ runtime.stopFrozen=async()=>{stopped++;return true;};
+ assert.deepEqual(await runtime.request('/tabs','POST',{userId:'u'},new AbortController().signal),{tabId:'t2'});
+ assert.equal(stopped,1);assert.equal(spawned,1);
 });
