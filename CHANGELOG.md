@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.57
+
+- Vera's browser (Camofox) can read several pages in a row again. Right after one page closed, opening the next one failed for a moment and HUB gave up, so most back-to-back reads failed (1 of 12 pages in a test on 13 December; 12 of 12 now). HUB now waits briefly and opens the page again.
+- When Camofox freezes after many pages, HUB stops it and starts it again by itself. Before, every browser task failed until the browser was killed by hand.
 ## 1.10.56
 
 - Continue after limit is now off unless you turn it on for a chat (chat menu, "Continue after limit"). Chats that were on only because of the old default are off too.
