@@ -32,9 +32,21 @@ evidence, and say what was not checked.
    Repair the briefing. Birthday reminders repeat every year.
 4. **Proactive Vera.** She speaks first when it is worth it, through iPhone
    notifications, with limits so she does not nag.
-5. **iPhone app.** Home, Projects, Chat, Calendar and Brain in the new design.
-6. **Voice, camera and screen sharing** in the same conversation and context.
-7. **Clean up.** Remove Telegram and unused systems; get `Check` passing.
+5. **Delegation and helpers.** Already exists (`hub_delegate`, background work,
+   voice tasks). Review how it works in real use, find what fails or confuses,
+   and improve it. Do not add a second system or bring characters back.
+6. **Computer use.** Already exists. Review and improve how Vera sees and controls the PC and
+   the browser: dependable steps, visible progress, clear stops for approval.
+7. **Research.** Already exists. Review and improve quick and deep research: good sources, checked claims,
+   progress while it runs, results kept in the second brain.
+8. **iPhone app.** Home, Projects, Chat, Calendar and Brain in the new design,
+   with helpers, computer use and research shown inside it.
+9. **Voice, camera and screen sharing** in the same conversation and context.
+10. **Clean up.** Remove Telegram and unused systems; get `Check` passing.
+
+Mete asked on 2026-12-23 to keep working through this list without stopping
+between stages, with occasional questions. He approved building, installing and
+restarting HUB 1.10.58 on the PC.
 
 ## Rules
 

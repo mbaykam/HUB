@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.58
+
+- Vera says in one sentence what she is about to do before she uses a tool, instead of working in silence. In a test on 23 December with three questions, her first words came after 3.3 to 3.5 seconds; before, she said nothing until the tools had run.
+- Long chats with Claude no longer get stuck shortening themselves. HUB shortened the chat again after every step because Claude Code's own copy never got smaller: 340 of 375 times since 20 November were repeats within one reply, mostly 20 to 30 seconds each.
+- Vera's Opus is now Opus 5.6.
 ## 1.10.57
 
 - Vera's browser (Camofox) can read several pages in a row again. Right after one page closed, opening the next one failed for a moment and HUB gave up, so most back-to-back reads failed (1 of 12 pages in a test on 13 December; 12 of 12 now). HUB now waits briefly and opens the page again.
