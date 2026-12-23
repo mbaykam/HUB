@@ -259,7 +259,8 @@ export function installBriefing(ctx:any,characters?:any,service=new BriefingServ
   const send=(res:ServerResponse,code:number,value:unknown)=>{res.writeHead(code,{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(value));};
   const off:(()=>void)[]=[];
   const writer=characters?assistantBriefingWriter(ctx,characters):undefined;
-  const zone=()=>{try{return characters?.nativePush?.preferences?.()?.timeZone as string|undefined;}catch{return undefined;}};
+  // "UTC" only means that no phone has sent its timezone yet.
+  const zone=()=>{try{const phone=characters?.nativePush?.preferences?.()?.timeZone as string|undefined;return phone==="UTC"?undefined:phone;}catch{return undefined;}};
   const startWriting=()=>{if(writer)service.write(writer).catch(()=>{});};
   off.push(ctx.webServer.register({kind:"exact",path:"/api/hub/briefing",async handler(req:IncomingMessage,res:ServerResponse){
     const reject=ctx.connection.requestRejection(req);
