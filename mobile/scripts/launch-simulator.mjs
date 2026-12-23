@@ -140,6 +140,9 @@ try{
       // ("Timed out while evaluating UI query") in a different test each run.
       // Rerun only a failed test once; a real failure fails both attempts.
       '-retry-tests-on-failure','-test-iterations','2',
+      // A stuck test ends after eight minutes instead of using up the whole run,
+      // which would also lose every screenshot. The longest takes about five.
+      '-test-timeouts-enabled','YES','-default-test-execution-time-allowance','480','-maximum-test-execution-time-allowance','480',
       '-only-testing:HubWorkspaceUITests'+(onlyTest?'/HubWorkspaceUITests/'+onlyTest:''),
       // The UI tests run serially; the full suite now takes ~17 minutes on hosted runners.
       '-resultBundlePath',result,'CODE_SIGNING_ALLOWED=NO'],Math.min(90,Number(process.env.HUB_UI_TEST_MINUTES)||30)*60000);

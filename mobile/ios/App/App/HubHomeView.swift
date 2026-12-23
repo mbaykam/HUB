@@ -81,10 +81,10 @@ struct HubHomeView: View {
     @State var tab = HubTab.home
     @State var seenTabs: Set<HubTab> = []
     @State var homePanel: HomePanel?
-    /// Tiles on Home: their order, and the ones put away.
-    @AppStorage("hub.home.tiles") var tileOrder = ""
-    @AppStorage("hub.home.tiles.hidden") var tilesHidden = ""
-    @State var draggingTile: HomeTile?
+    @StateObject var homeTiles = HubHomeTilesModel()
+    @State var draggingTile: String?
+    @State var openingTile: String?
+    @State var runningTileApp: HubAppRun?
     /// How far the Brain tab's title and search reach down over the graph.
     @State var brainHeaderHeight: CGFloat = 0
     @StateObject var markets = HubMarketsModel()
@@ -408,6 +408,7 @@ struct HubHomeView: View {
                 channels.snapshot = nil
                 projectToEdit = nil
                 closePlan()
+                homeTiles.reset()
                 briefingTopicsOpen = false
                 homePanel = nil
                 archivedChats = []

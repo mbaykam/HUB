@@ -3,57 +3,31 @@ import UIKit
 import HubNative
 import UniformTypeIdentifiers
 
-/// Home's tiles. Drag to arrange them; hide one from its long-press menu.
+/// The tiles the app draws itself. Their order, and tiles the assistant made,
+/// come from `HubHomeTilesModel`.
 enum HomeTile: String, CaseIterable, Hashable {
     case stocks, news, work, coming, todo, pc, steps, notes
 
     var wide: Bool { self == .work || self == .notes }
 
-    var title: LocalizedStringKey {
+    var name: String {
         switch self {
-        case .stocks: return "Stocks"
-        case .news: return "News"
-        case .work: return "Work"
-        case .coming: return "Coming up"
-        case .todo: return "To do"
-        case .pc: return "Mini PC"
-        case .steps: return "Steps"
-        case .notes: return "Notes"
+        case .stocks: return String(localized: "Stocks")
+        case .news: return String(localized: "News")
+        case .work: return String(localized: "Work")
+        case .coming: return String(localized: "Coming up")
+        case .todo: return String(localized: "To do")
+        case .pc: return String(localized: "Mini PC")
+        case .steps: return String(localized: "Steps")
+        case .notes: return String(localized: "Notes")
         }
-    }
-
-    static func list(_ saved: String) -> [HomeTile] { saved.split(separator: ",").compactMap { HomeTile(rawValue: String($0)) } }
-    static func text(_ tiles: [HomeTile]) -> String { tiles.map(\.rawValue).joined(separator: ",") }
-
-    /// The saved order, with tiles it does not know yet at the end.
-    static func ordered(_ saved: String) -> [HomeTile] {
-        var seen = Set<HomeTile>()
-        return (list(saved) + allCases).filter { seen.insert($0).inserted }
-    }
-
-    /// Two to a row; a wide tile, or one left alone, takes the whole row.
-    static func rows(_ tiles: [HomeTile]) -> [[HomeTile]] {
-        var rows: [[HomeTile]] = [], waiting: HomeTile?
-        for tile in tiles {
-            if tile.wide {
-                if let first = waiting { rows.append([first]); waiting = nil }
-                rows.append([tile])
-            } else if let first = waiting {
-                rows.append([first, tile])
-                waiting = nil
-            } else {
-                waiting = tile
-            }
-        }
-        if let waiting { rows.append([waiting]) }
-        return rows
     }
 }
 
 struct HomeTileDrop: DropDelegate {
-    let target: HomeTile
-    @Binding var dragging: HomeTile?
-    let move: (HomeTile, HomeTile) -> Void
+    let target: String
+    @Binding var dragging: String?
+    let move: (String, String) -> Void
 
     func validateDrop(info: DropInfo) -> Bool { dragging != nil }
     func dropEntered(info: DropInfo) {
@@ -74,6 +48,7 @@ extension HubHomeView {
                 homeTitle
                 connectionRow
                 homeNotice
+                tileNotice
                 if let plan = model.knowledge?.library?.plan { libraryPlanCard(plan) }
                 tileGrid
             }
@@ -86,6 +61,12 @@ extension HubHomeView {
             await markets.load()
         }
         .accessibilityIdentifier("hub.home")
+        .fullScreenCover(item: $runningTileApp) { HubAppRunner(run: $0) }
+        .task(id: HomeLoad(api: connectedAPI, visible: homeVisible)) {
+            guard homeVisible, connectedAPI != nil, let api = chatAPI() else { return }
+            homeTiles.api = api
+            await homeTiles.follow()
+        }
     }
 
     var homeTitle: some View {
@@ -98,11 +79,7 @@ extension HubHomeView {
                     Button { tasksOpen = true } label: { Label("Schedule", systemImage: "calendar.badge.clock") }
                     Button { knowledgeActivityOpen = true } label: { Label("Activity", systemImage: "clock.arrow.circlepath") }
                     Button { usageOpen = true } label: { Label("Usage", systemImage: "chart.bar.xaxis") }
-                    Menu {
-                        ForEach(HomeTile.allCases, id: \.self) { tile in
-                            Toggle(isOn: Binding(get: { !hiddenTiles.contains(tile) }, set: { showTile(tile, $0) })) { Text(tile.title) }
-                        }
-                    } label: { Label("Tiles on Home", systemImage: "rectangle.grid.2x2") }
+                    Menu { tilesMenu } label: { Label("Tiles on Home", systemImage: "rectangle.grid.2x2") }
                     Divider()
                     Button { settingsOpen = true } label: { Label("Settings", systemImage: "gearshape") }
                 } label: { HubRoundIcon(systemName: "ellipsis") }
@@ -133,51 +110,53 @@ extension HubHomeView {
         }
     }
 
+    @ViewBuilder var tileNotice: some View {
+        if let error = homeTiles.error {
+            HStack(spacing: 12) {
+                Text(error).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                Button("Dismiss") { homeTiles.error = nil }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+            }
+            .hubTile(HubTint.down)
+        }
+    }
+
     // MARK: - The grid
 
-    var hiddenTiles: Set<HomeTile> { Set(HomeTile.list(tilesHidden)) }
-
-    var shownTiles: [HomeTile] {
-        let hidden = hiddenTiles
-        return HomeTile.ordered(tileOrder).filter { !hidden.contains($0) && ($0 != .steps || steps.state != .unavailable) }
+    var shownTiles: [String] {
+        homeTiles.value.shown.filter { $0 != HomeTile.steps.rawValue || steps.state != .unavailable }
     }
 
-    func showTile(_ tile: HomeTile, _ shown: Bool) {
-        var hidden = hiddenTiles
-        if shown { hidden.remove(tile) } else { hidden.insert(tile) }
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { tilesHidden = HomeTile.text(HomeTile.allCases.filter(hidden.contains)) }
-    }
+    func isWide(_ id: String) -> Bool { HomeTile(rawValue: id)?.wide ?? homeTiles.value.tile(id)?.wide ?? false }
 
-    func moveTile(_ tile: HomeTile, to target: HomeTile) {
-        var list = HomeTile.ordered(tileOrder)
-        guard let from = list.firstIndex(of: tile), let to = list.firstIndex(of: target), from != to else { return }
-        list.remove(at: from)
-        list.insert(tile, at: to)
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { tileOrder = HomeTile.text(list) }
-        UISelectionFeedbackGenerator().selectionChanged()
+    func moveTile(_ tile: String, to target: String) {
+        let moved = withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { homeTiles.move(tile, to: target) }
+        if moved { UISelectionFeedbackGenerator().selectionChanged() }
     }
 
     var tileGrid: some View {
         VStack(spacing: 10) {
-            ForEach(HomeTile.rows(shownTiles), id: \.self) { row in
+            ForEach(HubHomeTiles.rows(shownTiles, wide: isWide), id: \.self) { row in
                 HStack(alignment: .top, spacing: 10) {
-                    ForEach(row, id: \.self) { tile in
-                        homeTile(tile)
-                            .contextMenu { tileMenu(tile) }
+                    ForEach(row, id: \.self) { id in
+                        homeTile(id)
+                            .contextMenu { tileMenu(id) }
                             .onDrag {
-                                draggingTile = tile
-                                return NSItemProvider(object: tile.rawValue as NSString)
+                                draggingTile = id
+                                return NSItemProvider(object: id as NSString)
                             }
-                            .onDrop(of: [UTType.plainText], delegate: HomeTileDrop(target: tile, dragging: $draggingTile, move: moveTile))
+                            .onDrop(of: [UTType.plainText], delegate: HomeTileDrop(target: id, dragging: $draggingTile, move: moveTile))
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
+        // A change the assistant made slides into place as well.
+        .animation(.spring(response: 0.4, dampingFraction: 0.86), value: homeTiles.value)
     }
 
-    @ViewBuilder func tileMenu(_ tile: HomeTile) -> some View {
-        switch tile {
+    @ViewBuilder func tileMenu(_ id: String) -> some View {
+        switch HomeTile(rawValue: id) {
         case .stocks:
             Button { homePanel = .stocks } label: { Label("Add or remove prices", systemImage: "plus") }
         case .news:
@@ -196,13 +175,22 @@ extension HubHomeView {
             Button { steps.load() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
         case .notes:
             Button { notesOpen = HubNotesRequest(startNew: true) } label: { Label("New note", systemImage: "square.and.pencil") }
+        case nil: EmptyView()
         }
+        Button { askToChange(id) } label: { Label("Ask \(HubAssistantName.current) to change it", systemImage: "wand.and.stars") }
+            .disabled(model.connection != .connected)
         Divider()
-        Button { showTile(tile, false) } label: { Label("Hide from Home", systemImage: "eye.slash") }
+        if HomeTile(rawValue: id) == nil {
+            Button(role: .destructive) {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { homeTiles.remove(id) }
+            } label: { Label("Remove", systemImage: "trash") }
+        } else {
+            Button { showTile(id, false) } label: { Label("Hide from Home", systemImage: "eye.slash") }
+        }
     }
 
-    func homeTile(_ tile: HomeTile) -> AnyView {
-        switch tile {
+    func homeTile(_ id: String) -> AnyView {
+        switch HomeTile(rawValue: id) {
         case .stocks: return AnyView(stocksTile)
         case .news: return AnyView(newsTile)
         case .work: return AnyView(workTile)
@@ -211,11 +199,19 @@ extension HubHomeView {
         case .pc: return AnyView(pcTile)
         case .steps: return AnyView(stepsTile)
         case .notes: return AnyView(notesTile)
+        case nil:
+            guard let tile = homeTiles.value.tile(id) else { return AnyView(EmptyView()) }
+            return AnyView(customTile(tile))
         }
     }
 
     /// A tile that opens something when tapped.
     func tile<Content: View>(_ tile: HomeTile, height: CGFloat, tint: Color, action: @escaping () -> Void,
+                             @ViewBuilder content: () -> Content) -> some View {
+        self.tile(tile.rawValue, height: height, tint: tint, action: action, content: content)
+    }
+
+    func tile<Content: View>(_ id: String, height: CGFloat, tint: Color, action: @escaping () -> Void,
                              @ViewBuilder content: () -> Content) -> some View {
         Button(action: action) {
             content()
@@ -225,7 +221,7 @@ extension HubHomeView {
         .buttonStyle(HubTilePress())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("hub.tile.\(tile.rawValue)")
+        .accessibilityIdentifier("hub.tile.\(id)")
     }
 
     // MARK: - Tiles

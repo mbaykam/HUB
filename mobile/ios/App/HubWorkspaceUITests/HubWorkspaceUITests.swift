@@ -56,6 +56,23 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Home without Stocks")
     }
 
+    /// Tiles the assistant made, and one it swaps while Home is open.
+    @MainActor
+    func testAssistantChangesHomeLive() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-tiles-fixture"])
+        let shelf = app.buttons["hub.tile.c-0000000a"], parcel = app.buttons["hub.tile.c-0000000e"]
+        XCTAssertTrue(shelf.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["hub.tile.c-0000000b"].exists)
+        capture("Home with made tiles")
+        XCTAssertTrue(parcel.waitForExistence(timeout: 20), "The new tile appears without touching anything")
+        XCTAssertFalse(app.buttons["hub.tile.stocks"].exists)
+        sleep(1)
+        capture("Home after the assistant changed it")
+        shelf.press(forDuration: 1.1)
+        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5))
+        capture("Made tile options")
+    }
+
     /// The calendar, to-dos and what the assistant does by itself.
     @MainActor
     func testCalendarAndTodosOpenFromHome() {

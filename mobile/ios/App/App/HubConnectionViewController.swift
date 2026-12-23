@@ -1386,7 +1386,68 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 private final class HubWorkspaceFixtureProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    override func stopLoading() { NSObject.cancelPreviousPerformRequests(withTarget: self) }
+
+    // MARK: Home tiles
+
+    private static let tilesLock = NSLock()
+    private static var tilesRevision = 1, tilesHidden: [String] = [], tilesOrder = HubHomeTiles.builtIn
+    /// With this argument Home has tiles the assistant made, and a few seconds
+    /// later the assistant swaps Stocks for another one.
+    private static let madeTiles = ProcessInfo.processInfo.arguments.contains("--hub-native-tiles-fixture")
+    private static let shelf = #"{"id":"c-0000000a","kind":"progress","title":"Birch shelf","tint":"warm","icon":"hammer","wide":false,"progress":0.4,"detail":"Sanding next"}"#
+    private static let exam: String = {
+        let day = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date().addingTimeInterval(18 * 86_400))
+        let date = String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+        return #"{"id":"c-0000000b","kind":"countdown","title":"Exam","tint":"lilac","icon":"book","wide":false,"date":"\#(date)","detail":"Statics, room 204"}"#
+    }()
+    private static let list = #"{"id":"c-0000000c","kind":"list","title":"Shopping","tint":"teal","icon":"cart","wide":false,"items":["Wood glue","Sandpaper 240","Coffee"]}"#
+    private static let power = #"{"id":"c-0000000d","kind":"chart","title":"Power use","tint":"blue","icon":"bolt","wide":false,"points":[4,5,4.4,6,7.2,6.1,5.2,4.8],"value":"4.8 kWh"}"#
+    private static let parcel = #"{"id":"c-0000000e","kind":"number","title":"Parcel","tint":"green","icon":"box","wide":false,"value":"2 stops","detail":"Arrives before 18:00"}"#
+
+    private static func homeTiles() -> Data {
+        tilesLock.lock()
+        defer { tilesLock.unlock() }
+        let swapped = madeTiles && tilesRevision > 1
+        let tiles = !madeTiles ? [] : [shelf, exam, list, power] + (swapped ? [parcel] : [])
+        var order = tilesOrder
+        if madeTiles { order = [swapped ? "c-0000000e" : "stocks", "c-0000000a", "c-0000000b", "c-0000000c", "c-0000000d"] + order.filter { $0 != "stocks" } + (swapped ? ["stocks"] : []) }
+        let value: [String: Any] = ["revision": tilesRevision, "order": order, "hidden": tilesHidden + (swapped ? ["stocks"] : []),
+                                    "tiles": tiles.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) },
+                                    "removed": [Any](), "canUndo": tilesRevision > 1]
+        return (try? JSONSerialization.data(withJSONObject: value)) ?? Data()
+    }
+
+    private func respondWithHomeTiles() {
+        if request.httpMethod == "POST" {
+            guard let command = requestJSON(), let id = command["id"] as? String else { respond(with: nil); return }
+            Self.tilesLock.lock()
+            Self.tilesHidden.removeAll { $0 == id }
+            if command["action"] as? String == "hide" { Self.tilesHidden.append(id) }
+            if command["action"] as? String == "move", let to = command["to"] as? Int, Self.tilesOrder.contains(id) {
+                Self.tilesOrder.removeAll { $0 == id }
+                Self.tilesOrder.insert(id, at: min(to, Self.tilesOrder.count))
+            }
+            Self.tilesRevision += 1
+            Self.tilesLock.unlock()
+            respond(with: Self.homeTiles())
+        } else if request.url?.query?.contains("after=1") == true, Self.madeTiles {
+            perform(#selector(swapTile), with: nil, afterDelay: 6)
+        } else if request.url?.query?.contains("after=") == true {
+            perform(#selector(sendTiles), with: nil, afterDelay: 20)
+        } else {
+            respond(with: Self.homeTiles())
+        }
+    }
+
+    @objc private func sendTiles() { respond(with: Self.homeTiles()) }
+
+    @objc private func swapTile() {
+        Self.tilesLock.lock()
+        Self.tilesRevision = max(2, Self.tilesRevision)
+        Self.tilesLock.unlock()
+        sendTiles()
+    }
 
     override func startLoading() {
         if request.url?.path == "/api/session/cancel", request.httpMethod == "POST" {
@@ -1416,6 +1477,10 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             } else {
                 respond(with: Data("{\"screenshots\":[{\"id\":\"\(id)\",\"name\":\"Fixture screenshot.png\",\"turn\":1}]}".utf8))
             }
+            return
+        }
+        if request.url?.path == "/api/hub/home-tiles", request.value(forHTTPHeaderField: "x-hub-home-tiles") == "1" {
+            respondWithHomeTiles()
             return
         }
         if request.url?.path == "/apps/run/6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01", request.httpMethod == "GET" {
