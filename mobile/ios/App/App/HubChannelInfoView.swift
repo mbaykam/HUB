@@ -103,11 +103,11 @@ struct HubChannelInfoView: View {
                     Text("Chats from before threads. You can read them here; new messages go in the thread.")
                 }
             }
-            .navigationTitle(project?.name ?? HubAssistantName.current)
+            .navigationTitle(project?.name ?? (channel.isMain ? HubAssistantName.current : channel.name))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !pushed {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { channels.info = nil } }
+                ToolbarItem(placement: .cancellationAction) {
+                    if !pushed { Button("Done") { channels.info = nil } }
                 }
             }
         }
