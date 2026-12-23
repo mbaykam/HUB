@@ -12,7 +12,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(stocks.waitForExistence(timeout: 20))
         XCTAssertEqual(app.webViews.count, 0)
         for tile in ["news", "work", "coming"] { XCTAssertTrue(app.buttons["hub.tile.\(tile)"].waitForExistence(timeout: 5), tile) }
-        for tab in ["home", "projects", "assistant", "plan", "brain"] { XCTAssertTrue(app.buttons["hub.tab.\(tab)"].exists, tab) }
+        for tab in ["home", "projects", "assistant", "apps", "brain"] { XCTAssertTrue(app.buttons["hub.tab.\(tab)"].exists, tab) }
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "BIST 100")).firstMatch.waitForExistence(timeout: 8))
         sleep(1)
         capture("Home")
@@ -58,9 +58,12 @@ final class HubWorkspaceUITests: XCTestCase {
 
     /// The calendar, to-dos and what the assistant does by itself.
     @MainActor
-    func testPlanTab() {
+    func testCalendarAndTodosOpenFromHome() {
         let app = readFixtureApp()
-        openTab("plan", app)
+        let coming = app.buttons["hub.tile.coming"]
+        XCTAssertTrue(waitUntilHittable(coming, timeout: 20))
+        coming.tap()
+        XCTAssertTrue(app.navigationBars["Calendar and to-dos"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["hub.home.week"].firstMatch.waitForExistence(timeout: 5))
         sleep(1)
         capture("Plan")
@@ -73,6 +76,39 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["hub.plan.switch.job-task"].firstMatch.waitForExistence(timeout: 5))
         sleep(1)
         capture("Plan by itself")
+        let schedule = app.buttons["hub.plan.schedule"]
+        if !schedule.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(schedule, timeout: 5))
+        schedule.tap()
+        XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Calendar and to-dos"].waitForExistence(timeout: 5), "Back leads to the calendar")
+        app.buttons["hub.plan.new"].tap()
+        XCTAssertTrue(app.buttons["New to-do"].waitForExistence(timeout: 5))
+        app.buttons["New to-do"].tap()
+        sleep(1)
+        capture("New to-do")
+    }
+
+    /// The Apps tab: apps open full screen, a long press has their options.
+    @MainActor
+    func testAppsTab() {
+        let app = readFixtureApp()
+        openTab("apps", app)
+        let tracker = app.buttons["hub.apps.app.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01"]
+        XCTAssertTrue(tracker.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["hub.apps.new"].exists)
+        sleep(1)
+        capture("Apps")
+        tracker.press(forDuration: 1.1)
+        XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout: 5))
+        capture("App options")
+        app.buttons["Open"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Water tracker"].waitForExistence(timeout: 8))
+        sleep(2)
+        capture("App running")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(waitUntilHittable(tracker, timeout: 5))
     }
 
     /// The same screens with large text. Another test hides a tile and the

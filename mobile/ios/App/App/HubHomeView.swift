@@ -163,14 +163,10 @@ struct HubHomeView: View {
     @State var calendarExpanded = false
     @State var confirmClearPlanner = false
     @State var plannerEditor: PlannerEdit?
-    @State var knowledgeApps: [HubKnowledgeAsset]?
-    @State var storeApps: [HubApp] = []
-    @State var appOpenError: String?
     @State var chatBackdropEnergy: Double = 0
-    @State var runningStoreApp: HubAppRun?
-    @State var knowledgeAppsOpen = false
-    @State var openingApp: String?
-    @State var runningApp: HubOpenedKnowledgeFile?
+    /// Calendar and to-dos, and the Schedule page opened from there.
+    @State var planOpen = false
+    @State var planScheduleOpen = false
     @State var completingTodos: Set<String> = []
     @Namespace var plannerNamespace
     @FocusState var todoFocused: Bool
@@ -221,7 +217,7 @@ struct HubHomeView: View {
     /// A page is open over Home or the chat.
     var pageOpen: Bool {
         channels.info != nil || knowledgeOpen || tasksOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
-            knowledgeAppsOpen || notesOpen != nil || libraryPlanOpen != nil || projectToEdit != nil || briefingTopicsOpen
+            planOpen || notesOpen != nil || libraryPlanOpen != nil || projectToEdit != nil || briefingTopicsOpen
     }
 
     var callLayers: some View {
@@ -281,7 +277,7 @@ struct HubHomeView: View {
                                 openSchedule: { reminderOpen = nil; tasksOpen = true })
             }
         }
-        .sheet(item: $plannerEditor, content: plannerEditorView)
+        .sheet(item: Binding(get: { planOpen ? nil : plannerEditor }, set: { plannerEditor = $0 }), content: plannerEditorView)
         .sheet(item: $homePanel, content: homePanelView)
         .hubPage(isPresented: $usageOpen) { pushed in
             if let api = chatAPI() { HubUsageView(api: api, embedded: pushed).navigationTitle("Usage limits").navigationBarTitleDisplayMode(.inline) }
@@ -320,18 +316,11 @@ struct HubHomeView: View {
                 })
             }
         }
-        .hubPage(isPresented: $knowledgeAppsOpen) { pushed in
-            if let api = chatAPI() { HubAppsView(api: api, webPage: attachments()?.server.origin.appendingPathComponent("apps"), pushed: pushed) }
-        }
-        .fullScreenCover(item: $runningApp) { HubKnowledgeAppRunner(file: $0) }
-        .fullScreenCover(item: $runningStoreApp) { HubAppRunner(run: $0) })
+        .hubPage(isPresented: $planOpen) { pushed in planPage(pushed: pushed) })
     }
 
     func presentationsAndListeners(_ content: AnyView) -> some View {
         content
-        .task(id: KnowledgeAppsRequest(connected: model.connection == .connected, notes: model.knowledge?.nodes.count ?? -1)) {
-            await loadKnowledgeApps()
-        }
         // Channels load once connected, so Main's thread is known before the
         // channel list opens.
         .task(id: model.connection == .connected) { if model.connection == .connected { await loadProjects() } }
@@ -375,16 +364,17 @@ struct HubHomeView: View {
         .onChange(of: model.openAgenda) { open in
             guard open else { return }
             model.openAgenda = false
-            selectedChat = nil
-            closePanel()
+            returnToHome()
+            reminderOpen = nil
             agendaDate = Date()
-            tab = .plan
+            planOpen = true
         }
         .onChange(of: model.openReminder) { job in
             guard let job else { return }
             model.openReminder = nil
             selectedChat = nil
             closePanel()
+            closePlan()
             reminderOpen = job
         }
         .onChange(of: selectedChat?.request.choice.sessionId) { id in
@@ -417,9 +407,7 @@ struct HubHomeView: View {
                 projects = nil
                 channels.snapshot = nil
                 projectToEdit = nil
-                knowledgeApps = nil
-                knowledgeAppsOpen = false
-                runningApp = nil
+                closePlan()
                 briefingTopicsOpen = false
                 homePanel = nil
                 archivedChats = []

@@ -2,13 +2,13 @@ import SwiftUI
 
 /// HUB's four places. The assistant sits in the middle of the bar.
 enum HubTab: String, CaseIterable, Hashable {
-    case home, projects, plan, brain
+    case home, projects, apps, brain
 
     var title: LocalizedStringKey {
         switch self {
         case .home: return "Home"
         case .projects: return "Projects"
-        case .plan: return "Plan"
+        case .apps: return "Apps"
         case .brain: return "Brain"
         }
     }
@@ -17,7 +17,7 @@ enum HubTab: String, CaseIterable, Hashable {
         switch self {
         case .home: return "house"
         case .projects: return "square.stack"
-        case .plan: return "calendar"
+        case .apps: return "square.grid.2x2"
         case .brain: return "brain"
         }
     }
@@ -47,7 +47,7 @@ struct HubTabBar<Options: View>: View {
             .accessibilityLabel("Talk to \(assistant)")
             .accessibilityHint("Opens your conversation. Touch and hold for voice, camera and a new chat.")
             .accessibilityIdentifier("hub.tab.assistant")
-            item(.plan)
+            item(.apps)
             item(.brain)
         }
         .padding(5)

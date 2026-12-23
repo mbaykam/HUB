@@ -93,9 +93,9 @@ extension HubHomeView {
             HubTabTitle(title: Text(context.date.formatted(.dateTime.weekday(.wide))),
                         subtitle: Text(context.date.formatted(.dateTime.day().month(.wide)))) {
                 Menu {
+                    Button { planOpen = true } label: { Label("Calendar and to-dos", systemImage: "calendar") }
                     Button { notesOpen = HubNotesRequest() } label: { Label("Notes", systemImage: "note.text") }
                     Button { tasksOpen = true } label: { Label("Schedule", systemImage: "calendar.badge.clock") }
-                    Button { knowledgeAppsOpen = true } label: { Label("Apps", systemImage: "square.grid.2x2") }
                     Button { knowledgeActivityOpen = true } label: { Label("Activity", systemImage: "clock.arrow.circlepath") }
                     Button { usageOpen = true } label: { Label("Usage", systemImage: "chart.bar.xaxis") }
                     Menu {
@@ -341,7 +341,7 @@ extension HubHomeView {
         let next = HubSpecialDays.upcoming(events, within: 90).first
         return tile(.coming, height: 162, tint: HubTint.warm, action: {
             if let next { agendaDate = next.date }
-            tab = .plan
+            planOpen = true
         }) {
             if let next {
                 let calendar = Calendar.current
@@ -373,7 +373,7 @@ extension HubHomeView {
         }.sorted { ($0.date ?? "9999") < ($1.date ?? "9999") }
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                Button { tab = .plan } label: { HubTileLabel(title: "To do", icon: "checklist", tint: HubTint.blue).frame(minHeight: 36) }
+                Button { planOpen = true } label: { HubTileLabel(title: "To do", icon: "checklist", tint: HubTint.blue).frame(minHeight: 36) }
                     .accessibilityIdentifier("hub.tile.todo")
                 Spacer(minLength: 0)
                 Button { plannerEditor = PlannerEdit(item: nil, kind: .todo) } label: {
@@ -390,7 +390,7 @@ extension HubHomeView {
             }
             ForEach(todos.prefix(2)) { compactTodo($0) }
             if todos.count > 2 {
-                Button { tab = .plan } label: {
+                Button { planOpen = true } label: {
                     Text("\(todos.count - 2) more").font(.footnote).foregroundStyle(.secondary).frame(minHeight: 24)
                 }
             }

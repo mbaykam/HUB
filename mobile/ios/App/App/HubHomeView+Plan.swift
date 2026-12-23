@@ -1,34 +1,48 @@
 import SwiftUI
 import HubNative
 
-// The Plan tab: the calendar, what is coming, to-dos, and what the assistant
-// does by itself.
+// Calendar and to-dos: the page that opens from Home's Coming up and To do
+// tiles, with what the assistant does by itself underneath.
 extension HubHomeView {
-    var planTab: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-                HubTabTitle(title: Text("Plan")) {
+    func planPage(pushed: Bool) -> some View {
+        HubNavigation(pushed: pushed) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    connectionRow
+                    if let planner = model.planner { planCards(planner) }
+                    else if model.connection == .connected { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
+                    if let api = chatAPI(), model.connection == .connected {
+                        HubAutonomyCard(api: api, visible: planOpen && !planScheduleOpen) { planScheduleOpen = true }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .erased()
+            }
+            .hubDismissesKeyboardOnScroll(hideKeyboard)
+            .hubBackdrop()
+            .navigationTitle("Calendar and to-dos")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { if !pushed { Button("Done") { planOpen = false } } }
+                ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button { plannerEditor = PlannerEdit(item: nil, kind: .event) } label: { Label("New event", systemImage: "calendar.badge.plus") }
                         Button { plannerEditor = PlannerEdit(item: nil, kind: .todo) } label: { Label("New to-do", systemImage: "checklist") }
-                        Button { tasksOpen = true } label: { Label("New reminder", systemImage: "bell") }
-                    } label: { HubRoundIcon(systemName: "plus") }
-                        .disabled(!canEditPlanner)
-                        .accessibilityLabel("Add to your plan")
-                        .accessibilityIdentifier("hub.plan.new")
-                }
-                connectionRow
-                if let planner = model.planner { planCards(planner) }
-                else if model.connection == .connected { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
-                if let api = chatAPI(), model.connection == .connected {
-                    HubAutonomyCard(api: api, visible: tab == .plan && uncovered) { tasksOpen = true }
+                        Button { planScheduleOpen = true } label: { Label("New reminder", systemImage: "bell") }
+                    } label: { Image(systemName: "plus") }
+                    .disabled(!canEditPlanner)
+                    .accessibilityLabel("Add an event, to-do or reminder")
+                    .accessibilityIdentifier("hub.plan.new")
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
-            .erased()
+            .hubPage(isPresented: $planScheduleOpen) { pushed in
+                if let api = chatAPI() { HubScheduleView(api: api, pushed: pushed, load: readTasks, openChat: showChat) }
+            }
+            // Home leaves the editor to this page while it is open.
+            .sheet(item: $plannerEditor, content: plannerEditorView)
         }
-        .hubDismissesKeyboardOnScroll(hideKeyboard)
+        .tint(accent)
     }
 
     @ViewBuilder func planCards(_ planner: HubHomePlanner) -> some View {

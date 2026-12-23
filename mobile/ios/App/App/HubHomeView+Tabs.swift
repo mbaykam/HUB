@@ -2,11 +2,11 @@ import SwiftUI
 import UIKit
 import HubNative
 
-// The main tabs (Home, Projects, Plan, Brain), the bar under them and the
+// The main tabs (Home, Projects, Apps, Brain), the bar under them and the
 // panels that open from Home's tiles.
 extension HubHomeView {
     /// Nothing covers the main tabs.
-    var uncovered: Bool { selectedChat == nil && !pageOpen && runningApp == nil }
+    var uncovered: Bool { selectedChat == nil && !pageOpen }
     /// Home is on screen with nothing covering it.
     var homeVisible: Bool { tab == .home && uncovered }
 
@@ -71,7 +71,7 @@ extension HubHomeView {
         switch value {
         case .home: return AnyView(homeTab)
         case .projects: return AnyView(projectsTab)
-        case .plan: return AnyView(planTab)
+        case .apps: return AnyView(appsTab)
         case .brain: return AnyView(brainTab)
         }
     }

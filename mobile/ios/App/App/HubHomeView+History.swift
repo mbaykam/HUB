@@ -50,12 +50,12 @@ extension HubHomeView {
         }
     }
 
-    func newChat(projectID: String? = nil, action: HubNativeChatRequest.ComposerAction? = nil) async {
+    func newChat(projectID: String? = nil, action: HubNativeChatRequest.ComposerAction? = nil, draft: String = "") async {
         guard !model.sending, !creatingChat, let api = chatAPI() else { return }
         // Started from Home or from the drawer over a chat; give up if the user opens another chat meanwhile.
         let startedIn = selectedChat?.request.id
         creatingChat = true
-        let initialDraft = action == nil ? "" : model.draft
+        let initialDraft = action == nil ? draft : model.draft
         defer { creatingChat = false }
         do {
             let id = try await api.createChat()
@@ -85,6 +85,11 @@ extension HubHomeView {
         if let recent = model.conversations, recent.contains(where: { $0.sessionId == id }) {
             model.conversations = recent.map { $0.sessionId == id ? choice : $0 }
         }
+    }
+
+    func closePlan() {
+        planScheduleOpen = false
+        planOpen = false
     }
 
     func showKnowledge() {
@@ -118,6 +123,7 @@ extension HubHomeView {
         dismissKeyboard {
             closePanel()
             knowledgeOpen = false
+            closePlan()
             tasksOpen = false
             usageOpen = false
             settingsOpen = false

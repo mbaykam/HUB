@@ -3,88 +3,8 @@ import UIKit
 import HubNative
 import UniformTypeIdentifiers
 
-// The work list, saved apps and the library plan.
+// The work list and the library plan.
 extension HubHomeView {
-
-    /// The web apps Knowledge has saved, one tap from running.
-    @ViewBuilder var knowledgeAppsRow: some View {
-        let apps = knowledgeApps ?? []
-        if !apps.isEmpty || !storeApps.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Apps").font(.subheadline.weight(.semibold))
-                    Text(apps.count + storeApps.count, format: .number).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("See all") { knowledgeAppsOpen = true }
-                        .font(.footnote).buttonStyle(.plain).foregroundStyle(accent).frame(minHeight: 36)
-                        .accessibilityIdentifier("hub.home.apps.all")
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 14) {
-                        ForEach(storeApps.prefix(12)) { app in
-                            Button { Task { await runStoreApp(app) } } label: {
-                                VStack(spacing: 6) {
-                                    ZStack {
-                                        HubAppTile(app: app, size: 52)
-                                        if openingApp == app.id { ProgressView().tint(.white) }
-                                    }
-                                    Text(app.title).font(.caption2).lineLimit(1).frame(width: 64)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(openingApp != nil)
-                            .accessibilityLabel("Open \(app.title)")
-                        }
-                        ForEach(apps.prefix(max(0, 12 - storeApps.count))) { app in
-                            Button { Task { await runApp(app) } } label: {
-                                VStack(spacing: 6) {
-                                    ZStack {
-                                        HubKnowledgeAppIcon(asset: app, size: 52)
-                                        if openingApp == app.id { ProgressView().tint(.white) }
-                                    }
-                                    Text(HubKnowledgeApps.title(app)).font(.caption2).lineLimit(1).frame(width: 64)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(openingApp != nil)
-                            .accessibilityLabel("Run \(HubKnowledgeApps.title(app))")
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                if let appOpenError {
-                    Label(appOpenError, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
-                }
-            }
-            .padding(.top, 4)
-        }
-    }
-
-    func loadKnowledgeApps() async {
-        guard model.connection == .connected, let api = chatAPI() else { return }
-        if let assets = try? await api.knowledgeAssets(), !Task.isCancelled, chatAPI() === api {
-            knowledgeApps = HubKnowledgeApps.apps(in: assets)
-        }
-        if let snapshot = try? await api.apps(), !Task.isCancelled, chatAPI() === api { storeApps = snapshot.apps }
-    }
-
-    func runStoreApp(_ app: HubApp) async {
-        guard openingApp == nil, let api = chatAPI() else { return }
-        openingApp = app.id
-        appOpenError = nil
-        defer { openingApp = nil }
-        do { runningStoreApp = HubAppRun(title: app.title, html: try await api.appHTML(app)) }
-        catch { appOpenError = "Could not open \(app.title). Check that HUB is online and try again." }
-    }
-
-    func runApp(_ app: HubKnowledgeAsset) async {
-        guard openingApp == nil, let api = chatAPI() else { return }
-        openingApp = app.id
-        appOpenError = nil
-        defer { openingApp = nil }
-        do { runningStoreApp = try await api.runnableKnowledgeApp(app) }
-        catch { appOpenError = "Could not open \(HubKnowledgeApps.title(app)). Check that HUB is online and try again." }
-    }
 
     func refreshWork() {
         guard model.connection == .connected, let api = chatAPI() else { return }

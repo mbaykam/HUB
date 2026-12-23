@@ -37,7 +37,7 @@ struct HubAurora: View {
         switch tab {
         case .home: return [violet, blue, teal, copper]
         case .projects: return [blue, teal, violet, violet]
-        case .plan: return [copper, violet, blue, teal]
+        case .apps: return [copper, violet, blue, teal]
         case .brain: return [violet, teal, blue, violet]
         }
     }

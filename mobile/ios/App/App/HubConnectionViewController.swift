@@ -1418,6 +1418,11 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             }
             return
         }
+        if request.url?.path == "/apps/run/6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01", request.httpMethod == "GET" {
+            let page = "<!doctype html><meta name=viewport content='width=device-width'><body style='background:#14161f;color:#eee;font:20px system-ui;padding:24px'><h1>Water tracker</h1><p>4 of 8 glasses today</p></body>"
+            respond(with: Data(page.utf8), mediaType: "text/html")
+            return
+        }
         respond(with: request.url.flatMap(responseData))
     }
 
@@ -1492,6 +1497,17 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
               {"topicId":"t2","title":"Science","stories":[{"title":"A telescope finds water vapour around a distant world",
                "summary":"Another sample story.","source":"Fixture Science","url":"https://hub-workspace-fixture.invalid/b"}]}]}}
             """.utf8)
+        }
+        if request.httpMethod == "GET", url.path == "/api/hub/apps", request.value(forHTTPHeaderField: "x-hub-apps") == "1" {
+            return Data(#"""
+            {"sharing":{"accountKey":false},"apps":[
+             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01","title":"Water tracker","description":"","icon":"W","color":"#3F7FB5",
+              "createdAt":0,"updatedAt":0,"bytes":4200,"shares":[]},
+             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a02","title":"Shelf cut list","description":"","icon":"S","color":"#A8714A",
+              "createdAt":0,"updatedAt":0,"bytes":9100,"shares":[]},
+             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a03","title":"Exam countdown","description":"","icon":"E","color":"#6B5BB0",
+              "createdAt":0,"updatedAt":0,"bytes":5300,"shares":[]}]}
+            """#.utf8)
         }
         if url.path == "/api/hub/projects" {
             // Channels: Thesis with a Chapter 2 sub-channel; Main's thread is
