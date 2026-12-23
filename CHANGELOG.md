@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.60
+
+- The tiles on the iPhone's Home screen can be changed by asking Vera, also during a call: she can add a tile, swap, move, hide or remove one, and bring one back. An open phone shows the change at once, and the last changes can be undone.
+- Vera can make small tiles of her own: a number, a countdown, a short list, progress, a chart or a shortcut.
+- A scheduled task can keep such a tile up to date. It cannot add, move or remove tiles, or change what a tile opens.
+- Vera can look up and change the price watchlist during a call.
 ## 1.10.59
 
 - Files are read in full. Before, HUB kept only the first 18,000 characters of a document and nothing of a recording. Now the whole text of documents, pictures and recordings is kept on the PC, can be searched, and is read page by page. Recordings are turned into text on the PC.
