@@ -30,7 +30,8 @@ jobs:
   # mistakes in everything else. It takes no screens and proves no release.
   compile:
     if: github.repository == 'mbaykam/HUB'
-    runs-on: macos-26
+    # Intel: the arm64 ones are the Macs that run out.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     defaults:
       run:
