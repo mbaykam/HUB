@@ -68,5 +68,27 @@ restarting HUB 1.10.58 on the PC.
   - Three questions that need tools (two English, one Turkish; tools stubbed):
     old rule, silent before the first tool in all three; new rule, first words
     at 3.3-3.5 s in all three.
-  - Next: install, then time real chats. Trim repeated rules and rarely used
-    tools for reliability and usage limits, not for speed.
+  - Installed on the PC as HUB 1.10.58 on 2026-12-23. Not checked: a real chat
+    inside installed HUB.
+  - Next: time real chats. Trim repeated rules and rarely used tools for
+    reliability and usage limits, not for speed.
+- Everything below is in code and tested, but not installed yet.
+- Stage 2, 2026-12-23. Files were cut at 18,000 characters and recordings gave
+  nothing. Now the full text of every document, picture and recording is kept on
+  the PC, can be searched with the passage that matches, and is read page by
+  page. Checked with a real 120-page PDF, slides and a spoken recording. Speech
+  is turned into text on the PC: about talking speed up to five minutes, about
+  2.5 times faster above that. Not checked: Turkish speech, a long recording.
+- Stage 3, started. The briefing had never been written because it asked for two
+  tools that do not exist; fixed. The schedule had no yearly repeat, so all 48
+  birthday reminders (three for each of 16 birthdays) were saved as one-time; it
+  now has yearly and monthly repeats, on the iPhone too. The saved reminders
+  still have to be changed to yearly after the install. Ship the iPhone version
+  together with it: build 53 would turn an edited yearly reminder into one-time.
+- Stage 5, reviewed. 16 of 18 helpers since November finished; the other two were
+  a usage limit and a stop by their parent. Nothing to repair.
+- Stage 6, first part. Each PC action now returns the new screen, up to eight
+  steps run in one go, and buttons can be pressed by name instead of by position.
+  Not checked: real clicks with the new controls.
+- Stage 7, first part. Research ran up to 509 s against a 30 s limit because
+  searches and browser pages ignored it; every step now stops on time.

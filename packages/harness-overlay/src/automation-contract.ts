@@ -2,6 +2,8 @@ export type AutomationTrigger =
  |{kind:"once";at:number}
  |{kind:"interval";seconds:number}
  |{kind:"calendar";hour:number;minute:number;days:number[];timezone:string}
+ /** One day a year, or a month when `month` (1-12) is left out. */
+ |{kind:"date";month?:number;day:number;hour:number;minute:number;timezone:string}
  |{kind:"watch";url:string;seconds:number;rule:"changed"|"contains"|"not-contains"|"above"|"below";value?:string;jsonPath?:string;fireOnFirst?:boolean}
  |{kind:"event";event:string;path?:string;operator?:"equals"|"contains"|"above"|"below";value?:string};
 /** task: HUB does the prompt and reports; reminder: the prompt is sent as a

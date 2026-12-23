@@ -285,6 +285,12 @@ struct HubScheduleView: View {
         case "daily":
             let time = String(format: "%02d:%02d", job.when.hour ?? 0, job.when.minute ?? 0)
             return days(job.when.days ?? Array(0...6)) + " at " + time + paused
+        case "monthly", "yearly":
+            let time = String(format: "%02d:%02d", job.when.hour ?? 0, job.when.minute ?? 0)
+            let day = job.when.day ?? 1
+            guard job.when.kind == "yearly" else { return "Monthly on day \(day) at \(time)" + paused }
+            let names = Calendar.current.shortMonthSymbols, month = (job.when.month ?? 1) - 1
+            return "Every year on \(day) \(names.indices.contains(month) ? names[month] : "") at \(time)" + paused
         default:
             return (job.when.summary ?? "Automation") + paused
         }
@@ -334,15 +340,20 @@ private struct HubScheduleJobEditor: View {
                     Picker("Repeat", selection: $draft.repeats) {
                         Text("Once").tag(HubScheduleDraft.Repeat.once)
                         Text("Daily").tag(HubScheduleDraft.Repeat.daily)
+                        Text("Monthly").tag(HubScheduleDraft.Repeat.monthly)
+                        Text("Yearly").tag(HubScheduleDraft.Repeat.yearly)
                         Text("Every…").tag(HubScheduleDraft.Repeat.every)
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
                     switch draft.repeats {
                     case .once:
                         DatePicker("Date and time", selection: $draft.at, in: Date()..., displayedComponents: [.date, .hourAndMinute])
                     case .daily:
                         DatePicker("Time", selection: $draft.at, displayedComponents: .hourAndMinute)
                         dayPicker
+                    case .monthly, .yearly:
+                        DatePicker(draft.repeats == .yearly ? "Day of the year" : "Day of the month",
+                                   selection: $draft.at, displayedComponents: [.date, .hourAndMinute])
                     case .every:
                         Picker("Every", selection: $draft.everyMinutes) {
                             ForEach(Self.everyChoices, id: \.self) { Text(HubScheduleView.interval($0)).tag($0) }

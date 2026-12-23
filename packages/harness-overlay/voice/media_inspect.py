@@ -130,7 +130,7 @@ def inspect(job):
     sound_data = load(sound) if sound else data
     def container(source=None):
         media = av.open(io.BytesIO(source or data), mode='r', options={'protocol_whitelist': 'pipe', 'enable_drefs': '0', 'use_absolute_path': '0'})
-        if not set(media.format.name.split(',')) & {'mov','mp4','m4a','3gp','3g2','mj2','matroska','webm','wav','mp3','ogg','flac'}:
+        if not set(media.format.name.split(',')) & {'mov','mp4','m4a','3gp','3g2','mj2','matroska','webm','wav','mp3','ogg','flac','caf','aac','amr','aiff'}:
             media.close()
             raise ValueError('Unsupported media container; attach MP4, WebM, WAV or MP3')
         return media
@@ -346,7 +346,7 @@ def _acquire_overview(url, directory):
 def _open(data):
     import av
     media = av.open(io.BytesIO(data), mode='r', options={'protocol_whitelist': 'pipe', 'enable_drefs': '0', 'use_absolute_path': '0'})
-    if not set(media.format.name.split(',')) & {'mov','mp4','m4a','3gp','3g2','mj2','matroska','webm','wav','mp3','ogg','flac'}:
+    if not set(media.format.name.split(',')) & {'mov','mp4','m4a','3gp','3g2','mj2','matroska','webm','wav','mp3','ogg','flac','caf','aac','amr','aiff'}:
         media.close()
         raise ValueError('Unsupported media container; attach MP4, MOV, WebM, WAV or MP3')
     return media
@@ -428,7 +428,12 @@ def _contact_sheets(frames, upright, output):
     return sheets
 
 
-def _speech(data, limit):
+# The small model hears better but runs at about talking speed on this kind of
+# PC; base is about 2.5 times faster. 'best' keeps small for short recordings.
+BEST_SPEECH_SECONDS = 300
+
+
+def _speech(data, limit, quality='base'):
     import av
     import numpy as np
     audio, present = [], False
@@ -456,13 +461,15 @@ def _speech(data, limit):
     samples = np.concatenate(audio).astype(np.float32)/32768
     if np.max(np.abs(samples), initial=0) < .008:
         return [], 'audio present; silence or too quiet to transcribe', None
+    if quality == 'best':
+        quality = 'small' if len(samples) <= BEST_SPEECH_SECONDS*16000 else 'base'
     from faster_whisper import WhisperModel
     from speech_settings import whisper_path
-    model = WhisperModel(str(whisper_path('base')), device='cpu', compute_type='int8', cpu_threads=4, local_files_only=True)
+    model = WhisperModel(str(whisper_path(quality)), device='cpu', compute_type='int8', cpu_threads=4, local_files_only=True)
     segments, info = model.transcribe(samples, beam_size=1, language=None, vad_filter=True, condition_on_previous_text=False)
     cues = [(segment.start, segment.text.strip()) for segment in segments if segment.text.strip()]
     covered = len(samples)/16000
-    note = 'local Whisper base; recognition can be imperfect' + (f'; only the first {_clock(limit)} was transcribed' if covered >= limit - 1 else '')
+    note = f'local Whisper {quality}; recognition can be imperfect' + (f'; only the first {_clock(limit)} was transcribed' if covered >= limit - 1 else '')
     return cues, note, info.language
 
 

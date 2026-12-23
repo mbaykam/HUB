@@ -127,7 +127,7 @@ export function installAutomations(ctx:any,characters:any){
     const offSchedule=agent.ctx.tools.register({name:"hub_schedule",description:SCHEDULE_TOOL_DESCRIPTION,parameters:{type:"object",properties:{
       action:{type:"string",enum:["list","save","pause","resume","delete","run","heartbeat"]},id:{type:"string"},
       job:{type:"object",properties:{id:{type:"string"},name:{type:"string"},kind:{type:"string",enum:["reminder","task"]},text:{type:"string"},
-        when:{type:"object",properties:{kind:{type:"string",enum:["once","every","daily"]},at:{type:"string"},minutes:{type:"number"},time:{type:"string"},days:{type:"array",items:{type:"integer"}}}}}},
+        when:{type:"object",properties:{kind:{type:"string",enum:["once","every","daily","monthly","yearly"]},at:{type:"string"},minutes:{type:"number"},time:{type:"string"},days:{type:"array",items:{type:"integer"}},month:{type:"integer"},day:{type:"integer"}}}}},
       heartbeat:{type:"object",properties:{enabled:{type:"boolean"},everyMinutes:{type:"integer"},start:{type:"string"},end:{type:"string"},checklist:{type:"string"}}}},
       required:["action"],additionalProperties:false},output:{schema:{type:"string"},render:(_a:any,v:any)=>[{type:"text",text:String(v)}]},execute:async(args:any)=>{
       await ready;
