@@ -150,7 +150,7 @@ struct HubSpeechSettingsView: View {
         } header: {
             Text("Spoken voice")
         } footer: {
-            Text("Every call uses this voice. Higher quality sounds clearer but starts talking a little later.")
+            Text("Every call uses this voice. Higher quality sounds clearer but starts talking a little later.").foregroundStyle(.secondary)
         }
     }
 

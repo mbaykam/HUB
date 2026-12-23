@@ -108,7 +108,7 @@ struct HubScheduleView: View {
                     } header: {
                         Text("Heartbeat")
                     } footer: {
-                        Text("Every so often HUB goes through this list and messages you only when something needs you. An empty list costs nothing.")
+                        Text("Every so often HUB goes through this list and messages you only when something needs you. An empty list costs nothing.").foregroundStyle(.secondary)
                     }
                     Section("Scheduled") {
                         if schedule.jobs.isEmpty {
@@ -437,14 +437,14 @@ private struct HubHeartbeatEditor: View {
                     DatePicker("From", selection: $start, displayedComponents: .hourAndMinute)
                     DatePicker("Until", selection: $end, displayedComponents: .hourAndMinute)
                 } footer: {
-                    Text("Outside these hours HUB does not check at all.")
+                    Text("Outside these hours HUB does not check at all.").foregroundStyle(.secondary)
                 }
                 Section {
                     TextEditor(text: $checklist).frame(minHeight: 140).accessibilityLabel("Things to check")
                 } header: {
                     Text("Things to check")
                 } footer: {
-                    Text("One per line, for example \"anything due today in my planner I haven't done\". HUB stays quiet when there is nothing to tell you.")
+                    Text("One per line, for example \"anything due today in my planner I haven't done\". HUB stays quiet when there is nothing to tell you.").foregroundStyle(.secondary)
                 }
             }
             .disabled(saving)

@@ -52,7 +52,7 @@ struct HubProjectSettingsView: View {
                         .frame(minHeight: 120)
                         .accessibilityIdentifier("hub.project.instructions")
                 } header: { Text("Instructions") } footer: {
-                    Text("How HUB should work in this project, for example \"Answer in Turkish, be formal, the deadline is 1 March.\"")
+                    Text("How HUB should work in this project, for example \"Answer in Turkish, be formal, the deadline is 1 March.\"").foregroundStyle(.secondary)
                 }
                 Section {
                     TextEditor(text: $note)
@@ -60,7 +60,7 @@ struct HubProjectSettingsView: View {
                         .frame(minHeight: 220)
                         .accessibilityIdentifier("hub.project.note")
                 } header: { Text("Project note") } footer: {
-                    Text("Shared memory for every chat in this project. HUB updates it as decisions and progress come up.")
+                    Text("Shared memory for every chat in this project. HUB updates it as decisions and progress come up.").foregroundStyle(.secondary)
                 }
                 Section {
                     VStack(alignment: .leading, spacing: 4) {

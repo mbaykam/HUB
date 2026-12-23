@@ -4,6 +4,12 @@ import XCTest
 final class HubWorkspaceUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    /// A failed test leaves a picture of where it stopped.
+    @MainActor
+    override func tearDown() async throws {
+        if (testRun?.failureCount ?? 0) > 0 { capture("Failed here") }
+    }
+
     /// Home is tiles; a tile opens its panel, a long press its options.
     @MainActor
     func testHomeTilesPanelsAndMenus() throws {
@@ -229,7 +235,7 @@ final class HubWorkspaceUITests: XCTestCase {
         // The drawer slides in; tapping Settings mid-animation can miss it, so
         // wait until it is hittable and retry once if the sheet did not open.
         let settings = app.buttons["Settings"].firstMatch
-        let general = app.descendants(matching: .any)["hub.settings.general"].firstMatch
+        let general = app.buttons["hub.settings.general"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 8))
         if !waitUntilHittable(settings, timeout: 8) {
             // Diagnostics for a panel button that exists but reports not hittable.
@@ -461,7 +467,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(found || title.waitForExistence(timeout: 5), "Canvas title")
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 20))
         // The web content loads its script after the view appears; slow runners need longer.
-        XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 30), "The visual's own controls are shown")
+        XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 120), "The visual's own controls are shown")
         sleep(1)
         capture("Chat canvas")
         app.buttons["Expand canvas"].tap()
@@ -534,7 +540,7 @@ final class HubWorkspaceUITests: XCTestCase {
             tools.tap()
         }
         let settings = app.buttons["Settings"].firstMatch
-        let general = app.descendants(matching: .any)["hub.settings.general"].firstMatch
+        let general = app.buttons["hub.settings.general"].firstMatch
         guard waitUntilHittable(settings, timeout: 8) else { return }
         settings.tap()
         if !general.waitForExistence(timeout: 8), waitUntilHittable(settings, timeout: 3) { settings.tap() }
@@ -585,15 +591,18 @@ final class HubWorkspaceUITests: XCTestCase {
     private func backToHome(_ app: XCUIApplication) {
         let tools = app.buttons["Workspace tools"], home = app.buttons["hub.tab.home"]
         for _ in 0..<5 {
-            if home.exists && home.isHittable {
-                home.tap()
-                XCTAssertTrue(waitUntilHittable(tools, timeout: 5))
-                return
-            }
+            // A page can cover the tab bar while the bar still counts as there,
+            // so every page is closed first.
             let back = app.navigationBars.buttons.firstMatch
-            guard back.exists else { return }
-            back.tap()
-            sleep(1)
+            if back.exists && back.isHittable {
+                back.tap()
+                sleep(1)
+                continue
+            }
+            guard waitUntilHittable(home, timeout: 5) else { continue }
+            home.tap()
+            XCTAssertTrue(waitUntilHittable(tools, timeout: 15), "Home is back")
+            return
         }
     }
 

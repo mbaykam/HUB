@@ -100,7 +100,7 @@ struct HubChannelInfoView: View {
                         ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Loading chats")
                     }
                 } header: { Text("Older chats") } footer: {
-                    Text("Chats from before threads. You can read them here; new messages go in the thread.")
+                    Text("Chats from before threads. You can read them here; new messages go in the thread.").foregroundStyle(.secondary)
                 }
             }
             .navigationTitle(project?.name ?? (channel.isMain ? HubAssistantName.current : channel.name))

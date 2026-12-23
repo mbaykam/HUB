@@ -230,21 +230,21 @@ struct HubModelSlotEditor: View {
                         Text(character.route?.model ?? "Loading…").foregroundStyle(.secondary)
                     }
                 }
-            } footer: { Text(slot.note) }
+            } footer: { Text(slot.note).foregroundStyle(.secondary) }
             if slot == .voice {
                 Section {
                     NavigationLink("Speaking voice", destination: HubSpeechSettingsView(api: api))
-                } footer: { Text("One voice for every call, chosen in Speech.") }
+                } footer: { Text("One voice for every call, chosen in Speech.").foregroundStyle(.secondary) }
             }
             Section {
                 TextEditor(text: $character.instructions).frame(minHeight: 140).accessibilityLabel("Instructions")
-            } header: { Text("Instructions") } footer: { Text(slot.instructionsHint) }
+            } header: { Text("Instructions") } footer: { Text(slot.instructionsHint).foregroundStyle(.secondary) }
             if !creating {
                 Section {
                     NavigationLink("Last model request",
                                    destination: HubCharacterRequestView(api: api, characterID: character.id))
                 } footer: {
-                    Text("Exactly what HUB last sent to this model.")
+                    Text("Exactly what HUB last sent to this model.").foregroundStyle(.secondary)
                 }
             }
         }
@@ -436,7 +436,7 @@ private struct HubCharacterEditor: View {
                     NavigationLink("Last model request",
                                    destination: HubCharacterRequestView(api: api, characterID: character.id))
                 } footer: {
-                    Text("See exactly what HUB last sent to the model for this character.")
+                    Text("See exactly what HUB last sent to the model for this character.").foregroundStyle(.secondary)
                 }
             }
         }

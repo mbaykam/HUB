@@ -20,7 +20,7 @@ struct HubLibraryPlanView: View {
                 Section {
                     Text(plan.note).font(.body)
                 } header: { Text("Knowledge AI") } footer: {
-                    Text("Nothing changes until you apply. Every change is saved in the domain history and can be undone. After you approve this once, Knowledge AI keeps the library in order by itself.")
+                    Text("Nothing changes until you apply. Every change is saved in the domain history and can be undone. After you approve this once, Knowledge AI keeps the library in order by itself.").foregroundStyle(.secondary)
                 }
                 Section("Changes") {
                     ForEach(plan.changes.indices, id: \.self) { index in

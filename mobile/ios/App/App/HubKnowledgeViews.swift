@@ -941,7 +941,7 @@ struct HubKnowledgeArchivesView: View {
             }
             if let moreBatches { Button("Older archives") { Task { await loadBatches(offset: moreBatches) } } }
         } footer: {
-            Text("ZIP, JSON or HTML up to 80 MB. The upload stays private until you explicitly admit conversations.")
+            Text("ZIP, JSON or HTML up to 80 MB. The upload stays private until you explicitly admit conversations.").foregroundStyle(.secondary)
         }
     }
 
@@ -1187,7 +1187,7 @@ struct HubKnowledgeBackupsView: View {
                     if busy { ProgressView("Checking backup data on HUB…") }
                     if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
                 } footer: {
-                    Text("Copies are saved on the HUB computer. Keep each backup folder with its snapshot.json.")
+                    Text("Copies are saved on the HUB computer. Keep each backup folder with its snapshot.json.").foregroundStyle(.secondary)
                 }
                 if let hold = page?.restoreHold {
                     Section("Restored work is paused") {

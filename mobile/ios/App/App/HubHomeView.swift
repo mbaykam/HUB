@@ -77,6 +77,7 @@ struct HubHomeView: View {
     /// Starts a call inside a chat (its messages stay), optionally sharing the screen or camera.
     var voiceInChat: (String, HubVoiceCallControl?) -> Void = { _, _ in }
 
+    @Environment(\.dynamicTypeSize) var textSize
     @StateObject var channels = HubChannelsModel()
     @State var tab = HubTab.home
     @State var seenTabs: Set<HubTab> = []

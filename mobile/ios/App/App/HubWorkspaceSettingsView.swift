@@ -749,7 +749,7 @@ private struct HubThreeDSettingsView: View {
             } header: {
                 Text("Hugging Face")
             } footer: {
-                Text("Choose the Read type. Without a token Hugging Face rarely has a free GPU for HUB.")
+                Text("Choose the Read type. Without a token Hugging Face rarely has a free GPU for HUB.").foregroundStyle(.secondary)
             }
         }
         .navigationTitle("3D models")
@@ -1113,7 +1113,7 @@ private struct HubKnowledgeProfileReviewView: View {
                 } header: {
                     Text("Profile changes")
                 } footer: {
-                    Text("HUB adds what you tell it about yourself to your profile by itself, dated and with its source. Undo any change here.")
+                    Text("HUB adds what you tell it about yourself to your profile by itself, dated and with its source. Undo any change here.").foregroundStyle(.secondary)
                 }
                 Section("Sourced reflections") {
                     if review.reflections.isEmpty { Text("No reflections yet.").foregroundStyle(.secondary) }
@@ -1487,7 +1487,7 @@ struct HubMailSettingsView: View {
                     } header: {
                         Text("Connected")
                     } footer: {
-                        Text("HUB can search and read these mailboxes. It never marks mail as read, moves or deletes it, and it cannot send: when it writes an email, you send it yourself from your mail app. Only the Smart model can read mail; helpers, Fast and Unrestricted cannot.")
+                        Text("HUB can search and read these mailboxes. It never marks mail as read, moves or deletes it, and it cannot send: when it writes an email, you send it yourself from your mail app. Only the Smart model can read mail; helpers, Fast and Unrestricted cannot.").foregroundStyle(.secondary)
                     }
                 }
                 Section {
@@ -1502,7 +1502,7 @@ struct HubMailSettingsView: View {
                 } header: {
                     Text(state.connected.isEmpty ? "Connect Gmail" : "Add another Gmail account")
                 } footer: {
-                    Text("Create an app password at myaccount.google.com/apppasswords (it needs 2-Step Verification). HUB stores it only on your PC and uses it to read mail.")
+                    Text("Create an app password at myaccount.google.com/apppasswords (it needs 2-Step Verification). HUB stores it only on your PC and uses it to read mail.").foregroundStyle(.secondary)
                 }
                 Section {
                     Link("Open Google app passwords", destination: URL(string: "https://myaccount.google.com/apppasswords")!)
@@ -1559,7 +1559,7 @@ struct HubThemeSettingsView: View {
 
     var body: some View {
         Form {
-            Section { preview.listRowInsets(EdgeInsets()) } footer: { Text("Changes apply at once and are saved on this iPhone.") }
+            Section { preview.listRowInsets(EdgeInsets()) } footer: { Text("Changes apply at once and are saved on this iPhone.").foregroundStyle(.secondary) }
             if let preferences {
                 Section("Mode") {
                     Picker("Mode", selection: Binding(get: { preferences.appearance }, set: { update(.appearance($0)) })) {
@@ -1586,7 +1586,7 @@ struct HubThemeSettingsView: View {
                     let hex = (UInt32(max(0, min(1, r)) * 255) << 16) | (UInt32(max(0, min(1, g)) * 255) << 8) | UInt32(max(0, min(1, b)) * 255)
                     store.update { $0.accent = .custom; $0.customAccent = hex }
                 }), supportsOpacity: false)
-            } header: { Text("Accent color") } footer: { Text("Buttons, links, your messages and highlights use this color.") }
+            } header: { Text("Accent color") } footer: { Text("Buttons, links, your messages and highlights use this color.").foregroundStyle(.secondary) }
             Section {
                 Picker("Background", selection: Binding(get: { choice.background }, set: { value in store.update { $0.background = value } })) {
                     Text("Plain").tag(HubThemeChoice.Background.plain)
@@ -1731,7 +1731,7 @@ struct HubAssistantNameView: View {
                     .onSubmit { Task { await save() } }
                     .accessibilityIdentifier("hub.settings.assistant.name")
             } header: { Text("Name") } footer: {
-                Text("Your assistant introduces itself with this name in chats, voice and Telegram. HUB remains the name of the app and the PC system.")
+                Text("Your assistant introduces itself with this name in chats, voice and Telegram. HUB remains the name of the app and the PC system.").foregroundStyle(.secondary)
             }
             Section {
                 Button {

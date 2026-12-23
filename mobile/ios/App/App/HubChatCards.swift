@@ -76,7 +76,7 @@ struct HubModelSpeedView: View {
                 }
                 Section {
                 } footer: {
-                    Text("Measured on this phone from the last 20 replies of each model: the wait includes the network and any tools the model used before writing. Typical values, not a benchmark.")
+                    Text("Measured on this phone from the last 20 replies of each model: the wait includes the network and any tools the model used before writing. Typical values, not a benchmark.").foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Model speed")

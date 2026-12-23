@@ -126,7 +126,10 @@ extension HubHomeView {
         homeTiles.value.shown.filter { $0 != HomeTile.steps.rawValue || steps.state != .unavailable }
     }
 
-    func isWide(_ id: String) -> Bool { HomeTile(rawValue: id)?.wide ?? homeTiles.value.tile(id)?.wide ?? false }
+    /// With very large text each tile gets the whole row, so words stay whole.
+    func isWide(_ id: String) -> Bool {
+        textSize.isAccessibilitySize || (HomeTile(rawValue: id)?.wide ?? homeTiles.value.tile(id)?.wide ?? false)
+    }
 
     func moveTile(_ tile: String, to target: String) {
         let moved = withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { homeTiles.move(tile, to: target) }

@@ -92,7 +92,7 @@ struct HubNotificationPreferencesView: View {
                                    displayedComponents: .hourAndMinute)
                     }
                 } footer: {
-                    Text("During quiet hours only approvals and imminent reminders come through. Everything else waits until they end; nothing is lost.")
+                    Text("During quiet hours only approvals and imminent reminders come through. Everything else waits until they end; nothing is lost.").foregroundStyle(.secondary)
                 }
             } else if failed {
                 Section { Button("Retry loading preferences") { Task { await load() } } }
@@ -110,7 +110,7 @@ struct HubNotificationPreferencesView: View {
                     Button("Turn off on this iPhone", role: .destructive) { confirmOff = true }
                 }
             } footer: {
-                Text("Banners, sounds and lock-screen previews are set by iOS for HUB.")
+                Text("Banners, sounds and lock-screen previews are set by iOS for HUB.").foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Notifications")

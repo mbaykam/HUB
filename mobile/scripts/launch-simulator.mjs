@@ -50,7 +50,7 @@ function reportTests(resultBundle){
   const reasons=node=>[...(node.nodeType==='Failure Message'?[node.name]:[]),...(node.children??[]).flatMap(reasons)];
   const visit=node=>{
     if(node.nodeType==='Test Case'){
-      console.log('UI TEST '+node.result+': '+node.name);
+      console.log('UI TEST '+node.result+': '+node.name+(node.duration?' in '+node.duration:''));
       if(node.result!=='Passed')for(const reason of new Set(reasons(node)))console.log('UI TEST REASON: '+String(reason).slice(0,500));
     }else for(const child of node.children??[])visit(child);
   };

@@ -1017,7 +1017,9 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
             let node = nodes[i]
             guard let layer = label(i, node) else { continue }
             let below = node.radius * lastGrow * (node.kind == .project ? 1.9 : 1) * (i == focus ? 1.8 : 1) + 4
-            let box = CGRect(x: points[i].x - layer.bounds.width / 2, y: points[i].y + below,
+            // A name near the edge moves in, so it is never cut off.
+            let left = max(6, min(points[i].x - layer.bounds.width / 2, bounds.width - layer.bounds.width - 6))
+            let box = CGRect(x: left, y: points[i].y + below,
                              width: layer.bounds.width, height: layer.bounds.height)
             if target > 0 {
                 if taken.contains(where: { $0.insetBy(dx: -2, dy: -1).intersects(box) }) { target = 0 } else { taken.append(box) }

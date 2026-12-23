@@ -79,6 +79,7 @@ struct HubAppRunner: View {
         NavigationView {
             HubContainedDocumentView(document: run.contained ? run.html : HubContainedDocumentView.normalized(run.html))
                 .ignoresSafeArea(edges: .bottom)
+                .background(Color(uiColor: HubWorkspacePalette.background).ignoresSafeArea())
                 .navigationTitle(run.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }

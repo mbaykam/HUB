@@ -65,7 +65,7 @@ struct HubChatCommandsView: View {
                     } header: {
                         Text("HUB skills")
                     } footer: {
-                        Text("Skills HUB saved or learned. Tap one to ask Vera to use it.")
+                        Text("Skills HUB saved or learned. Tap one to ask Vera to use it.").foregroundStyle(.secondary)
                     }
                 } else if !loading {
                     Text("HUB skills could not be loaded.").foregroundStyle(.secondary)
@@ -84,7 +84,7 @@ struct HubChatCommandsView: View {
                     } header: {
                         Text("What HUB can do")
                     } footer: {
-                        Text("Tools Vera uses on her own when a task needs them.")
+                        Text("Tools Vera uses on her own when a task needs them.").foregroundStyle(.secondary)
                     }
                 }
                 if !loading && (commands == nil || skills == nil || hubSkills == nil) {
@@ -394,7 +394,7 @@ struct HubChatModelPicker: View {
                 } header: {
                     Text("Reasoning effort")
                 } footer: {
-                    Text("More effort thinks longer and costs more tokens; lower effort answers faster.")
+                    Text("More effort thinks longer and costs more tokens; lower effort answers faster.").foregroundStyle(.secondary)
                 }
             }
             Section {
