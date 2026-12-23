@@ -1,0 +1,54 @@
+# HUB rebuild
+
+Agreed with Mete on 2026-12-23: do everything needed to turn HUB into the app
+below, back end first. This file is the source of truth for the order and state.
+
+## What HUB becomes
+
+- HUB is the app. Vera is the assistant living in it: her own character,
+  sometimes proactive, one shared context across everything.
+- iPhone app only. The mini PC is a headless server. HUB is for Mete alone.
+- Home shows his life in one place: stocks, news, work, what is coming up,
+  to-dos. No hourly tracker, no headline from Vera, no "take a look" buttons.
+- Projects with threads, one-off chats, calendar, to-dos, and the second brain.
+- Chat is a full screen with Talk and Camera always in reach. Press and hold
+  gives more options everywhere.
+- Look: dark glass, muted colours, navigation bar at the bottom. Keep the
+  existing app's own knowledge graph; the mockup's graph is not wanted.
+- Keep: own model providers, phone sensors, PC control, reminders, birthday
+  reminders, unrestricted mode. Telegram can go.
+
+## Order
+
+Each stage ends with tests and a before/after check. Mark it done only with
+evidence, and say what was not checked.
+
+1. **Vera's core.** Measure the wait before her first words. Send her less:
+   short instructions, few tools up front, the rest loaded when needed. Fix
+   compaction failures. Same question set before and after.
+2. **Second brain.** Any file, picture, audio or text goes in, is read in full,
+   is filed, and is found again when it matters.
+3. **Life data.** One feed for Home: stocks, news, work, coming up, to-dos.
+   Repair the briefing. Birthday reminders repeat every year.
+4. **Proactive Vera.** She speaks first when it is worth it, through iPhone
+   notifications, with limits so she does not nag.
+5. **iPhone app.** Home, Projects, Chat, Calendar and Brain in the new design.
+6. **Voice, camera and screen sharing** in the same conversation and context.
+7. **Clean up.** Remove Telegram and unused systems; get `Check` passing.
+
+## Rules
+
+- Never lose conversations, knowledge sources or settings; back up before any
+  change to stored data.
+- Ask Mete before installing on the PC, releasing an iPhone build, or deleting
+  his data.
+
+## State
+
+- Stage 1, 2026-12-23. Measured on 40 replies since 1 December: first words
+  median 26 s, p90 158 s. About 7.5 s when no tool runs first, 31 s when one does.
+  - Done in code, not installed: compaction no longer repeats within a turn;
+    Vera says what she is about to do before her first tool.
+  - Next: cut instructions (52k characters) and tools (80, 59k characters),
+    merge the repeated research and helper rules, then the before/after set.
+  - Blocked for the live check: Claude Code on the PC needs signing in again.
