@@ -47,8 +47,8 @@ struct HubSpeechSettingsView: View {
         .disabled(busy)
         .navigationTitle(downloadsOnly ? "Speech downloads" : "Speech")
         .toolbar {
-            if !downloadsOnly {
-                ToolbarItem(placement: .confirmationAction) {
+            ToolbarItem(placement: .confirmationAction) {
+                if !downloadsOnly {
                     Button("Save") { Task { await save() } }
                         .disabled(loading || busy || settings == nil || catalog == nil)
                 }

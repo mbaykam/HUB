@@ -254,8 +254,8 @@ struct HubLiveChatView: View {
                     .navigationTitle("Subscription continuation")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
-                        if !pushed {
-                            ToolbarItem(placement: .confirmationAction) {
+                        ToolbarItem(placement: .confirmationAction) {
+                            if !pushed {
                                 Button("Done") { quotaResumeOpen = false }
                             }
                         }

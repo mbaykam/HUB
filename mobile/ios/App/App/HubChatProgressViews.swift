@@ -400,8 +400,8 @@ struct HubHelperWorkView: View {
         .navigationTitle(helper.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if work?.running ?? (helper.state == .running) {
-                ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .primaryAction) {
+                if work?.running ?? (helper.state == .running) {
                     Button(stopping ? "Stopping…" : "Stop") {
                         stopping = true
                         Task { await stop(helper); stopping = false }
