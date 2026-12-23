@@ -75,7 +75,8 @@ struct HubModelSlotsView: View {
                     slot(.voice, id: settings.voiceId, in: settings)
                     slot(.unrestricted, id: settings.unrestrictedId, in: settings)
                 } footer: {
-                    Text("It is the same assistant with one memory in every mode; only the model that answers changes. Switch between them in any chat from the model button at the top.")
+                    Text("The same assistant with one memory; only the model that answers changes. Switch in any chat from the model button at the top.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             } else if failed {
                 Button("Retry loading models") { failed = false; attempt += 1 }

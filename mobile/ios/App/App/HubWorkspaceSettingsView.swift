@@ -13,71 +13,79 @@ struct HubWorkspaceSettingsView: View {
     var body: some View {
         HubNavigation(pushed: pushed) {
             HubList {
-                NavigationLink(destination: HubThemeSettingsView(api: api, changed: preferencesChanged)) {
-                    Label("Theme", systemImage: "paintpalette")
+                Section("App") {
+                    NavigationLink(destination: HubThemeSettingsView(api: api, changed: preferencesChanged)) {
+                        Label("Theme", systemImage: "paintpalette")
+                    }
+                    .accessibilityIdentifier("hub.settings.theme")
+                    if let api {
+                        NavigationLink(destination: HubGeneralSettingsView(api: api, changed: preferencesChanged)) {
+                            Label("General", systemImage: "slider.horizontal.3")
+                        }
+                        .accessibilityIdentifier("hub.settings.general")
+                        NavigationLink(destination: HubNotificationPreferencesView()) {
+                            Label("Notifications", systemImage: "bell.badge")
+                        }
+                        .accessibilityIdentifier("hub.settings.notifications")
+                        NavigationLink(destination: HubArchivedChatsView(api: api)) {
+                            Label("Archived chats", systemImage: "archivebox")
+                        }
+                        .accessibilityIdentifier("hub.settings.archived")
+                    }
+                    Button {
+                        iPhoneSettings()
+                    } label: { Label("iPhone settings", systemImage: "iphone") }
                 }
-                .accessibilityIdentifier("hub.settings.theme")
                 if let api {
-                    NavigationLink(destination: HubAssistantNameView(api: api)) {
-                        HStack {
-                            Label("Assistant", systemImage: "person.crop.circle")
-                            Spacer()
-                            Text(assistantName).foregroundStyle(.secondary)
+                    Section("Assistant") {
+                        NavigationLink(destination: HubAssistantNameView(api: api)) {
+                            HStack {
+                                Label("Name", systemImage: "person.crop.circle")
+                                Spacer()
+                                Text(assistantName).foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityIdentifier("hub.settings.assistant")
+                        NavigationLink(destination: HubModelSlotsView(api: api)) {
+                            Label("Models", systemImage: "square.stack.3d.up")
+                        }
+                        .accessibilityIdentifier("hub.settings.models")
+                        NavigationLink(destination: HubInstructionsView(api: api)) {
+                            Label("Instructions", systemImage: "doc.text")
+                        }
+                        NavigationLink(destination: HubSpeechSettingsView(api: api)) {
+                            Label("Speech", systemImage: "waveform")
+                        }
+                        NavigationLink(destination: HubToolCatalogView(api: api)) {
+                            Label("Tools", systemImage: "wrench.and.screwdriver")
+                        }
+                        NavigationLink(destination: HubUsageView(api: api, embedded: true)) {
+                            Label("Usage limits", systemImage: "chart.bar.xaxis")
+                        }
+                        .accessibilityIdentifier("hub.settings.usage")
+                    }
+                    Section("Connected") {
+                        NavigationLink(destination: HubKnowledgeSettingsView(api: api)) {
+                            Label("Knowledge AI", systemImage: "circle.hexagongrid")
+                        }
+                        NavigationLink(destination: HubMailSettingsView(api: api)) {
+                            Label("Email", systemImage: "envelope")
+                        }
+                        .accessibilityIdentifier("hub.settings.email")
+                        NavigationLink(destination: HubModelsView(api: api)) {
+                            Label("All models", systemImage: "cpu")
+                        }
+                        NavigationLink(destination: HubThreeDSettingsView(api: api)) {
+                            Label("3D models", systemImage: "cube")
+                        }
+                        .accessibilityIdentifier("hub.settings.threeD")
+                        NavigationLink(destination: HubTelegramSettingsView(api: api)) {
+                            Label("Telegram", systemImage: "paperplane")
                         }
                     }
-                    .accessibilityIdentifier("hub.settings.assistant")
-                    NavigationLink(destination: HubGeneralSettingsView(api: api, changed: preferencesChanged)) {
-                        Label("General", systemImage: "slider.horizontal.3")
-                    }
-                    .accessibilityIdentifier("hub.settings.general")
-                    NavigationLink(destination: HubModelSlotsView(api: api)) {
-                        Label("Models", systemImage: "square.stack.3d.up")
-                    }
-                    .accessibilityIdentifier("hub.settings.models")
-                    NavigationLink(destination: HubModelsView(api: api)) {
-                        Label("Models & providers", systemImage: "cpu")
-                    }
-                    NavigationLink(destination: HubInstructionsView(api: api)) {
-                        Label("Instructions", systemImage: "doc.text")
-                    }
-                    NavigationLink(destination: HubToolCatalogView(api: api)) {
-                        Label("Tools", systemImage: "wrench.and.screwdriver")
-                    }
-                    NavigationLink(destination: HubSpeechSettingsView(api: api)) {
-                        Label("Speech", systemImage: "waveform")
-                    }
-                    NavigationLink(destination: HubMailSettingsView(api: api)) {
-                        Label("Email", systemImage: "envelope")
-                    }
-                    .accessibilityIdentifier("hub.settings.email")
-                    NavigationLink(destination: HubKnowledgeSettingsView(api: api)) {
-                        Label("Knowledge AI", systemImage: "circle.hexagongrid")
-                    }
-                    NavigationLink(destination: HubThreeDSettingsView(api: api)) {
-                        Label("3D models", systemImage: "cube")
-                    }
-                    .accessibilityIdentifier("hub.settings.threeD")
-                    NavigationLink(destination: HubNotificationPreferencesView()) {
-                        Label("Notifications", systemImage: "bell.badge")
-                    }
-                    .accessibilityIdentifier("hub.settings.notifications")
-                    NavigationLink(destination: HubArchivedChatsView(api: api)) {
-                        Label("Archived chats", systemImage: "archivebox")
-                    }
-                    .accessibilityIdentifier("hub.settings.archived")
-                    NavigationLink(destination: HubTelegramSettingsView(api: api)) {
-                        Label("Telegram", systemImage: "paperplane")
-                    }
-                    NavigationLink(destination: HubUsageView(api: api, embedded: true)) {
-                        Label("Usage limits", systemImage: "chart.bar.xaxis")
-                    }
-                    .accessibilityIdentifier("hub.settings.usage")
                 } else {
                     Text("Connect to HUB to view its settings.").foregroundStyle(.secondary)
                 }
-                Button {
-                    iPhoneSettings()
-                } label: { Label("iPhone settings", systemImage: "iphone") }
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Settings")
@@ -458,7 +466,7 @@ private struct HubGeneralSettingsView: View {
                 .disabled(busy || !settings.writable)
                 if settings.canSetLanguage {
                     Section("Language") {
-                        Picker("Workspace language", selection: Binding(get: { settings.interfaceLanguage ?? "" }, set: { id in
+                        Picker("App language", selection: Binding(get: { settings.interfaceLanguage ?? "" }, set: { id in
                             if let language = HubChatPreferences.Language(rawValue: id) { update(.language(language)) }
                         })) {
                             if settings.interfaceLanguage == nil { Text("Device language").tag("") }
@@ -474,15 +482,15 @@ private struct HubGeneralSettingsView: View {
                 Section("Chat") {
                     Stepper("Conversation text size · \(settings.fontSize)", value: Binding(
                         get: { settings.fontSize }, set: { update(.fontSize($0)) }), in: 12...17)
-                    Picker("Return while working", selection: Binding(
+                    Picker("Messages while it works", selection: Binding(
                         get: { settings.busyEnter }, set: { update(.busyEnter($0)) })) {
-                        Text("Queue message").tag(HubChatPreferences.Delivery.queue)
-                        Text("Steer current turn").tag(HubChatPreferences.Delivery.steer)
+                        Text("Wait their turn").tag(HubChatPreferences.Delivery.queue)
+                        Text("Go in right away").tag(HubChatPreferences.Delivery.steer)
                     }
-                    Picker("Transcript", selection: Binding(
+                    Picker("Steps in chat", selection: Binding(
                         get: { settings.transcript }, set: { update(.transcript($0)) })) {
-                        Text("Normal").tag(HubChatPreferences.Transcript.normal)
-                        Text("Compact").tag(HubChatPreferences.Transcript.compact)
+                        Text("Shown").tag(HubChatPreferences.Transcript.normal)
+                        Text("Short").tag(HubChatPreferences.Transcript.compact)
                     }
                 }
                 .disabled(busy || !settings.writable)
@@ -556,14 +564,14 @@ private struct HubToolCatalogView: View {
             if let catalog {
                 let character = catalog.characters.first { $0.id == characterID }
                 Section {
-                    Picker("Character", selection: $characterID) {
+                    Picker("Used by", selection: $characterID) {
                         ForEach(catalog.characters) { Text($0.name).tag($0.id) }
                     }
                     Picker("Tool access", selection: $filter) {
                         ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     if character?.configured == false {
-                        Text("This character needs a model before it can run.").foregroundStyle(.secondary)
+                        Text("This one needs a model before it can run.").foregroundStyle(.secondary)
                     }
                     if let browser = catalog.services?.browser {
                         Text(browser.ready ? "Browser ready" : (browser.installed ? "Browser starts when needed" : "Browser setup needed on HUB"))
@@ -1097,7 +1105,7 @@ private struct HubKnowledgeProfileReviewView: View {
                             // Each change is named by the fact itself, not "profile".
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(suggestion.text).lineLimit(2)
-                                Text(suggestion.target == "USER.md" ? "Your profile · \(suggestion.status)" : "Character · \(suggestion.status)")
+                                Text(suggestion.target == "USER.md" ? "Your profile · \(suggestion.status)" : "Instructions · \(suggestion.status)")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -1230,14 +1238,14 @@ private struct HubModelsView: View {
                     }
                     if filtered.count > 100 { Text("Refine search to see more models.").foregroundStyle(.secondary) }
                 } header: { Text("\(filtered.count) models") }
-                Section("Provider adapters") {
+                Section("Providers") {
                     ForEach(catalog.providers) { Text($0.name) }
                 }
             } else if !busy {
                 Button("Retry") { Task { await load() } }
             }
         }
-        .navigationTitle("Models & providers")
+        .navigationTitle("All models")
         .searchable(text: $query, prompt: "Search models")
         .task { await load() }
         .refreshable { await load() }
@@ -1272,7 +1280,7 @@ private struct HubModelsView: View {
                 Button("Enable model") { Task { await enable(model) } }
                     .buttonStyle(.borderless).disabled(busy || model.available == false)
             } else {
-                Text("Available for characters").font(.footnote).foregroundStyle(.secondary)
+                Text("Ready to use").font(.footnote).foregroundStyle(.secondary)
             }
         } label: {
             HStack(alignment: .top) {
@@ -1353,7 +1361,7 @@ struct HubInstructionsView: View {
                 Section("Shared files") {
                     ForEach(catalog.shared) { row($0) }
                 }
-                Section("Character instructions") {
+                Section("Assistant instructions") {
                     ForEach(catalog.characters) { row($0.instructions) }
                 }
                 if let request = catalog.lastRequest {

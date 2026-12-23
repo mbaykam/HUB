@@ -477,7 +477,7 @@ struct HubChatCharacterView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Choose character").font(.headline)
+                Text("Choose who answers").font(.headline)
                 Spacer()
                 Button("Done") { dismiss() }.disabled(changing)
             }
@@ -488,7 +488,7 @@ struct HubChatCharacterView: View {
             if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
             if let picker {
                 if !picker.canSelect {
-                    Text("This conversation has an assigned character.").font(.footnote).foregroundStyle(.secondary)
+                    Text("This chat already has one.").font(.footnote).foregroundStyle(.secondary)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {

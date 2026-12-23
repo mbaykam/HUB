@@ -515,13 +515,13 @@ struct HubKnowledgeSkillsView: View {
                     TextField("When to use this", text: field(\.description))
                 }
             }
-            Section("Workflow instructions") {
+            Section("What to do") {
                 TextEditor(text: field(\.content)).frame(minHeight: 175)
-                    .accessibilityLabel("Workflow instructions")
+                    .accessibilityLabel("What to do")
             }
             Section("Advanced") {
-                HubLabeledField(title: "Stable skill name") {
-                    TextField("Stable skill name", text: Binding(get: { draft?.name ?? "" }, set: { name in
+                HubLabeledField(title: "Short name") {
+                    TextField("Short name", text: Binding(get: { draft?.name ?? "" }, set: { name in
                         customName = true
                         draft?.name = name
                     }))
@@ -535,7 +535,6 @@ struct HubKnowledgeSkillsView: View {
                     }))
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
-                Text("Character permissions control which tools a workflow can use.").font(.footnote).foregroundStyle(.secondary)
             }
         }
     }

@@ -74,7 +74,7 @@ enum HubTrajectory {
             case HubChatActivity.thinkingTitle:
                 steps.append(Step(id: entry.sequence, kind: .thinking, title: "Thought it through", rawName: nil, detail: entry.detail, result: nil, failed: false))
             case "This turn failed":
-                steps.append(Step(id: entry.sequence, kind: .failure, title: "This turn failed", rawName: nil, detail: entry.detail, result: nil, failed: true))
+                steps.append(Step(id: entry.sequence, kind: .failure, title: "This one failed", rawName: nil, detail: entry.detail, result: nil, failed: true))
             default:
                 steps.append(Step(id: entry.sequence, kind: .tool, title: HubLiveSteps.describe(tool: entry.title), rawName: entry.title, detail: entry.detail, result: nil, failed: entry.failed))
             }
@@ -94,9 +94,9 @@ struct HubTrajectorySummary: View {
         let tokens = turns.reduce(0) { $0 + ($1.usage.map { $0.input + $0.output } ?? 0) }
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                stat("\(turns.count)", "turns")
-                stat("\(tools)", "tool calls")
-                stat("\(failures)", failures == 1 ? "failure" : "failures", warn: failures > 0)
+                stat("\(turns.count)", turns.count == 1 ? "message" : "messages")
+                stat("\(tools)", tools == 1 ? "step" : "steps")
+                stat("\(failures)", "failed", warn: failures > 0)
                 if tokens > 0 { stat(HubChatModels.tokens(tokens), "tokens") }
             }
             if let model { Text(model).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
@@ -124,12 +124,12 @@ struct HubTrajectoryTurnCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Turn \(turn.number)").font(.caption.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
+                Text("Message \(turn.number)").font(.caption.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
                 Spacer()
                 Group {
                     if running { Text("Working…") }
                     else {
-                        Text([turn.toolCount > 0 ? "\(turn.toolCount) tools" : nil,
+                        Text([turn.toolCount > 0 ? turn.toolCount == 1 ? "1 step" : "\(turn.toolCount) steps" : nil,
                               turn.usage.map { HubChatModels.tokens($0.input + $0.output) + " tokens" }]
                             .compactMap { $0 }.joined(separator: " · "))
                     }

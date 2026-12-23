@@ -246,7 +246,7 @@ final class HubWorkspaceUITests: XCTestCase {
         general.tap()
 
         XCTAssertTrue(app.staticTexts["Appearance"].waitForExistence(timeout: 5))
-        for value in ["Dark", "English", "Conversation text size · 16", "Steer current turn", "Compact"] {
+        for value in ["Dark", "English", "Conversation text size · 16", "Go in right away", "Short"] {
             let preference = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "label CONTAINS %@ OR value == %@", value, value)).firstMatch
             if !preference.exists { app.swipeUp() }
@@ -396,7 +396,7 @@ final class HubWorkspaceUITests: XCTestCase {
         let dismissKeyboard = app.buttons["Hide keyboard"]
         XCTAssertTrue(dismissKeyboard.exists)
         stop.tap()
-        XCTAssertTrue(app.staticTexts["Turn stopped"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Stopped"].waitForExistence(timeout: 8))
         XCTAssertFalse(stop.exists)
         XCTAssertFalse(dismissKeyboard.exists)
         XCTAssertFalse(app.staticTexts["Collecting fixture references…"].exists)
@@ -409,7 +409,7 @@ final class HubWorkspaceUITests: XCTestCase {
         app.buttons["hub.chat.trajectory"].tap()
         XCTAssertTrue(app.buttons["Back to chat"].waitForExistence(timeout: 3))
         sleep(1)
-        capture("Trajectory")
+        capture("Steps")
         app.buttons["Back to chat"].tap()
 
         more.tap()
@@ -440,8 +440,8 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(skill.waitForExistence(timeout: 5))
         skill.tap()
         XCTAssertTrue(app.navigationBars["Edit skill"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.textViews["Workflow instructions"].value as? String, "Gather the latest updates.")
-        XCTAssertFalse(app.textFields["Stable skill name"].isEnabled)
+        XCTAssertEqual(app.textViews["What to do"].value as? String, "Gather the latest updates.")
+        XCTAssertFalse(app.textFields["Short name"].isEnabled)
         XCTAssertFalse(app.buttons["Save"].isEnabled)
         XCTAssertEqual(app.webViews.count, 0)
         capture("Knowledge Skills")
@@ -540,8 +540,9 @@ final class HubWorkspaceUITests: XCTestCase {
         if !general.waitForExistence(timeout: 8), waitUntilHittable(settings, timeout: 3) { settings.tap() }
         guard general.waitForExistence(timeout: 8) else { return }
         capture("Settings")
-        for title in ["Models & providers", "Instructions", "Tools", "Speech", "Knowledge AI", "Telegram"] {
+        for title in ["Instructions", "Speech", "Tools", "Knowledge AI", "Email", "All models"] {
             let row = app.buttons[title].firstMatch
+            if !row.exists || !row.isHittable { app.swipeUp(); sleep(1) }
             guard row.exists, row.isHittable else { continue }
             row.tap()
             sleep(3)
@@ -549,38 +550,20 @@ final class HubWorkspaceUITests: XCTestCase {
             let back = app.navigationBars.buttons["Settings"].firstMatch
             guard back.exists, back.isHittable else { return }
             back.tap()
-            guard general.waitForExistence(timeout: 5) else { return }
+            guard app.navigationBars["Settings"].waitForExistence(timeout: 5) else { return }
         }
-        // Characters last: it goes three screens deep.
-        let characters = app.buttons["Models"].firstMatch
-        guard characters.exists, characters.isHittable else { return }
-        characters.tap()
-        let mira = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fixture Mira")).firstMatch
-        guard mira.waitForExistence(timeout: 6) else { capture("Characters"); return }
-        capture("Characters")
-        mira.tap()
+        capture("Settings end")
+        app.swipeDown()
+        sleep(1)
+        // One of the three models last: it goes deeper.
+        let models = app.buttons["hub.settings.models"].firstMatch
+        guard models.waitForExistence(timeout: 5), models.isHittable else { return }
+        models.tap()
+        let chat = app.descendants(matching: .any)["hub.settings.models.chat"].firstMatch
+        guard chat.waitForExistence(timeout: 6) else { return }
+        chat.tap()
         sleep(2)
-        capture("Character editor")
-        let modelTab = app.buttons["Model"].firstMatch
-        if modelTab.waitForExistence(timeout: 3) {
-            modelTab.tap()
-            let choose = app.descendants(matching: .any)["hub.character.model"].firstMatch
-            if choose.waitForExistence(timeout: 8) {
-                choose.tap()
-                sleep(1)
-                capture("Character model picker")
-                let back = app.navigationBars["Model"].buttons.firstMatch
-                if back.exists { back.tap(); sleep(1) }
-            } else {
-                capture("Character model tab")
-            }
-        }
-        app.swipeUp()
-        let lastRequest = app.buttons["Last model request"].firstMatch
-        guard lastRequest.waitForExistence(timeout: 4), lastRequest.isHittable else { capture("Character editor end"); return }
-        lastRequest.tap()
-        sleep(3)
-        capture("Last model request")
+        capture("Chat model")
     }
 
     /// Knowledge opens from the Brain tab's search.

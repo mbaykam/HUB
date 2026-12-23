@@ -94,7 +94,7 @@ struct HubResearchView: View {
                 Text("Up to \(limit.minutes) active minutes, \(limit.reads) source reads and \(limit.rounds) rounds.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Text("Research uses the selected character’s model and continues while HUB is online. Provider charges may apply.")
+            Text("Research goes on while HUB is online and may cost money, depending on the model.")
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Start research") { Task { await start() } }
                 .buttonStyle(.borderedProminent)

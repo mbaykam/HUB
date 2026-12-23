@@ -51,8 +51,8 @@ struct HubRoutineEditorView: View {
             Text("What should the routine do?").font(.caption).foregroundStyle(.secondary)
             TextEditor(text: field(\.prompt, current)).frame(minHeight: 100)
                 .accessibilityLabel("Routine instructions")
-            Picker("Character", selection: field(\.characterId, current)) {
-                if current.characterId.isEmpty { Text("Choose a character").tag("") }
+            Picker("Done by", selection: field(\.characterId, current)) {
+                if current.characterId.isEmpty { Text("Choose").tag("") }
                 ForEach(data.characters) { character in
                     Text(character.route == nil ? "\(character.name) · model needed" : character.name)
                         .tag(character.id).disabled(character.route == nil)

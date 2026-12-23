@@ -362,11 +362,11 @@ extension HubLiveChatView {
                 Button {
                     Task { await branch(sequence) }
                 } label: {
-                    Image(systemName: "arrow.triangle.branch").frame(width: 44, height: 36)
+                    Image(systemName: "arrow.triangle.branch").frame(width: 44, height: 36, alignment: .leading)
                 }
                 .buttonStyle(.plain)
                 .disabled(connectionLost || branching)
-                .accessibilityLabel("Branch conversation from this turn")
+                .accessibilityLabel("Start a new chat from here")
             }
             if let usage, usage.recordedResponses > 0 {
                 Menu {

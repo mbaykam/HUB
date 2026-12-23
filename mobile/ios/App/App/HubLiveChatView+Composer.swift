@@ -12,7 +12,7 @@ extension HubLiveChatView {
     @ViewBuilder var composer: some View {
         if let thread, thread.readOnly {
             HStack(spacing: 12) {
-                Text("This chat is from before threads.").font(.subheadline).foregroundStyle(.secondary)
+                Text("An older chat, to read only.").font(.subheadline).foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 if let open = thread.openThread {
                     Button("Continue in \(thread.name)", action: open)
@@ -65,7 +65,7 @@ extension HubLiveChatView {
             if stopRequest != nil {
                 ProgressView("Stopping…").font(.footnote)
             } else if !connectionLost && snapshot?.lastTurnWasStopped == true {
-                Label("Turn stopped", systemImage: "stop.circle").font(.footnote).foregroundStyle(.secondary)
+                Label("Stopped", systemImage: "stop.circle").font(.footnote).foregroundStyle(.secondary)
             }
             if !queueAvailable && !connectionLost {
                 Button("Refresh message queue") { attempt += 1 }.font(.footnote)
@@ -381,7 +381,7 @@ extension HubLiveChatView {
                                 }
                             }
                             if item.placement == .queued && snapshot?.running == true {
-                                Button("Send to current turn") { changeQueue(item, action: .steer) }
+                                Button("Send right away") { changeQueue(item, action: .steer) }
                             }
                             Button("Remove from queue", role: .destructive) { changeQueue(item, action: .remove) }
                         } label: {

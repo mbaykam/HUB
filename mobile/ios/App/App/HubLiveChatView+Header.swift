@@ -100,7 +100,7 @@ extension HubLiveChatView {
                         .frame(width: 40, height: 40)
                         .hubGlass(Circle(), interactive: true, tint: tab == .trajectory ? HubWorkspacePalette.accent.opacity(0.5) : nil)
                 }
-                .accessibilityLabel(tab == .trajectory ? "Back to chat" : "Trajectory")
+                .accessibilityLabel(tab == .trajectory ? "Back to chat" : "Steps")
                 .accessibilityHint(tab == .trajectory ? "Shows the conversation." : "Shows each step HUB took, with tools and timings.")
                 .accessibilityIdentifier("hub.chat.trajectory")
                 if tab == .chat, requestedVisual == nil, let latestVisual {
@@ -200,7 +200,7 @@ extension HubLiveChatView {
                 .accessibilityIdentifier("hub.chat.helpers")
             }
             if tab == .trajectory {
-                Text("Trajectory · each step of this chat")
+                Text("Every step in this chat")
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.bottom, 4)
