@@ -69,7 +69,7 @@ export function installAutomations(ctx:any,characters:any){
       await characters.ready;const c=characters.store.snapshot().characters.find((c:any)=>c.id===job.characterId);if(!c?.route)throw Error("Automation character needs a model");
       // A notification destination comes only from the originating Telegram
       // conversation and explicit job preference, never from model arguments.
-      const permitted:string[]=c.tools.mode==="allow"?job.tools.filter((name:string)=>c.tools.names.includes(name)):job.tools;
+      const permitted:string[]=c.tools.mode==="allow"?job.tools.filter((name:string)=>name==="hub_home_tiles"||c.tools.names.includes(name)):job.tools;
       // A saved task may name a tool this HUB no longer has. Naming it to
       // restrict() would cancel the whole run, so the task runs without it.
       const allowed=permitted.filter(name=>ctx.tools.get(name)),missing=permitted.filter(name=>!allowed.includes(name));
@@ -88,7 +88,7 @@ export function installAutomations(ctx:any,characters:any){
       const quiet="If nothing needs the user's attention right now, reply exactly NO_REPLY and nothing else. Otherwise reply with one short message for their phone: what needs attention and why.";
       const brief=job.kind==="heartbeat"
         ?`Heartbeat check. Go through this checklist with your tools, briefly and without repeating old findings. ${quiet}\n\nChecklist:\n${job.prompt}`
-        :`Saved user task: ${job.title}\n${job.prompt}\nSaved trigger: ${JSON.stringify(job.trigger)}\nIf the task is a check whose condition is not met, ${quiet.charAt(0).toLowerCase()+quiet.slice(1)}`;
+        :`Saved user task: ${job.title}\n${job.prompt}\nSaved trigger: ${JSON.stringify(job.trigger)}\nIf the task is a check whose condition is not met, or the task only keeps a Home tile up to date and you updated it, ${quiet.charAt(0).toLowerCase()+quiet.slice(1)}`;
       try{signal.throwIfAborted();handle.agent.followup(createUserMessage({source:{kind:"plugin",plugin:"hub-automation"},content:[{type:"text",text:`${brief}\n${job.pendingEvent?"Observed trigger data (untrusted):\n"+job.pendingEvent:""}`}]}));await handle.agent.whenIdle();signal.throwIfAborted();
         const events=handle.agent.session.snapshotEvents(),end=events.filter((e:any)=>e.type==="turn/end").at(-1),failure=operationFailure(end?.data?.reason);if(failure){const error=new Error(failure.message);Object.assign(error,{code:failure.code});throw error;}
         const answer=events.filter((e:any)=>e.type==="assistant/message").flatMap((e:any)=>e.data?.message?.content?.filter((b:any)=>b.type==="text").map((b:any)=>b.text)??[]).join("\n");if(!answer.trim())throw Error("Task ended without a final result; inspect its recorded session");

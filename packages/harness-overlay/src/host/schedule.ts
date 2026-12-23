@@ -103,7 +103,7 @@ export async function changeSchedule(store:Store,mainId:string,command:any,optio
     if(existing&&(existing.status==="running"||existing.status==="checking"))throw Error("This job is running now; try again when it finishes");
     const base=existing??{...defaultAutomation,dailyMaxRuns:24,dailyBudget:.5,maxSteps:4};
     const automation={...strip(base),title:name.slice(0,160),prompt:text.slice(0,12000),characterId:existing?.characterId??mainId,
-      trigger:triggerOf(input.when,options.timezone),kind,maxSteps:kind==="reminder"?1:Math.max(base.maxSteps,4),
+      trigger:triggerOf(input.when,options.timezone),kind,tools:kind==="reminder"?base.tools:[...new Set([...base.tools,"hub_home_tiles"])],maxSteps:kind==="reminder"?1:Math.max(base.maxSteps,4),
       notification:"pwa",sourceSessionId:existing?.sourceSessionId??options.sourceSessionId};
     return store.change({action:"save",id:existing?.id,revision,automation});
   }
