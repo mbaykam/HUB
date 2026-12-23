@@ -24,6 +24,7 @@ extension HubHomeView {
                 }
             }
         }
+        .overlay(alignment: .top) { HubStatusBarShade() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // While typing, the keyboard has the bottom of the screen.
             if !todoFocused { tabBar }

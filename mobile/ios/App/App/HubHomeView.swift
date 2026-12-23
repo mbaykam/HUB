@@ -85,6 +85,8 @@ struct HubHomeView: View {
     @AppStorage("hub.home.tiles") var tileOrder = ""
     @AppStorage("hub.home.tiles.hidden") var tilesHidden = ""
     @State var draggingTile: HomeTile?
+    /// How far the Brain tab's title and search reach down over the graph.
+    @State var brainHeaderHeight: CGFloat = 0
     @StateObject var markets = HubMarketsModel()
     @StateObject var steps = HubStepsModel()
     @State var naming: HubChannelNaming?

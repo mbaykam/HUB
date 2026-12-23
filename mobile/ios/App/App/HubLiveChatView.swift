@@ -404,7 +404,7 @@ enum HubChatPalette {
     static let background = Color(uiColor: UIColor { traits in
         let dark = traits.userInterfaceStyle == .dark
         switch HubThemeSettings.current.chatTone {
-        case .soft: return HubThemeSettings.rgb(dark ? 0x1E2026 : 0xF4F5F8)
+        case .soft: return HubThemeSettings.rgb(dark ? 0x10121A : 0xF4F5F8)
         case .app: return HubWorkspacePalette.background.resolvedColor(with: traits)
         case .paper: return HubThemeSettings.rgb(dark ? 0x24211C : 0xFBF7EE)
         }

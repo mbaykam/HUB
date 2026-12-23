@@ -379,6 +379,7 @@ extension HubHomeView {
                 Button { plannerEditor = PlannerEdit(item: nil, kind: .todo) } label: {
                     Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 44, height: 36).contentShape(Rectangle())
                 }
+                .padding(.trailing, -12)
                 .disabled(!canEditPlanner)
                 .accessibilityLabel("Add a to-do")
             }
@@ -397,7 +398,7 @@ extension HubHomeView {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, minHeight: 142, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 10)
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
         .hubTile(HubTint.blue, padding: 0)
     }
 

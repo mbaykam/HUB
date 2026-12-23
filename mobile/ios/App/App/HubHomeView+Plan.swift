@@ -122,7 +122,7 @@ struct HubAutonomyCard: View {
         })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body).lineLimit(1)
-                Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
         }
         .disabled(changing.contains(id))

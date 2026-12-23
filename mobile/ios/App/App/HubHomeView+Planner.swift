@@ -48,22 +48,10 @@ extension HubHomeView {
             }
             // The chosen day's plans.
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(calendar.isDateInToday(agendaDate) ? String(localized: "Today")
-                         : calendar.isDateInTomorrow(agendaDate) ? String(localized: "Tomorrow")
-                         : agendaDate.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Spacer()
-                    Button {
-                        hideKeyboard()
-                        plannerEditor = PlannerEdit(item: nil, kind: .event)
-                    } label: {
-                        Label("Add", systemImage: "plus").font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(.plain).foregroundStyle(accent).frame(minHeight: 32)
-                    .disabled(!canEditPlanner)
-                    .accessibilityLabel("Add an event on this day")
-                }
+                Text(calendar.isDateInToday(agendaDate) ? String(localized: "Today")
+                     : calendar.isDateInTomorrow(agendaDate) ? String(localized: "Tomorrow")
+                     : agendaDate.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
+                    .font(.subheadline).foregroundStyle(.secondary)
                 if let holiday {
                     Label(holiday.title, systemImage: "flag.fill").font(.caption.weight(.medium)).foregroundStyle(HubSpecialDays.tint)
                 }
@@ -111,7 +99,7 @@ extension HubHomeView {
     /// and holidays in the warm one. A tap shows that day.
     func comingUp(_ days: [(date: Date, title: String, symbol: String)]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Coming up").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            Text("Coming up").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             ForEach(Array(days.enumerated()), id: \.offset) { _, day in
                 let tone = day.symbol == "calendar" ? accent : HubSpecialDays.tint
                 Button {
@@ -121,22 +109,22 @@ extension HubHomeView {
                         Image(systemName: day.symbol).font(.footnote).foregroundStyle(tone)
                             .frame(width: 28, height: 28).background(Circle().fill(tone.opacity(0.15)))
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(day.title).font(.subheadline).lineLimit(1)
+                            Text(day.title).font(.body).lineLimit(1)
                             Text(day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.wide)))
-                                .font(.caption2).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 4)
-                        Text(HubSpecialDays.countdown(to: day.date)).font(.caption.weight(.semibold))
+                        Text(HubSpecialDays.countdown(to: day.date)).font(.subheadline)
                             .foregroundStyle(Calendar.current.isDateInToday(day.date) ? HubSpecialDays.tint : .secondary)
                     }
-                    .frame(minHeight: 40)
+                    .frame(minHeight: 52)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(HubWorkspacePalette.border.opacity(0.05)))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .hubTile(HubTint.warm)
     }
 
     func eventRow(_ item: HubHomePlanner.Item) -> some View {

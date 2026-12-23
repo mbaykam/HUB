@@ -8,7 +8,7 @@ extension HubHomeView {
         ZStack(alignment: .top) {
             if let value = model.knowledge, !value.nodes.isEmpty {
                 GeometryReader { geometry in
-                    HubLivingBrainView(graph: value, height: geometry.size.height, interactive: true, active: tab == .brain && uncovered,
+                    HubLivingBrainView(graph: value, height: geometry.size.height, topInset: brainHeaderHeight, interactive: true, active: tab == .brain && uncovered,
                                        projects: projects ?? [], openRecord: selectKnowledgeNode,
                                        openProject: { id in projectToEdit = projects?.first { $0.id == id } },
                                        openDomain: openDomain)
@@ -54,13 +54,23 @@ extension HubHomeView {
                 }
             }
             .padding(.horizontal, 16)
+            .background(GeometryReader { geometry in
+                // The graph starts at the top of the screen, so its inset does too.
+                let bottom = geometry.frame(in: .global).maxY
+                Color.clear
+                    .onAppear { brainHeaderHeight = bottom }
+                    .onChange(of: bottom) { brainHeaderHeight = $0 }
+            })
         }
     }
 
     var brainCount: Text? {
         guard let value = model.knowledge, !value.nodes.isEmpty else { return nil }
         let notes = value.nodes.filter { $0.kind != "conversation" }.count
-        return Text("\(notes) notes · \(value.nodes.count - notes) chats")
+        let chats = value.nodes.count - notes
+        let noteText = notes == 1 ? String(localized: "1 note") : String(localized: "\(notes) notes")
+        let chatText = chats == 1 ? String(localized: "1 chat") : String(localized: "\(chats) chats")
+        return Text(verbatim: noteText + " · " + chatText)
     }
 
     func openDomain(_ id: String) {

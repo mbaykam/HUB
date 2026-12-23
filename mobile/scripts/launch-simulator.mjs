@@ -43,6 +43,20 @@ async function exportScreens(resultBundle,folder){
   console.log('Exported '+index.length+' screenshots to '+out);
   return index;
 }
+// One line per UI test, so a failed run says which tests failed and why
+// without opening the Mac-only result bundle.
+function reportTests(resultBundle){
+  const summary=run('xcrun',['xcresulttool','get','test-results','tests','--path',resultBundle],120000);
+  const reasons=node=>[...(node.nodeType==='Failure Message'?[node.name]:[]),...(node.children??[]).flatMap(reasons)];
+  const visit=node=>{
+    if(node.nodeType==='Test Case'){
+      console.log('UI TEST '+node.result+': '+node.name);
+      if(node.result!=='Passed')for(const reason of new Set(reasons(node)))console.log('UI TEST REASON: '+String(reason).slice(0,500));
+    }else for(const child of node.children??[])visit(child);
+  };
+  for(const node of JSON.parse(summary).testNodes??[])visit(node);
+  return summary;
+}
 let source;
 if(nativeDevelopment){
   const {GITHUB_REPOSITORY:repository,GITHUB_REF:ref,GITHUB_SHA:sha,GITHUB_RUN_ID:runId}=process.env;
@@ -130,6 +144,7 @@ try{
       // The UI tests run serially; the full suite now takes ~17 minutes on hosted runners.
       '-resultBundlePath',result,'CODE_SIGNING_ALLOWED=NO'],Math.min(90,Number(process.env.HUB_UI_TEST_MINUTES)||30)*60000);
     await exportScreens(result,folder);
+    try{reportTests(result);}catch(error){console.warn('No test list: '+String(error.message).slice(0,400));}
     try{sim('terminate',device,'com.mbaykam.hub');}catch{}
     // xcodebuild can leave the device shut down after a long test run; the
     // first-launch proof below needs it booted again.
@@ -219,7 +234,7 @@ try{
     // Screens captured before a failure are often what explains it.
     await exportScreens(resolve(folder,'workspace-ui.xcresult'),folder).catch(exportError=>console.warn('Screens export failed: '+exportError.message));
     try{
-      const summary=run('xcrun',['xcresulttool','get','test-results','tests','--path',resolve(folder,'workspace-ui.xcresult')],60000);
+      const summary=reportTests(resolve(folder,'workspace-ui.xcresult'));
       await writeFile(resolve(folder,'xctest-results.json'),summary);
     }catch(summaryError){console.warn('No xcresult summary: '+String(summaryError.message).slice(0,400));}
   }

@@ -96,6 +96,19 @@ extension View {
     }
 }
 
+/// Keeps the clock readable while a tab scrolls under it: the background's own
+/// colour, fading out just below the status bar.
+struct HubStatusBarShade: View {
+    var body: some View {
+        let base = Color(uiColor: HubWorkspacePalette.background)
+        Color.clear.frame(height: 6)
+            .background(LinearGradient(colors: [base.opacity(0.92), base.opacity(0.7), base.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .top))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 /// A tile gives a little under the finger.
 struct HubTilePress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

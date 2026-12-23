@@ -222,7 +222,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         controller.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(controller.view)
         NSLayoutConstraint.activate([
-            controller.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            // To the very top: SwiftUI keeps content under the clock, the backdrop fills behind it.
+            controller.view.topAnchor.constraint(equalTo: view.topAnchor),
             controller.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             controller.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             controller.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
