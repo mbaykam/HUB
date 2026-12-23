@@ -49,6 +49,12 @@ evidence, and say what was not checked.
   median 26 s, p90 158 s. About 7.5 s when no tool runs first, 31 s when one does.
   - Done in code, not installed: compaction no longer repeats within a turn;
     Vera says what she is about to do before her first tool.
-  - Next: cut instructions (52k characters) and tools (80, 59k characters),
-    merge the repeated research and helper rules, then the before/after set.
-  - Blocked for the live check: Claude Code on the PC needs signing in again.
+  - Vera's Opus now runs Opus 5.6 (the CLI's "opus" still meant 5.5).
+  - Live timing, one short question, Opus 5.5 at medium: 2.8 s with a one-line
+    prompt, 2.5-2.7 s with her full instructions, 3.4-4.2 s with her 81 tools
+    too. Instruction length is not the speed problem; tools cost about 1 s.
+  - Three questions that need tools (two English, one Turkish; tools stubbed):
+    old rule, silent before the first tool in all three; new rule, first words
+    at 3.3-3.5 s in all three.
+  - Next: install, then time real chats. Trim repeated rules and rarely used
+    tools for reliability and usage limits, not for speed.

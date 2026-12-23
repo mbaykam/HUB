@@ -58,6 +58,16 @@ test('a plain turn streams text, usage and a stop, with built-in tools off and o
  }finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
 });
 
+test('the saved "opus" choice runs Opus 5.6, and other models pass through unchanged',async()=>{
+ const {spawn}=await import('node:child_process');
+ for(const [saved,sent]of [['opus','claude-opus-5-6'],['haiku','haiku']]){
+  const {dir}=await fake();let args;
+  const adapter=new ClaudeCodeAdapter(process.execPath,(command,list,options)=>{args=list;return spawn(command,[join(dir,'claude.mjs'),...list],{...options,stdio:['pipe','pipe','pipe']});});
+  try{await collect(adapter.stream({model:saved,sessionId:'m-'+saved,messages:[user('hello')]}));assert.equal(args[args.indexOf('--model')+1],sent);}
+  finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
+ }
+});
+
 test('a CLI that produces nothing ends the turn with a clear error instead of running forever',async()=>{
  const {adapter,dir}=await fake();
  adapter.stallMs=300;
