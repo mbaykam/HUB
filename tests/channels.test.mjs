@@ -86,8 +86,10 @@ test("a channel lists its own and its sub-channels' files, and opens none outsid
   const client = (await store.change({action: "create", name: "Client", parentId: work.id})).projects[0];
   await writeFile(join(work.folder, "plan.md"), "plan");
   await writeFile(join(client.folder, "brief.pdf"), "brief");
-  await writeFile(join(dir, "secret.txt"), "no");
-  await symlink(join(dir, "secret.txt"), join(work.folder, "link.txt"));
+  // A folder link (a junction on Windows, which needs no special rights there).
+  await mkdir(join(dir, "outside"), {recursive: true});
+  await writeFile(join(dir, "outside", "secret.txt"), "no");
+  await symlink(join(dir, "outside"), join(work.folder, "link"), "junction");
   const files = await listChannelFiles(store, work.id);
   assert.deepEqual(files.map(f => f.path).sort(), ["Client/brief.pdf", "plan.md"]);
   assert.equal(files.find(f => f.name === "brief.pdf").channelId, client.id);
@@ -95,7 +97,7 @@ test("a channel lists its own and its sub-channels' files, and opens none outsid
   const opened = await readChannelFile(store, work.id, "Client/brief.pdf");
   assert.equal(Buffer.from(opened.data, "base64").toString(), "brief");
   await assert.rejects(readChannelFile(store, work.id, "../secret.txt"), /in this channel/);
-  await assert.rejects(readChannelFile(store, work.id, "link.txt"), /in this channel/);
+  await assert.rejects(readChannelFile(store, work.id, "link/secret.txt"), /in this channel/);
   // A file attached in a channel's chat is kept with that channel; others go to Main.
   await store.change({action: "add", id: client.id, sessionId: "session-client"});
   await keepAttachment(store, "session-client", "photo.png", Buffer.from("a"));
