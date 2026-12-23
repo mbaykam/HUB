@@ -26,13 +26,13 @@ concurrency:
 
 jobs:
   # Macs with Xcode 27 can stay busy for a long time. The standard ones have
-  # Xcode 26, which leaves out the iOS 27 screen sharing code but finds
-  # mistakes in everything else. It takes no screens and proves no release.
-  compile:
+  # Xcode 26, which leaves out the iOS 27 screen sharing code but builds and
+  # shows everything else. Good for a design review; it proves no release.
+  screens-intel:
     if: github.repository == 'mbaykam/HUB'
     # Intel: the arm64 ones are the Macs that run out.
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 110
     defaults:
       run:
         working-directory: mobile
@@ -58,6 +58,22 @@ jobs:
       - name: Test the shared Swift package
         if: always()
         run: swift test --package-path native
+      - name: Capture the screens on an isolated iPhone
+        working-directory: .
+        env:
+          HUB_NATIVE_WORKSPACE_SIMULATOR: '1'
+          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+          HUB_SCREENS_ONLY: '1'
+          HUB_SCREENS_TEST: ${{ inputs.test }}
+          HUB_UI_TEST_MINUTES: '70'
+        run: node mobile/scripts/launch-simulator.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: HUB-native-screens-intel-${{ github.sha }}
+          path: mobile/build/simulator-launch/screens/
+          if-no-files-found: ignore
+          retention-days: 30
 
   screens:
     if: github.repository == 'mbaykam/HUB' && (github.ref == 'refs/heads/codex/ios-native-workspace' || github.ref == 'refs/heads/codex/ios-native-screens')

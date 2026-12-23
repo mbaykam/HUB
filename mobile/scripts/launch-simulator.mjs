@@ -128,7 +128,7 @@ try{
       '-retry-tests-on-failure','-test-iterations','2',
       '-only-testing:HubWorkspaceUITests'+(onlyTest?'/HubWorkspaceUITests/'+onlyTest:''),
       // The UI tests run serially; the full suite now takes ~17 minutes on hosted runners.
-      '-resultBundlePath',result,'CODE_SIGNING_ALLOWED=NO'],1800000);
+      '-resultBundlePath',result,'CODE_SIGNING_ALLOWED=NO'],Math.min(90,Number(process.env.HUB_UI_TEST_MINUTES)||30)*60000);
     await exportScreens(result,folder);
     try{sim('terminate',device,'com.mbaykam.hub');}catch{}
     // xcodebuild can leave the device shut down after a long test run; the
