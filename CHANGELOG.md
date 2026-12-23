@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.10.59
+
+- Files are read in full. Before, HUB kept only the first 18,000 characters of a document and nothing of a recording. Now the whole text of documents, pictures and recordings is kept on the PC, can be searched, and is read page by page. Recordings are turned into text on the PC.
+- Reminders can repeat every year or every month. Birthday reminders no longer end after the first one.
+- Vera can write first: once or twice a day she looks at dates, to-dos, prices and open chats, and writes only when it helps. It can be switched off.
+- Market prices: a watchlist that you or Vera can fill.
+- The news briefing works. It asked for two tools that do not exist, so it had never been written.
+- Web research keeps its time limit. A search with a 30-second limit could run for more than 8 minutes, because searches and browser pages ignored it.
+- PC control: every action returns the new screen, up to eight steps run in one go, and buttons can be pressed by name.
+- The test for mail access no longer uses the mailbox connected on the PC that runs it.
 ## 1.10.58
 
 - Vera says in one sentence what she is about to do before she uses a tool, instead of working in silence. In a test on 23 December with three questions, her first words came after 3.3 to 3.5 seconds; before, she said nothing until the tools had run.
