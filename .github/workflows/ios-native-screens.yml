@@ -25,6 +25,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Macs with Xcode 27 can stay busy for a long time. The standard ones have
+  # Xcode 26, which leaves out the iOS 27 screen sharing code but finds
+  # mistakes in everything else. It takes no screens and proves no release.
+  compile:
+    if: github.repository == 'mbaykam/HUB'
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+        with:
+          version: 11.7.0
+          run_install: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm ios:prepare
+      - name: Compile the app and its UI tests
+        env:
+          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+        run: pnpm ios:build:simulator
+      - name: Test the shared Swift package
+        if: always()
+        run: swift test --package-path native
+
   screens:
     if: github.repository == 'mbaykam/HUB' && (github.ref == 'refs/heads/codex/ios-native-workspace' || github.ref == 'refs/heads/codex/ios-native-screens')
     # The app needs Xcode 27; macos-latest (Xcode 26.6) does not compile it.
