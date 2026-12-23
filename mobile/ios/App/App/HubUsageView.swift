@@ -33,7 +33,8 @@ struct HubUsageView: View {
                                 Text("Codex did not report usage limits.").foregroundStyle(.secondary)
                             }
                             ForEach(usage.codex.rateLimits ?? []) { limit in
-                                Text(limit.name ?? limit.id).font(.subheadline.bold())
+                                let name = limit.name ?? limit.id
+                                if name.lowercased() != "codex" { Text(name).font(.subheadline.bold()) }
                                 ForEach(Array(limit.windows.enumerated()), id: \.offset) { item in
                                     let window = item.element
                                     let remaining = max(0, min(100, window.remainingPercent))

@@ -42,7 +42,7 @@ struct HubVoiceCallBar: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: call.muted ? "mic.slash" : "waveform")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(call.muted ? Color.orange : Color.green)
+                    .foregroundStyle(call.muted ? Color.orange : HubTint.up)
                     .symbolEffectPulse(active: !call.muted && call.hearing.isEmpty)
                     .accessibilityHidden(true)
                 Text(call.muted ? "Muted. Tap the microphone to talk." : call.hearing.isEmpty ? "Speak, your words appear here" : call.hearing)
@@ -68,7 +68,7 @@ struct HubVoiceCallBar: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(HubWorkspacePalette.onAccent)
                             .frame(width: 32, height: 32)
-                            .background(Circle().fill(call.muted ? Color.orange : Color.green))
+                            .background(Circle().fill(call.muted ? Color.orange : HubTint.up))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(inThisChat ? "Call · this chat" : "Voice call")
                                 .font(.subheadline.weight(.semibold))
@@ -120,7 +120,7 @@ struct HubVoiceCallBar: View {
         .padding(.leading, 8)
         .padding(.trailing, 4)
         .padding(.vertical, 4)
-        .hubGlass(RoundedRectangle(cornerRadius: 26, style: .continuous), tint: Color.green.opacity(0.3))
+        .hubGlass(RoundedRectangle(cornerRadius: 26, style: .continuous), tint: HubTint.up.opacity(0.1))
         .animation(.easeOut(duration: 0.2), value: call.hearing.isEmpty)
         .padding(.horizontal, 12)
         .padding(.vertical, 4)

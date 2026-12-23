@@ -130,6 +130,8 @@ struct HubHomeView: View {
     @State var knowledgeGraphReset = 0
     @State var knowledgeTab = KnowledgeTab.graph
     @State var knowledgeQuery = ""
+    /// Opened from the Brain tab's search: the keyboard is ready at once.
+    @State var knowledgeSearchOnOpen = false
     @State var knowledgeSearchResponse: KnowledgeSearchResponse?
     @State var knowledgeSearchRetry = 0
     @State var selectedChat: (request: HubNativeChatRequest, api: HubConversationAPI)?
@@ -265,6 +267,8 @@ struct HubHomeView: View {
         .onChange(of: knowledgeOpen) { open in
             guard !open else { return }
             clearKnowledgeSelection()
+            knowledgeQuery = ""
+            knowledgeSearchOnOpen = false
             knowledgeLocalCenter = nil
             knowledgeFocusedDomain = nil
         }

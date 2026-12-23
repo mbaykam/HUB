@@ -102,7 +102,7 @@ struct HubStatusBarShade: View {
     var body: some View {
         let base = Color(uiColor: HubWorkspacePalette.background)
         Color.clear.frame(height: 6)
-            .background(LinearGradient(colors: [base.opacity(0.92), base.opacity(0.7), base.opacity(0)], startPoint: .top, endPoint: .bottom)
+            .background(LinearGradient(colors: [base.opacity(0.8), base.opacity(0.5), base.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .top))
             .allowsHitTesting(false)
             .accessibilityHidden(true)

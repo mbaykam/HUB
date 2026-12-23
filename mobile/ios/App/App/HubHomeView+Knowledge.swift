@@ -195,6 +195,7 @@ extension HubHomeView {
                             Button {
                                 knowledgeLocalCenter = note.id
                                 knowledgeFocusedDomain = nil
+                                knowledgeQuery = ""
                                 knowledgeTab = .graph
                                 clearKnowledgeSelection()
                             } label: { Label("Local graph", systemImage: "point.3.connected.trianglepath.dotted") }
@@ -338,20 +339,23 @@ extension HubHomeView {
                     Button("Retry refreshing Knowledge") { Task { await refreshKnowledgeGraph() } }
                         .font(.footnote).frame(minHeight: 44)
                 }
-                Picker("Knowledge view", selection: $knowledgeTab) {
-                    Text("Graph").tag(KnowledgeTab.graph)
-                    Text("Records").tag(KnowledgeTab.records)
+                HubKnowledgeSearchField(query: $knowledgeQuery, focusOnOpen: $knowledgeSearchOnOpen)
+                // While searching, the results take the graph's place.
+                if query.isEmpty {
+                    Picker("Knowledge view", selection: $knowledgeTab) {
+                        Text("Graph").tag(KnowledgeTab.graph)
+                        Text("Records").tag(KnowledgeTab.records)
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 Picker("Knowledge scope", selection: $knowledgeScope) {
                     ForEach(HubKnowledgeGraphView.Scope.allCases) { scope in Text(scope.rawValue).tag(scope) }
                 }
                 .pickerStyle(.segmented)
-                if knowledgeTab == .graph {
+                if knowledgeTab == .graph && query.isEmpty {
                     knowledgeGraphSection(graph, displayed: graphToShow, neighborhood: neighborhood,
                                           domainGraph: domainGraph, scope: graphScope)
                 }
-                TextField("Find records", text: $knowledgeQuery).hubSearchField().submitLabel(.search)
                 if query.utf16.count > 200 {
                     Text("Use 200 characters or fewer.").foregroundStyle(.secondary)
                 } else if !query.isEmpty, let response, response.nodes == nil {
@@ -377,6 +381,7 @@ extension HubHomeView {
                 }
             }
         }
+        .hubDismissesKeyboardOnScroll(hideKeyboard)
         .task(id: search) { await searchKnowledge(search, api: api) }
     }
 
@@ -480,6 +485,7 @@ extension HubHomeView {
 
     func focusKnowledgeDomain(_ id: String) {
         knowledgeLocalCenter = nil
+        knowledgeQuery = ""
         knowledgeFocusedDomain = id
     }
 
@@ -539,6 +545,41 @@ extension HubHomeView {
             Button(action: connect) { Label(title, systemImage: "arrow.clockwise") }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("hub.home.connection")
+        }
+    }
+}
+
+/// Knowledge's search at the top of the page.
+struct HubKnowledgeSearchField: View {
+    @Binding var query: String
+    @Binding var focusOnOpen: Bool
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField("Find records", text: $query)
+                .textFieldStyle(.plain)
+                .submitLabel(.search)
+                .focused($focused)
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, query.isEmpty ? 12 : 0)
+        .frame(minHeight: 44)
+        .background(HubWorkspacePalette.border.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        .task {
+            guard focusOnOpen else { return }
+            focusOnOpen = false
+            // The page is still sliding in; focus asked for too early is dropped.
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if !Task.isCancelled { focused = true }
         }
     }
 }

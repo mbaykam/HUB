@@ -28,7 +28,10 @@ extension HubHomeView {
                     } label: { HubRoundIcon(systemName: "plus") }
                         .accessibilityLabel("Add to your brain")
                 }
-                Button(action: showKnowledge) {
+                Button {
+                    knowledgeSearchOnOpen = true
+                    showKnowledge()
+                } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                         Text("Search everything").foregroundStyle(.secondary)

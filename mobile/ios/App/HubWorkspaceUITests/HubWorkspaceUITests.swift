@@ -75,12 +75,14 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Plan by itself")
     }
 
-    /// The same screens in light mode and with large text.
+    /// The same screens with large text. Another test hides a tile and the
+    /// phone remembers it, so this one starts with every tile shown.
     @MainActor
     func testHomeWithLargeText() {
         let app = XCUIApplication()
         app.launchArguments = ["--hub-native-home-fixture", "--hub-native-read-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM",
+                               "-hub.home.tiles.hidden", ""]
         app.launch()
         XCTAssertTrue(app.buttons["hub.tile.stocks"].waitForExistence(timeout: 20))
         sleep(2)
@@ -119,8 +121,9 @@ final class HubWorkspaceUITests: XCTestCase {
         search.tap()
         search.typeText("choosing the tools")
         let record = app.buttons["hub.knowledge.record.note-project"]
-        if !record.isHittable { app.scrollViews.firstMatch.swipeUp() }
-        XCTAssertTrue(record.waitForExistence(timeout: 5))
+        XCTAssertTrue(record.waitForExistence(timeout: 8))
+        capture("Knowledge search results")
+        XCTAssertTrue(waitUntilHittable(record, timeout: 5), "Results show above the keyboard")
         record.tap()
         let source = app.staticTexts["Sketch the first release before choosing the tools."]
         XCTAssertTrue(source.waitForExistence(timeout: 5))
@@ -468,7 +471,9 @@ final class HubWorkspaceUITests: XCTestCase {
         tools.tap()
         let tasks = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Schedule")).firstMatch
         if waitUntilHittable(tasks, timeout: 6) {
+            sleep(1)
             tasks.tap()
+            if !app.navigationBars["Schedule"].waitForExistence(timeout: 6), tasks.exists { tasks.tap() }
             sleep(3)
             capture("Schedule")
             backToHome(app)
@@ -533,6 +538,10 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(explore, timeout: 8))
         explore.tap()
         XCTAssertTrue(app.navigationBars["Knowledge"].waitForExistence(timeout: 5))
+        // The search opens ready to type; Return puts the keyboard away.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "The search is ready to type in")
+        app.textFields["Find records"].typeText("\n")
+        sleep(1)
     }
 
     /// Pages slide in from the right; their back buttons lead Home again.
