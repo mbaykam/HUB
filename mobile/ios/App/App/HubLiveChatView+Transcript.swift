@@ -267,13 +267,6 @@ extension HubLiveChatView {
                 }
                 .onPreferenceChange(LatestChatOffset.self) { offset in
                     latestVisible = offset.map { $0 <= viewport.size.height + 24 && $0 >= 0 } ?? false
-                    // In Main, pulling on past the newest message opens Home again below it.
-                    if dragging, let home = thread?.home, let offset, latestVisible,
-                       offset < min(viewport.size.height, contentHeight) - 120 {
-                        dragging = false
-                        home()
-                        return
-                    }
                     // When content gets shorter (the "Sending…" bubble, the steps or
                     // the thinking dots go away), the view can stay scrolled past
                     // its end and show an empty screen. Settle back on the last line.

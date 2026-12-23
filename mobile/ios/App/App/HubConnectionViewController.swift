@@ -286,9 +286,21 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
              "memberships":[{"nodeId":"note-project","domainId":"coding"},{"nodeId":"note-device","domainId":"coding"},
              {"nodeId":"note-research","domainId":"research"}]}
             """
+        func day(_ offset: Int) -> String {
+            let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date().addingTimeInterval(Double(offset) * 86_400))
+            return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        }
         let planner = """
             {"revision":1,"items":[{"id":"11111111-1111-4111-8111-111111111111","title":"Review the weekly plan",
-             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1}]}
+             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1},
+             {"id":"22222222-2222-4222-8222-222222222222","title":"Ask the workshop about the birch shelf and its delivery",
+             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1,"date":"\(day(1))"},
+             {"id":"33333333-3333-4333-8333-333333333333","title":"Return the library books",
+             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1},
+             {"id":"44444444-4444-4444-8444-444444444444","title":"Lunch with Fixture Friend",
+             "kind":"event","state":"open","deleted":false,"version":1,"date":"\(day(0))"},
+             {"id":"55555555-5555-4555-8555-555555555555","title":"Fixture Friend's birthday",
+             "kind":"event","state":"open","deleted":false,"version":1,"date":"\(day(8))","repeat":"yearly"}]}
             """
         let work = """
             {"byId":{"fixture-work":{"title":"Collect reading notes","running":true,"completed":false,
@@ -1451,6 +1463,34 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
                 {"id":"five_hour","usedPercent":34,"resetsAt":1795010400,"status":"allowed"},
                 {"id":"seven_day","usedPercent":86,"resetsAt":1795154400,"status":"allowed_warning"}]}}
             """#.utf8)
+        }
+        if request.httpMethod == "GET", url.path == "/api/hub/markets", request.value(forHTTPHeaderField: "x-hub-markets") == "1" {
+            let now = Int(Date().timeIntervalSince1970 * 1_000)
+            return Data("""
+            {"updatedAt":\(now),"entries":[
+             {"symbol":"XU100.IS","name":"BIST 100","by":"user","at":1,"quote":{"symbol":"XU100.IS","name":"BIST 100","currency":"TRY","price":10250.5,
+              "previousClose":10169.1,"changePercent":0.8,"decimals":2,"at":\(now - 900_000),"open":true,"kind":"index",
+              "points":[10169,10160,10182,10176,10195,10204,10190,10187,10208,10221,10215,10230,10226,10241,10236,10250]}},
+             {"symbol":"BTC-USD","name":"Bitcoin USD","by":"assistant","at":2,"quote":{"symbol":"BTC-USD","name":"Bitcoin USD","currency":"USD","price":61240,
+              "previousClose":61984,"changePercent":-1.2,"decimals":0,"at":\(now - 60_000),"open":true,"kind":"cryptocurrency",
+              "points":[61984,61900,62050,61820,61700,61760,61500,61420,61510,61300,61240]}},
+             {"symbol":"USDTRY=X","name":"USD/TRY","by":"user","at":3,"failed":true}]}
+            """.utf8)
+        }
+        if url.path == "/api/hub/check-in", request.value(forHTTPHeaderField: "x-hub-check-in") == "1" {
+            return Data(#"{"enabled":true,"perDay":2,"said":[],"lastCheckAt":null,"lastError":null}"#.utf8)
+        }
+        if request.httpMethod == "GET", url.path == "/api/hub/briefing", request.value(forHTTPHeaderField: "x-hub-briefing") == "1" {
+            let now = Int(Date().timeIntervalSince1970 * 1_000)
+            return Data("""
+            {"topics":[{"id":"t1","title":"Technology","by":"user","at":1},{"id":"t2","title":"Science","by":"assistant","at":2}],
+             "refreshing":false,"stale":false,"writing":false,"briefing":null,
+             "written":{"at":\(now - 7_200_000),"by":"Fixture","intro":"Two quiet stories today.","sections":[
+              {"topicId":"t1","title":"Technology","stories":[{"title":"Small models now run well on ordinary phones",
+               "summary":"A sample story for the screenshots.","source":"Fixture Daily","url":"https://hub-workspace-fixture.invalid/a"}]},
+              {"topicId":"t2","title":"Science","stories":[{"title":"A telescope finds water vapour around a distant world",
+               "summary":"Another sample story.","source":"Fixture Science","url":"https://hub-workspace-fixture.invalid/b"}]}]}}
+            """.utf8)
         }
         if url.path == "/api/hub/projects" {
             // Channels: Thesis with a Chapter 2 sub-channel; Main's thread is

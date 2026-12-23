@@ -11,7 +11,6 @@ extension HubHomeView {
     }
 
     func hideKeyboard() {
-        composerFocused = false
         todoFocused = false
     }
 
@@ -24,10 +23,11 @@ extension HubHomeView {
             channels.snapshot = snapshot
             channels.error = nil
             projectError = nil
+            if let archived = try? await api.archivedSessionIDs(), chatAPI() === api { archivedChats = Set(archived) }
         } catch {
             if !Task.isCancelled && chatAPI() === api {
                 projectError = "Projects need HUB 1.10.18 or newer on your PC."
-                channels.error = "Could not load your channels. Check the connection and try again."
+                channels.error = "Could not load your projects. Check the connection and try again."
             }
         }
     }
@@ -121,7 +121,6 @@ extension HubHomeView {
             tasksOpen = false
             usageOpen = false
             settingsOpen = false
-            plannerOpen = false
             plannerEditor = nil
             knowledgeActivityOpen = false
             selectedChat = (request, api)

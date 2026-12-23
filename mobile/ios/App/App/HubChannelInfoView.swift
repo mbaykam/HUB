@@ -41,12 +41,12 @@ struct HubChannelInfoView: View {
                             Label("Instructions and note", systemImage: "text.alignleft")
                         }
                     } else {
-                        Text("Main holds everything that is not in a channel, and your chats from before channels.")
+                        Text("Everything that is not in a project is kept here.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
                 if project != nil {
-                    Section("Sub-channels") {
+                    Section("Projects inside") {
                         ForEach(subChannels) { sub in
                             Button { open(HubChannelRef(sub)) } label: {
                                 Label(sub.name, systemImage: "arrow.turn.down.right").frame(minHeight: 44, alignment: .leading)
@@ -54,7 +54,7 @@ struct HubChannelInfoView: View {
                         }
                         if depth < 2 {
                             Button { naming = HubChannelNaming(parent: channel) } label: {
-                                Label("New sub-channel", systemImage: "plus").frame(minHeight: 44, alignment: .leading)
+                                Label("New project inside", systemImage: "plus").frame(minHeight: 44, alignment: .leading)
                             }
                         }
                     }
@@ -62,7 +62,7 @@ struct HubChannelInfoView: View {
                 Section {
                     if let files {
                         if files.isEmpty {
-                            Text("Files you send or HUB makes in this channel are kept here.")
+                            Text("Files you send or HUB makes in this project are kept here.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         ForEach(files.prefix(100)) { file in
@@ -103,11 +103,11 @@ struct HubChannelInfoView: View {
                     Text("Chats from before threads. You can read them here; new messages go in the thread.")
                 }
             }
-            .navigationTitle(project?.name ?? channel.name)
+            .navigationTitle(project?.name ?? HubAssistantName.current)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !pushed {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { channels.info = nil; channels.listInfo = nil } }
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { channels.info = nil } }
                 }
             }
         }

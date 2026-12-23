@@ -28,7 +28,7 @@ final class HubHomeModel: ObservableObject {
     @Published var openReminder: String?
     /// Set by a widget, Lock Screen control or Siri: open Notes (or a new note).
     @Published var notesRequest: HubNotesRequest?
-    /// Set by the New Chat shortcut: show Home with the composer ready.
+    /// Set by the New Chat shortcut: open a new chat.
     @Published var composerRequest = 0
     /// Main's thread, as the last message sent from Home reported it.
     @Published var mainThreadID: String?
@@ -78,24 +78,26 @@ struct HubHomeView: View {
     var voiceInChat: (String, HubVoiceCallControl?) -> Void = { _, _ in }
 
     @StateObject var channels = HubChannelsModel()
-    @State var homeScrollOffset: CGFloat?
-    @AppStorage("hub.home.dayCollapsed") var dayCollapsed = false
-    @AppStorage("hub.home.workCollapsed") var workCollapsed = false
-    @AppStorage("hub.home.notesCollapsed") var notesCollapsed = false
-    @AppStorage("hub.home.briefingCollapsed") var briefingCollapsed = false
-    /// Card order on Home, as "notes,day,briefing,work".
-    @AppStorage("hub.home.order") var widgetOrder = ""
-    @State var draggingWidget: HomeWidget?
-    /// The knowledge graph has the screen; the cards are hidden.
-    @State var graphMode = false
+    @State var tab = HubTab.home
+    @State var seenTabs: Set<HubTab> = []
+    @State var homePanel: HomePanel?
+    /// Tiles on Home: their order, and the ones put away.
+    @AppStorage("hub.home.tiles") var tileOrder = ""
+    @AppStorage("hub.home.tiles.hidden") var tilesHidden = ""
+    @State var draggingTile: HomeTile?
+    @StateObject var markets = HubMarketsModel()
+    @StateObject var steps = HubStepsModel()
+    @State var naming: HubChannelNaming?
+    @State var projectToRemove: HubProject?
+    @State var chatToRename: ChatRename?
+    @State var chatName = ""
+    @State var chatNotice: String?
+    @State var archivedChats: Set<String> = []
     @State var briefingTopicsOpen = false
     @StateObject var briefing = HubBriefingModel()
-    @State var keyboardShownAt = Date.distantPast
     /// A swipe from the left edge of a chat back to Home, and how far it went.
     @State var leavingChat = false
     @State var chatSwipe: CGFloat = 0
-    @StateObject var dictation = HubDictation()
-    @State var dictationBase = ""
     @State var knowledgeOpen = false
     @State var knowledgeDomainsOpen = false
     @State var knowledgeBackupsOpen = false
@@ -152,8 +154,6 @@ struct HubHomeView: View {
     @State var todoDraftID = UUID()
     @State var todoHorizon = HubHomePlanner.Horizon.near
     @State var agendaDate = Date()
-    @State var plannerTab = PlannerTab.todos
-    @State var plannerOpen = false
     /// The scheduled reminder whose notification was tapped.
     @State var reminderOpen: String?
     @State var calendarExpanded = false
@@ -169,15 +169,9 @@ struct HubHomeView: View {
     @State var runningApp: HubOpenedKnowledgeFile?
     @State var completingTodos: Set<String> = []
     @Namespace var plannerNamespace
-    @FocusState var composerFocused: Bool
     @FocusState var todoFocused: Bool
     let card = HubWorkspacePalette.panel
     let accent = HubWorkspacePalette.accent
-
-    enum PlannerTab: CaseIterable {
-        case agenda, todos
-        var title: LocalizedStringKey { self == .agenda ? "Agenda" : "To-dos" }
-    }
 
     struct PlannerEdit: Identifiable {
         let id = UUID()
@@ -189,7 +183,6 @@ struct HubHomeView: View {
         GeometryReader { geometry in
             mainLayers
                 .simultaneousGesture(homeSwipe(size: geometry.size))
-                .background(channelSwipeCatcher)
         }
         .foregroundStyle(.primary)
         .tint(accent)
@@ -214,7 +207,6 @@ struct HubHomeView: View {
     @ViewBuilder var callBar: some View {
         if let call = model.voiceCall {
             HubVoiceCallBar(call: call, inThisChat: call.sessionID != nil && call.sessionID == selectedChat?.request.choice.sessionId) { control in
-                composerFocused = false
                 todoFocused = false
                 voiceControl(control)
             }
@@ -224,7 +216,7 @@ struct HubHomeView: View {
 
     /// A page is open over Home or the chat.
     var pageOpen: Bool {
-        channels.listOpen || channels.info != nil || knowledgeOpen || tasksOpen || plannerOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
+        channels.info != nil || knowledgeOpen || tasksOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
             knowledgeAppsOpen || notesOpen != nil || libraryPlanOpen != nil || projectToEdit != nil || briefingTopicsOpen
     }
 
@@ -249,8 +241,7 @@ struct HubHomeView: View {
                     .environment(\.hubThread, threadContext(for: selectedChat.request.choice.sessionId))
                     .id(selectedChat.request.choice.sessionId)
                     .background(HubChatPalette.background.ignoresSafeArea())
-                    .transition(channels.mainFromTop && selectedChat.request.choice.sessionId == channels.mainID
-                                ? .move(edge: .top) : .opacity)
+                    .transition(.opacity)
                     .offset(x: chatSwipe)
                     .shadow(color: .black.opacity(chatSwipe > 0 ? 0.25 : 0), radius: 16)
             }
@@ -260,7 +251,7 @@ struct HubHomeView: View {
         .foregroundStyle(.primary)
         .tint(accent)
         .hubBackdrop()
-        .environment(\.hubBackdropEnergy, composerFocused || model.voiceCall != nil ? 1 : chatBackdropEnergy)
+        .environment(\.hubBackdropEnergy, model.voiceCall != nil ? 1 : chatBackdropEnergy)
         .onPreferenceChange(HubBackdropEnergyPreference.self) { chatBackdropEnergy = $0 }
         .preferredColorScheme(chatPreferences.appearance.colorScheme)
         .environment(\.locale, chatPreferences.interfaceLanguage.map(Locale.init(identifier:)) ?? .autoupdatingCurrent)
@@ -284,28 +275,8 @@ struct HubHomeView: View {
                                 openSchedule: { reminderOpen = nil; tasksOpen = true })
             }
         }
-        .hubPage(isPresented: $plannerOpen) { pushed in
-            VStack(alignment: .leading, spacing: 12) {
-                if !pushed {
-                    HStack {
-                        Text("Your day").font(.title2.bold())
-                        Spacer()
-                        Button("Done") { plannerOpen = false }.hubGlassButton()
-                    }
-                }
-                ScrollView {
-                    if let planner = model.planner { personalPlanner(planner) }
-                    else { connectionRow }
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, pushed ? 0 : 18)
-            .foregroundStyle(.primary)
-            .hubBackdrop()
-            .navigationTitle("Your day")
-            .sheet(item: $plannerEditor, content: plannerEditorView)
-        }
-        .sheet(item: Binding(get: { plannerOpen ? nil : plannerEditor }, set: { plannerEditor = $0 }), content: plannerEditorView)
+        .sheet(item: $plannerEditor, content: plannerEditorView)
+        .sheet(item: $homePanel, content: homePanelView)
         .hubPage(isPresented: $usageOpen) { pushed in
             if let api = chatAPI() { HubUsageView(api: api, embedded: pushed).navigationTitle("Usage limits").navigationBarTitleDisplayMode(.inline) }
         }
@@ -377,7 +348,7 @@ struct HubHomeView: View {
             notesOpen = nil
             selectedChat = nil
             closePanel()
-            composerFocused = true
+            Task { await newChat() }
         }
         .task { await notesModel.reload() }
         .hubPage(item: $projectToEdit) { project, pushed in
@@ -401,8 +372,7 @@ struct HubHomeView: View {
             selectedChat = nil
             closePanel()
             agendaDate = Date()
-            plannerTab = .agenda
-            plannerOpen = true
+            tab = .plan
         }
         .onChange(of: model.openReminder) { job in
             guard let job else { return }
@@ -437,7 +407,6 @@ struct HubHomeView: View {
                 knowledgeActivityOpen = false
                 selectedChat = nil
                 settingsOpen = false
-                plannerOpen = false
                 plannerEditor = nil
                 projects = nil
                 channels.snapshot = nil
@@ -446,10 +415,10 @@ struct HubHomeView: View {
                 knowledgeAppsOpen = false
                 runningApp = nil
                 briefingTopicsOpen = false
-                graphMode = false
+                homePanel = nil
+                archivedChats = []
             }
         }
     }
 
-    var workspaceContent: some View { AnyView(homeContent) }
 }

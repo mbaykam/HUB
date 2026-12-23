@@ -4,84 +4,90 @@ import XCTest
 final class HubWorkspaceUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    /// Home is tiles; a tile opens its panel, a long press its options.
     @MainActor
-    func testNativeHomeDrawersPlannerAndKeyboard() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["--hub-native-home-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-
-        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 20))
+    func testHomeTilesPanelsAndMenus() throws {
+        let app = readFixtureApp()
+        let stocks = app.buttons["hub.tile.stocks"]
+        XCTAssertTrue(stocks.waitForExistence(timeout: 20))
         XCTAssertEqual(app.webViews.count, 0)
-        let add = app.buttons["More actions"]
-        let voice = app.buttons["Speak"]
-        let send = app.buttons["hub.home.send"]
-        let dictate = app.buttons["hub.home.dictate"]
-        XCTAssertTrue(add.exists && dictate.exists && voice.exists && send.exists)
-        XCTAssertEqual(dictate.label, "Type with your voice")
-        XCTAssertLessThanOrEqual(add.frame.maxX, dictate.frame.minX)
-        XCTAssertLessThanOrEqual(dictate.frame.maxX, voice.frame.minX)
-        XCTAssertLessThanOrEqual(voice.frame.maxX, send.frame.minX)
+        for tile in ["news", "work", "coming"] { XCTAssertTrue(app.buttons["hub.tile.\(tile)"].waitForExistence(timeout: 5), tile) }
+        for tab in ["home", "projects", "assistant", "plan", "brain"] { XCTAssertTrue(app.buttons["hub.tab.\(tab)"].exists, tab) }
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "BIST 100")).firstMatch.waitForExistence(timeout: 8))
+        sleep(1)
         capture("Home")
-        // Home keeps Knowledge compact: no graph controls, just the domain strip.
-        XCTAssertFalse(app.buttons["Zoom in"].exists)
-        add.tap()
-        XCTAssertTrue(app.buttons["Research…"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Choose character"].exists)
-        XCTAssertTrue(app.buttons["Files"].exists)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-        let menuClosed = { XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Research…"]) }
-        if XCTWaiter.wait(for: [menuClosed()], timeout: 4) != .completed {
-            capture("Menu still open")
-            if add.isHittable { add.tap() }
-        }
-        XCTAssertEqual(XCTWaiter.wait(for: [menuClosed()], timeout: 5), .completed)
+        app.swipeUp()
+        sleep(1)
+        capture("Home lower tiles")
+        app.swipeDown()
 
-        // No side drawers: the header's Channels button opens the channel list.
-        XCTAssertFalse(app.buttons["Close panel"].exists)
-        app.buttons["hub.home.channels"].tap()
-        XCTAssertTrue(app.buttons["hub.channel.main"].waitForExistence(timeout: 5))
-        backToHome(app)
         app.buttons["Workspace tools"].tap()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
         capture("Workspace tools")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
-        let toolsClosed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Settings"])
-        // Hosted runners can drop the first tap outside the panel; try once more.
-        if XCTWaiter.wait(for: [toolsClosed], timeout: 6) != .completed {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
-            let retried = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Settings"])
-            XCTAssertEqual(XCTWaiter.wait(for: [retried], timeout: 10), .completed, "Workspace tools close")
-        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.75)).tap()
+        XCTAssertTrue(waitUntilHittable(stocks, timeout: 8))
 
-        // Home's Your day card is short: today, tomorrow and the to-dos for soon.
+        stocks.tap()
+        XCTAssertTrue(app.textFields["hub.markets.search"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("Stocks panel")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.work"], timeout: 5))
+        app.buttons["hub.tile.work"].tap()
+        XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("Work panel")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.news"], timeout: 5))
+        app.buttons["hub.tile.news"].tap()
+        XCTAssertTrue(app.navigationBars["News"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("News panel")
+        app.buttons["Done"].firstMatch.tap()
+
+        XCTAssertTrue(waitUntilHittable(stocks, timeout: 5))
+        stocks.press(forDuration: 1.1)
+        XCTAssertTrue(app.buttons["Hide from Home"].waitForExistence(timeout: 5))
+        capture("Tile options")
+        app.buttons["Hide from Home"].tap()
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: stocks)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed, "A hidden tile leaves Home")
+        sleep(1)
+        capture("Home without Stocks")
+    }
+
+    /// The calendar, to-dos and what the assistant does by itself.
+    @MainActor
+    func testPlanTab() {
+        let app = readFixtureApp()
+        openTab("plan", app)
+        XCTAssertTrue(app.descendants(matching: .any)["hub.home.week"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        capture("Plan")
         let todo = app.buttons["hub.planner.todo.11111111-1111-4111-8111-111111111111"]
-        if !todo.isHittable { app.scrollViews.firstMatch.swipeUp() }
-        XCTAssertTrue(todo.waitForExistence(timeout: 7))
-        XCTAssertFalse(app.buttons["hub.planner.agenda"].exists, "The full agenda lives on the Your day page")
-        XCTAssertTrue(app.descendants(matching: .any)["hub.home.week"].exists, "Home shows this week")
+        if !todo.isHittable { app.swipeUp() }
+        XCTAssertTrue(todo.waitForExistence(timeout: 5))
+        capture("Plan to-dos")
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertTrue(app.descendants(matching: .any)["hub.plan.switch.job-task"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        capture("Plan by itself")
+    }
 
-        let composer = app.descendants(matching: .any)["hub.home.draft"].firstMatch
-        composer.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Hide keyboard"].exists, "Home puts the keyboard away by scrolling, not a button")
-        composer.typeText("Fixture draft")
-        XCTAssertEqual(composer.value as? String, "Fixture draft")
-        capture("Composer keyboard")
-        // Scrolling the page (here, a drag on a visible card) puts the keyboard away.
-        // Drag inside the visible part of the page, above the keyboard and composer.
-        func dragPage(from start: CGFloat, to end: CGFloat) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: start))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: end)))
-        }
-        dragPage(from: 0.32, to: 0.18)
-        let keyboard = app.keyboards.firstMatch
-        let gone = { XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: keyboard) }
-        if XCTWaiter.wait(for: [gone()], timeout: 5) != .completed {
-            capture("Keyboard after scroll")
-            dragPage(from: 0.18, to: 0.36)
-        }
-        XCTAssertEqual(XCTWaiter.wait(for: [gone()], timeout: 5), .completed)
-        XCTAssertEqual(composer.value as? String, "Fixture draft")
+    /// The same screens in light mode and with large text.
+    @MainActor
+    func testHomeWithLargeText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--hub-native-home-fixture", "--hub-native-read-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        app.launch()
+        XCTAssertTrue(app.buttons["hub.tile.stocks"].waitForExistence(timeout: 20))
+        sleep(2)
+        capture("Home large text")
+        openTab("projects", app)
+        sleep(1)
+        capture("Projects large text")
     }
 
     @MainActor
@@ -224,53 +230,41 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Usage limits")
     }
 
-    /// Swiping left on Home opens the channels: Main on top, then channels
-    /// with their sub-channels. Each opens its one thread.
+    /// Projects and the projects inside them, each opening its one thread.
     @MainActor
-    func testChannelsOpenTheirThreadAndInfo() {
+    func testProjectsOpenTheirThreadAndInfo() {
         let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
-        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 20))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.55))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.55)))
-        let main = app.buttons["hub.channel.main"]
-        if !main.waitForExistence(timeout: 5) {
-            capture("Home after swipe left")
-            app.buttons["hub.home.channels"].tap()
-        }
-        XCTAssertTrue(main.waitForExistence(timeout: 5))
-        XCTAssertTrue(waitUntilHittable(main, timeout: 3), "The list a swipe opens takes taps")
+        openTab("projects", app)
         let thesis = app.buttons["hub.channel.\(Self.thesis)"]
         let chapter = app.buttons["hub.channel.\(Self.chapter)"]
         XCTAssertTrue(thesis.waitForExistence(timeout: 8))
-        XCTAssertTrue(chapter.exists, "Sub-channels sit under their channel")
-        XCTAssertLessThan(main.frame.minY, thesis.frame.minY)
-        XCTAssertLessThan(thesis.frame.minY, chapter.frame.minY)
-        XCTAssertGreaterThan(chapter.frame.minX, thesis.frame.minX - 1)
-        capture("Channels")
+        XCTAssertTrue(chapter.exists, "A project inside another shows too")
+        sleep(1)
+        capture("Projects")
 
-        let thesisInfo = app.buttons["hub.channelInfo.\(Self.thesis)"]
-        XCTAssertTrue(waitUntilHittable(thesisInfo, timeout: 3))
-        thesisInfo.tap()
+        thesis.press(forDuration: 1.1)
+        XCTAssertTrue(app.buttons["Files and chats"].waitForExistence(timeout: 5))
+        capture("Project options")
+        app.buttons["Files and chats"].tap()
         XCTAssertTrue(app.navigationBars["Thesis"].waitForExistence(timeout: 5))
         let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Outline.txt")).firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 8), "A sub-channel's files show in its channel")
-        capture("Channel info")
+        capture("Project files")
         let oldChat = app.buttons["hub.oldChat.fixture-project-chat"]
         if !oldChat.waitForExistence(timeout: 3) || !oldChat.isHittable { app.swipeUp() }
         XCTAssertTrue(oldChat.waitForExistence(timeout: 8), "The project's older chats are filed in its channel")
         XCTAssertFalse(app.buttons["hub.oldChat.fixture-old-trip"].exists, "Chats outside the project stay in Main")
-        capture("Channel info older chats")
+        capture("Project older chats")
         app.swipeDown()
         app.buttons["Instructions and note"].tap()
         XCTAssertTrue(app.textViews["hub.project.note"].waitForExistence(timeout: 5))
         capture("Project instructions and note")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Thesis"].waitForExistence(timeout: 5))
-        let done = app.navigationBars["Thesis"].buttons["Done"]
-        if done.exists { done.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+        app.navigationBars.buttons.firstMatch.tap()
 
         // Thesis opens its thread, with a line between days.
-        XCTAssertTrue(thesis.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilHittable(thesis, timeout: 5))
         thesis.tap()
         XCTAssertTrue(app.staticTexts["Add a short limitations section."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Yesterday"].exists && app.staticTexts["Today"].exists, "Day dividers")
@@ -278,12 +272,13 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertEqual(app.webViews.count, 0)
         capture("Thread with day dividers")
         app.buttons["hub.chat.home"].tap()
-        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilHittable(thesis, timeout: 5), "Back lands where the project was opened")
 
-        // Main's older chats open read-only, with a way into the thread.
-        app.buttons["hub.home.channels"].tap()
-        XCTAssertTrue(app.buttons["Main info"].waitForExistence(timeout: 5))
-        app.buttons["Main info"].tap()
+        // Older chats open read-only, with a way into the thread.
+        let older = app.buttons["hub.projects.older"]
+        if !older.isHittable { app.swipeUp() }
+        XCTAssertTrue(older.waitForExistence(timeout: 5))
+        older.tap()
         let trip = app.buttons["hub.oldChat.fixture-old-trip"]
         if !trip.waitForExistence(timeout: 5) || !trip.isHittable { app.swipeUp() }
         XCTAssertTrue(trip.waitForExistence(timeout: 5))
@@ -294,44 +289,35 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Ideas for a long weekend in October?"].waitForExistence(timeout: 5))
         capture("Old chat read-only")
         readOnly.tap()
-        XCTAssertTrue(app.buttons["hub.chat.homeStrip"].waitForExistence(timeout: 8))
-        capture("Main thread")
+        XCTAssertTrue(app.buttons["hub.chat.channelInfo"].waitForExistence(timeout: 8))
+        sleep(1)
+        capture("Conversation with the assistant")
     }
 
-    /// Scrolling up from Home shows Main's past conversation with Home as a
-    /// slim line on top; that line, or the Home button, brings Home back.
+    /// The brain has the whole screen, with its search and domains on top.
     @MainActor
-    func testHomeScrollsUpIntoMainAndBack() {
-        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
-        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 20))
-        let strip = app.buttons["hub.chat.homeStrip"]
-        for _ in 0..<2 where !strip.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
-            _ = strip.waitForExistence(timeout: 4)
-        }
-        XCTAssertTrue(strip.exists, "Pulling Home down opens Main's conversation")
-        XCTAssertTrue(app.staticTexts["Fixture request"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["hub.chat.home"].exists)
-        capture("Main from Home")
-        strip.tap()
-        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 5))
-        XCTAssertFalse(strip.exists)
+    func testBrainTab() {
+        let app = readFixtureApp()
+        openTab("brain", app)
+        XCTAssertTrue(app.buttons["hub.brain.search"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Coding Projects"].exists)
+        sleep(3)
+        capture("Brain")
     }
 
     private static let thesis = "7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11"
     private static let chapter = "4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33"
 
-    /// Opens Main's thread from the channel list.
     @MainActor
-    private func openMain(_ app: XCUIApplication) {
-        let channels = app.buttons["hub.home.channels"]
-        XCTAssertTrue(channels.waitForExistence(timeout: 20))
-        channels.tap()
-        let main = app.buttons["hub.channel.main"]
-        XCTAssertTrue(main.waitForExistence(timeout: 5))
-        main.tap()
+    private func openTab(_ name: String, _ app: XCUIApplication) {
+        let tab = app.buttons["hub.tab.\(name)"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        tab.tap()
     }
+
+    /// Opens the conversation with the assistant.
+    @MainActor
+    private func openMain(_ app: XCUIApplication) { openTab("assistant", app) }
 
     @MainActor
     func testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft() {
@@ -459,8 +445,7 @@ final class HubWorkspaceUITests: XCTestCase {
         // During the call there is one bar: the chat's own message box steps aside.
         XCTAssertFalse(app.buttons["hub.chat.more"].exists, "One bar during a call")
 
-        // No side drawers: in a chat the left edge goes back Home, and on
-        // Home a swipe to the left opens the channels.
+        // No side drawers: in a chat the left edge goes back.
         func swipe(from x: CGFloat, to endX: CGFloat) {
             app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.55))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: endX, dy: 0.55)))
@@ -468,10 +453,9 @@ final class HubWorkspaceUITests: XCTestCase {
         swipe(from: 0.995, to: 0.3)
         XCTAssertFalse(app.buttons["Close panel"].waitForExistence(timeout: 2), "The right edge opens no drawer")
         swipe(from: 0.005, to: 0.8)
-        XCTAssertTrue(app.buttons["hub.home.graphToggle"].waitForExistence(timeout: 5))
-        swipe(from: 0.9, to: 0.15)
-        XCTAssertTrue(app.buttons["hub.channel.main"].waitForExistence(timeout: 5))
-        capture("Channels from Home")
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tab.home"], timeout: 5))
+        sleep(1)
+        capture("Home during a call")
     }
 
     /// Screenshots of the task and settings screens for visual review. A
@@ -541,15 +525,12 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Last model request")
     }
 
-    /// Knowledge opens from Graph mode: the Graph button hides Home's cards,
-    /// then Explore opens the Knowledge page.
+    /// Knowledge opens from the Brain tab's search.
     @MainActor
     private func openKnowledge(_ app: XCUIApplication) {
-        let toggle = app.buttons["hub.home.graphToggle"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 20))
-        toggle.tap()
-        let explore = app.buttons["Explore knowledge"]
-        XCTAssertTrue(explore.waitForExistence(timeout: 5))
+        openTab("brain", app)
+        let explore = app.buttons["hub.brain.search"]
+        XCTAssertTrue(waitUntilHittable(explore, timeout: 8))
         explore.tap()
         XCTAssertTrue(app.navigationBars["Knowledge"].waitForExistence(timeout: 5))
     }
@@ -557,9 +538,13 @@ final class HubWorkspaceUITests: XCTestCase {
     /// Pages slide in from the right; their back buttons lead Home again.
     @MainActor
     private func backToHome(_ app: XCUIApplication) {
-        let tools = app.buttons["Workspace tools"]
+        let tools = app.buttons["Workspace tools"], home = app.buttons["hub.tab.home"]
         for _ in 0..<5 {
-            if tools.exists && tools.isHittable { return }
+            if home.exists && home.isHittable {
+                home.tap()
+                XCTAssertTrue(waitUntilHittable(tools, timeout: 5))
+                return
+            }
             let back = app.navigationBars.buttons.firstMatch
             guard back.exists else { return }
             back.tap()

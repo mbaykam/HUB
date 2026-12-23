@@ -7,10 +7,12 @@ enum HubWorkspacePalette {
     /// A plain modern charcoal in dark mode, a cool off-white in light mode.
     static let background = UIColor { traits in
         let dark = traits.userInterfaceStyle == .dark
-        return HubThemeSettings.background(dark: dark, base: dark ? 0x0B0C0F : 0xF2F3F8)
+        return HubThemeSettings.background(dark: dark, base: dark ? 0x07080F : 0xF2F3F8)
     }
     /// Solid surfaces: list rows, sheets, chips.
     static let panel = Color(uiColor: dynamic(light: 0xFFFFFF, dark: 0x16181D))
+    /// Glass tiles on the main tabs: the soft light behind shows through.
+    static let tile = Color(uiColor: dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.72, darkAlpha: 0.07))
     /// Home cards: one step lighter than the background.
     static let card = Color(uiColor: dynamic(light: 0xFFFFFF, dark: 0x14161B, lightAlpha: 0.9, darkAlpha: 0.96))
     /// The accent from the Theme page (indigo unless the user picked another).
@@ -103,11 +105,6 @@ extension View {
         .frame(minHeight: 44)
         .background(HubWorkspacePalette.border.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
-}
-
-struct HomeScrollOffset: PreferenceKey {
-    static let defaultValue: CGFloat? = nil
-    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
 }
 
 extension View {
