@@ -1,0 +1,35 @@
+{
+  "repository": "mbaykam/HUB",
+  "sha": "12b014693ea8ae0d1dc7859a81d56e2c206bf551",
+  "runId": "51578934619",
+  "source": "same-run unsigned development build",
+  "simulatorOnly": true,
+  "physicalAcceptance": false,
+  "screens": [
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--failed-here.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Failed here_0_83E9FD82-AF85-4F32-8093-4021144D376D.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-local-graph.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge local graph_0_38CD24AF-65BF-49C0-B9F5-F835053BDC06.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-search-results.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge search results_0_EE8832B0-D6C6-4117-8697-A219776E1D99.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-graph.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge graph_0_98528EA1-5E5B-4B8B-B939-170CABBD9FC4.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-brain.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge brain_0_62ECF6E9-86D0-43DE-A603-38535A68A490.png"
+    }
+  ]
+}

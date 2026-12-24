@@ -1,0 +1,1896 @@
+Command line invocation:
+    /Applications/Xcode_27.1.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project mobile/ios/App/App.xcodeproj -scheme App -destination "platform=iOS Simulator,id=A193F46E-606F-4545-9B88-B4C1C726C2F6" -derivedDataPath mobile/build/DerivedData -parallel-testing-enabled NO -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 480 -maximum-test-execution-time-allowance 480 "-only-testing:HubWorkspaceUITests" -resultBundlePath /Users/runner/work/HUB/HUB/mobile/build/simulator-launch/workspace-ui.xcresult CODE_SIGNING_ALLOWED=NO
+
+Build settings from command line:
+    CODE_SIGNING_ALLOWED = NO
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  CapApp-SPM: /Users/runner/work/HUB/HUB/mobile/ios/App/CapApp-SPM @ local
+  capacitor-swift-pm: https://github.com/ionic-team/capacitor-swift-pm.git @ 8.6.0
+  WebRTC: https://github.com/stasel/WebRTC.git @ 134.0.0
+  HubNative: /Users/runner/work/HUB/HUB/mobile/native @ local
+
+Writing result bundle at path:
+	/Users/runner/work/HUB/HUB/mobile/build/simulator-launch/workspace-ui.xcresult
+
+2026-12-24 11:57:49.852711+0000 HubWorkspaceUITests-Runner[9429:31631] [Default] Running tests...
+    t =      nans Interface orientation changed to Portrait
+Test Suite 'All tests' started at 2026-12-24 11:58:01.625.
+Test Suite 'HubWorkspaceUITests.xctest' started at 2026-12-24 11:58:01.626.
+Test Suite 'HubWorkspaceUITests' started at 2026-12-24 11:58:01.627.
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testAppsTab]' started.
+    t =     0.03s Start Test at 2026-12-24 11:58:01.655
+    t =     0.03s Set Up
+    t =     0.05s Open com.mbaykam.hub
+    t =     0.05s     Launch com.mbaykam.hub
+objc[9429]: Class UIAccessibilityLoaderWebShared is implemented in both /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.sNOZWQ/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebCore.axbundle/WebCore (0x10a878310) and /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.sNOZWQ/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebKit.axbundle/WebKit (0x10a82c398). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+    t =     8.86s         Setting up automation session
+    t =    12.59s         Wait for com.mbaykam.hub to idle
+    t =    16.21s Waiting 20.0s for "hub.tab.apps" Button to exist
+    t =    17.27s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tab.apps" Button`
+    t =    17.27s         Checking existence of `"hub.tab.apps" Button`
+    t =    17.52s Tap "hub.tab.apps" Button
+    t =    17.52s     Wait for com.mbaykam.hub to idle
+    t =    17.53s     Find the "hub.tab.apps" Button
+    t =    17.61s     Check for interrupting elements affecting "hub.tab.apps" Button
+    t =    17.70s     Synthesize event
+    t =    18.16s     Wait for com.mbaykam.hub to idle
+    t =    18.21s Waiting 8.0s for "hub.apps.app.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01" Button to exist
+    t =    19.24s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.apps.app.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01" Button`
+    t =    19.24s         Checking existence of `"hub.apps.app.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01" Button`
+    t =    19.34s Checking existence of `"hub.apps.new" Button`
+    t =    20.67s Added attachment named 'Apps'
+    t =    20.67s Press "hub.apps.app.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01" Button for 2.0 seconds
+    t =    20.67s     Wait for com.mbaykam.hub to idle
+    t =    20.67s     Find the "hub.apps.app.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01" Button
+    t =    20.76s     Check for interrupting elements affecting "hub.apps.app.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01" Button
+    t =    20.83s     Synthesize event
+    t =    23.08s     Wait for com.mbaykam.hub to idle
+    t =    23.45s Waiting 15.0s for "Rename" Button to exist
+    t =    24.50s     Checking `Expect predicate `existsNoRetry == 1` for object "Rename" Button`
+    t =    24.50s         Checking existence of `"Rename" Button`
+    t =    24.92s Added attachment named 'App options'
+    t =    24.92s Tap "Open" Button
+    t =    24.92s     Wait for com.mbaykam.hub to idle
+    t =    24.92s     Find the "Open" Button
+    t =    24.93s     Check for interrupting elements affecting "play.fill" Button
+    t =    25.05s     Synthesize event
+    t =    25.36s     Wait for com.mbaykam.hub to idle
+    t =    27.11s Waiting 8.0s for "Water tracker" NavigationBar to exist
+    t =    28.20s     Checking `Expect predicate `existsNoRetry == 1` for object "Water tracker" NavigationBar`
+    t =    28.20s         Checking existence of `"Water tracker" NavigationBar`
+    t =    28.39s Waiting 60.0s for StaticText (First Match) to exist
+    t =    29.42s     Checking `Expect predicate `existsNoRetry == 1` for object StaticText (First Match)`
+    t =    29.42s         Checking existence of `StaticText (First Match)`
+    t =    29.47s         Capturing element debug description
+    t =    30.39s     Checking `Expect predicate `existsNoRetry == 1` for object StaticText (First Match)`
+    t =    30.39s         Checking existence of `StaticText (First Match)`
+    t =    30.41s         Capturing element debug description
+    t =    31.42s     Checking `Expect predicate `existsNoRetry == 1` for object StaticText (First Match)`
+    t =    31.42s         Checking existence of `StaticText (First Match)`
+    t =    31.44s         Capturing element debug description
+    t =    32.40s     Checking `Expect predicate `existsNoRetry == 1` for object StaticText (First Match)`
+    t =    32.40s         Checking existence of `StaticText (First Match)`
+    t =    32.43s         Capturing element debug description
+    t =    33.52s     Checking `Expect predicate `existsNoRetry == 1` for object StaticText (First Match)`
+    t =    33.53s         Checking existence of `StaticText (First Match)`
+    t =    35.01s Added attachment named 'App running'
+    t =    35.01s Tap "Done" Button
+    t =    35.01s     Wait for com.mbaykam.hub to idle
+    t =    35.02s     Find the "Done" Button
+    t =    35.04s     Check for interrupting elements affecting "Done" Button
+    t =    35.18s     Synthesize event
+    t =    35.49s     Wait for com.mbaykam.hub to idle
+    t =    35.95s Checking existence of `"hub.apps.app.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01" Button`
+    t =    36.27s Find the "hub.apps.app.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01" Button
+    t =    36.42s Find the Target Application 'com.mbaykam.hub'
+    t =    36.52s Find the "hub.apps.app.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01" Button
+    t =    36.70s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testAppsTab]' passed (36.944 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testAssistantChangesHomeLive]' started.
+    t =     0.00s Start Test at 2026-12-24 11:58:38.603
+    t =     0.00s Set Up
+    t =     0.01s Open com.mbaykam.hub
+    t =     0.01s     Launch com.mbaykam.hub
+    t =     0.01s         Terminate com.mbaykam.hub:9974
+    t =     1.81s         Setting up automation session
+    t =     8.54s         Wait for com.mbaykam.hub to idle
+    t =    11.79s Waiting 20.0s for "hub.tile.c-0000000a" Button to exist
+    t =    12.84s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tile.c-0000000a" Button`
+    t =    12.84s         Checking existence of `"hub.tile.c-0000000a" Button`
+    t =    13.35s Checking existence of `"hub.tile.c-0000000b" Button`
+    t =    13.92s Added attachment named 'Home with made tiles'
+    t =    13.92s Waiting 20.0s for "hub.tile.c-0000000e" Button to exist
+    t =    14.93s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tile.c-0000000e" Button`
+    t =    14.93s         Checking existence of `"hub.tile.c-0000000e" Button`
+    t =    15.13s         Capturing element debug description
+    t =    15.96s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tile.c-0000000e" Button`
+    t =    15.96s         Checking existence of `"hub.tile.c-0000000e" Button`
+    t =    16.13s         Capturing element debug description
+    t =    16.96s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tile.c-0000000e" Button`
+    t =    16.96s         Checking existence of `"hub.tile.c-0000000e" Button`
+    t =    17.14s         Capturing element debug description
+    t =    17.98s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tile.c-0000000e" Button`
+    t =    17.99s         Checking existence of `"hub.tile.c-0000000e" Button`
+    t =    18.23s Checking existence of `"hub.tile.stocks" Button`
+    t =    19.75s Added attachment named 'Home after the assistant changed it'
+    t =    19.75s Press "hub.tile.c-0000000a" Button for 2.0 seconds
+    t =    19.75s     Wait for com.mbaykam.hub to idle
+    t =    19.76s     Find the "hub.tile.c-0000000a" Button
+    t =    19.96s     Check for interrupting elements affecting "hub.tile.c-0000000a" Button
+    t =    20.15s     Synthesize event
+    t =    22.44s     Wait for com.mbaykam.hub to idle
+    t =    82.52s App animations complete notification not received, will attempt to continue.
+    t =    82.56s Waiting 15.0s for "Remove" Button to exist
+    t =    83.65s     Checking `Expect predicate `existsNoRetry == 1` for object "Remove" Button`
+    t =    83.68s         Checking existence of `"Remove" Button`
+    t =    85.62s Added attachment named 'Made tile options'
+    t =    85.62s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testAssistantChangesHomeLive]' passed (92.290 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testBrainTab]' started.
+    t =     0.00s Start Test at 2026-12-24 12:00:10.898
+    t =     0.01s Set Up
+    t =     0.01s Open com.mbaykam.hub
+    t =     0.02s     Launch com.mbaykam.hub
+    t =     0.02s         Terminate com.mbaykam.hub:10754
+    t =     0.17s Unable to monitor animations
+    t =     6.49s         Setting up automation session
+    t =    13.77s         Wait for com.mbaykam.hub to idle
+    t =    17.57s Waiting 20.0s for "hub.tab.brain" Button to exist
+    t =    18.65s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tab.brain" Button`
+    t =    18.65s         Checking existence of `"hub.tab.brain" Button`
+    t =    19.19s Tap "hub.tab.brain" Button
+    t =    19.19s     Wait for com.mbaykam.hub to idle
+    t =    19.22s     Find the "hub.tab.brain" Button
+    t =    19.35s     Check for interrupting elements affecting "hub.tab.brain" Button
+    t =    19.50s     Synthesize event
+    t =    19.83s     Wait for com.mbaykam.hub to idle
+    t =    19.99s Waiting 5.0s for "hub.brain.search" Button to exist
+    t =    21.00s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.brain.search" Button`
+    t =    21.00s         Checking existence of `"hub.brain.search" Button`
+    t =    21.13s Checking existence of `"Coding Projects" Button`
+    t =    24.65s Added attachment named 'Brain'
+    t =    24.65s Waiting 20.0s for "hub.tab.home" Button to exist
+    t =    25.69s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tab.home" Button`
+    t =    25.69s         Checking existence of `"hub.tab.home" Button`
+    t =    25.81s Tap "hub.tab.home" Button
+    t =    25.81s     Wait for com.mbaykam.hub to idle
+    t =    25.82s     Find the "hub.tab.home" Button
+    t =    26.02s     Check for interrupting elements affecting "hub.tab.home" Button
+    t =    26.13s     Synthesize event
+    t =    26.45s     Wait for com.mbaykam.hub to idle
+    t =    26.46s Checking existence of `"hub.tile.stocks" Button`
+    t =    26.62s Find the "hub.tile.stocks" Button
+    t =    26.77s Find the Target Application 'com.mbaykam.hub'
+    t =    26.87s Find the "hub.tile.stocks" Button
+    t =    27.03s Tap "hub.tile.stocks" Button
+    t =    27.03s     Wait for com.mbaykam.hub to idle
+    t =    27.05s     Find the "hub.tile.stocks" Button
+    t =    27.18s     Check for interrupting elements affecting "hub.tile.stocks" Button
+    t =    27.28s     Synthesize event
+    t =    27.60s     Wait for com.mbaykam.hub to idle
+    t =    27.98s Waiting 10.0s for "hub.markets.search" TextField to exist
+    t =    29.07s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.markets.search" TextField`
+    t =    29.07s         Checking existence of `"hub.markets.search" TextField`
+    t =    29.32s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testBrainTab]' passed (29.536 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testCalendarAndTodosOpenFromHome]' started.
+    t =     0.00s Start Test at 2026-12-24 12:00:40.435
+    t =     0.00s Set Up
+    t =     0.00s Open com.mbaykam.hub
+    t =     0.01s     Launch com.mbaykam.hub
+    t =     0.01s         Terminate com.mbaykam.hub:13405
+    t =     1.93s         Setting up automation session
+    t =     7.19s         Wait for com.mbaykam.hub to idle
+    t =     9.67s Checking existence of `"hub.tile.coming" Button`
+    t =    10.04s Find the "hub.tile.coming" Button
+    t =    10.20s Find the Target Application 'com.mbaykam.hub'
+    t =    10.26s Find the "hub.tile.coming" Button
+    t =    10.43s Tap "hub.tile.coming" Button
+    t =    10.43s     Wait for com.mbaykam.hub to idle
+    t =    10.44s     Find the "hub.tile.coming" Button
+    t =    10.53s     Check for interrupting elements affecting "hub.tile.coming" Button
+    t =    10.60s     Synthesize event
+    t =    10.91s     Wait for com.mbaykam.hub to idle
+    t =    17.82s Waiting 5.0s for "Calendar and to-dos" NavigationBar to exist
+    t =    18.83s     Checking `Expect predicate `existsNoRetry == 1` for object "Calendar and to-dos" NavigationBar`
+    t =    18.83s         Checking existence of `"Calendar and to-dos" NavigationBar`
+    t =    19.00s Waiting 5.0s for "hub.home.week" Any to exist
+    t =    20.03s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.home.week" Any`
+    t =    20.03s         Checking existence of `"hub.home.week" Any`
+    t =    21.28s Added attachment named 'Plan'
+    t =    21.28s Find the "hub.planner.todo.11111111-1111-4111-8111-111111111111" Button
+    t =    21.43s Waiting 5.0s for "hub.planner.todo.11111111-1111-4111-8111-111111111111" Button to exist
+    t =    22.48s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.planner.todo.11111111-1111-4111-8111-111111111111" Button`
+    t =    22.48s         Checking existence of `"hub.planner.todo.11111111-1111-4111-8111-111111111111" Button`
+    t =    22.89s Added attachment named 'Plan to-dos'
+    t =    22.89s Swipe up Target Application 'com.mbaykam.hub'
+    t =    22.89s     Wait for com.mbaykam.hub to idle
+    t =    22.90s     Find the Target Application 'com.mbaykam.hub'
+    t =    23.01s     Check for interrupting elements affecting "HUB" Application
+    t =    23.13s     Synthesize event
+    t =    23.57s     Wait for com.mbaykam.hub to idle
+    t =    24.14s Swipe up Target Application 'com.mbaykam.hub'
+    t =    24.14s     Wait for com.mbaykam.hub to idle
+    t =    24.15s     Find the Target Application 'com.mbaykam.hub'
+    t =    24.30s     Check for interrupting elements affecting "HUB" Application
+    t =    24.49s     Synthesize event
+    t =    24.94s     Wait for com.mbaykam.hub to idle
+    t =    25.43s Waiting 5.0s for "hub.plan.switch.job-task" Any to exist
+    t =    26.49s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.plan.switch.job-task" Any`
+    t =    26.49s         Checking existence of `"hub.plan.switch.job-task" Any`
+    t =    27.78s Added attachment named 'Plan by itself'
+    t =    27.78s Find the "hub.plan.schedule" Button
+    t =    27.91s Checking existence of `"hub.plan.schedule" Button`
+    t =    28.02s Find the "hub.plan.schedule" Button
+    t =    28.12s Find the Target Application 'com.mbaykam.hub'
+    t =    28.21s Find the "hub.plan.schedule" Button
+    t =    28.33s Tap "hub.plan.schedule" Button
+    t =    28.33s     Wait for com.mbaykam.hub to idle
+    t =    28.33s     Find the "hub.plan.schedule" Button
+    t =    28.45s     Check for interrupting elements affecting "hub.plan.schedule" Button
+    t =    28.58s     Synthesize event
+    t =    28.88s     Wait for com.mbaykam.hub to idle
+    t =    29.11s Waiting 5.0s for "Schedule" NavigationBar to exist
+    t =    30.13s     Checking `Expect predicate `existsNoRetry == 1` for object "Schedule" NavigationBar`
+    t =    30.13s         Checking existence of `"Schedule" NavigationBar`
+    t =    30.33s Tap Button (First Match)
+    t =    30.33s     Wait for com.mbaykam.hub to idle
+    t =    30.34s     Find the Button (First Match)
+    t =    30.36s     Check for interrupting elements affecting "BackButton" Button
+    t =    30.42s     Synthesize event
+    t =    30.73s     Wait for com.mbaykam.hub to idle
+    t =    31.15s Waiting 5.0s for "Calendar and to-dos" NavigationBar to exist
+    t =    32.20s     Checking `Expect predicate `existsNoRetry == 1` for object "Calendar and to-dos" NavigationBar`
+    t =    32.20s         Checking existence of `"Calendar and to-dos" NavigationBar`
+    t =    32.32s Tap "hub.plan.new" Button
+    t =    32.32s     Wait for com.mbaykam.hub to idle
+    t =    32.32s     Find the "hub.plan.new" Button
+    t =    32.44s     Check for interrupting elements affecting "hub.plan.new" Button
+    t =    32.54s     Synthesize event
+    t =    32.85s     Wait for com.mbaykam.hub to idle
+    t =    34.47s Waiting 5.0s for "New to-do" Button to exist
+    t =    35.51s     Checking `Expect predicate `existsNoRetry == 1` for object "New to-do" Button`
+    t =    35.51s         Checking existence of `"New to-do" Button`
+    t =    39.75s         Capturing element debug description
+    t =    39.75s     Checking existence of `"New to-do" Button`
+    t =    40.28s Tap "New to-do" Button
+    t =    40.28s     Wait for com.mbaykam.hub to idle
+    t =    40.29s     Find the "New to-do" Button
+    t =    40.43s     Check for interrupting elements affecting "checklist" Button
+    t =    40.64s     Synthesize event
+    t =    40.95s     Wait for com.mbaykam.hub to idle
+    t =    44.17s Added attachment named 'New to-do'
+    t =    44.18s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testCalendarAndTodosOpenFromHome]' passed (44.432 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testChatShowsAnInteractiveVisualFromTheModel]' started.
+    t =     0.00s Start Test at 2026-12-24 12:01:24.869
+    t =     0.01s Set Up
+    t =     0.01s Open com.mbaykam.hub
+    t =     0.01s     Launch com.mbaykam.hub
+    t =     0.01s         Terminate com.mbaykam.hub:13970
+    t =     2.79s         Setting up automation session
+    t =     8.69s         Wait for com.mbaykam.hub to idle
+    t =    11.29s Waiting 20.0s for "hub.tab.assistant" Button to exist
+    t =    12.36s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tab.assistant" Button`
+    t =    12.36s         Checking existence of `"hub.tab.assistant" Button`
+    t =    12.73s Tap "hub.tab.assistant" Button
+    t =    12.73s     Wait for com.mbaykam.hub to idle
+    t =    12.74s     Find the "hub.tab.assistant" Button
+    t =    12.89s     Check for interrupting elements affecting "hub.tab.assistant" Button
+    t =    12.98s     Synthesize event
+    t =    13.28s     Wait for com.mbaykam.hub to idle
+    t =    13.52s Waiting 15.0s for Any (First Match) to exist
+    t =    14.57s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    14.57s         Checking existence of `Any (First Match)`
+    t =    15.14s Added attachment named 'Chat canvas state'
+    t =    15.14s Waiting 20.0s for WebView (First Match) to exist
+    t =    16.14s     Checking `Expect predicate `existsNoRetry == 1` for object WebView (First Match)`
+    t =    16.14s         Checking existence of `WebView (First Match)`
+    t =    16.16s Waiting 120.0s for Slider (First Match) to exist
+    t =    17.20s     Checking `Expect predicate `existsNoRetry == 1` for object Slider (First Match)`
+    t =    17.20s         Checking existence of `Slider (First Match)`
+    t =    17.24s         Capturing element debug description
+    t =    18.18s     Checking `Expect predicate `existsNoRetry == 1` for object Slider (First Match)`
+    t =    18.18s         Checking existence of `Slider (First Match)`
+    t =    18.23s         Capturing element debug description
+    t =    19.17s     Checking `Expect predicate `existsNoRetry == 1` for object Slider (First Match)`
+    t =    19.17s         Checking existence of `Slider (First Match)`
+    t =    19.21s         Capturing element debug description
+    t =    20.23s     Checking `Expect predicate `existsNoRetry == 1` for object Slider (First Match)`
+    t =    20.23s         Checking existence of `Slider (First Match)`
+    t =    20.26s         Capturing element debug description
+    t =    21.21s     Checking `Expect predicate `existsNoRetry == 1` for object Slider (First Match)`
+    t =    21.21s         Checking existence of `Slider (First Match)`
+    t =    21.24s         Capturing element debug description
+    t =    22.16s     Checking `Expect predicate `existsNoRetry == 1` for object Slider (First Match)`
+    t =    22.16s         Checking existence of `Slider (First Match)`
+    t =    22.20s         Capturing element debug description
+    t =    23.23s     Checking `Expect predicate `existsNoRetry == 1` for object Slider (First Match)`
+    t =    23.23s         Checking existence of `Slider (First Match)`
+    t =    24.61s Added attachment named 'Chat canvas'
+    t =    24.61s Tap "Expand canvas" Button
+    t =    24.61s     Wait for com.mbaykam.hub to idle
+    t =    24.61s     Find the "Expand canvas" Button
+    t =    24.72s     Check for interrupting elements affecting "arrow.up.left.and.arrow.down.right" Button
+    t =    24.79s     Synthesize event
+    t =    25.09s     Wait for com.mbaykam.hub to idle
+    t =    26.69s Added attachment named 'Chat canvas expanded'
+    t =    26.69s Tap "Hide canvas" Button
+    t =    26.69s     Wait for com.mbaykam.hub to idle
+    t =    26.69s     Find the "Hide canvas" Button
+    t =    26.74s     Check for interrupting elements affecting "xmark" Button
+    t =    26.79s     Synthesize event
+    t =    27.10s     Wait for com.mbaykam.hub to idle
+    t =    27.86s Waiting 3.0s for "hub.chat.visual.reopen" Button to exist
+    t =    28.91s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.chat.visual.reopen" Button`
+    t =    28.92s         Checking existence of `"hub.chat.visual.reopen" Button`
+    t =    29.00s Waiting 5.0s for "hub.chat.visual.reopen" Button to exist
+    t =    30.06s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.chat.visual.reopen" Button`
+    t =    30.06s         Checking existence of `"hub.chat.visual.reopen" Button`
+    t =    30.35s Added attachment named 'Chat canvas closed'
+    t =    30.36s Tap "hub.chat.visual.reopen" Button
+    t =    30.36s     Wait for com.mbaykam.hub to idle
+    t =    30.36s     Find the "hub.chat.visual.reopen" Button
+    t =    30.43s     Check for interrupting elements affecting "hub.chat.visual.reopen" Button
+    t =    30.48s     Synthesize event
+    t =    30.78s     Wait for com.mbaykam.hub to idle
+    t =    30.79s Waiting 5.0s for "Hide canvas" Button to exist
+    t =    31.84s     Checking `Expect predicate `existsNoRetry == 1` for object "Hide canvas" Button`
+    t =    31.84s         Checking existence of `"Hide canvas" Button`
+    t =    31.89s Checking existence of `"hub.voice.bar" Button`
+    t =    31.97s Checking existence of `"End voice call" Button`
+    t =    32.06s Find the "hub.voice.bar" Button
+    t =    32.16s Find the Window (First Match)
+    t =    32.17s Checking existence of `"hub.voice.hearing" Any`
+    t =    32.25s Checking existence of `"hub.chat.video" Button`
+    t =    32.34s Waiting 60.0s for Slider (First Match) to exist
+    t =    33.41s     Checking `Expect predicate `existsNoRetry == 1` for object Slider (First Match)`
+    t =    33.41s         Checking existence of `Slider (First Match)`
+    t =    33.46s         Capturing element debug description
+    t =    34.41s     Checking `Expect predicate `existsNoRetry == 1` for object Slider (First Match)`
+    t =    34.41s         Checking existence of `Slider (First Match)`
+    t =    34.46s         Capturing element debug description
+    t =    35.40s     Checking `Expect predicate `existsNoRetry == 1` for object Slider (First Match)`
+    t =    35.41s         Checking existence of `Slider (First Match)`
+    t =    35.44s         Capturing element debug description
+    t =    36.38s     Checking `Expect predicate `existsNoRetry == 1` for object Slider (First Match)`
+    t =    36.39s         Checking existence of `Slider (First Match)`
+    t =    37.73s Added attachment named 'Call bar'
+    t =    37.74s Tap "hub.voice.video" Button
+    t =    37.74s     Wait for com.mbaykam.hub to idle
+    t =    37.76s     Find the "hub.voice.video" Button
+    t =    37.85s     Check for interrupting elements affecting "hub.voice.video" Button
+    t =    37.92s     Synthesize event
+    t =    38.23s     Wait for com.mbaykam.hub to idle
+    t =    38.38s Waiting 5.0s for "hub.camera.close" Button to exist
+    t =    39.43s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.camera.close" Button`
+    t =    39.43s         Checking existence of `"hub.camera.close" Button`
+    t =    41.92s Added attachment named 'Video call overlays'
+    t =    41.92s Tap "Show what HUB sees" Button
+    t =    41.92s     Wait for com.mbaykam.hub to idle
+    t =    41.93s     Find the "Show what HUB sees" Button
+    t =    41.96s     Check for interrupting elements affecting "eye" Button
+    t =    42.01s     Synthesize event
+    t =    42.37s     Wait for com.mbaykam.hub to idle
+    t =    44.62s Added attachment named 'Video call marks'
+    t =    44.62s Tap "hub.camera.close" Button
+    t =    44.62s     Wait for com.mbaykam.hub to idle
+    t =    44.64s     Find the "hub.camera.close" Button
+    t =    44.69s     Check for interrupting elements affecting "hub.camera.close" Button
+    t =    44.74s     Synthesize event
+    t =    45.09s     Wait for com.mbaykam.hub to idle
+    t =    45.54s Waiting 5.0s for "Hide canvas" Button to exist
+    t =    46.59s     Checking `Expect predicate `existsNoRetry == 1` for object "Hide canvas" Button`
+    t =    46.59s         Checking existence of `"Hide canvas" Button`
+    t =    46.68s Checking existence of `"hub.chat.more" Button`
+    t =    46.76s Press Target Application 'com.mbaykam.hub'[0.99, 0.55] for 0.1 seconds, then drag to Target Application 'com.mbaykam.hub'[0.30, 0.55] with velocity of 500.00 pixels per second, and then hold for 0.0 seconds 
+    t =    46.76s     Wait for com.mbaykam.hub to idle
+    t =    46.77s     Find the Target Application 'com.mbaykam.hub'
+    t =    46.84s     Check for interrupting elements affecting "HUB" Application
+    t =    46.90s     Synthesize event
+    t =    46.91s         Find the Target Application 'com.mbaykam.hub'
+    t =    46.94s         Find the Target Application 'com.mbaykam.hub'
+    t =    47.00s         Find the Target Application 'com.mbaykam.hub'
+    t =    47.06s         Find the Target Application 'com.mbaykam.hub'
+    t =    47.12s         Find the Target Application 'com.mbaykam.hub'
+    t =    48.10s     Wait for com.mbaykam.hub to idle
+    t =    48.11s Waiting 2.0s for "Close panel" Button to exist
+    t =    49.13s     Checking `Expect predicate `existsNoRetry == 1` for object "Close panel" Button`
+    t =    49.13s         Checking existence of `"Close panel" Button`
+    t =    49.20s         Capturing element debug description
+    t =    50.12s     Checking `Expect predicate `existsNoRetry == 1` for object "Close panel" Button`
+    t =    50.12s         Checking existence of `"Close panel" Button`
+    t =    50.21s         Capturing element debug description
+    t =    50.21s     Checking existence of `"Close panel" Button`
+    t =    50.29s Collecting debug information to assist test failure triage
+    t =    50.29s     Requesting snapshot of accessibility hierarchy for app with pid 15338
+    t =    50.41s Press Target Application 'com.mbaykam.hub'[0.01, 0.55] for 0.1 seconds, then drag to Target Application 'com.mbaykam.hub'[0.80, 0.55] with velocity of 500.00 pixels per second, and then hold for 0.0 seconds 
+    t =    50.41s     Wait for com.mbaykam.hub to idle
+    t =    50.42s     Find the Target Application 'com.mbaykam.hub'
+    t =    50.48s     Check for interrupting elements affecting "HUB" Application
+    t =    50.53s     Synthesize event
+    t =    50.55s         Find the Target Application 'com.mbaykam.hub'
+    t =    50.60s         Find the Target Application 'com.mbaykam.hub'
+    t =    50.66s         Find the Target Application 'com.mbaykam.hub'
+    t =    50.71s         Find the Target Application 'com.mbaykam.hub'
+    t =    50.77s         Find the Target Application 'com.mbaykam.hub'
+    t =    51.82s     Wait for com.mbaykam.hub to idle
+    t =    51.97s Checking existence of `"hub.tab.home" Button`
+    t =    52.15s Find the "hub.tab.home" Button
+    t =    52.29s Find the Target Application 'com.mbaykam.hub'
+    t =    52.36s Find the "hub.tab.home" Button
+    t =    53.77s Added attachment named 'Home during a call'
+    t =    53.77s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testChatShowsAnInteractiveVisualFromTheModel]' passed (53.990 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testHomeTilesPanelsAndMenus]' started.
+    t =     0.00s Start Test at 2026-12-24 12:02:18.860
+    t =     0.00s Set Up
+    t =     0.00s Open com.mbaykam.hub
+    t =     0.01s     Launch com.mbaykam.hub
+    t =     0.01s         Terminate com.mbaykam.hub:15338
+    t =     1.82s         Setting up automation session
+    t =     7.76s         Wait for com.mbaykam.hub to idle
+    t =    10.36s Waiting 20.0s for "hub.tile.stocks" Button to exist
+    t =    11.40s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tile.stocks" Button`
+    t =    11.40s         Checking existence of `"hub.tile.stocks" Button`
+    t =    14.57s Get number of matches for: Descendants matching type WebView
+    t =    14.67s Waiting 5.0s for "hub.tile.news" Button to exist
+    t =    15.71s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tile.news" Button`
+    t =    15.71s         Checking existence of `"hub.tile.news" Button`
+    t =    15.81s Waiting 5.0s for "hub.tile.coming" Button to exist
+    t =    16.86s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tile.coming" Button`
+    t =    16.86s         Checking existence of `"hub.tile.coming" Button`
+    t =    17.00s Waiting 5.0s for "hub.tile.usage" Button to exist
+    t =    18.06s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tile.usage" Button`
+    t =    18.06s         Checking existence of `"hub.tile.usage" Button`
+    t =    18.17s Waiting 5.0s for "hub.tile.work" Button to exist
+    t =    19.20s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tile.work" Button`
+    t =    19.20s         Checking existence of `"hub.tile.work" Button`
+    t =    19.71s Checking existence of `"hub.tile.pc" Button`
+    t =    20.78s Checking existence of `"hub.tile.steps" Button`
+    t =    21.03s Checking existence of `"hub.tile.notes" Button`
+    t =    21.37s Checking existence of `"hub.tab.home" Button`
+    t =    21.66s Checking existence of `"hub.tab.notes" Button`
+    t =    21.80s Checking existence of `"hub.tab.assistant" Button`
+    t =    21.97s Checking existence of `"hub.tab.apps" Button`
+    t =    22.07s Checking existence of `"hub.tab.brain" Button`
+    t =    22.20s Waiting 8.0s for Button (First Match) to exist
+    t =    23.27s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    23.27s         Checking existence of `Button (First Match)`
+    t =    23.62s Waiting 8.0s for Button (First Match) to exist
+    t =    24.72s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    24.72s         Checking existence of `Button (First Match)`
+    t =    26.32s Added attachment named 'Home'
+    t =    26.32s Swipe up Target Application 'com.mbaykam.hub'
+    t =    26.32s     Wait for com.mbaykam.hub to idle
+    t =    26.47s     Find the Target Application 'com.mbaykam.hub'
+    t =    26.68s     Check for interrupting elements affecting "HUB" Application
+    t =    26.97s     Synthesize event
+    t =    27.61s     Wait for com.mbaykam.hub to idle
+    t =    29.33s Added attachment named 'Home lower tiles'
+    t =    29.34s Swipe down Target Application 'com.mbaykam.hub'
+    t =    29.34s     Wait for com.mbaykam.hub to idle
+    t =    29.34s     Find the Target Application 'com.mbaykam.hub'
+    t =    29.48s     Check for interrupting elements affecting "HUB" Application
+    t =    29.60s     Synthesize event
+    t =    30.05s     Wait for com.mbaykam.hub to idle
+    t =    30.53s Tap "Workspace tools" Button
+    t =    30.53s     Wait for com.mbaykam.hub to idle
+    t =    30.54s     Find the "Workspace tools" Button
+    t =    30.66s     Check for interrupting elements affecting "Workspace tools" Button
+    t =    30.74s     Synthesize event
+    t =    31.05s     Wait for com.mbaykam.hub to idle
+    t =    33.05s Waiting 5.0s for "Settings" Button to exist
+    t =    34.10s     Checking `Expect predicate `existsNoRetry == 1` for object "Settings" Button`
+    t =    34.10s         Checking existence of `"Settings" Button`
+    t =    34.60s Added attachment named 'Workspace tools'
+    t =    34.60s Tap Target Application 'com.mbaykam.hub'[0.30, 0.75]
+    t =    34.60s     Wait for com.mbaykam.hub to idle
+    t =    34.61s     Find the Target Application 'com.mbaykam.hub'
+    t =    34.69s     Check for interrupting elements affecting "HUB" Application
+    t =    34.78s     Synthesize event
+    t =    34.80s         Find the Target Application 'com.mbaykam.hub'
+    t =    34.88s         Find the Target Application 'com.mbaykam.hub'
+    t =    34.99s         Find the Target Application 'com.mbaykam.hub'
+    t =    35.37s     Wait for com.mbaykam.hub to idle
+    t =    36.83s Checking existence of `"hub.tile.stocks" Button`
+    t =    36.94s Find the "hub.tile.stocks" Button
+    t =    37.08s Find the Target Application 'com.mbaykam.hub'
+    t =    37.14s Find the "hub.tile.stocks" Button
+    t =    37.24s Tap "hub.tile.stocks" Button
+    t =    37.24s     Wait for com.mbaykam.hub to idle
+    t =    37.24s     Find the "hub.tile.stocks" Button
+    t =    37.32s     Check for interrupting elements affecting "hub.tile.stocks" Button
+    t =    37.39s     Synthesize event
+    t =    37.70s     Wait for com.mbaykam.hub to idle
+    t =    37.93s Waiting 5.0s for "hub.markets.search" TextField to exist
+    t =    38.97s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.markets.search" TextField`
+    t =    38.97s         Checking existence of `"hub.markets.search" TextField`
+    t =    40.41s Added attachment named 'Stocks panel'
+    t =    40.41s Tap "Done" Button
+    t =    40.41s     Wait for com.mbaykam.hub to idle
+    t =    40.41s     Find the "Done" Button
+    t =    40.43s     Check for interrupting elements affecting "Done" Button
+    t =    40.56s     Synthesize event
+    t =    40.88s     Wait for com.mbaykam.hub to idle
+    t =    41.33s Checking existence of `"hub.tile.work" Button`
+    t =    41.46s Find the "hub.tile.work" Button
+    t =    41.58s Find the Target Application 'com.mbaykam.hub'
+    t =    41.66s Find the "hub.tile.work" Button
+    t =    41.78s Tap "hub.tile.work" Button
+    t =    41.78s     Wait for com.mbaykam.hub to idle
+    t =    41.78s     Find the "hub.tile.work" Button
+    t =    41.88s     Check for interrupting elements affecting "hub.tile.work" Button
+    t =    41.96s     Synthesize event
+    t =    42.27s     Wait for com.mbaykam.hub to idle
+    t =    42.76s Waiting 5.0s for "Work" NavigationBar to exist
+    t =    43.80s     Checking `Expect predicate `existsNoRetry == 1` for object "Work" NavigationBar`
+    t =    43.80s         Checking existence of `"Work" NavigationBar`
+    t =    45.18s Added attachment named 'Work panel'
+    t =    45.19s Tap "Done" Button
+    t =    45.19s     Wait for com.mbaykam.hub to idle
+    t =    45.19s     Find the "Done" Button
+    t =    45.21s     Check for interrupting elements affecting "Done" Button
+    t =    45.30s     Synthesize event
+    t =    45.61s     Wait for com.mbaykam.hub to idle
+    t =    46.03s Checking existence of `"hub.tile.news" Button`
+    t =    46.14s Find the "hub.tile.news" Button
+    t =    46.27s Find the Target Application 'com.mbaykam.hub'
+    t =    46.34s Find the "hub.tile.news" Button
+    t =    46.45s Tap "hub.tile.news" Button
+    t =    46.45s     Wait for com.mbaykam.hub to idle
+    t =    46.46s     Find the "hub.tile.news" Button
+    t =    46.56s     Check for interrupting elements affecting "hub.tile.news" Button
+    t =    46.64s     Synthesize event
+    t =    46.95s     Wait for com.mbaykam.hub to idle
+    t =    47.43s Waiting 5.0s for "News" NavigationBar to exist
+    t =    48.46s     Checking `Expect predicate `existsNoRetry == 1` for object "News" NavigationBar`
+    t =    48.46s         Checking existence of `"News" NavigationBar`
+    t =    49.89s Added attachment named 'News panel'
+    t =    49.90s Tap "Done" Button
+    t =    49.90s     Wait for com.mbaykam.hub to idle
+    t =    49.91s     Find the "Done" Button
+    t =    49.93s     Check for interrupting elements affecting "Done" Button
+    t =    50.04s     Synthesize event
+    t =    50.34s     Wait for com.mbaykam.hub to idle
+    t =    50.77s Checking existence of `"hub.tile.usage" Button`
+    t =    50.89s Find the "hub.tile.usage" Button
+    t =    51.03s Find the Target Application 'com.mbaykam.hub'
+    t =    51.12s Find the "hub.tile.usage" Button
+    t =    51.23s Tap "hub.tile.usage" Button
+    t =    51.23s     Wait for com.mbaykam.hub to idle
+    t =    51.24s     Find the "hub.tile.usage" Button
+    t =    51.33s     Check for interrupting elements affecting "hub.tile.usage" Button
+    t =    51.41s     Synthesize event
+    t =    51.71s     Wait for com.mbaykam.hub to idle
+    t =    52.16s Waiting 8.0s for "Usage limits" NavigationBar to exist
+    t =    53.17s     Checking `Expect predicate `existsNoRetry == 1` for object "Usage limits" NavigationBar`
+    t =    53.17s         Checking existence of `"Usage limits" NavigationBar`
+    t =    53.26s Tap Button (First Match)
+    t =    53.26s     Wait for com.mbaykam.hub to idle
+    t =    53.26s     Find the Button (First Match)
+    t =    53.30s     Check for interrupting elements affecting "BackButton" Button
+    t =    53.37s     Synthesize event
+    t =    53.67s     Wait for com.mbaykam.hub to idle
+    t =    54.03s Checking existence of `"hub.tile.stocks" Button`
+    t =    54.14s Find the "hub.tile.stocks" Button
+    t =    54.24s Find the Target Application 'com.mbaykam.hub'
+    t =    54.32s Find the "hub.tile.stocks" Button
+    t =    54.43s Press "hub.tile.stocks" Button for 2.0 seconds
+    t =    54.43s     Wait for com.mbaykam.hub to idle
+    t =    54.43s     Find the "hub.tile.stocks" Button
+    t =    54.52s     Check for interrupting elements affecting "hub.tile.stocks" Button
+    t =    54.60s     Synthesize event
+    t =    56.87s     Wait for com.mbaykam.hub to idle
+    t =   116.92s App animations complete notification not received, will attempt to continue.
+    t =   116.93s Waiting 15.0s for "Hide from Home" Button to exist
+    t =   117.98s     Checking `Expect predicate `existsNoRetry == 1` for object "Hide from Home" Button`
+    t =   117.99s         Checking existence of `"Hide from Home" Button`
+    t =   118.48s Added attachment named 'Tile options'
+    t =   118.48s Tap "Hide from Home" Button
+    t =   118.48s     Wait for com.mbaykam.hub to idle
+    t =   178.51s App animations complete notification not received, will attempt to continue.
+    t =   178.51s     Find the "Hide from Home" Button
+    t =   178.85s     Check for interrupting elements affecting "eye.slash" Button
+    t =   179.03s     Synthesize event
+    t =   179.37s     Wait for com.mbaykam.hub to idle
+    t =   181.44s Checking `Expect predicate `exists == 0` for object "hub.tile.stocks" Button`
+    t =   181.44s     Checking existence of `"hub.tile.stocks" Button`
+    t =   182.98s Added attachment named 'Home without Stocks'
+    t =   182.99s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testHomeTilesPanelsAndMenus]' passed (183.277 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testHomeWithLargeText]' started.
+    t =     0.01s Start Test at 2026-12-24 12:05:22.142
+    t =     0.01s Set Up
+    t =     0.01s Open com.mbaykam.hub
+    t =     0.01s     Launch com.mbaykam.hub
+    t =     0.01s         Terminate com.mbaykam.hub:17312
+    t =     8.08s         Setting up automation session
+    t =    15.98s         Wait for com.mbaykam.hub to idle
+    t =    20.36s Waiting 20.0s for "hub.tile.stocks" Button to exist
+    t =    21.41s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tile.stocks" Button`
+    t =    21.41s         Checking existence of `"hub.tile.stocks" Button`
+    t =    24.26s Added attachment named 'Home large text'
+    t =    24.26s Checking existence of `"hub.tab.assistant" Button`
+    t =    24.40s Find the "hub.tab.assistant" Button
+    t =    24.55s Find the Target Application 'com.mbaykam.hub'
+    t =    24.63s Find the "hub.tab.assistant" Button
+    t =    24.79s Press "hub.tab.assistant" Button[0.50, 0.50] for 0.2 seconds, then drag to "hub.tab.assistant" Button[0.50, 0.50] -> (0.0, -160.0) with velocity of 500.00 pixels per second, and then hold for 0.0 seconds 
+    t =    24.79s     Wait for com.mbaykam.hub to idle
+    t =    24.80s     Find the "hub.tab.assistant" Button
+    t =    24.98s     Check for interrupting elements affecting "hub.tab.assistant" Button
+    t =    25.09s     Synthesize event
+    t =    25.09s         Find the "hub.tab.assistant" Button
+    t =    25.24s         Find the "hub.tab.assistant" Button
+    t =    25.36s         Find the "hub.tab.assistant" Button
+    t =    25.47s         Find the "hub.tab.assistant" Button
+    t =    25.62s         Find the "hub.tab.assistant" Button
+    t =    26.51s     Wait for com.mbaykam.hub to idle
+    t =    26.55s Waiting 8.0s for "hub.drawer.close" Button to exist
+    t =    27.59s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.drawer.close" Button`
+    t =    27.59s         Checking existence of `"hub.drawer.close" Button`
+    t =    29.00s Added attachment named 'Projects and chats large text'
+    t =    29.00s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testHomeWithLargeText]' passed (29.219 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft]' started.
+    t =     0.00s Start Test at 2026-12-24 12:05:51.361
+    t =     0.01s Set Up
+    t =     0.01s Open com.mbaykam.hub
+    t =     0.01s     Launch com.mbaykam.hub
+    t =     0.01s         Terminate com.mbaykam.hub:24164
+    t =     2.14s         Setting up automation session
+    t =     8.97s         Wait for com.mbaykam.hub to idle
+    t =    11.89s Waiting 20.0s for "hub.tab.assistant" Button to exist
+    t =    12.94s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tab.assistant" Button`
+    t =    12.94s         Checking existence of `"hub.tab.assistant" Button`
+    t =    13.33s Tap "hub.tab.assistant" Button
+    t =    13.33s     Wait for com.mbaykam.hub to idle
+    t =    13.35s     Find the "hub.tab.assistant" Button
+    t =    13.46s     Check for interrupting elements affecting "hub.tab.assistant" Button
+    t =    13.58s     Synthesize event
+    t =    13.89s     Wait for com.mbaykam.hub to idle
+    t =    14.76s Waiting 6.0s for "Collecting fixture references…" StaticText to exist
+    t =    15.82s     Checking `Expect predicate `existsNoRetry == 1` for object "Collecting fixture references…" StaticText`
+    t =    15.82s         Checking existence of `"Collecting fixture references…" StaticText`
+    t =    15.92s Waiting 6.0s for "Fixture screenshot.png" Image to exist
+    t =    16.95s     Checking `Expect predicate `existsNoRetry == 1` for object "Fixture screenshot.png" Image`
+    t =    16.96s         Checking existence of `"Fixture screenshot.png" Image`
+    t =    17.01s Checking existence of `"Save screenshot to Files" Button`
+    t =    17.05s Checking existence of `"hub.chat.more" Button`
+    t =    17.09s Checking existence of `"hub.chat.dictate" Button`
+    t =    17.13s Checking existence of `"hub.chat.voice" Button`
+    t =    17.16s Checking existence of `"hub.chat.stop" Button`
+    t =    17.20s Find the "hub.chat.more" Button
+    t =    17.25s Find the "hub.chat.dictate" Button
+    t =    17.30s Find the "hub.chat.dictate" Button
+    t =    17.36s Find the "hub.chat.voice" Button
+    t =    17.42s Find the "hub.chat.voice" Button
+    t =    17.47s Find the "hub.chat.stop" Button
+    t =    17.72s Added attachment named 'Conversation before Stop'
+    t =    17.72s Tap "hub.chat.draft" Any
+    t =    17.72s     Wait for com.mbaykam.hub to idle
+    t =    17.72s     Find the "hub.chat.draft" Any
+    t =    17.75s     Check for interrupting elements affecting "hub.chat.draft" TextField
+    t =    17.80s     Synthesize event
+    t =    18.11s     Wait for com.mbaykam.hub to idle
+    t =    21.61s Waiting 15.0s for "Hide keyboard" Button to exist
+    t =    22.70s     Checking `Expect predicate `existsNoRetry == 1` for object "Hide keyboard" Button`
+    t =    22.70s         Checking existence of `"Hide keyboard" Button`
+    t =    22.85s Type 'Keep this draft' into "hub.chat.draft" TextField
+    t =    22.85s     Wait for com.mbaykam.hub to idle
+    t =    23.09s     Find the "hub.chat.draft" TextField
+    t =    23.24s     Check for interrupting elements affecting "hub.chat.draft" TextField
+    t =    23.48s     Synthesize event
+    t =    24.22s     Wait for com.mbaykam.hub to idle
+    t =    24.23s Tap "hub.chat.stop" Button
+    t =    24.23s     Wait for com.mbaykam.hub to idle
+    t =    24.23s     Find the "hub.chat.stop" Button
+    t =    24.34s     Check for interrupting elements affecting "hub.chat.stop" Button
+    t =    24.41s     Synthesize event
+    t =    24.74s     Wait for com.mbaykam.hub to idle
+    t =    25.15s Waiting 8.0s for "Stopped" StaticText to exist
+    t =    26.20s     Checking `Expect predicate `existsNoRetry == 1` for object "Stopped" StaticText`
+    t =    26.20s         Checking existence of `"Stopped" StaticText`
+    t =    26.27s Checking existence of `"hub.chat.stop" Button`
+    t =    26.35s Checking existence of `"Hide keyboard" Button`
+    t =    26.41s Checking existence of `"Collecting fixture references…" StaticText`
+    t =    26.45s Find the "hub.chat.draft" TextField
+    t =    26.46s Find the "hub.chat.send" Button
+    t =    26.52s Get number of matches for: Descendants matching type WebView
+    t =    26.87s Added attachment named 'Conversation after Stop'
+    t =    26.88s Checking existence of `SegmentedControl (First Match)`
+    t =    26.93s Tap "Chat options" Button
+    t =    26.93s     Wait for com.mbaykam.hub to idle
+    t =    26.95s     Find the "Chat options" Button
+    t =    26.98s     Check for interrupting elements affecting "Chat options" Button
+    t =    27.03s     Synthesize event
+    t =    27.36s     Wait for com.mbaykam.hub to idle
+    t =    28.75s Waiting 5.0s for "hub.chat.trajectory" Button to exist
+    t =    29.80s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.chat.trajectory" Button`
+    t =    29.81s         Checking existence of `"hub.chat.trajectory" Button`
+    t =    29.82s Tap "hub.chat.trajectory" Button
+    t =    29.82s     Wait for com.mbaykam.hub to idle
+    t =    29.83s     Find the "hub.chat.trajectory" Button
+    t =    29.83s     Check for interrupting elements affecting "hub.chat.trajectory" Button
+    t =    29.88s     Synthesize event
+    t =    30.19s     Wait for com.mbaykam.hub to idle
+    t =    31.26s Waiting 3.0s for "Back to chat" Button to exist
+    t =    32.32s     Checking `Expect predicate `existsNoRetry == 1` for object "Back to chat" Button`
+    t =    32.32s         Checking existence of `"Back to chat" Button`
+    t =    33.82s Added attachment named 'Steps'
+    t =    33.82s Tap "Back to chat" Button
+    t =    33.82s     Wait for com.mbaykam.hub to idle
+    t =    33.83s     Find the "Back to chat" Button
+    t =    33.93s     Check for interrupting elements affecting "text.bubble" Button
+    t =    34.00s     Synthesize event
+    t =    34.34s     Wait for com.mbaykam.hub to idle
+    t =    34.44s Tap "hub.chat.more" Button
+    t =    34.44s     Wait for com.mbaykam.hub to idle
+    t =    34.45s     Find the "hub.chat.more" Button
+    t =    34.53s     Check for interrupting elements affecting "hub.chat.more" Button
+    t =    34.58s     Synthesize event
+    t =    34.91s     Wait for com.mbaykam.hub to idle
+    t =    36.22s Tap "Conversation outputs" Button
+    t =    36.22s     Wait for com.mbaykam.hub to idle
+    t =    36.23s     Find the "Conversation outputs" Button
+    t =    36.39s     Check for interrupting elements affecting "doc.richtext" Button
+    t =    36.49s     Synthesize event
+    t =    36.82s     Wait for com.mbaykam.hub to idle
+    t =    38.06s Waiting 5.0s for "hub.chat.output.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" Button to exist
+    t =    39.07s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.chat.output.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" Button`
+    t =    39.07s         Checking existence of `"hub.chat.output.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" Button`
+    t =    39.18s Tap "hub.chat.output.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" Button
+    t =    39.18s     Wait for com.mbaykam.hub to idle
+    t =    39.18s     Find the "hub.chat.output.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" Button
+    t =    39.23s     Check for interrupting elements affecting "hub.chat.output.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" Button
+    t =    39.28s     Synthesize event
+    t =    39.58s     Wait for com.mbaykam.hub to idle
+    t =    39.62s Waiting 5.0s for "Fixture meeting notes" StaticText to exist
+    t =    40.70s     Checking `Expect predicate `existsNoRetry == 1` for object "Fixture meeting notes" StaticText`
+    t =    40.70s         Checking existence of `"Fixture meeting notes" StaticText`
+    t =    40.78s Checking existence of `"Save to Files" Button`
+    t =    40.85s Checking existence of `"Share output" Button`
+    t =    40.89s Get number of matches for: Descendants matching type WebView
+    t =    41.19s Added attachment named 'Conversation file output'
+    t =    41.19s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft]' passed (42.902 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNativeGeneralSettingsDisplaySharedHUBPreferences]' started.
+    t =     0.00s Start Test at 2026-12-24 12:06:34.264
+    t =     0.00s Set Up
+    t =     0.01s Open com.mbaykam.hub
+    t =     0.01s     Launch com.mbaykam.hub
+    t =     0.01s         Terminate com.mbaykam.hub:24881
+    t =    17.56s         Setting up automation session
+    t =    22.66s         Wait for com.mbaykam.hub to idle
+    t =    25.66s Waiting 20.0s for "Workspace tools" Button to exist
+    t =    26.73s     Checking `Expect predicate `existsNoRetry == 1` for object "Workspace tools" Button`
+    t =    26.73s         Checking existence of `"Workspace tools" Button`
+    t =    27.31s Tap "Workspace tools" Button
+    t =    27.31s     Wait for com.mbaykam.hub to idle
+    t =    27.32s     Find the "Workspace tools" Button
+    t =    27.50s     Check for interrupting elements affecting "Workspace tools" Button
+    t =    27.59s     Synthesize event
+    t =    27.89s     Wait for com.mbaykam.hub to idle
+    t =    29.82s Waiting 8.0s for "Settings" Button to exist
+    t =    30.87s     Checking `Expect predicate `existsNoRetry == 1` for object "Settings" Button`
+    t =    30.87s         Checking existence of `"Settings" Button`
+    t =    30.92s Checking existence of `"Settings" Button`
+    t =    30.93s Find the "Settings" Button
+    t =    30.96s Find the Target Application 'com.mbaykam.hub'
+    t =    31.05s Find the "gearshape" Button
+    t =    31.08s Tap "gearshape" Button
+    t =    31.08s     Wait for com.mbaykam.hub to idle
+    t =    31.08s     Find the "gearshape" Button
+    t =    31.10s     Check for interrupting elements affecting "gearshape" Button
+    t =    31.19s     Synthesize event
+    t =    31.51s     Wait for com.mbaykam.hub to idle
+    t =    48.79s Waiting 8.0s for "hub.settings.general" Button to exist
+    t =    49.83s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.settings.general" Button`
+    t =    49.84s         Checking existence of `"hub.settings.general" Button`
+    t =    49.98s Waiting 8.0s for "hub.settings.general" Button to exist
+    t =    50.98s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.settings.general" Button`
+    t =    50.99s         Checking existence of `"hub.settings.general" Button`
+    t =    51.03s Tap "hub.settings.general" Button
+    t =    51.03s     Wait for com.mbaykam.hub to idle
+    t =    51.04s     Find the "hub.settings.general" Button
+    t =    51.08s     Check for interrupting elements affecting "hub.settings.general" Button
+    t =    51.19s     Synthesize event
+    t =    51.51s     Wait for com.mbaykam.hub to idle
+    t =    52.10s Waiting 5.0s for "General" NavigationBar to exist
+    t =    53.12s     Checking `Expect predicate `existsNoRetry == 1` for object "General" NavigationBar`
+    t =    53.12s         Checking existence of `"General" NavigationBar`
+    t =    53.29s Checking existence of `Any (First Match)`
+    t =    53.37s Checking existence of `Any (First Match)`
+    t =    53.41s Checking existence of `Any (First Match)`
+    t =    53.47s Checking existence of `Any (First Match)`
+    t =    53.51s Checking existence of `Any (First Match)`
+    t =    53.58s Checking existence of `Any (First Match)`
+    t =    53.65s Get number of matches for: Descendants matching type WebView
+    t =    53.99s Added attachment named 'General settings'
+    t =    53.99s Tap "Settings" Button
+    t =    53.99s     Wait for com.mbaykam.hub to idle
+    t =    54.01s     Find the "Settings" Button
+    t =    54.12s     Check for interrupting elements affecting "BackButton" Button
+    t =    54.19s     Synthesize event
+    t =    54.53s     Wait for com.mbaykam.hub to idle
+    t =    55.06s Waiting 10.0s for "hub.settings.models" Button to exist
+    t =    56.11s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.settings.models" Button`
+    t =    56.11s         Checking existence of `"hub.settings.models" Button`
+    t =    56.19s Checking existence of `"hub.settings.voice-personalities" Button`
+    t =    56.33s Tap "hub.settings.models" Button
+    t =    56.33s     Wait for com.mbaykam.hub to idle
+    t =    56.34s     Find the "hub.settings.models" Button
+    t =    56.39s     Check for interrupting elements affecting "hub.settings.models" Button
+    t =    56.52s     Synthesize event
+    t =    56.83s     Wait for com.mbaykam.hub to idle
+    t =    57.23s Waiting 8.0s for "hub.settings.models.chat" Any to exist
+    t =    58.23s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.settings.models.chat" Any`
+    t =    58.24s         Checking existence of `"hub.settings.models.chat" Any`
+    t =    58.39s Checking existence of `"hub.settings.models.voice" Any`
+    t =    58.65s Added attachment named 'Models'
+    t =    58.65s Tap "Settings" Button
+    t =    58.65s     Wait for com.mbaykam.hub to idle
+    t =    58.66s     Find the "Settings" Button
+    t =    58.71s     Check for interrupting elements affecting "BackButton" Button
+    t =    58.76s     Synthesize event
+    t =    59.07s     Wait for com.mbaykam.hub to idle
+    t =    59.53s Find the "hub.settings.usage" Button
+    t =    59.71s Waiting 5.0s for "hub.settings.usage" Button to exist
+    t =    60.77s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.settings.usage" Button`
+    t =    60.77s         Checking existence of `"hub.settings.usage" Button`
+    t =    60.83s Tap "hub.settings.usage" Button
+    t =    60.83s     Wait for com.mbaykam.hub to idle
+    t =    60.84s     Find the "hub.settings.usage" Button
+    t =    60.91s     Check for interrupting elements affecting "hub.settings.usage" Button
+    t =    61.00s     Synthesize event
+    t =    61.33s     Wait for com.mbaykam.hub to idle
+    t =    61.73s Waiting 5.0s for Any (First Match) to exist
+    t =    62.77s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    62.77s         Checking existence of `Any (First Match)`
+    t =    63.01s Added attachment named 'Claude Code limits'
+    t =    63.01s Waiting 5.0s for Any (First Match) to exist
+    t =    64.03s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    64.04s         Checking existence of `Any (First Match)`
+    t =    64.08s Checking existence of `StaticText (First Match)`
+    t =    64.09s Find the "Account credits" StaticText
+    t =    64.17s Swipe up Target Application 'com.mbaykam.hub'
+    t =    64.17s     Wait for com.mbaykam.hub to idle
+    t =    64.17s     Find the Target Application 'com.mbaykam.hub'
+    t =    64.22s     Check for interrupting elements affecting "HUB" Application
+    t =    64.28s     Synthesize event
+    t =    64.74s     Wait for com.mbaykam.hub to idle
+    t =    65.24s Checking existence of `"Account credits" StaticText`
+    t =    65.29s Get number of matches for: Descendants matching type WebView
+    t =    65.52s Added attachment named 'Usage limits'
+    t =    65.52s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNativeGeneralSettingsDisplaySharedHUBPreferences]' passed (65.754 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNativeKnowledgeShowsNoteSourceAndCurationEvidence]' started.
+    t =     0.00s Start Test at 2026-12-24 12:07:40.022
+    t =     0.01s Set Up
+    t =     0.01s Open com.mbaykam.hub
+    t =     0.01s     Launch com.mbaykam.hub
+    t =     0.02s         Terminate com.mbaykam.hub:25428
+    t =     2.73s         Setting up automation session
+    t =     9.62s         Wait for com.mbaykam.hub to idle
+    t =    12.60s Waiting 20.0s for "hub.tab.brain" Button to exist
+    t =    13.63s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tab.brain" Button`
+    t =    13.63s         Checking existence of `"hub.tab.brain" Button`
+    t =    14.24s Tap "hub.tab.brain" Button
+    t =    14.24s     Wait for com.mbaykam.hub to idle
+    t =    14.25s     Find the "hub.tab.brain" Button
+    t =    14.45s     Check for interrupting elements affecting "hub.tab.brain" Button
+    t =    14.56s     Synthesize event
+    t =    14.89s     Wait for com.mbaykam.hub to idle
+    t =    15.17s Checking existence of `"hub.brain.search" Button`
+    t =    15.40s Find the "hub.brain.search" Button
+    t =    15.60s Find the Target Application 'com.mbaykam.hub'
+    t =    15.72s Find the "hub.brain.search" Button
+    t =    15.92s Tap "hub.brain.search" Button
+    t =    15.92s     Wait for com.mbaykam.hub to idle
+    t =    15.93s     Find the "hub.brain.search" Button
+    t =    16.07s     Check for interrupting elements affecting "hub.brain.search" Button
+    t =    16.23s     Synthesize event
+    t =    16.55s     Wait for com.mbaykam.hub to idle
+    t =    20.21s Waiting 5.0s for "Knowledge" NavigationBar to exist
+    t =    21.24s     Checking `Expect predicate `existsNoRetry == 1` for object "Knowledge" NavigationBar`
+    t =    21.25s         Checking existence of `"Knowledge" NavigationBar`
+    t =    21.56s Waiting 10.0s for Keyboard (First Match) to exist
+    t =    22.60s     Checking `Expect predicate `existsNoRetry == 1` for object Keyboard (First Match)`
+    t =    22.60s         Checking existence of `Keyboard (First Match)`
+    t =    22.61s Type '
+' into "Find records" TextField
+    t =    22.61s     Wait for com.mbaykam.hub to idle
+    t =    22.62s     Find the "Find records" TextField
+    t =    22.72s     Check for interrupting elements affecting "Find records" TextField
+    t =    22.82s     Synthesize event
+    t =    23.06s     Wait for com.mbaykam.hub to idle
+    t =    24.50s Waiting 5.0s for "Graph view" Button to exist
+    t =    25.55s     Checking `Expect predicate `existsNoRetry == 1` for object "Graph view" Button`
+    t =    25.55s         Checking existence of `"Graph view" Button`
+    t =    30.55s         Capturing element debug description
+    t =    30.93s     Checking existence of `"Graph view" Button`
+    t =    34.67s Find the "Graph view" Button
+    t =    36.99s Added attachment named 'Knowledge brain'
+    t =    36.99s Tap "Graph view" Button
+    t =    36.99s     Wait for com.mbaykam.hub to idle
+    t =    37.00s     Find the "Graph view" Button
+    t =    37.06s     Check for interrupting elements affecting "Graph view" Button
+    t =    37.13s     Synthesize event
+    t =    37.47s     Wait for com.mbaykam.hub to idle
+    t =    38.84s Waiting 5.0s for "2D" Button to exist
+    t =    39.89s     Checking `Expect predicate `existsNoRetry == 1` for object "2D" Button`
+    t =    39.90s         Checking existence of `"2D" Button`
+    t =    39.97s Tap "2D" Button
+    t =    39.97s     Wait for com.mbaykam.hub to idle
+    t =    39.98s     Find the "2D" Button
+    t =    40.04s     Check for interrupting elements affecting "2D" Button
+    t =    40.10s     Synthesize event
+    t =    40.40s     Wait for com.mbaykam.hub to idle
+    t =    43.34s Find the "Graph view" Button
+    t =    43.65s Added attachment named 'Knowledge graph'
+    t =    43.65s Waiting 5.0s for "Zoom in" Button to exist
+    t =    44.69s     Checking `Expect predicate `existsNoRetry == 1` for object "Zoom in" Button`
+    t =    44.69s         Checking existence of `"Zoom in" Button`
+    t =    44.72s Find the "Zoom in" Button
+    t =    44.74s Tap "plus" Button
+    t =    44.74s     Wait for com.mbaykam.hub to idle
+    t =    44.75s     Find the "plus" Button
+    t =    44.78s     Check for interrupting elements affecting "plus" Button
+    t =    44.82s     Synthesize event
+    t =    45.13s     Wait for com.mbaykam.hub to idle
+    t =    45.14s Find the "plus" Button
+    t =    45.17s Tap "Fit graph" Button
+    t =    45.17s     Wait for com.mbaykam.hub to idle
+    t =    45.18s     Find the "Fit graph" Button
+    t =    45.21s     Check for interrupting elements affecting "Fit graph" Button
+    t =    45.27s     Synthesize event
+    t =    45.58s     Wait for com.mbaykam.hub to idle
+    t =    45.59s Find the "plus" Button
+    t =    45.63s Waiting 5.0s for "Find records" TextField to exist
+    t =    46.63s     Checking `Expect predicate `existsNoRetry == 1` for object "Find records" TextField`
+    t =    46.63s         Checking existence of `"Find records" TextField`
+    t =    46.69s Tap "Find records" TextField
+    t =    46.70s     Wait for com.mbaykam.hub to idle
+    t =    46.70s     Find the "Find records" TextField
+    t =    46.76s     Check for interrupting elements affecting "Find records" TextField
+    t =    46.82s     Synthesize event
+    t =    47.38s     Wait for com.mbaykam.hub to idle
+    t =    47.73s Type 'choosing the tools' into "Find records" TextField
+    t =    47.74s     Wait for com.mbaykam.hub to idle
+    t =    47.76s     Find the "Find records" TextField
+    t =    47.85s     Check for interrupting elements affecting "Find records" TextField
+    t =    47.92s     Synthesize event
+    t =    48.44s     Wait for com.mbaykam.hub to idle
+    t =    48.44s Waiting 8.0s for "hub.knowledge.record.note-project" Button to exist
+    t =    49.50s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.knowledge.record.note-project" Button`
+    t =    49.50s         Checking existence of `"hub.knowledge.record.note-project" Button`
+    t =    50.09s Added attachment named 'Knowledge search results'
+    t =    50.09s Checking existence of `"hub.knowledge.record.note-project" Button`
+    t =    50.18s Find the "hub.knowledge.record.note-project" Button
+    t =    50.40s Find the Target Application 'com.mbaykam.hub'
+    t =    50.48s Find the "hub.knowledge.record.note-project" Button
+    t =    50.63s Tap "hub.knowledge.record.note-project" Button
+    t =    50.64s     Wait for com.mbaykam.hub to idle
+    t =    50.64s     Find the "hub.knowledge.record.note-project" Button
+    t =    50.70s     Check for interrupting elements affecting "hub.knowledge.record.note-project" Button
+    t =    50.78s     Synthesize event
+    t =    51.18s     Wait for com.mbaykam.hub to idle
+    t =    51.50s Waiting 5.0s for "Sketch the first release before choosing the tools." StaticText to exist
+    t =    52.57s     Checking `Expect predicate `existsNoRetry == 1` for object "Sketch the first release before choosing the tools." StaticText`
+    t =    52.58s         Checking existence of `"Sketch the first release before choosing the tools." StaticText`
+    t =    52.70s Checking existence of `"First release" StaticText`
+    t =    52.76s Checking existence of `"Copy code" Button`
+    t =    52.82s Checking existence of `"Connections and sources" Button`
+    t =    52.87s Get number of matches for: Descendants matching type WebView
+    t =    52.92s Find the "Sources" Button
+    t =    53.04s Tap "Sources" Button
+    t =    53.04s     Wait for com.mbaykam.hub to idle
+    t =    53.05s     Find the "Sources" Button
+    t =    53.12s     Check for interrupting elements affecting "Sources" Button
+    t =    53.21s     Synthesize event
+    t =    53.53s     Wait for com.mbaykam.hub to idle
+    t =    53.54s Waiting 5.0s for "Planning evidence" StaticText to exist
+    t =    54.55s     Checking `Expect predicate `existsNoRetry == 1` for object "Planning evidence" StaticText`
+    t =    54.55s         Checking existence of `"Planning evidence" StaticText`
+    t =    54.64s Tap "Import" Button
+    t =    54.64s     Wait for com.mbaykam.hub to idle
+    t =    54.64s     Find the "Import" Button
+    t =    54.71s     Check for interrupting elements affecting "Import" Button
+    t =    54.80s     Synthesize event
+    t =    55.12s     Wait for com.mbaykam.hub to idle
+    t =    55.59s Waiting 5.0s for "Original source" NavigationBar to exist
+    t =    56.65s     Checking `Expect predicate `existsNoRetry == 1` for object "Original source" NavigationBar`
+    t =    56.65s         Checking existence of `"Original source" NavigationBar`
+    t =    56.70s Waiting 5.0s for "The release plan starts with a sketch." StaticText to exist
+    t =    57.76s     Checking `Expect predicate `existsNoRetry == 1` for object "The release plan starts with a sketch." StaticText`
+    t =    57.76s         Checking existence of `"The release plan starts with a sketch." StaticText`
+    t =    57.79s Tap Button (First Match)
+    t =    57.79s     Wait for com.mbaykam.hub to idle
+    t =    57.79s     Find the Button (First Match)
+    t =    57.82s     Check for interrupting elements affecting "BackButton" Button
+    t =    57.85s     Synthesize event
+    t =    58.15s     Wait for com.mbaykam.hub to idle
+    t =    58.52s Find the "Local graph" Button
+    t =    58.72s Tap "Local graph" Button
+    t =    58.72s     Wait for com.mbaykam.hub to idle
+    t =    58.72s     Find the "Local graph" Button
+    t =    58.82s     Check for interrupting elements affecting "Local graph" Button
+    t =    58.90s     Synthesize event
+    t =    59.21s     Wait for com.mbaykam.hub to idle
+    t =    59.22s Waiting 5.0s for "hub.knowledge.leave-local-graph" Button to exist
+    t =    60.28s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.knowledge.leave-local-graph" Button`
+    t =    60.28s         Checking existence of `"hub.knowledge.leave-local-graph" Button`
+    t =    60.49s Added attachment named 'Knowledge local graph'
+    t =    60.50s Tap "hub.knowledge.leave-local-graph" Button
+    t =    60.50s     Wait for com.mbaykam.hub to idle
+    t =    60.50s     Find the "hub.knowledge.leave-local-graph" Button
+    t =    60.55s     Check for interrupting elements affecting "hub.knowledge.leave-local-graph" Button
+    t =    60.59s     Synthesize event
+    t =    60.88s     Wait for com.mbaykam.hub to idle
+    t =    60.89s Checking existence of `Button (First Match)`
+    t =    60.90s Find the Button (First Match)
+    t =    60.95s Tap "BackButton" Button
+    t =    60.95s     Wait for com.mbaykam.hub to idle
+    t =    60.95s     Find the "BackButton" Button
+    t =    60.98s     Check for interrupting elements affecting "BackButton" Button
+    t =    61.03s     Synthesize event
+    t =    61.38s     Wait for com.mbaykam.hub to idle
+    t =    62.80s Checking existence of `Button (First Match)`
+    t =    62.86s Checking existence of `"hub.tab.home" Button`
+    t =    62.95s Find the "hub.tab.home" Button
+    t =    63.05s Find the Target Application 'com.mbaykam.hub'
+    t =    63.11s Find the "hub.tab.home" Button
+    t =    63.22s Tap "hub.tab.home" Button
+    t =    63.22s     Wait for com.mbaykam.hub to idle
+    t =    63.23s     Find the "hub.tab.home" Button
+    t =    63.32s     Check for interrupting elements affecting "hub.tab.home" Button
+    t =    63.40s     Synthesize event
+    t =    63.70s     Wait for com.mbaykam.hub to idle
+    t =    63.71s Checking existence of `"Workspace tools" Button`
+    t =    63.84s Find the "Workspace tools" Button
+    t =    63.96s Find the Target Application 'com.mbaykam.hub'
+    t =    64.05s Find the "Workspace tools" Button
+    t =    64.52s Checking existence of `"Workspace tools" Button`
+    t =    64.61s Find the "Workspace tools" Button
+    t =    64.70s Find the Target Application 'com.mbaykam.hub'
+    t =    64.77s Find the "Workspace tools" Button
+    t =    65.22s Checking existence of `"Workspace tools" Button`
+    t =    65.31s Find the "Workspace tools" Button
+    t =    65.41s Find the Target Application 'com.mbaykam.hub'
+    t =    65.48s Find the "Workspace tools" Button
+    t =    65.93s Checking existence of `"Workspace tools" Button`
+    t =    66.03s Find the "Workspace tools" Button
+    t =    66.17s Find the Target Application 'com.mbaykam.hub'
+    t =    66.24s Find the "Workspace tools" Button
+    t =    66.66s Checking existence of `"Workspace tools" Button`
+    t =    66.75s Find the "Workspace tools" Button
+    t =    66.84s Find the Target Application 'com.mbaykam.hub'
+    t =    66.91s Find the "Workspace tools" Button
+    t =    67.34s Checking existence of `"Workspace tools" Button`
+    t =    67.43s Find the "Workspace tools" Button
+    t =    67.52s Find the Target Application 'com.mbaykam.hub'
+    t =    67.59s Find the "Workspace tools" Button
+    t =    68.03s Checking existence of `"Workspace tools" Button`
+    t =    68.14s Find the "Workspace tools" Button
+    t =    68.25s Find the Target Application 'com.mbaykam.hub'
+    t =    68.34s Find the "Workspace tools" Button
+    t =    68.82s Checking existence of `"Workspace tools" Button`
+    t =    68.97s Find the "Workspace tools" Button
+    t =    69.14s Find the Target Application 'com.mbaykam.hub'
+    t =    69.24s Find the "Workspace tools" Button
+    t =    69.72s Checking existence of `"Workspace tools" Button`
+    t =    69.85s Find the "Workspace tools" Button
+    t =    70.03s Find the Target Application 'com.mbaykam.hub'
+    t =    70.17s Find the "Workspace tools" Button
+    t =    70.72s Checking existence of `"Workspace tools" Button`
+    t =    70.86s Find the "Workspace tools" Button
+    t =    70.97s Find the Target Application 'com.mbaykam.hub'
+    t =    71.05s Find the "Workspace tools" Button
+    t =    71.54s Checking existence of `"Workspace tools" Button`
+    t =    71.65s Find the "Workspace tools" Button
+    t =    71.81s Find the Target Application 'com.mbaykam.hub'
+    t =    71.89s Find the "Workspace tools" Button
+    t =    72.37s Checking existence of `"Workspace tools" Button`
+    t =    72.48s Find the "Workspace tools" Button
+    t =    72.59s Find the Target Application 'com.mbaykam.hub'
+    t =    72.67s Find the "Workspace tools" Button
+    t =    73.15s Checking existence of `"Workspace tools" Button`
+    t =    73.28s Find the "Workspace tools" Button
+    t =    73.42s Find the Target Application 'com.mbaykam.hub'
+    t =    73.49s Find the "Workspace tools" Button
+    t =    73.97s Checking existence of `"Workspace tools" Button`
+    t =    74.09s Find the "Workspace tools" Button
+    t =    74.21s Find the Target Application 'com.mbaykam.hub'
+    t =    74.30s Find the "Workspace tools" Button
+    t =    74.76s Checking existence of `"Workspace tools" Button`
+    t =    74.91s Find the "Workspace tools" Button
+    t =    75.05s Find the Target Application 'com.mbaykam.hub'
+    t =    75.13s Find the "Workspace tools" Button
+    t =    75.62s Checking existence of `"Workspace tools" Button`
+    t =    75.72s Find the "Workspace tools" Button
+    t =    75.85s Find the Target Application 'com.mbaykam.hub'
+    t =    75.95s Find the "Workspace tools" Button
+    t =    76.47s Checking existence of `"Workspace tools" Button`
+    t =    76.59s Find the "Workspace tools" Button
+    t =    76.71s Find the Target Application 'com.mbaykam.hub'
+    t =    76.82s Find the "Workspace tools" Button
+    t =    77.31s Checking existence of `"Workspace tools" Button`
+    t =    77.42s Find the "Workspace tools" Button
+    t =    77.54s Find the Target Application 'com.mbaykam.hub'
+    t =    77.63s Find the "Workspace tools" Button
+    t =    78.11s Checking existence of `"Workspace tools" Button`
+    t =    78.26s Find the "Workspace tools" Button
+    t =    78.45s Find the Target Application 'com.mbaykam.hub'
+    t =    78.57s Find the "Workspace tools" Button
+    t =    79.07s Checking existence of `"Workspace tools" Button`
+    t =    79.21s Find the "hub.tab.home" Button
+    t =    79.38s Get number of matches for: Descendants matching type NavigationBar
+/Users/runner/work/HUB/HUB/mobile/ios/App/HubWorkspaceUITests/HubWorkspaceUITests.swift:679: error: -[HubWorkspaceUITests.HubWorkspaceUITests testNativeKnowledgeShowsNoteSourceAndCurationEvidence] : XCTAssertTrue failed - Home is back: tools exist true, home selected true, bars 0
+    t =    92.71s Tear Down
+    t =    94.66s     Added attachment named 'Failed here'
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNativeKnowledgeShowsNoteSourceAndCurationEvidence]' failed (94.676 seconds).
+2026-12-24 12:09:14.694664+0000 HubWorkspaceUITests-Runner[9429:31631] [Default] Flushing outgoing messages to the IDE with timeout 600.00s
+2026-12-24 12:09:50.260062+0000 HubWorkspaceUITests-Runner[9429:55029] [Default] Received confirmation that IDE processed remaining outgoing messages
+2026-12-24 12:10:45.858528+0000 HubWorkspaceUITests-Runner[31310:88898] [Default] Running tests...
+    t =      nans Interface orientation changed to Portrait
+
+Restarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches.
+
+Test Suite 'Selected tests' started at 2026-12-24 12:11:15.983.
+Test Suite 'HubWorkspaceUITests.xctest' started at 2026-12-24 12:11:15.994.
+Test Suite 'HubWorkspaceUITests' started at 2026-12-24 12:11:15.995.
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNativeKnowledgeSkillsFindsExistingWorkflows]' started.
+    t =     0.05s Start Test at 2026-12-24 12:11:16.043
+    t =     0.05s Set Up
+    t =     0.09s Open com.mbaykam.hub
+    t =     0.10s     Launch com.mbaykam.hub
+objc[31310]: Class UIAccessibilityLoaderWebShared is implemented in both /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.sNOZWQ/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebCore.axbundle/WebCore (0x107c78310) and /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.sNOZWQ/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebKit.axbundle/WebKit (0x107c0c398). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+    t =     6.23s         Setting up automation session
+    t =    10.89s         Wait for com.mbaykam.hub to idle
+    t =    15.11s Waiting 20.0s for "hub.tab.brain" Button to exist
+    t =    16.15s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tab.brain" Button`
+    t =    16.15s         Checking existence of `"hub.tab.brain" Button`
+    t =    16.67s Tap "hub.tab.brain" Button
+    t =    16.67s     Wait for com.mbaykam.hub to idle
+    t =    16.68s     Find the "hub.tab.brain" Button
+    t =    16.84s     Check for interrupting elements affecting "hub.tab.brain" Button
+    t =    16.98s     Synthesize event
+    t =    17.37s     Wait for com.mbaykam.hub to idle
+    t =    17.59s Checking existence of `"hub.brain.search" Button`
+    t =    17.76s Find the "hub.brain.search" Button
+    t =    17.95s Find the Target Application 'com.mbaykam.hub'
+    t =    18.07s Find the "hub.brain.search" Button
+    t =    18.30s Tap "hub.brain.search" Button
+    t =    18.30s     Wait for com.mbaykam.hub to idle
+    t =    18.31s     Find the "hub.brain.search" Button
+    t =    18.53s     Check for interrupting elements affecting "hub.brain.search" Button
+    t =    18.68s     Synthesize event
+    t =    19.00s     Wait for com.mbaykam.hub to idle
+    t =    60.18s Waiting 5.0s for "Knowledge" NavigationBar to exist
+    t =    61.25s     Checking `Expect predicate `existsNoRetry == 1` for object "Knowledge" NavigationBar`
+    t =    61.25s         Checking existence of `"Knowledge" NavigationBar`
+    t =    61.47s Waiting 10.0s for Keyboard (First Match) to exist
+    t =    62.50s     Checking `Expect predicate `existsNoRetry == 1` for object Keyboard (First Match)`
+    t =    62.51s         Checking existence of `Keyboard (First Match)`
+    t =    62.52s Type '
+' into "Find records" TextField
+    t =    62.52s     Wait for com.mbaykam.hub to idle
+    t =    62.53s     Find the "Find records" TextField
+    t =    62.61s     Check for interrupting elements affecting "Find records" TextField
+    t =    62.70s     Synthesize event
+    t =    62.93s     Wait for com.mbaykam.hub to idle
+    t =    64.33s Waiting 5.0s for "Manage Knowledge" Button to exist
+    t =    65.37s     Checking `Expect predicate `existsNoRetry == 1` for object "Manage Knowledge" Button`
+    t =    65.37s         Checking existence of `"Manage Knowledge" Button`
+    t =    65.40s Tap "Manage Knowledge" Button
+    t =    65.40s     Wait for com.mbaykam.hub to idle
+    t =    65.40s     Find the "Manage Knowledge" Button
+    t =    65.42s     Check for interrupting elements affecting "Manage Knowledge" Button
+    t =    65.48s     Synthesize event
+    t =    65.80s     Wait for com.mbaykam.hub to idle
+    t =    67.16s Tap "Skills" Button
+    t =    67.16s     Wait for com.mbaykam.hub to idle
+    t =    67.17s     Find the "Skills" Button
+    t =    67.33s     Check for interrupting elements affecting "Skills" Button
+    t =    67.38s     Synthesize event
+    t =    67.68s     Wait for com.mbaykam.hub to idle
+    t =    69.10s Waiting 8.0s for "Find a skill" TextField to exist
+    t =    70.13s     Checking `Expect predicate `existsNoRetry == 1` for object "Find a skill" TextField`
+    t =    70.14s         Checking existence of `"Find a skill" TextField`
+    t =    70.20s Tap "Find a skill" TextField
+    t =    70.20s     Wait for com.mbaykam.hub to idle
+    t =    70.21s     Find the "Find a skill" TextField
+    t =    70.26s     Check for interrupting elements affecting "Find a skill" TextField
+    t =    70.31s     Synthesize event
+    t =    70.78s     Wait for com.mbaykam.hub to idle
+    t =    70.88s Type 'Weekly' into "Find a skill" TextField
+    t =    70.88s     Wait for com.mbaykam.hub to idle
+    t =    71.25s     Find the "Find a skill" TextField
+    t =    71.33s     Check for interrupting elements affecting "Find a skill" TextField
+    t =    71.40s     Synthesize event
+    t =    71.71s     Wait for com.mbaykam.hub to idle
+    t =    71.72s Waiting 5.0s for "hub.knowledge.skill.weekly-review" Button to exist
+    t =    72.73s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.knowledge.skill.weekly-review" Button`
+    t =    72.73s         Checking existence of `"hub.knowledge.skill.weekly-review" Button`
+    t =    72.78s Tap "hub.knowledge.skill.weekly-review" Button
+    t =    72.79s     Wait for com.mbaykam.hub to idle
+    t =    72.79s     Find the "hub.knowledge.skill.weekly-review" Button
+    t =    72.86s     Check for interrupting elements affecting "hub.knowledge.skill.weekly-review" Button
+    t =    72.92s     Synthesize event
+    t =    73.23s     Wait for com.mbaykam.hub to idle
+    t =    73.57s Waiting 5.0s for "Edit skill" NavigationBar to exist
+    t =    74.59s     Checking `Expect predicate `existsNoRetry == 1` for object "Edit skill" NavigationBar`
+    t =    74.59s         Checking existence of `"Edit skill" NavigationBar`
+    t =    74.71s Find the "What to do" TextView
+    t =    74.77s Find the "Short name" TextField
+    t =    74.84s Find the "Save" Button
+    t =    74.91s Get number of matches for: Descendants matching type WebView
+    t =    75.21s Added attachment named 'Knowledge Skills'
+    t =    75.21s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNativeKnowledgeSkillsFindsExistingWorkflows]' passed (75.440 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNativeScreenTourForVisualReview]' started.
+    t =     0.00s Start Test at 2026-12-24 12:12:31.484
+    t =     0.00s Set Up
+    t =     0.01s Open com.mbaykam.hub
+    t =     0.01s     Launch com.mbaykam.hub
+    t =     0.01s         Terminate com.mbaykam.hub:32168
+    t =     2.18s         Setting up automation session
+    t =     7.75s         Wait for com.mbaykam.hub to idle
+    t =    10.46s Waiting 20.0s for "Workspace tools" Button to exist
+    t =    11.53s     Checking `Expect predicate `existsNoRetry == 1` for object "Workspace tools" Button`
+    t =    11.53s         Checking existence of `"Workspace tools" Button`
+    t =    11.91s Tap "Workspace tools" Button
+    t =    11.91s     Wait for com.mbaykam.hub to idle
+    t =    11.94s     Find the "Workspace tools" Button
+    t =    12.06s     Check for interrupting elements affecting "Workspace tools" Button
+    t =    12.17s     Synthesize event
+    t =    12.48s     Wait for com.mbaykam.hub to idle
+    t =    14.41s Checking existence of `Button (First Match)`
+    t =    14.43s Find the Button (First Match)
+    t =    14.45s Find the Target Application 'com.mbaykam.hub'
+    t =    14.57s Find the "calendar.badge.clock" Button
+    t =    15.61s Tap "calendar.badge.clock" Button
+    t =    15.61s     Wait for com.mbaykam.hub to idle
+    t =    15.62s     Find the "calendar.badge.clock" Button
+    t =    15.63s     Check for interrupting elements affecting "calendar.badge.clock" Button
+    t =    15.71s     Synthesize event
+    t =    16.02s     Wait for com.mbaykam.hub to idle
+    t =    26.22s Waiting 6.0s for "Schedule" NavigationBar to exist
+    t =    27.25s     Checking `Expect predicate `existsNoRetry == 1` for object "Schedule" NavigationBar`
+    t =    27.25s         Checking existence of `"Schedule" NavigationBar`
+    t =    30.72s Added attachment named 'Schedule'
+    t =    30.72s Checking existence of `Button (First Match)`
+    t =    30.73s Find the Button (First Match)
+    t =    30.77s Tap "BackButton" Button
+    t =    30.77s     Wait for com.mbaykam.hub to idle
+    t =    30.78s     Find the "BackButton" Button
+    t =    30.80s     Check for interrupting elements affecting "BackButton" Button
+    t =    30.86s     Synthesize event
+    t =    31.18s     Wait for com.mbaykam.hub to idle
+    t =    32.61s Checking existence of `Button (First Match)`
+    t =    32.68s Checking existence of `"hub.tab.home" Button`
+    t =    32.81s Find the "hub.tab.home" Button
+    t =    32.92s Find the Target Application 'com.mbaykam.hub'
+    t =    32.97s Find the "hub.tab.home" Button
+    t =    33.10s Tap "hub.tab.home" Button
+    t =    33.10s     Wait for com.mbaykam.hub to idle
+    t =    33.11s     Find the "hub.tab.home" Button
+    t =    33.22s     Check for interrupting elements affecting "hub.tab.home" Button
+    t =    33.30s     Synthesize event
+    t =    33.61s     Wait for com.mbaykam.hub to idle
+    t =    33.62s Checking existence of `"Workspace tools" Button`
+    t =    33.74s Find the "Workspace tools" Button
+    t =    33.86s Find the Target Application 'com.mbaykam.hub'
+    t =    33.95s Find the "Workspace tools" Button
+    t =    34.13s Checking existence of `"Workspace tools" Button`
+    t =    34.22s Find the "Workspace tools" Button
+    t =    34.34s Find the Target Application 'com.mbaykam.hub'
+    t =    34.41s Find the "Workspace tools" Button
+    t =    34.51s Tap "Workspace tools" Button
+    t =    34.51s     Wait for com.mbaykam.hub to idle
+    t =    34.52s     Find the "Workspace tools" Button
+    t =    34.60s     Check for interrupting elements affecting "Workspace tools" Button
+    t =    34.65s     Synthesize event
+    t =    34.96s     Wait for com.mbaykam.hub to idle
+    t =    36.17s Checking existence of `"Settings" Button`
+    t =    36.20s Find the "Settings" Button
+    t =    36.22s Find the Target Application 'com.mbaykam.hub'
+    t =    36.30s Find the "gearshape" Button
+    t =    36.33s Tap "gearshape" Button
+    t =    36.33s     Wait for com.mbaykam.hub to idle
+    t =    36.33s     Find the "gearshape" Button
+    t =    36.35s     Check for interrupting elements affecting "gearshape" Button
+    t =    36.44s     Synthesize event
+    t =    36.75s     Wait for com.mbaykam.hub to idle
+    t =    38.27s Waiting 8.0s for "hub.settings.general" Button to exist
+    t =    39.28s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.settings.general" Button`
+    t =    39.28s         Checking existence of `"hub.settings.general" Button`
+    t =    39.36s Waiting 8.0s for "hub.settings.general" Button to exist
+    t =    40.36s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.settings.general" Button`
+    t =    40.36s         Checking existence of `"hub.settings.general" Button`
+    t =    40.59s Added attachment named 'Settings'
+    t =    40.59s Checking existence of `"Instructions" Button`
+    t =    40.65s Find the "Instructions" Button
+    t =    40.72s Checking existence of `"hub.settings.instructions" Button`
+    t =    40.77s Find the "hub.settings.instructions" Button
+    t =    40.83s Tap "hub.settings.instructions" Button
+    t =    40.83s     Wait for com.mbaykam.hub to idle
+    t =    40.83s     Find the "hub.settings.instructions" Button
+    t =    40.89s     Check for interrupting elements affecting "hub.settings.instructions" Button
+    t =    40.99s     Synthesize event
+    t =    41.30s     Wait for com.mbaykam.hub to idle
+    t =    44.89s Added attachment named 'Instructions'
+    t =    44.89s Checking existence of `"Settings" Button`
+    t =    44.90s Find the "Settings" Button
+    t =    44.94s Tap "BackButton" Button
+    t =    44.94s     Wait for com.mbaykam.hub to idle
+    t =    44.95s     Find the "BackButton" Button
+    t =    44.96s     Check for interrupting elements affecting "BackButton" Button
+    t =    45.03s     Synthesize event
+    t =    45.34s     Wait for com.mbaykam.hub to idle
+    t =    45.74s Waiting 5.0s for "Settings" NavigationBar to exist
+    t =    46.78s     Checking `Expect predicate `existsNoRetry == 1` for object "Settings" NavigationBar`
+    t =    46.79s         Checking existence of `"Settings" NavigationBar`
+    t =    46.91s Checking existence of `"Speech" Button`
+    t =    46.98s Find the "Speech" Button
+    t =    47.07s Checking existence of `"hub.settings.speech" Button`
+    t =    47.13s Find the "hub.settings.speech" Button
+    t =    47.21s Tap "hub.settings.speech" Button
+    t =    47.21s     Wait for com.mbaykam.hub to idle
+    t =    47.22s     Find the "hub.settings.speech" Button
+    t =    47.28s     Check for interrupting elements affecting "hub.settings.speech" Button
+    t =    47.37s     Synthesize event
+    t =    47.68s     Wait for com.mbaykam.hub to idle
+    t =    51.56s Added attachment named 'Speech'
+    t =    51.56s Checking existence of `"Settings" Button`
+    t =    51.58s Find the "Settings" Button
+    t =    51.63s Tap "BackButton" Button
+    t =    51.63s     Wait for com.mbaykam.hub to idle
+    t =    51.64s     Find the "BackButton" Button
+    t =    51.66s     Check for interrupting elements affecting "BackButton" Button
+    t =    51.80s     Synthesize event
+    t =    52.11s     Wait for com.mbaykam.hub to idle
+    t =    52.67s Waiting 5.0s for "Settings" NavigationBar to exist
+    t =    53.75s     Checking `Expect predicate `existsNoRetry == 1` for object "Settings" NavigationBar`
+    t =    53.75s         Checking existence of `"Settings" NavigationBar`
+    t =    53.86s Checking existence of `"Tools" Button`
+    t =    53.92s Find the "Tools" Button
+    t =    54.01s Checking existence of `"hub.settings.tools" Button`
+    t =    54.07s Find the "hub.settings.tools" Button
+    t =    54.14s Tap "hub.settings.tools" Button
+    t =    54.14s     Wait for com.mbaykam.hub to idle
+    t =    54.14s     Find the "hub.settings.tools" Button
+    t =    54.19s     Check for interrupting elements affecting "hub.settings.tools" Button
+    t =    54.27s     Synthesize event
+    t =    54.58s     Wait for com.mbaykam.hub to idle
+    t =    58.19s Added attachment named 'Tools'
+    t =    58.19s Checking existence of `"Settings" Button`
+    t =    58.21s Find the "Settings" Button
+    t =    58.27s Tap "BackButton" Button
+    t =    58.27s     Wait for com.mbaykam.hub to idle
+    t =    58.28s     Find the "BackButton" Button
+    t =    58.30s     Check for interrupting elements affecting "BackButton" Button
+    t =    58.47s     Synthesize event
+    t =    58.80s     Wait for com.mbaykam.hub to idle
+    t =    59.31s Waiting 5.0s for "Settings" NavigationBar to exist
+    t =    60.36s     Checking `Expect predicate `existsNoRetry == 1` for object "Settings" NavigationBar`
+    t =    60.37s         Checking existence of `"Settings" NavigationBar`
+    t =    60.51s Checking existence of `"Knowledge AI" Button`
+    t =    60.59s Find the "Knowledge AI" Button
+    t =    60.66s Checking existence of `"hub.settings.knowledge" Button`
+    t =    60.72s Find the "hub.settings.knowledge" Button
+    t =    60.80s Tap "hub.settings.knowledge" Button
+    t =    60.80s     Wait for com.mbaykam.hub to idle
+    t =    60.81s     Find the "hub.settings.knowledge" Button
+    t =    60.87s     Check for interrupting elements affecting "hub.settings.knowledge" Button
+    t =    60.95s     Synthesize event
+    t =    61.26s     Wait for com.mbaykam.hub to idle
+    t =    64.94s Added attachment named 'Knowledge AI'
+    t =    64.94s Checking existence of `"Settings" Button`
+    t =    64.99s Find the "Settings" Button
+    t =    65.14s Tap "BackButton" Button
+    t =    65.14s     Wait for com.mbaykam.hub to idle
+    t =    65.16s     Find the "BackButton" Button
+    t =    65.19s     Check for interrupting elements affecting "BackButton" Button
+    t =    65.51s     Synthesize event
+    t =    65.83s     Wait for com.mbaykam.hub to idle
+    t =    66.30s Waiting 5.0s for "Settings" NavigationBar to exist
+    t =    67.33s     Checking `Expect predicate `existsNoRetry == 1` for object "Settings" NavigationBar`
+    t =    67.33s         Checking existence of `"Settings" NavigationBar`
+    t =    67.52s Checking existence of `"Email" Button`
+    t =    67.59s Find the "Email" Button
+    t =    67.70s Checking existence of `"hub.settings.email" Button`
+    t =    67.78s Find the "hub.settings.email" Button
+    t =    67.85s Tap "hub.settings.email" Button
+    t =    67.85s     Wait for com.mbaykam.hub to idle
+    t =    67.86s     Find the "hub.settings.email" Button
+    t =    67.93s     Check for interrupting elements affecting "hub.settings.email" Button
+    t =    68.03s     Synthesize event
+    t =    68.43s     Wait for com.mbaykam.hub to idle
+    t =    71.94s Added attachment named 'Email'
+    t =    71.94s Checking existence of `"Settings" Button`
+    t =    71.98s Find the "Settings" Button
+    t =    72.04s Tap "BackButton" Button
+    t =    72.05s     Wait for com.mbaykam.hub to idle
+    t =    72.05s     Find the "BackButton" Button
+    t =    72.06s     Check for interrupting elements affecting "BackButton" Button
+    t =    72.15s     Synthesize event
+    t =    72.46s     Wait for com.mbaykam.hub to idle
+    t =    72.88s Waiting 5.0s for "Settings" NavigationBar to exist
+    t =    73.93s     Checking `Expect predicate `existsNoRetry == 1` for object "Settings" NavigationBar`
+    t =    73.93s         Checking existence of `"Settings" NavigationBar`
+    t =    74.03s Checking existence of `"All models" Button`
+    t =    74.07s Find the "All models" Button
+    t =    74.13s Checking existence of `"hub.settings.allModels" Button`
+    t =    74.16s Find the "hub.settings.allModels" Button
+    t =    74.22s Tap "hub.settings.allModels" Button
+    t =    74.22s     Wait for com.mbaykam.hub to idle
+    t =    74.22s     Find the "hub.settings.allModels" Button
+    t =    74.27s     Check for interrupting elements affecting "hub.settings.allModels" Button
+    t =    74.35s     Synthesize event
+    t =    74.69s     Wait for com.mbaykam.hub to idle
+    t =    78.72s Added attachment named 'All models'
+    t =    78.72s Checking existence of `"Settings" Button`
+    t =    78.76s Find the "Settings" Button
+    t =    78.86s Tap "BackButton" Button
+    t =    78.86s     Wait for com.mbaykam.hub to idle
+    t =    78.87s     Find the "BackButton" Button
+    t =    78.88s     Check for interrupting elements affecting "BackButton" Button
+    t =    78.98s     Synthesize event
+    t =    79.29s     Wait for com.mbaykam.hub to idle
+    t =    79.79s Waiting 5.0s for "Settings" NavigationBar to exist
+    t =    80.83s     Checking `Expect predicate `existsNoRetry == 1` for object "Settings" NavigationBar`
+    t =    80.83s         Checking existence of `"Settings" NavigationBar`
+    t =    81.20s Added attachment named 'Settings end'
+    t =    81.21s Swipe down Target Application 'com.mbaykam.hub'
+    t =    81.21s     Wait for com.mbaykam.hub to idle
+    t =    81.22s     Find the Target Application 'com.mbaykam.hub'
+    t =    81.30s     Check for interrupting elements affecting "HUB" Application
+    t =    81.39s     Synthesize event
+    t =    81.84s     Wait for com.mbaykam.hub to idle
+    t =    83.32s Waiting 5.0s for "hub.settings.models" Button to exist
+    t =    84.35s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.settings.models" Button`
+    t =    84.35s         Checking existence of `"hub.settings.models" Button`
+    t =    84.41s Find the "hub.settings.models" Button
+    t =    84.49s Tap "hub.settings.models" Button
+    t =    84.49s     Wait for com.mbaykam.hub to idle
+    t =    84.50s     Find the "hub.settings.models" Button
+    t =    84.56s     Check for interrupting elements affecting "hub.settings.models" Button
+    t =    84.67s     Synthesize event
+    t =    84.98s     Wait for com.mbaykam.hub to idle
+    t =    85.49s Waiting 6.0s for "hub.settings.models.chat" Any to exist
+    t =    86.50s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.settings.models.chat" Any`
+    t =    86.50s         Checking existence of `"hub.settings.models.chat" Any`
+    t =    86.55s Tap "hub.settings.models.chat" Any
+    t =    86.55s     Wait for com.mbaykam.hub to idle
+    t =    86.56s     Find the "hub.settings.models.chat" Any
+    t =    86.60s     Check for interrupting elements affecting "hub.settings.models.chat" Button
+    t =    86.70s     Synthesize event
+    t =    87.02s     Wait for com.mbaykam.hub to idle
+    t =    89.37s Added attachment named 'Chat model'
+    t =    89.40s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNativeScreenTourForVisualReview]' passed (89.650 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNotesTab]' started.
+    t =     0.00s Start Test at 2026-12-24 12:14:01.139
+    t =     0.01s Set Up
+    t =     0.01s Open com.mbaykam.hub
+    t =     0.01s     Launch com.mbaykam.hub
+    t =     0.01s         Terminate com.mbaykam.hub:34240
+    t =     1.82s         Setting up automation session
+    t =     7.28s         Wait for com.mbaykam.hub to idle
+    t =     9.83s Waiting 20.0s for "hub.tab.notes" Button to exist
+    t =    10.87s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.tab.notes" Button`
+    t =    10.87s         Checking existence of `"hub.tab.notes" Button`
+    t =    11.20s Tap "hub.tab.notes" Button
+    t =    11.20s     Wait for com.mbaykam.hub to idle
+    t =    11.20s     Find the "hub.tab.notes" Button
+    t =    11.34s     Check for interrupting elements affecting "hub.tab.notes" Button
+    t =    11.42s     Synthesize event
+    t =    11.74s     Wait for com.mbaykam.hub to idle
+    t =    12.11s Checking existence of `"hub.notes.new" Button`
+    t =    12.32s Find the "hub.notes.new" Button
+    t =    12.46s Find the Target Application 'com.mbaykam.hub'
+    t =    12.56s Find the "hub.notes.new" Button
+    t =    12.76s Tap "hub.notes.new" Button
+    t =    12.76s     Wait for com.mbaykam.hub to idle
+    t =    12.76s     Find the "hub.notes.new" Button
+    t =    12.90s     Check for interrupting elements affecting "hub.notes.new" Button
+    t =    13.03s     Synthesize event
+    t =    13.35s     Wait for com.mbaykam.hub to idle
+    t =    16.16s Waiting 8.0s for "hub.note.text" TextView to exist
+    t =    17.18s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.note.text" TextView`
+    t =    17.18s         Checking existence of `"hub.note.text" TextView`
+    t =    17.32s Waiting 15.0s for Keyboard (First Match) to exist
+    t =    18.36s     Checking `Expect predicate `existsNoRetry == 1` for object Keyboard (First Match)`
+    t =    18.36s         Checking existence of `Keyboard (First Match)`
+    t =    18.37s Type 'Packing list' into "hub.note.text" TextView
+    t =    18.37s     Wait for com.mbaykam.hub to idle
+    t =    18.38s     Find the "hub.note.text" TextView
+    t =    18.44s     Check for interrupting elements affecting "hub.note.text" TextView
+    t =    18.48s     Synthesize event
+    t =    18.90s     Wait for com.mbaykam.hub to idle
+    t =    19.13s Added attachment named 'New note'
+    t =    19.13s Tap Button (First Match)
+    t =    19.13s     Wait for com.mbaykam.hub to idle
+    t =    19.14s     Find the Button (First Match)
+    t =    19.18s     Check for interrupting elements affecting "BackButton" Button
+    t =    19.25s     Synthesize event
+    t =    19.56s     Wait for com.mbaykam.hub to idle
+    t =    20.26s Waiting 10.0s for Button (First Match) to exist
+    t =    21.29s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    21.29s         Checking existence of `Button (First Match)`
+    t =    21.35s Checking existence of `"hub.tab.home" Button`
+    t =    21.45s Find the "hub.tab.home" Button
+    t =    21.55s Find the Target Application 'com.mbaykam.hub'
+    t =    21.63s Find the "hub.tab.home" Button
+    t =    23.50s Added attachment named 'Notes'
+    t =    23.50s Tap "hub.notes.search" TextField
+    t =    23.50s     Wait for com.mbaykam.hub to idle
+    t =    23.51s     Find the "hub.notes.search" TextField
+    t =    23.83s     Check for interrupting elements affecting "hub.notes.search" TextField
+    t =    24.00s     Synthesize event
+    t =    24.31s     Wait for com.mbaykam.hub to idle
+    t =    25.79s Waiting 15.0s for Keyboard (First Match) to exist
+    t =    26.84s     Checking `Expect predicate `existsNoRetry == 1` for object Keyboard (First Match)`
+    t =    26.84s         Checking existence of `Keyboard (First Match)`
+    t =    26.86s Type 'zzz' into "hub.notes.search" TextField
+    t =    26.86s     Wait for com.mbaykam.hub to idle
+    t =    26.87s     Find the "hub.notes.search" TextField
+    t =    26.99s     Check for interrupting elements affecting "hub.notes.search" TextField
+    t =    27.12s     Synthesize event
+    t =    27.40s     Wait for com.mbaykam.hub to idle
+    t =    27.40s Waiting 5.0s for "No notes found" StaticText to exist
+    t =    28.50s     Checking `Expect predicate `existsNoRetry == 1` for object "No notes found" StaticText`
+    t =    28.50s         Checking existence of `"No notes found" StaticText`
+    t =    28.60s Tap "Clear search" Button
+    t =    28.60s     Wait for com.mbaykam.hub to idle
+    t =    28.61s     Find the "Clear search" Button
+    t =    28.73s     Check for interrupting elements affecting "xmark.circle.fill" Button
+    t =    28.86s     Synthesize event
+    t =    29.17s     Wait for com.mbaykam.hub to idle
+    t =    29.18s Waiting 5.0s for Button (First Match) to exist
+    t =    30.19s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    30.19s         Checking existence of `Button (First Match)`
+    t =    30.25s Tap "hub.notes.options" Button
+    t =    30.25s     Wait for com.mbaykam.hub to idle
+    t =    30.25s     Find the "hub.notes.options" Button
+    t =    30.42s     Check for interrupting elements affecting "hub.notes.options" Button
+    t =    30.59s     Synthesize event
+    t =    30.92s     Wait for com.mbaykam.hub to idle
+    t =    32.60s Waiting 5.0s for "Folders" Button to exist
+    t =    33.65s     Checking `Expect predicate `existsNoRetry == 1` for object "Folders" Button`
+    t =    33.66s         Checking existence of `"Folders" Button`
+    t =    33.88s Tap "View as List" Button
+    t =    33.88s     Wait for com.mbaykam.hub to idle
+    t =    33.88s     Find the "View as List" Button
+    t =    34.11s     Check for interrupting elements affecting "list.bullet" Button
+    t =    34.33s     Synthesize event
+    t =    34.65s     Wait for com.mbaykam.hub to idle
+    t =    37.62s Added attachment named 'Notes as a list'
+    t =    37.62s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testNotesTab]' passed (38.243 seconds).
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testProjectsOpenTheirThreadAndInfo]' started.
+    t =     0.00s Start Test at 2026-12-24 12:14:39.383
+    t =     0.00s Set Up
+    t =     0.00s Open com.mbaykam.hub
+    t =     0.00s     Launch com.mbaykam.hub
+    t =     0.01s         Terminate com.mbaykam.hub:38072
+    t =     2.34s         Setting up automation session
+    t =     6.71s         Wait for com.mbaykam.hub to idle
+    t =     9.25s Checking existence of `"hub.tab.assistant" Button`
+    t =     9.75s Find the "hub.tab.assistant" Button
+    t =    10.06s Find the Target Application 'com.mbaykam.hub'
+    t =    10.19s Find the "hub.tab.assistant" Button
+    t =    10.37s Press "hub.tab.assistant" Button[0.50, 0.50] for 0.2 seconds, then drag to "hub.tab.assistant" Button[0.50, 0.50] -> (0.0, -160.0) with velocity of 500.00 pixels per second, and then hold for 0.0 seconds 
+    t =    10.37s     Wait for com.mbaykam.hub to idle
+    t =    10.38s     Find the "hub.tab.assistant" Button
+    t =    10.57s     Check for interrupting elements affecting "hub.tab.assistant" Button
+    t =    10.66s     Synthesize event
+    t =    10.67s         Find the "hub.tab.assistant" Button
+    t =    10.79s         Find the "hub.tab.assistant" Button
+    t =    10.94s         Find the "hub.tab.assistant" Button
+    t =    11.10s         Find the "hub.tab.assistant" Button
+    t =    11.23s         Find the "hub.tab.assistant" Button
+    t =    12.14s     Wait for com.mbaykam.hub to idle
+    t =    12.15s Waiting 8.0s for "hub.drawer.close" Button to exist
+    t =    13.20s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.drawer.close" Button`
+    t =    13.20s         Checking existence of `"hub.drawer.close" Button`
+    t =    13.47s Checking existence of `"hub.chat.home" Button`
+    t =    13.62s Waiting 5.0s for "hub.chat.fixture-soup" Button to exist
+    t =    14.65s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.chat.fixture-soup" Button`
+    t =    14.65s         Checking existence of `"hub.chat.fixture-soup" Button`
+    t =    14.82s Waiting 5.0s for "Pinned" Image to exist
+    t =    15.85s     Checking `Expect predicate `existsNoRetry == 1` for object "Pinned" Image`
+    t =    15.85s         Checking existence of `"Pinned" Image`
+    t =    15.98s Waiting 8.0s for "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button to exist
+    t =    17.00s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button`
+    t =    17.00s         Checking existence of `"hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button`
+    t =    17.13s Checking existence of `"hub.channel.4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33" Button`
+    t =    18.48s Added attachment named 'Projects and chats'
+    t =    18.49s Tap "hub.drawer.close" Button
+    t =    18.49s     Wait for com.mbaykam.hub to idle
+    t =    18.49s     Find the "hub.drawer.close" Button
+    t =    18.62s     Check for interrupting elements affecting "hub.drawer.close" Button
+    t =    18.72s     Synthesize event
+    t =    19.02s     Wait for com.mbaykam.hub to idle
+    t =    20.07s Checking `Expect predicate `exists == 0` for object "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button`
+    t =    20.07s     Checking existence of `"hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button`
+    t =    20.17s Press "hub.tab.assistant" Button for 0.9 seconds
+    t =    20.17s     Wait for com.mbaykam.hub to idle
+    t =    20.17s     Find the "hub.tab.assistant" Button
+    t =    20.25s     Check for interrupting elements affecting "hub.tab.assistant" Button
+    t =    20.32s     Synthesize event
+    t =    21.46s     Wait for com.mbaykam.hub to idle
+    t =    21.46s Checking existence of `"hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button`
+    t =    21.64s Find the "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button
+    t =    21.80s Find the Target Application 'com.mbaykam.hub'
+    t =    21.90s Find the "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button
+    t =    22.05s Checking existence of `"hub.chat.home" Button`
+    t =    22.19s Press "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button for 2.0 seconds
+    t =    22.19s     Wait for com.mbaykam.hub to idle
+    t =    22.19s     Find the "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button
+    t =    22.30s     Check for interrupting elements affecting "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button
+    t =    22.42s     Synthesize event
+    t =    24.67s     Wait for com.mbaykam.hub to idle
+    t =    25.22s Waiting 15.0s for "Files and chats" Button to exist
+    t =    26.25s     Checking `Expect predicate `existsNoRetry == 1` for object "Files and chats" Button`
+    t =    26.25s         Checking existence of `"Files and chats" Button`
+    t =    27.01s Added attachment named 'Project options'
+    t =    27.01s Tap "Files and chats" Button
+    t =    27.01s     Wait for com.mbaykam.hub to idle
+    t =    27.02s     Find the "Files and chats" Button
+    t =    27.17s     Check for interrupting elements affecting "folder" Button
+    t =    27.28s     Synthesize event
+    t =    27.58s     Wait for com.mbaykam.hub to idle
+    t =    28.86s Waiting 5.0s for "Thesis" NavigationBar to exist
+    t =    29.88s     Checking `Expect predicate `existsNoRetry == 1` for object "Thesis" NavigationBar`
+    t =    29.88s         Checking existence of `"Thesis" NavigationBar`
+    t =    29.98s Waiting 8.0s for Button (First Match) to exist
+    t =    30.98s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    30.98s         Checking existence of `Button (First Match)`
+    t =    31.17s Added attachment named 'Project files'
+    t =    31.17s Waiting 3.0s for "hub.oldChat.fixture-project-chat" Button to exist
+    t =    32.18s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.oldChat.fixture-project-chat" Button`
+    t =    32.18s         Checking existence of `"hub.oldChat.fixture-project-chat" Button`
+    t =    32.24s Find the "hub.oldChat.fixture-project-chat" Button
+    t =    32.31s Waiting 8.0s for "hub.oldChat.fixture-project-chat" Button to exist
+    t =    33.33s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.oldChat.fixture-project-chat" Button`
+    t =    33.33s         Checking existence of `"hub.oldChat.fixture-project-chat" Button`
+    t =    33.39s Checking existence of `"hub.oldChat.fixture-old-trip" Button`
+    t =    33.62s Added attachment named 'Project older chats'
+    t =    33.62s Swipe down Target Application 'com.mbaykam.hub'
+    t =    33.62s     Wait for com.mbaykam.hub to idle
+    t =    33.63s     Find the Target Application 'com.mbaykam.hub'
+    t =    33.67s     Check for interrupting elements affecting "HUB" Application
+    t =    33.72s     Synthesize event
+    t =    34.15s     Wait for com.mbaykam.hub to idle
+    t =    34.63s Tap "Instructions and note" Button
+    t =    34.63s     Wait for com.mbaykam.hub to idle
+    t =    34.64s     Find the "Instructions and note" Button
+    t =    34.70s     Check for interrupting elements affecting "Instructions and note" Button
+    t =    34.75s     Synthesize event
+    t =    35.04s     Wait for com.mbaykam.hub to idle
+    t =    35.14s Waiting 5.0s for "hub.project.note" TextView to exist
+    t =    36.18s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.project.note" TextView`
+    t =    36.18s         Checking existence of `"hub.project.note" TextView`
+    t =    36.69s Added attachment named 'Project instructions and note'
+    t =    36.69s Tap Button (First Match)
+    t =    36.69s     Wait for com.mbaykam.hub to idle
+    t =    36.70s     Find the Button (First Match)
+    t =    36.75s     Check for interrupting elements affecting "BackButton" Button
+    t =    36.81s     Synthesize event
+    t =    37.12s     Wait for com.mbaykam.hub to idle
+    t =    37.55s Waiting 5.0s for "Thesis" NavigationBar to exist
+    t =    38.60s     Checking `Expect predicate `existsNoRetry == 1` for object "Thesis" NavigationBar`
+    t =    38.60s         Checking existence of `"Thesis" NavigationBar`
+    t =    38.66s Tap Button (First Match)
+    t =    38.66s     Wait for com.mbaykam.hub to idle
+    t =    38.67s     Find the Button (First Match)
+    t =    38.68s     Check for interrupting elements affecting "BackButton" Button
+    t =    38.73s     Synthesize event
+    t =    39.03s     Wait for com.mbaykam.hub to idle
+    t =    39.41s Checking existence of `"hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button`
+    t =    39.53s Find the "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button
+    t =    39.63s Find the Target Application 'com.mbaykam.hub'
+    t =    39.70s Find the "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button
+    t =    39.82s Tap "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button
+    t =    39.82s     Wait for com.mbaykam.hub to idle
+    t =    39.82s     Find the "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button
+    t =    39.93s     Check for interrupting elements affecting "hub.channel.7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11" Button
+    t =    40.01s     Synthesize event
+    t =    40.30s     Wait for com.mbaykam.hub to idle
+    t =    40.48s Waiting 8.0s for "Add a short limitations section." StaticText to exist
+    t =    41.48s     Checking `Expect predicate `existsNoRetry == 1` for object "Add a short limitations section." StaticText`
+    t =    41.48s         Checking existence of `"Add a short limitations section." StaticText`
+    t =    41.53s Checking existence of `"Yesterday" StaticText`
+    t =    41.57s Checking existence of `"Today" StaticText`
+    t =    41.61s Checking existence of `"hub.chat.channelInfo" Button`
+    t =    41.65s Get number of matches for: Descendants matching type WebView
+    t =    41.82s Added attachment named 'Thread with day dividers'
+    t =    41.82s Tap "hub.chat.home" Button
+    t =    41.82s     Wait for com.mbaykam.hub to idle
+    t =    41.83s     Find the "hub.chat.home" Button
+    t =    41.87s     Check for interrupting elements affecting "hub.chat.home" Button
+    t =    41.91s     Synthesize event
+    t =    42.22s     Wait for com.mbaykam.hub to idle
+    t =    42.68s Checking existence of `"hub.tile.stocks" Button`
+    t =    42.77s Find the "hub.tile.stocks" Button
+    t =    42.86s Find the Target Application 'com.mbaykam.hub'
+    t =    42.93s Find the "hub.tile.stocks" Button
+    t =    43.03s Checking existence of `"hub.tab.assistant" Button`
+    t =    43.10s Find the "hub.tab.assistant" Button
+    t =    43.18s Find the Target Application 'com.mbaykam.hub'
+    t =    43.23s Find the "hub.tab.assistant" Button
+    t =    43.33s Press "hub.tab.assistant" Button[0.50, 0.50] for 0.2 seconds, then drag to "hub.tab.assistant" Button[0.50, 0.50] -> (0.0, -160.0) with velocity of 500.00 pixels per second, and then hold for 0.0 seconds 
+    t =    43.33s     Wait for com.mbaykam.hub to idle
+    t =    43.33s     Find the "hub.tab.assistant" Button
+    t =    43.41s     Check for interrupting elements affecting "hub.tab.assistant" Button
+    t =    43.47s     Synthesize event
+    t =    43.47s         Find the "hub.tab.assistant" Button
+    t =    43.55s         Find the "hub.tab.assistant" Button
+    t =    43.63s         Find the "hub.tab.assistant" Button
+    t =    43.71s         Find the "hub.tab.assistant" Button
+    t =    43.79s         Find the "hub.tab.assistant" Button
+    t =    44.64s     Wait for com.mbaykam.hub to idle
+    t =    44.65s Waiting 8.0s for "hub.drawer.close" Button to exist
+    t =    45.68s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.drawer.close" Button`
+    t =    45.68s         Checking existence of `"hub.drawer.close" Button`
+    t =    45.78s Find the "hub.projects.older" Button
+    t =    45.89s Waiting 5.0s for "hub.projects.older" Button to exist
+    t =    46.95s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.projects.older" Button`
+    t =    46.95s         Checking existence of `"hub.projects.older" Button`
+    t =    47.05s Tap "hub.projects.older" Button
+    t =    47.05s     Wait for com.mbaykam.hub to idle
+    t =    47.06s     Find the "hub.projects.older" Button
+    t =    47.17s     Check for interrupting elements affecting "hub.projects.older" Button
+    t =    47.24s     Synthesize event
+    t =    47.55s     Wait for com.mbaykam.hub to idle
+    t =    47.94s Waiting 5.0s for "hub.oldChat.fixture-old-trip" Button to exist
+    t =    48.98s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.oldChat.fixture-old-trip" Button`
+    t =    48.98s         Checking existence of `"hub.oldChat.fixture-old-trip" Button`
+    t =    49.07s Find the "hub.oldChat.fixture-old-trip" Button
+    t =    49.16s Waiting 5.0s for "hub.oldChat.fixture-old-trip" Button to exist
+    t =    50.18s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.oldChat.fixture-old-trip" Button`
+    t =    50.18s         Checking existence of `"hub.oldChat.fixture-old-trip" Button`
+    t =    50.24s Tap "hub.oldChat.fixture-old-trip" Button
+    t =    50.24s     Wait for com.mbaykam.hub to idle
+    t =    50.25s     Find the "hub.oldChat.fixture-old-trip" Button
+    t =    50.31s     Check for interrupting elements affecting "hub.oldChat.fixture-old-trip" Button
+    t =    50.38s     Synthesize event
+    t =    50.70s     Wait for com.mbaykam.hub to idle
+    t =    51.08s Waiting 8.0s for "hub.chat.readOnly" Button to exist
+    t =    52.08s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.chat.readOnly" Button`
+    t =    52.08s         Checking existence of `"hub.chat.readOnly" Button`
+    t =    52.14s Checking existence of `"hub.chat.draft" Any`
+    t =    52.21s Waiting 5.0s for "Ideas for a long weekend in October?" StaticText to exist
+    t =    53.23s     Checking `Expect predicate `existsNoRetry == 1` for object "Ideas for a long weekend in October?" StaticText`
+    t =    53.23s         Checking existence of `"Ideas for a long weekend in October?" StaticText`
+    t =    53.45s Added attachment named 'Old chat read-only'
+    t =    53.45s Tap "hub.chat.readOnly" Button
+    t =    53.45s     Wait for com.mbaykam.hub to idle
+    t =    53.45s     Find the "hub.chat.readOnly" Button
+    t =    53.51s     Check for interrupting elements affecting "hub.chat.readOnly" Button
+    t =    53.56s     Synthesize event
+    t =    53.85s     Wait for com.mbaykam.hub to idle
+    t =    53.93s Waiting 8.0s for "hub.chat.channelInfo" Button to exist
+    t =    54.95s     Checking `Expect predicate `existsNoRetry == 1` for object "hub.chat.channelInfo" Button`
+    t =    54.95s         Checking existence of `"hub.chat.channelInfo" Button`
+    t =    56.15s Added attachment named 'Conversation with the assistant'
+    t =    56.16s Tear Down
+Test Case '-[HubWorkspaceUITests.HubWorkspaceUITests testProjectsOpenTheirThreadAndInfo]' passed (56.371 seconds).
+Test Suite 'HubWorkspaceUITests' passed at 2026-12-24 12:15:35.754.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 259.704 (259.759) seconds
+Test Suite 'HubWorkspaceUITests.xctest' passed at 2026-12-24 12:15:35.758.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 259.704 (259.764) seconds
+Test Suite 'Selected tests' passed at 2026-12-24 12:15:35.759.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 259.704 (259.776) seconds
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/HUB/HUB/mobile/build/simulator-launch/workspace-ui.xcresult
+
+Testing started
+
+2026-12-24 11:57:33.254 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 11:58:05.327 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 11:58:05.486 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 11:58:06.216 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 11:58:39.018 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 11:58:39.030 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 11:58:39.108 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 11:58:39.714 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 11:58:39.722 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 11:58:39.952 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:00:11.175 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:00:11.189 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:00:11.220 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:00:15.101 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:00:15.101 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:00:15.463 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:00:40.602 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:00:40.602 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:00:40.603 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:00:41.552 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:00:41.552 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:00:41.902 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:01:24.945 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:01:24.947 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:01:24.948 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:01:25.889 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:01:25.889 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:01:26.026 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:02:19.299 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:02:19.300 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:02:19.306 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:02:19.909 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:02:19.909 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:02:20.135 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:05:22.412 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:05:22.463 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:05:22.488 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:05:27.925 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:05:27.926 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:05:28.738 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:05:51.532 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:05:51.533 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:05:51.534 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:05:52.401 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:05:52.401 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:05:52.757 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:06:35.642 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:06:35.646 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:06:35.878 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:06:36.317 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:06:36.317 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:06:36.634 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:07:40.780 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:07:40.826 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:07:40.854 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:07:41.176 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:07:41.176 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:07:41.599 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:10:04.660 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:10:05.038 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:10:05.116 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:10:11.942 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:10:11.943 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:10:12.185 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:10:13.489 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:11:17.931 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:11:18.009 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:11:20.000 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:12:31.602 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:12:31.603 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:12:31.604 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:12:32.596 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:12:32.596 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:12:32.877 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:14:01.278 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:14:01.279 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:14:01.318 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:14:02.178 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:14:02.178 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:14:02.473 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:14:40.172 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:14:40.194 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:14:40.209 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:14:40.688 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-12-24 12:14:40.689 xcodebuild[7644:25940] [MT] IDELaunchParametersSnapshot: no debugger version
+2026-12-24 12:14:40.936 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:15:35.910 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:15:35.927 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:15:35.933 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:15:36.153 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:15:36.153 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:15:36.287 xcodebuild[7644:25940] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 12:15:36.796 xcodebuild[7644:25940] [MT] IDETestOperationsObserverDebug: 1084.817 elapsed -- Testing started completed.
+2026-12-24 12:15:36.796 xcodebuild[7644:25940] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-24 12:15:36.796 xcodebuild[7644:25940] [MT] IDETestOperationsObserverDebug: 1084.817 sec, +1084.817 sec -- end
+Failing tests:
+	HubWorkspaceUITests.testNativeKnowledgeShowsNoteSourceAndCurationEvidence()
+
+** TEST EXECUTE FAILED **
+

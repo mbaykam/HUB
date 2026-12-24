@@ -1,0 +1,9 @@
+Thu Dec 24 12:00:37 UTC 2026
+ %CPU COMM
+ 57.7 /Users/runner/Library/Developer/CoreSimulator/Devices/A193F46E-606F-4545-9B88-B4C1C726C2F6/data/Containers/Bundle/Application/AAE292BC-1F2B-49F3-AF34-C243F68179A1/App.app/App
+ 41.8 /usr/libexec/secinitd
+ 20.4 /System/Library/CoreServices/iconservicesagent
+ 10.4 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.sNOZWQ/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+  7.8 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.sNOZWQ/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/ApplePushService.framework/apsd
+  7.6 /System/Library/ExtensionKit/Extensions/StorageSettingsIntentsExtension.appex/Contents/MacOS/StorageSettingsIntentsExtension
+  7.5 /System/Library/ExtensionKit/Extensions/UnilogAnalytics.appex/Contents/MacOS/UnilogAnalytics

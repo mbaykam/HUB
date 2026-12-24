@@ -1,0 +1,330 @@
+{
+  "repository": "mbaykam/HUB",
+  "sha": "12b014693ea8ae0d1dc7859a81d56e2c206bf551",
+  "runId": "51578934619",
+  "source": "same-run unsigned development build",
+  "simulatorOnly": true,
+  "physicalAcceptance": false,
+  "screens": [
+    {
+      "file": "appstab--app-running.png",
+      "test": "HubWorkspaceUITests/testAppsTab()",
+      "capture": "App running_0_7F626FBB-4F03-4BD2-8103-61D6F3EB8D45.png"
+    },
+    {
+      "file": "appstab--app-options.png",
+      "test": "HubWorkspaceUITests/testAppsTab()",
+      "capture": "App options_0_DE47EE9D-AB02-46B9-8E84-697196E7F24E.png"
+    },
+    {
+      "file": "appstab--apps.png",
+      "test": "HubWorkspaceUITests/testAppsTab()",
+      "capture": "Apps_0_BBF3DAC6-0911-4469-B0F1-D97BEEF02A55.png"
+    },
+    {
+      "file": "assistantchangeshomelive--made-tile-options.png",
+      "test": "HubWorkspaceUITests/testAssistantChangesHomeLive()",
+      "capture": "Made tile options_0_9C95FD30-3681-4BE6-AA7C-90BEBE7A8067.png"
+    },
+    {
+      "file": "assistantchangeshomelive--home-after-the-assistant-changed-it.png",
+      "test": "HubWorkspaceUITests/testAssistantChangesHomeLive()",
+      "capture": "Home after the assistant changed it_0_EDC1D21D-25C7-41ED-810F-CAA48E43C650.png"
+    },
+    {
+      "file": "assistantchangeshomelive--home-with-made-tiles.png",
+      "test": "HubWorkspaceUITests/testAssistantChangesHomeLive()",
+      "capture": "Home with made tiles_0_C1DF0C65-4500-43E0-95BD-1201BBD05DF8.png"
+    },
+    {
+      "file": "braintab--brain.png",
+      "test": "HubWorkspaceUITests/testBrainTab()",
+      "capture": "Brain_0_FB79E5FC-ABEE-4124-9790-AE2B242348CC.png"
+    },
+    {
+      "file": "calendarandtodosopenfromhome--new-to-do.png",
+      "test": "HubWorkspaceUITests/testCalendarAndTodosOpenFromHome()",
+      "capture": "New to-do_0_CC6EB712-D66D-4023-91B6-A1F9FD99B47E.png"
+    },
+    {
+      "file": "calendarandtodosopenfromhome--plan-by-itself.png",
+      "test": "HubWorkspaceUITests/testCalendarAndTodosOpenFromHome()",
+      "capture": "Plan by itself_0_0700C590-AD27-49B7-A62D-F9588B7FDF10.png"
+    },
+    {
+      "file": "calendarandtodosopenfromhome--plan-to-dos.png",
+      "test": "HubWorkspaceUITests/testCalendarAndTodosOpenFromHome()",
+      "capture": "Plan to-dos_0_E94EA516-4CCB-4953-BB42-1FA190CCBEB6.png"
+    },
+    {
+      "file": "calendarandtodosopenfromhome--plan.png",
+      "test": "HubWorkspaceUITests/testCalendarAndTodosOpenFromHome()",
+      "capture": "Plan_0_EEC40BB7-3B9C-4D45-BF0D-55CDE9921CF7.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--home-during-a-call.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Home during a call_0_1B68CEF8-FA65-4922-8C7E-9B9414E50885.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--video-call-marks.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Video call marks_0_6C809F4D-A353-46EB-A967-053D3A11A549.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--video-call-overlays.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Video call overlays_0_4E0AEDEA-9F51-4B2F-8F69-11F801EF88F4.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--call-bar.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Call bar_0_BE2F5DD1-64AB-4BCA-8E91-0A8205D00890.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--chat-canvas-closed.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Chat canvas closed_0_34F89146-E63D-4D57-BD52-4CC264C1527D.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--chat-canvas-expanded.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Chat canvas expanded_0_ADBA8EF1-7750-42EC-81E0-5D1FC12B89B3.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--chat-canvas.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Chat canvas_0_011F7AC4-35AF-429F-958D-AEB55B3E6E83.png"
+    },
+    {
+      "file": "chatshowsaninteractivevisualfromthemodel--chat-canvas-state.png",
+      "test": "HubWorkspaceUITests/testChatShowsAnInteractiveVisualFromTheModel()",
+      "capture": "Chat canvas state_0_2B510467-83F4-46FC-9CA9-0ED83264A22F.png"
+    },
+    {
+      "file": "hometilespanelsandmenus--home-without-stocks.png",
+      "test": "HubWorkspaceUITests/testHomeTilesPanelsAndMenus()",
+      "capture": "Home without Stocks_0_1485B345-AC60-4B75-A6CD-AC6B709A3A6C.png"
+    },
+    {
+      "file": "hometilespanelsandmenus--tile-options.png",
+      "test": "HubWorkspaceUITests/testHomeTilesPanelsAndMenus()",
+      "capture": "Tile options_0_B114CAA4-D6BC-44CC-8992-D7D18892E41A.png"
+    },
+    {
+      "file": "hometilespanelsandmenus--news-panel.png",
+      "test": "HubWorkspaceUITests/testHomeTilesPanelsAndMenus()",
+      "capture": "News panel_0_705C89B6-E270-4A53-90E0-9C5BF5876209.png"
+    },
+    {
+      "file": "hometilespanelsandmenus--work-panel.png",
+      "test": "HubWorkspaceUITests/testHomeTilesPanelsAndMenus()",
+      "capture": "Work panel_0_F0DB6BA3-9E71-463E-B368-13850EC0BCC6.png"
+    },
+    {
+      "file": "hometilespanelsandmenus--stocks-panel.png",
+      "test": "HubWorkspaceUITests/testHomeTilesPanelsAndMenus()",
+      "capture": "Stocks panel_0_CFEFA12A-D03A-4D76-A731-2DB0C7092D9E.png"
+    },
+    {
+      "file": "hometilespanelsandmenus--workspace-tools.png",
+      "test": "HubWorkspaceUITests/testHomeTilesPanelsAndMenus()",
+      "capture": "Workspace tools_0_45091F87-851E-471D-A79D-C4CE0784ECF3.png"
+    },
+    {
+      "file": "hometilespanelsandmenus--home-lower-tiles.png",
+      "test": "HubWorkspaceUITests/testHomeTilesPanelsAndMenus()",
+      "capture": "Home lower tiles_0_04F02D2D-642F-4A43-85C2-D0673102B847.png"
+    },
+    {
+      "file": "hometilespanelsandmenus--home.png",
+      "test": "HubWorkspaceUITests/testHomeTilesPanelsAndMenus()",
+      "capture": "Home_0_0838BF7F-1402-4C0F-9CE9-53AAC75C2DFF.png"
+    },
+    {
+      "file": "homewithlargetext--projects-and-chats-large-text.png",
+      "test": "HubWorkspaceUITests/testHomeWithLargeText()",
+      "capture": "Projects and chats large text_0_36ECB9B8-B5F4-4E06-9728-FECBA554C6B3.png"
+    },
+    {
+      "file": "homewithlargetext--home-large-text.png",
+      "test": "HubWorkspaceUITests/testHomeWithLargeText()",
+      "capture": "Home large text_0_0FC8E7AC-4FF2-4F76-A027-59736BBE5D42.png"
+    },
+    {
+      "file": "nativechatstopwaitsfortheturntoendandkeepsthedraft--conversation-file-output.png",
+      "test": "HubWorkspaceUITests/testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft()",
+      "capture": "Conversation file output_0_22D00117-36E8-48F6-ADE1-255557827365.png"
+    },
+    {
+      "file": "nativechatstopwaitsfortheturntoendandkeepsthedraft--steps.png",
+      "test": "HubWorkspaceUITests/testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft()",
+      "capture": "Steps_0_4F1C0D0E-574C-4DF1-917B-881BFE43B059.png"
+    },
+    {
+      "file": "nativechatstopwaitsfortheturntoendandkeepsthedraft--conversation-after-stop.png",
+      "test": "HubWorkspaceUITests/testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft()",
+      "capture": "Conversation after Stop_0_7A45DCB3-D4DF-4864-84F7-21917A638B27.png"
+    },
+    {
+      "file": "nativechatstopwaitsfortheturntoendandkeepsthedraft--conversation-before-stop.png",
+      "test": "HubWorkspaceUITests/testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft()",
+      "capture": "Conversation before Stop_0_08EA71E1-94F9-4980-83B5-5F2586C230D3.png"
+    },
+    {
+      "file": "nativegeneralsettingsdisplaysharedhubpreferences--usage-limits.png",
+      "test": "HubWorkspaceUITests/testNativeGeneralSettingsDisplaySharedHUBPreferences()",
+      "capture": "Usage limits_0_C149773B-BA60-4A52-BFA0-B67912861A1F.png"
+    },
+    {
+      "file": "nativegeneralsettingsdisplaysharedhubpreferences--claude-code-limits.png",
+      "test": "HubWorkspaceUITests/testNativeGeneralSettingsDisplaySharedHUBPreferences()",
+      "capture": "Claude Code limits_0_4282A432-748C-4437-8316-D157F7FF8493.png"
+    },
+    {
+      "file": "nativegeneralsettingsdisplaysharedhubpreferences--models.png",
+      "test": "HubWorkspaceUITests/testNativeGeneralSettingsDisplaySharedHUBPreferences()",
+      "capture": "Models_0_9EF7B04B-96C1-476B-948D-56A8A126CE6D.png"
+    },
+    {
+      "file": "nativegeneralsettingsdisplaysharedhubpreferences--general-settings.png",
+      "test": "HubWorkspaceUITests/testNativeGeneralSettingsDisplaySharedHUBPreferences()",
+      "capture": "General settings_0_AF1C6A9E-C308-43BE-9A74-74AE817079D0.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--failed-here.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Failed here_0_BEC9613A-C0D4-464A-A8D5-C1F7AB276EA7.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-local-graph.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge local graph_0_5BFDC7D1-ABCD-46D5-8BB3-4AFC3BBB3CD6.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-search-results.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge search results_0_B821BEB7-FCF4-4753-BE50-1ED226C85601.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-graph.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge graph_0_7AE1ECFB-1553-4789-8DD7-C0FD320BAAAA.png"
+    },
+    {
+      "file": "nativeknowledgeshowsnotesourceandcurationevidence--knowledge-brain.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeShowsNoteSourceAndCurationEvidence()",
+      "capture": "Knowledge brain_0_E7391A24-5CCF-4BD5-9E2E-7AE7A5C41A9A.png"
+    },
+    {
+      "file": "nativeknowledgeskillsfindsexistingworkflows--knowledge-skills.png",
+      "test": "HubWorkspaceUITests/testNativeKnowledgeSkillsFindsExistingWorkflows()",
+      "capture": "Knowledge Skills_0_0D11C1F1-9F3A-4DF3-A70F-207453FC5295.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--chat-model.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Chat model_0_38007109-E3F0-43E8-9180-E26D53EA2233.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--settings-end.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Settings end_0_F94CB7CE-A7FD-4E88-ABC9-82681A5CAA08.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--all-models.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "All models_0_F3EA1FB9-2A71-4813-9627-8225247FD55C.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--email.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Email_0_1E8A47B8-6E0D-46F8-826C-1737B18DCD44.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--knowledge-ai.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Knowledge AI_0_4719B720-F8A4-4BD0-87B4-34E6CC0D1727.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--tools.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Tools_0_8A3CD20D-E190-4F09-B6DD-4E654E36CA97.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--speech.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Speech_0_9995E492-730D-4E29-94D3-F969D4E3C3CF.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--instructions.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Instructions_0_7694EC73-DD4C-401B-A345-7EBA2D6B24B0.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--settings.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Settings_0_22632B68-535A-49CB-9C23-3AE610D86586.png"
+    },
+    {
+      "file": "nativescreentourforvisualreview--schedule.png",
+      "test": "HubWorkspaceUITests/testNativeScreenTourForVisualReview()",
+      "capture": "Schedule_0_26F537A3-017D-499B-8185-7B1E0FF6D78D.png"
+    },
+    {
+      "file": "notestab--notes-as-a-list.png",
+      "test": "HubWorkspaceUITests/testNotesTab()",
+      "capture": "Notes as a list_0_851CA169-2A61-4803-BD1C-B456052FD962.png"
+    },
+    {
+      "file": "notestab--notes.png",
+      "test": "HubWorkspaceUITests/testNotesTab()",
+      "capture": "Notes_0_B753C85A-DA8A-45B1-A6FE-665B227E984E.png"
+    },
+    {
+      "file": "notestab--new-note.png",
+      "test": "HubWorkspaceUITests/testNotesTab()",
+      "capture": "New note_0_CA5903A3-BBBD-4EED-A0C9-A8EE536B14ED.png"
+    },
+    {
+      "file": "projectsopentheirthreadandinfo--conversation-with-the-assistant.png",
+      "test": "HubWorkspaceUITests/testProjectsOpenTheirThreadAndInfo()",
+      "capture": "Conversation with the assistant_0_59E447F7-9F98-4BFB-A8B7-939EE710136C.png"
+    },
+    {
+      "file": "projectsopentheirthreadandinfo--old-chat-read-only.png",
+      "test": "HubWorkspaceUITests/testProjectsOpenTheirThreadAndInfo()",
+      "capture": "Old chat read-only_0_E6A437C3-3C11-483D-BEC9-A26E48F4FB84.png"
+    },
+    {
+      "file": "projectsopentheirthreadandinfo--thread-with-day-dividers.png",
+      "test": "HubWorkspaceUITests/testProjectsOpenTheirThreadAndInfo()",
+      "capture": "Thread with day dividers_0_B88D3948-E927-4537-A455-49692C8CD2E1.png"
+    },
+    {
+      "file": "projectsopentheirthreadandinfo--project-instructions-and-note.png",
+      "test": "HubWorkspaceUITests/testProjectsOpenTheirThreadAndInfo()",
+      "capture": "Project instructions and note_0_CB161016-A423-4AC3-971A-972D7896F1AA.png"
+    },
+    {
+      "file": "projectsopentheirthreadandinfo--project-older-chats.png",
+      "test": "HubWorkspaceUITests/testProjectsOpenTheirThreadAndInfo()",
+      "capture": "Project older chats_0_C1EBD816-FBCF-4588-96AC-F402049E4653.png"
+    },
+    {
+      "file": "projectsopentheirthreadandinfo--project-files.png",
+      "test": "HubWorkspaceUITests/testProjectsOpenTheirThreadAndInfo()",
+      "capture": "Project files_0_5D7C1DA5-2398-4B3F-B29B-E31AE01B7427.png"
+    },
+    {
+      "file": "projectsopentheirthreadandinfo--project-options.png",
+      "test": "HubWorkspaceUITests/testProjectsOpenTheirThreadAndInfo()",
+      "capture": "Project options_0_12338ADD-7F13-439E-81FF-E113F717E22A.png"
+    },
+    {
+      "file": "projectsopentheirthreadandinfo--projects-and-chats.png",
+      "test": "HubWorkspaceUITests/testProjectsOpenTheirThreadAndInfo()",
+      "capture": "Projects and chats_0_73190FE7-B1E4-4D28-BE64-86F869E8EEA9.png"
+    }
+  ]
+}
