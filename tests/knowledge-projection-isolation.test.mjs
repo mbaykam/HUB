@@ -37,7 +37,7 @@ test('stale projection preserves original bytes, continues healthy records, and 
   const registry=await readFile(join(store.root,'organization.json'),'utf8');
   await assert.rejects(store.archive.projectRelations(a.id,[]),e=>e.code==='KNOWLEDGE_PROJECTION_DEFERRED'&&e.recordId===a.id);
   await assert.rejects(store.organization.repairPending(),e=>e.code==='KNOWLEDGE_PROJECTION_DEFERRED'&&e.recordIds.includes(a.id));
-  assert.match(await readFile(healthy,'utf8'),/hub_related:/);
+  assert.ok((await readFile(healthy,'utf8')).includes('hub_related:'),'The healthy note gets its links back');
   assert.equal(await readFile(path,'utf8'),edited);
   assert.equal(await readFile(join(store.root,'conversations',a.id+'.json'),'utf8'),ledger);
   assert.equal(await readFile(join(store.root,'organization.json'),'utf8'),registry);
@@ -55,7 +55,7 @@ test('store and curator readiness resolve while reads work; explicit repair stil
   t.after(()=>curator.dispose());
   await curator.initialize();
   assert.equal(curator.status,'projection-pending');
-  assert.match((await reopened.note(a.id)).content,/Human addition must survive/);
+  assert.ok((await reopened.note(a.id)).content.includes('Human addition must survive'));
   assert.equal((await reopened.scan()).length,2);
   assert.equal((await reopened.organization.relations()).length,1);
   await assert.rejects(curator.repairProjections(),{code:'KNOWLEDGE_PROJECTION_DEFERRED'});
