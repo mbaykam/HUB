@@ -862,6 +862,49 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Chat model")
     }
 
+    /// Settings, Knowledge AI: the photo switch is off, and the tidy-up is shown, applied and undone.
+    @MainActor
+    func testKnowledgeTidyUp() {
+        let app = readFixtureApp()
+        let tools = app.buttons["Workspace tools"]
+        XCTAssertTrue(tools.waitForExistence(timeout: 20))
+        tools.tap()
+        let settings = app.buttons["Settings"].firstMatch, general = app.buttons["hub.settings.general"].firstMatch
+        XCTAssertTrue(waitUntilHittable(settings, timeout: 8))
+        settings.tap()
+        if !general.waitForExistence(timeout: 8), waitUntilHittable(settings, timeout: 3) { settings.tap() }
+        XCTAssertTrue(general.waitForExistence(timeout: 8))
+        func scrollTo(_ element: XCUIElement) {
+            for _ in 0..<8 where !waitUntilHittable(element, timeout: 1) { app.swipeUp() }
+        }
+        let knowledge = app.buttons["Knowledge AI"].firstMatch
+        scrollTo(knowledge)
+        knowledge.tap()
+        let photos = app.switches["hub.knowledge.photos"].firstMatch
+        XCTAssertTrue(app.navigationBars["Knowledge AI"].waitForExistence(timeout: 8))
+        scrollTo(photos)
+        XCTAssertEqual(photos.value as? String, "0", "Photos stay on the PC until the owner turns this on")
+        capture("Knowledge AI photos")
+        let tidy = app.buttons["Tidy up what HUB knows about me"].firstMatch
+        scrollTo(tidy)
+        tidy.tap()
+        let look = app.buttons["Look for repeats"].firstMatch
+        XCTAssertTrue(look.waitForExistence(timeout: 8))
+        capture("Tidy up")
+        look.tap()
+        let apply = app.buttons["hub.tidy.apply"].firstMatch
+        XCTAssertTrue(apply.waitForExistence(timeout: 8))
+        XCTAssertEqual(apply.label, "Remove 3 repeats")
+        capture("Tidy up preview")
+        apply.tap()
+        let undo = app.buttons["hub.tidy.undo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 8))
+        capture("Tidy up applied")
+        undo.tap()
+        XCTAssertTrue(app.staticTexts["Undone. The facts are back."].waitForExistence(timeout: 8))
+        capture("Tidy up undone")
+    }
+
     /// Knowledge opens from the Brain tab's search.
     @MainActor
     private func openKnowledge(_ app: XCUIApplication) {

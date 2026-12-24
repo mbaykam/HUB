@@ -36,6 +36,34 @@ final class HubKnowledgeLayoutTests: XCTestCase {
         XCTAssertEqual(preview.points.map(\.id), ["note-a", "note-b"])
     }
 
+    func testAFiledPictureBelongsToItsDomainAlsoWithoutItsChat() throws {
+        let graph = try JSONDecoder().decode(HubHomeKnowledge.self, from: Data(#"""
+        {
+          "nodes":[{"id":"note-a","title":"Note A","kind":"note"},{"id":"chat-1","title":"Chat","kind":"conversation"}],
+          "edges":[],
+          "domains":[{"id":"root","title":"Garden","status":"active"},{"id":"child","title":"Roses","status":"active","parentId":"root"},
+                     {"id":"gone","title":"Old","status":"merged"},{"id":"other","title":"Work","status":"active"}],
+          "memberships":[{"nodeId":"note-a","domainId":"root"}],
+          "assets":[{"id":"rose","title":"rose.jpg","kind":"image","conversationIds":["chat-1"],"domainId":"child"},
+                    {"id":"loose","title":"loose.jpg","kind":"image","conversationIds":["chat-1"]},
+                    {"id":"old","title":"old.pdf","kind":"file","conversationIds":[],"domainId":"gone"}]
+        }
+        """#.utf8))
+        let assets = try XCTUnwrap(graph.assets)
+        XCTAssertEqual(assets.map { graph.domainPath(of: $0).map(\.id) }, [["child", "root"], [], []])
+        XCTAssertEqual(graph.graphForDomain("root")?.assets?.map(\.id), ["rose"])
+        XCTAssertEqual(graph.graphForDomain("other")?.assets?.map(\.id), [])
+    }
+
+    func testPhotoConsentNamesTheProviderInBothLanguages() {
+        for turkish in [false, true] {
+            XCTAssertTrue(HubPhotoConsent.note(provider: "Sample Provider", turkish: turkish).contains("Sample Provider"))
+        }
+        XCTAssertNotEqual(HubPhotoConsent.title(turkish: true), HubPhotoConsent.title(turkish: false))
+        XCTAssertTrue(HubPhotoConsent.prefersTurkish(["tr-TR", "en-US"]))
+        XCTAssertFalse(HubPhotoConsent.prefersTurkish(["en-US", "tr-TR"]))
+    }
+
     func testPackedDiscsNeverOverlap() {
         let radii: [Double] = [60, 45, 45, 30, 30, 20, 20, 12, 12, 12]
         let centers = HubKnowledgeLayout.pack(radii, gap: 10, aspect: 1.4)

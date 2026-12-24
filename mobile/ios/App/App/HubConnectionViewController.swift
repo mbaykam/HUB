@@ -1190,7 +1190,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         switch control {
         case .camera: presentCamera()
         case .screen: presentScreenSharing()
-        case .open: showVoice()
+        case .open:
+            // The chat the call belongs to; the call page only when there is none.
+            if let chat = voice?.conversationDestination() { openNotification(chat) } else { showVoice() }
         case .mute: voice?.toggleMute()
         case .end:
             guard let voice, voice.isActive else { return }

@@ -323,6 +323,10 @@ private struct HubKnowledgeSettingsView: View {
                 }
                 Toggle("Extract lasting notes", isOn: flag(\.extractMemories))
             }
+            if draft.describePhotos != nil {
+                HubPhotoConsentSection(isOn: flag(\.describePhotos), automatic: draft.mode == "automatic" && draft.enabled,
+                                       provider: models?.providers.first { $0.id == draft.provider }?.name ?? draft.provider)
+            }
             Section("Sources") {
                 choices([("pwa", "HUB chats"), ("voice", "Voice"),
                          ("workers", "Delegated work"), ("imports", "Imports")], key: \.channels)
@@ -355,6 +359,7 @@ private struct HubKnowledgeSettingsView: View {
                 Toggle("Save sourced reflections", isOn: flag(\.reflections))
                 Toggle("Suggest profile edits", isOn: flag(\.profileSuggestions))
                 NavigationLink("Reflections and profile suggestions", destination: HubKnowledgeProfileReviewView(api: api))
+                NavigationLink("Tidy up what HUB knows about me", destination: HubKnowledgeTidyView(api: api))
             }
             Section {
                 TextEditor(text: setting(\.instructions, fallback: draft.instructions))
@@ -391,6 +396,8 @@ private struct HubKnowledgeSettingsView: View {
                 if let models {
                     ForEach(models.models.filter { $0.available != false }) { model in
                         Button {
+                            // A yes to one company is not a yes to another.
+                            if model.provider != draft?.provider, draft?.describePhotos != nil { draft?.describePhotos = false }
                             draft?.provider = model.provider
                             draft?.model = model.modelID
                             draft?.reasoningEffort = model.defaultEffort ?? ""

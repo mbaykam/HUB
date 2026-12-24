@@ -390,7 +390,7 @@ public enum HubKnowledgeLayout {
     }
 
     private static func unit(_ value: String) -> Double { Double(hash(value)) / Double(UInt32.max) }
-    private static func hue(_ id: String, suffix: String = ":color") -> Double { (unit(id + suffix) * 360).rounded() / 360 }
+    public static func hue(_ id: String, suffix: String = ":color") -> Double { (unit(id + suffix) * 360).rounded() / 360 }
 
     private static func vector(_ id: String, radius: Double) -> Vector {
         let z = unit(id + ":z") * 2 - 1

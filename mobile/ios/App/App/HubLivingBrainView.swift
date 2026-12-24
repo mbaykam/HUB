@@ -185,18 +185,31 @@ final class HubBrainSimulation: @unchecked Sendable {
             let notes = Set(project.sessionIds.flatMap { derived[Self.conversationID(sessionID: $0)] ?? [] })
             for note in notes.sorted() { link(at, note, length: 60, strength: 0.03) }
         }
-        // Pictures and files from chats: small tiles next to the chat they came from.
+        // Pictures and files: small tiles in the domain they are filed in, or next to the chat they came from.
         for asset in (graph.assets ?? []).prefix(60) {
             let anchors = asset.conversationIds.compactMap { index[$0] }
-            guard let first = anchors.first else { continue }
+            let path = notes.isEmpty ? [] : graph.domainPath(of: asset)
+            var home = path.compactMap { hubIndex[$0.id] }.first
+            if home == nil, let domain = path.first, let top = path.last {
+                // No note on screen is in this domain, so it has no point yet.
+                home = nodes.count
+                hubIndex[domain.id] = nodes.count
+                nodes.append(Node(id: "hub:" + domain.id, title: domain.title,
+                                  tone: HubKnowledgeGraphView.tone(HubKnowledgeLayout.hue(top.id), id: top.id),
+                                  radius: 5.2, mass: 3, gravity: 0.015, kind: .hub, phase: Self.unit(domain.id) * 6.28, hub: nil))
+                x.append(anchors.first.map { x[$0] } ?? Self.unit(domain.id + "x") * 160 - 80)
+                y.append(anchors.first.map { y[$0] } ?? Self.unit(domain.id + "y") * 160 - 80)
+            }
+            guard let first = home ?? anchors.first else { continue }
             let at = nodes.count
             let image = asset.kind == "image"
             nodes.append(Node(id: asset.id, title: asset.title,
                               tone: image ? Color(red: 0.36, green: 0.80, blue: 0.74) : Color(red: 0.80, green: 0.72, blue: 0.52),
                               radius: 3.4, mass: 0.5, gravity: 0.012, kind: image ? .image : .file,
-                              phase: Self.unit(asset.id) * 6.28, hub: nodes[first].hub))
+                              phase: Self.unit(asset.id) * 6.28, hub: home ?? nodes[first].hub))
             x.append(x[first] + Self.unit(asset.id + "x") * 16 - 8); y.append(y[first] + Self.unit(asset.id + "y") * 16 - 8)
-            for anchor in anchors.prefix(4) { link(at, anchor, length: 16, strength: 0.1) }
+            if let home { link(at, home, length: 26 + Self.unit(asset.id + "l") * 16, strength: 0.09) }
+            for anchor in anchors.prefix(4) { link(at, anchor, length: home == nil ? 16 : 60, strength: home == nil ? 0.1 : 0.015) }
         }
         var similar: [Int: Int] = [:]
         for item in (graph.similarities ?? []).sorted(by: { $0.score > $1.score }) where item.score >= 0.62 {
@@ -451,6 +464,7 @@ struct HubLivingBrainView: View {
         for node in graph.nodes.prefix(600) { hasher.combine(node.id) }
         for domain in graph.domains ?? [] { hasher.combine(domain.id); hasher.combine(domain.title); hasher.combine(domain.status) }
         for member in (graph.memberships ?? []).prefix(2_000) { hasher.combine(member.nodeId); hasher.combine(member.domainId) }
+        for asset in (graph.assets ?? []).prefix(60) { hasher.combine(asset.id); hasher.combine(asset.domainId) }
         for project in projects { hasher.combine(project.id); hasher.combine(project.name); hasher.combine(project.sessionIds) }
         return hasher.finalize()
     }
@@ -498,9 +512,8 @@ struct HubLivingBrainView: View {
             openProject?(String(node.id.dropFirst(8)))
         } else if node.kind == .image || node.kind == .file {
             // A picture or file opens the chat it came from.
-            guard let simulation = holder.simulation, let index = simulation.nodes.firstIndex(where: { $0.id == node.id }),
-                  let chat = simulation.neighbors[index].first(where: { simulation.kinds[$0] == .chat }) else { return }
-            openRecord(simulation.nodes[chat].id)
+            guard let chat = graph.assets?.first(where: { $0.id == node.id })?.conversationIds.first else { return }
+            openRecord(chat)
         } else {
             openRecord(node.id)
         }

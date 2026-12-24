@@ -110,6 +110,8 @@ struct HubSpeechSettingsView: View {
                     } choose: { option in
                         ttsID = option.id
                         voice = option.voice
+                        // Use what was just heard.
+                        quality = option.engine.steps ?? quality
                         await save()
                     }
                 } label: { Text("Compare voices") }
@@ -355,9 +357,9 @@ struct HubVoiceOption: Identifiable, Equatable {
     }
 
     static let all = [
-        HubVoiceOption(id: "supertonic:supertonic-3", voice: "F5", title: "Female voice 5", detail: "Same voice in both languages. Free, starts in about 1 second."),
-        HubVoiceOption(id: "supertonic:supertonic-3", voice: "F1", title: "Female voice 1", detail: "Same voice in both languages. Free, starts in about 1 second."),
-        HubVoiceOption(id: "supertonic:supertonic-3", voice: "M1", title: "Male voice 1", detail: "Same voice in both languages. Free, starts in about 1 second."),
+        HubVoiceOption(id: "supertonic:supertonic-3", voice: "F5", title: "Female voice 5", detail: "Same voice in both languages. Free, starts in 1 to 3 seconds."),
+        HubVoiceOption(id: "supertonic:supertonic-3", voice: "F1", title: "Female voice 1", detail: "Same voice in both languages. Free, starts in 1 to 3 seconds."),
+        HubVoiceOption(id: "supertonic:supertonic-3", voice: "M1", title: "Male voice 1", detail: "Same voice in both languages. Free, starts in 1 to 3 seconds."),
         HubVoiceOption(id: "bilingual:kokoro-piper", voice: "af_heart", title: "Two voices", detail: "One for English, another for Turkish. Free, starts in about 2 seconds in English and at once in Turkish."),
     ]
 }

@@ -192,6 +192,8 @@ public struct HubHomeKnowledge: Decodable, Equatable, Sendable {
         public let title: String
         public let kind: String
         public let conversationIds: [String]
+        /// The domain it is filed in, when HUB knows one.
+        public var domainId: String? = nil
     }
     public struct Similarity: Decodable, Equatable, Sendable {
         public let source: String
@@ -266,10 +268,10 @@ public struct HubHomeKnowledge: Decodable, Equatable, Sendable {
         }
         let notes = Set(nodes.filter { $0.kind != "conversation" }.map(\.id))
         let members = Set((memberships ?? []).filter { included.contains($0.domainId) }.map(\.nodeId)).intersection(notes)
-        return subgraph(members: members)
+        return subgraph(members: members, domainIDs: included)
     }
 
-    private func subgraph(members: Set<String>) -> HubHomeKnowledge {
+    private func subgraph(members: Set<String>, domainIDs: Set<String> = []) -> HubHomeKnowledge {
         let localNodes = nodes.filter { members.contains($0.id) }
         let known = Set(localNodes.map(\.id))
         return HubHomeKnowledge(
@@ -279,7 +281,7 @@ public struct HubHomeKnowledge: Decodable, Equatable, Sendable {
             memberships: memberships?.filter { known.contains($0.nodeId) },
             similarities: similarities?.filter { known.contains($0.source) && known.contains($0.target) },
             communityCandidates: nil,
-            assets: assets?.filter { $0.conversationIds.contains(where: known.contains) }
+            assets: assets?.filter { $0.conversationIds.contains(where: known.contains) || $0.domainId.map(domainIDs.contains) == true }
         )
     }
 }
@@ -2332,9 +2334,9 @@ public enum HubChatSendError: Error, Equatable {
 
 /// Fixed, authenticated endpoints. Sending is explicit and never retried by HUB.
 public final class HubConversationAPI {
-    private let server: HubServer
-    private let cookies: () async -> [HTTPCookie]
-    private let session: URLSession
+    let server: HubServer
+    let cookies: () async -> [HTTPCookie]
+    let session: URLSession
     #if DEBUG && targetEnvironment(simulator)
     public var simulatorChatFrames: ((String) -> AsyncThrowingStream<Data, Error>)?
     #endif
@@ -3438,8 +3440,6 @@ public final class HubConversationAPI {
                               operationTimeout: 180)
     }
 
-    public static let knowledgeArchiveUploadLimit = 80_000_000
-
     private func archiveRead(_ view: String, arguments: [URLQueryItem], offset: Int) async throws -> Data {
         guard offset >= 0 else { throw HubAttachmentError.invalidResponse }
         return try await requestData("api/hub/memory", headers: ["x-hub-memory": "1"], query: [
@@ -3475,15 +3475,6 @@ public final class HubConversationAPI {
         return page
     }
 
-    public func stageKnowledgeArchive(_ bytes: Data, filename: String) async throws -> HubKnowledgeArchivePreview {
-        guard !bytes.isEmpty, bytes.count <= Self.knowledgeArchiveUploadLimit, filename.utf8.count <= 512,
-              ["zip", "json", "html"].contains((filename as NSString).pathExtension.lowercased()),
-              let encoded = filename.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { throw HubAttachmentError.invalidFile }
-        let data = try await requestData("api/hub/memory", headers: ["x-hub-memory": "1", "x-hub-filename": encoded],
-            query: [URLQueryItem(name: "action", value: "preview-import")], body: bytes,
-            operationTimeout: 180, contentType: "application/octet-stream")
-        return try decodeArchivePreview(data, offset: 0)
-    }
 
     public func keepKnowledgeArchivePrivate(_ id: UUID) async throws {
         _ = try await archiveCommand(["action": "archive-import", "id": id.uuidString.lowercased()])
@@ -3508,7 +3499,7 @@ public final class HubConversationAPI {
                               body: JSONSerialization.data(withJSONObject: command), operationTimeout: 180)
     }
 
-    private func decodeArchivePreview(_ data: Data, offset: Int) throws -> HubKnowledgeArchivePreview {
+    func decodeArchivePreview(_ data: Data, offset: Int) throws -> HubKnowledgeArchivePreview {
         let preview = try JSONDecoder().decode(HubKnowledgeArchivePreview.self, from: data)
         guard preview.records.count <= 50, Set(preview.records.map(\.id)).count == preview.records.count,
               preview.nextOffset.map({ $0 > offset }) ?? true else { throw HubAttachmentError.invalidResponse }
@@ -4241,7 +4232,7 @@ public final class HubConversationAPI {
         return bytes
     }
 
-    private static func isScreenshotID(_ id: String) -> Bool {
+    static func isScreenshotID(_ id: String) -> Bool {
         id.utf8.count == 64 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 

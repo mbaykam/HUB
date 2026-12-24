@@ -848,6 +848,7 @@ struct HubKnowledgeArchivesView: View {
     @State private var busy = false
     @State private var notice: String?
     @State private var pickerOpen = false
+    @ObservedObject private var upload = HubKnowledgeUpload.shared
     @State private var confirmation: Mutation?
     @State private var stale = false
     @State private var confirmQueueHistory = false
@@ -883,11 +884,10 @@ struct HubKnowledgeArchivesView: View {
         .task { await loadBatches() }
         .task { knowledgePricing = try? await api.knowledgeStatus().settings }
         .interactiveDismissDisabled(busy || !selected.isEmpty)
-        .fileImporter(isPresented: $pickerOpen, allowedContentTypes: [.zip, .json, .html]) { result in
-            switch result {
-            case .success(let url): Task { await stage(url) }
-            case .failure: notice = "Could not open the selected archive."
-            }
+        .hubKnowledgeArchivePicker(upload, isPresented: $pickerOpen, api: api) { value in
+            guard selected.isEmpty, record == nil else { notice = "The new archive is in the list."; return }
+            show(value, offset: 0)
+            notice = value.state == "failed" ? "HUB kept the file but could not read it." : "Archive saved. Nothing is added to Knowledge yet."
         }
         .confirmationDialog(confirmation?.title ?? "", isPresented: Binding(
             get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
@@ -918,7 +918,7 @@ struct HubKnowledgeArchivesView: View {
 
     private var archiveList: some View {
         Section {
-            Button("Add a private archive") { pickerOpen = true }
+            HubKnowledgeUploadRow(upload: upload) { pickerOpen = true }
             Button("Queue earlier HUB conversations") { confirmQueueHistory = true }
                 .alert("Queue earlier HUB conversations?", isPresented: $confirmQueueHistory) {
                     Button("Queue conversations") { Task { await queueHistory() } }
@@ -941,7 +941,7 @@ struct HubKnowledgeArchivesView: View {
             }
             if let moreBatches { Button("Older archives") { Task { await loadBatches(offset: moreBatches) } } }
         } footer: {
-            Text("ZIP, JSON or HTML up to 80 MB. The upload stays private until you explicitly admit conversations.").foregroundStyle(.secondary)
+            Text("ZIP, JSON or HTML, up to 4 GB. An archive stays private until you add its conversations.").foregroundStyle(.secondary)
         }
     }
 
@@ -973,6 +973,7 @@ struct HubKnowledgeArchivesView: View {
                 }
             }
             if preview.state != "failed" {
+                HubKnowledgeAddAllSection(preview: preview) { await addAll(preview, learn: $0) }.disabled(stale)
                 Section("Original conversations") {
                     TextField("Filter this archive page", text: $archiveSearch)
                     let query = archiveSearch.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1099,26 +1100,15 @@ struct HubKnowledgeArchivesView: View {
         }
     }
 
-    private func stage(_ url: URL) async {
-        await perform("Could not confirm the upload. Check the archive list before uploading again.") {
-            let file = try await Task.detached(priority: .userInitiated) {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-                guard values.isRegularFile == true, let bytes = values.fileSize,
-                      (1...HubConversationAPI.knowledgeArchiveUploadLimit).contains(bytes) else { return nil as Data? }
-                let handle = try FileHandle(forReadingFrom: url)
-                defer { try? handle.close() }
-                return try handle.read(upToCount: HubConversationAPI.knowledgeArchiveUploadLimit + 1)
-            }.value
-            try Task.checkCancellation()
-            guard let file else {
-                notice = "Choose a ZIP, JSON or HTML file up to 80 MB."
-                return
-            }
-            let value = try await api.stageKnowledgeArchive(file, filename: url.lastPathComponent)
-            show(value, offset: 0)
-            notice = value.state == "failed" ? "HUB retained the original upload. Review the parsing error." : "Archive saved privately."
+    private func addAll(_ preview: HubKnowledgeArchivePreview, learn: Bool) async {
+        await perform("Could not confirm the change. Refresh the preview before trying again.") {
+            stale = true
+            let totals = try await api.admitWholeKnowledgeArchive(preview, learn: learn)
+            let summary = "\(totals.admitted) added · \(totals.duplicates) already there · \(totals.skipped) left out"
+            notice = ([summary] + totals.warnings.prefix(3)).joined(separator: "\n")
+            selected.removeAll()
+            if let current = try? await api.knowledgeArchive(preview.id) { show(current, offset: 0) }
+            await changed()
         }
     }
 

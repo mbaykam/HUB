@@ -5,6 +5,7 @@ import Foundation
 /// simulator pictures. Nil for anything else.
 enum HubSettingsFixture {
     static func data(for request: URLRequest) -> Data? {
+        if let tidy = HubKnowledgeTidyFixture.data(for: request) { return tidy }
         guard request.httpMethod == "GET", let url = request.url, url.query == nil else { return nil }
         func asked(_ header: String) -> Bool { request.value(forHTTPHeaderField: header) == "1" }
         switch url.path {
@@ -53,7 +54,7 @@ enum HubSettingsFixture {
      "settings":{"enabled":true,"provider":"fixture","model":"fixture-small","reasoningEffort":"","dailyBudget":0.5,"monthlyBudget":8,
       "inputPrice":0.2,"outputPrice":0.8,"idleSeconds":300,"mode":"automatic","channels":["pwa","voice"],
       "categories":["projects","people","preferences"],"detail":"balanced","language":"auto","assistantEvidence":"confirmed-only",
-      "linking":"inline","maxLinks":5,"duplicatePolicy":"merge","instructions":"","reflections":true,"profileSuggestions":true,"extractMemories":true}}
+      "linking":"inline","maxLinks":5,"duplicatePolicy":"merge","instructions":"","reflections":true,"profileSuggestions":true,"extractMemories":true,"describePhotos":false}}
     """#
 
     private static let models = #"""

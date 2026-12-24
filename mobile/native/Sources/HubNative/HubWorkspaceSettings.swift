@@ -332,6 +332,8 @@ public struct HubKnowledgeSettings: Codable, Equatable {
     public var reflections: Bool?
     public var profileSuggestions: Bool?
     public var extractMemories: Bool?
+    /// Saved photos may be sent to the Knowledge model. Nil on a HUB that does not have this switch.
+    public var describePhotos: Bool?
 }
 
 public struct HubKnowledgeStatus: Decodable {

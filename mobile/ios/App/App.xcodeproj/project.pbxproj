@@ -56,6 +56,8 @@
 		A3E10000000000000F11E012 /* HubAttachmentStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E10000000000000F11E011 /* HubAttachmentStrip.swift */; };
 		A3E100000000000000000010 /* HubChatPickers.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E10000000000000000000F /* HubChatPickers.swift */; };
 		A1C000000000000000000001 /* HubKnowledgeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C000000000000000000002 /* HubKnowledgeViews.swift */; };
+		A1F700000000000000000001 /* HubKnowledgeImportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F700000000000000010001 /* HubKnowledgeImportViews.swift */; };
+		A1F700000000000000000002 /* HubKnowledgeTidyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F700000000000000010002 /* HubKnowledgeTidyView.swift */; };
 		A1B000000000000000000001 /* HubHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B000000000000000000002 /* HubHomeView.swift */; };
 		A3E20000000000000000000A /* HubHomeView+Planner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E200000000000000000009 /* HubHomeView+Planner.swift */; };
 		A3E200000000000000000006 /* HubHomeView+Knowledge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E200000000000000000005 /* HubHomeView+Knowledge.swift */; };
@@ -179,6 +181,8 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A3E10000000000000F11E011 /* HubAttachmentStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubAttachmentStrip.swift; sourceTree = "<group>"; };
 		A3E10000000000000000000F /* HubChatPickers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubChatPickers.swift; sourceTree = "<group>"; };
 		A1C000000000000000000002 /* HubKnowledgeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubKnowledgeViews.swift; sourceTree = "<group>"; };
+		A1F700000000000000010001 /* HubKnowledgeImportViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubKnowledgeImportViews.swift; sourceTree = "<group>"; };
+		A1F700000000000000010002 /* HubKnowledgeTidyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubKnowledgeTidyView.swift; sourceTree = "<group>"; };
 		A1B000000000000000000002 /* HubHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubHomeView.swift; sourceTree = "<group>"; };
 		A3E200000000000000000009 /* HubHomeView+Planner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubHomeView+Planner.swift"; sourceTree = "<group>"; };
 		A3E200000000000000000005 /* HubHomeView+Knowledge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubHomeView+Knowledge.swift"; sourceTree = "<group>"; };
@@ -302,6 +306,8 @@ A17000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A11000000000000000000002 /* HubServer.swift */,
 				A11000000000000000000004 /* HubConnectionViewController.swift */,
 				A1C000000000000000000002 /* HubKnowledgeViews.swift */,
+				A1F700000000000000010001 /* HubKnowledgeImportViews.swift */,
+				A1F700000000000000010002 /* HubKnowledgeTidyView.swift */,
 				A1C000000000000000000008 /* HubResearchView.swift */,
 				A1C00000000000000000000A /* HubWorkspaceSettingsView.swift */,
 				A1C00000000000000000000C /* HubModelSlotsView.swift */,
@@ -535,6 +541,8 @@ A17000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 				A12000000000000000000009 /* HubVoiceViewController.swift in Sources */,
 				A11000000000000000000003 /* HubConnectionViewController.swift in Sources */,
 				A1C000000000000000000001 /* HubKnowledgeViews.swift in Sources */,
+				A1F700000000000000000001 /* HubKnowledgeImportViews.swift in Sources */,
+				A1F700000000000000000002 /* HubKnowledgeTidyView.swift in Sources */,
 				A1C000000000000000000007 /* HubResearchView.swift in Sources */,
 				A1C000000000000000000009 /* HubWorkspaceSettingsView.swift in Sources */,
 				A1C00000000000000000000B /* HubModelSlotsView.swift in Sources */,
