@@ -689,11 +689,11 @@ final class HubWorkspaceUITests: XCTestCase {
     private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
         // Asking whether something can be tapped while a page is still moving, and
         // it has no place on the screen yet, fails the whole test. Its frame goes first.
-        let screen = XCUIApplication().frame, end = Date().addingTimeInterval(timeout)
+        let end = Date().addingTimeInterval(timeout)
         repeat {
             if element.exists {
                 let frame = element.frame
-                if !frame.isEmpty, screen.contains(CGPoint(x: frame.midX, y: frame.midY)), element.isHittable { return true }
+                if !frame.isEmpty, XCUIApplication().frame.contains(CGPoint(x: frame.midX, y: frame.midY)), element.isHittable { return true }
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         } while Date() < end
