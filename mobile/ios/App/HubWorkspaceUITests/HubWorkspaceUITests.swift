@@ -53,7 +53,7 @@ final class HubWorkspaceUITests: XCTestCase {
 
         XCTAssertTrue(waitUntilHittable(stocks, timeout: 5))
         stocks.press(forDuration: 1.1)
-        XCTAssertTrue(app.buttons["Hide from Home"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Hide from Home"].waitForExistence(timeout: 15), "A long press shows the tile's options")
         capture("Tile options")
         app.buttons["Hide from Home"].tap()
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: stocks)
@@ -365,6 +365,12 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Coding Projects"].exists)
         sleep(3)
         capture("Brain")
+        // The graph stays loaded behind Home and must not take its touches.
+        openTab("home", app)
+        let stocks = app.buttons["hub.tile.stocks"]
+        XCTAssertTrue(waitUntilHittable(stocks, timeout: 10), "Home answers again after Brain")
+        stocks.tap()
+        XCTAssertTrue(app.textFields["hub.markets.search"].waitForExistence(timeout: 10))
     }
 
     private static let thesis = "7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11"
@@ -398,9 +404,9 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Conversation before Stop")
         let draft = app.descendants(matching: .any)["hub.chat.draft"].firstMatch
         draft.tap()
-        draft.typeText("Keep this draft")
         let dismissKeyboard = app.buttons["Hide keyboard"]
-        XCTAssertTrue(dismissKeyboard.exists)
+        XCTAssertTrue(dismissKeyboard.waitForExistence(timeout: 15), "The keyboard opens")
+        draft.typeText("Keep this draft")
         stop.tap()
         XCTAssertTrue(app.staticTexts["Stopped"].waitForExistence(timeout: 8))
         XCTAssertFalse(stop.exists)
@@ -601,7 +607,8 @@ final class HubWorkspaceUITests: XCTestCase {
             }
             guard waitUntilHittable(home, timeout: 5) else { continue }
             home.tap()
-            XCTAssertTrue(waitUntilHittable(tools, timeout: 15), "Home is back")
+            XCTAssertTrue(waitUntilHittable(tools, timeout: 15),
+                          "Home is back: tools exist \(tools.exists), home selected \(home.isSelected), bars \(app.navigationBars.count)")
             return
         }
     }

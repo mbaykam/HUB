@@ -35,7 +35,8 @@ async function exportScreens(resultBundle,folder){
       while(used.has(name))name=testName+'--'+slug(attachment.suggestedHumanReadableName??file)+'-'+(++n);
       used.add(name);
       const target=name+file.slice(file.lastIndexOf('.')).toLowerCase();
-      await copyFile(resolve(raw,file),resolve(out,target));
+      // One missing file must not cost every other screen.
+      try{await copyFile(resolve(raw,file),resolve(out,target));}catch{console.warn('Not exported: '+target);continue;}
       index.push({file:target,test:test.testIdentifier,capture:attachment.suggestedHumanReadableName??null});
     }
   }
@@ -236,6 +237,7 @@ try{
     await writeFile(resolve(folder,'xctest-output.txt'),String(error.stdout??'')+'\n--- stderr ---\n'+String(error.stderr??'')).catch(()=>{});
     // Screens captured before a failure are often what explains it.
     await exportScreens(resolve(folder,'workspace-ui.xcresult'),folder).catch(exportError=>console.warn('Screens export failed: '+exportError.message));
+    await copyFile(resolve(folder,'xctest-output.txt'),resolve(folder,'screens','xctest-output.txt')).catch(()=>{});
     try{
       const summary=reportTests(resolve(folder,'workspace-ui.xcresult'));
       await writeFile(resolve(folder,'xctest-results.json'),summary);

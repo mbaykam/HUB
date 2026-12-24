@@ -21,6 +21,9 @@ extension HubHomeView {
                         .opacity(value == tab ? 1 : 0)
                         .allowsHitTesting(value == tab)
                         .accessibilityHidden(value != tab)
+                        // The open tab lies on top: a tab kept underneath, such
+                        // as the Brain graph, never takes a touch meant for it.
+                        .zIndex(value == tab ? 1 : 0)
                 }
             }
         }
