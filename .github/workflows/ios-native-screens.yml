@@ -112,12 +112,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The iOS 27 screen sharing code only compiles with Xcode 27. When no such Mac
-  # is free, this job alone is dropped; the pictures do not wait for it.
+  # The iOS 27 screen sharing code only compiles with Xcode 27, and phones run
+  # iOS 27. When no such Mac is free, this job alone is dropped; nothing waits for it.
   xcode-27:
     if: github.repository == 'mbaykam/HUB'
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: mobile
@@ -140,3 +140,19 @@ jobs:
         env:
           HUB_NATIVE_WORKSPACE_UI_TEST: '1'
         run: pnpm ios:build:simulator
+      - name: Run the UI tests on iOS 27
+        working-directory: .
+        env:
+          HUB_NATIVE_WORKSPACE_SIMULATOR: '1'
+          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+          HUB_SCREENS_ONLY: '1'
+          HUB_SCREENS_TEST: ${{ inputs.test }}
+          HUB_UI_TEST_MINUTES: '45'
+        run: node mobile/scripts/launch-simulator.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: HUB-native-screens-ios27-${{ github.sha }}
+          path: mobile/build/simulator-launch/screens/
+          if-no-files-found: ignore
+          retention-days: 30

@@ -163,6 +163,8 @@ public enum HubLiveInput: Equatable {
     public enum Button: String { case left = "l", right = "r" }
     case move(CGPoint)
     case down(Button)
+    /// A press with keys held, such as "ctrl"; they come up with the button.
+    case downHolding(Button, String)
     case up(Button)
     /// 120 is one notch of a mouse wheel; positive scrolls up, or to the right.
     case wheel(Int, horizontal: Bool)
@@ -174,6 +176,7 @@ public enum HubLiveInput: Equatable {
         switch self {
         case .move(let point): return ["m", Int(point.x.rounded()), Int(point.y.rounded())]
         case .down(let button): return ["d", button.rawValue]
+        case .downHolding(let button, let keys): return ["d", button.rawValue, keys]
         case .up(let button): return ["u", button.rawValue]
         case .wheel(let delta, let horizontal): return ["w", delta, horizontal]
         case .text(let text): return ["t", text]

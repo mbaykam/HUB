@@ -31,13 +31,15 @@ struct HubLiveCanvas: UIViewRepresentable {
     let covered: UIEdgeInsets
     let typing: Bool
     let tapped: () -> Void
+    /// Adds the held Ctrl, Alt or Shift to a press.
+    let touched: ([HubLiveInput]) -> [HubLiveInput]
     let typed: (String) -> Void
     let deleted: () -> Void
     let typingEnded: () -> Void
 
     func makeUIView(context: Context) -> HubLiveCanvasView { HubLiveCanvasView() }
     func updateUIView(_ view: HubLiveCanvasView, context: Context) {
-        view.tapped = tapped; view.typed = typed; view.deleted = deleted; view.typingEnded = typingEnded
+        view.tapped = tapped; view.touched = touched; view.typed = typed; view.deleted = deleted; view.typingEnded = typingEnded
         view.setMode(mode)
         view.covered = covered
         view.setTyping(typing)
@@ -47,6 +49,7 @@ struct HubLiveCanvas: UIViewRepresentable {
 
 final class HubLiveCanvasView: UIView, UIKeyInput {
     var tapped: () -> Void = {}
+    var touched: ([HubLiveInput]) -> [HubLiveInput] = { $0 }
     var typed: (String) -> Void = { _ in }
     var deleted: () -> Void = {}
     var typingEnded: () -> Void = {}
@@ -191,7 +194,7 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
             }
         }
         if !inputs.isEmpty {
-            link.send(inputs)
+            link.send(touched(inputs))
             if gestures.mode == .trackpad { map.keepInSight(gestures.pointer) }
         }
         place()

@@ -225,6 +225,14 @@ final class HubScreenKeysTests: XCTestCase {
         _ = keys.toggle(.ctrl)
         XCTAssertEqual(keys.type("ş"), [.text("ş")], "No such key on every keyboard: typed as it is")
     }
+    func testAHeldKeyGoesWithTheNextTapOnly() {
+        var keys = HubScreenKeys()
+        _ = keys.toggle(.shift); _ = keys.toggle(.ctrl)
+        XCTAssertEqual(keys.touch([.move(.zero)]), [.move(.zero)])
+        XCTAssertEqual(keys.touch([.down(.left), .up(.left)]), [.downHolding(.left, "ctrl+shift"), .up(.left)])
+        XCTAssertEqual(keys.touch([.down(.left)]), [.down(.left)])
+        XCTAssertTrue(keys.held.isEmpty)
+    }
     func testWinAloneOpensTheStartMenu() {
         var keys = HubScreenKeys()
         XCTAssertEqual(keys.toggle(.win), [])

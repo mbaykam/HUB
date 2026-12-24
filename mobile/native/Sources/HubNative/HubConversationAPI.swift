@@ -2384,6 +2384,7 @@ public final class HubConversationAPI {
         case 300...399, 401, 403: throw HubAttachmentError.signInRequired
         case 410 where path == "api/hub/artifacts" && headers["x-hub-artifact-format"] == "file":
             throw HubConversationFileError.versionUnavailable
+        case 400...599 where path == "api/hub/builds": throw HubBuildFailure(answer: data)
         case let status where path == "api/hub/uploads/send" && [400, 404, 409, 413, 422, 501].contains(status): throw HubSendFailure(answer: data)
         default: throw HubAttachmentError.unavailable
         }

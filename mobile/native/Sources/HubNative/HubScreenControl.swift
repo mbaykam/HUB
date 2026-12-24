@@ -321,7 +321,7 @@ public struct HubScreenGestures {
 }
 
 /// The keys next to the letters: Ctrl, Alt, Shift and Win stay down for the
-/// next key, everything else is pressed at once.
+/// next key or tap, everything else is pressed at once.
 public struct HubScreenKeys: Equatable {
     public enum Held: String, CaseIterable { case ctrl, alt, shift, win }
     public private(set) var held: Set<Held> = []
@@ -334,6 +334,17 @@ public struct HubScreenKeys: Equatable {
         return key == .win && held.isEmpty ? [.keys("win")] : []
     }
     public mutating func clear() { held = [] }
+
+    /// Touches on the screen: the next press holds Ctrl, Alt and Shift too.
+    public mutating func touch(_ inputs: [HubLiveInput]) -> [HubLiveInput] {
+        inputs.map { input in
+            guard case .down(let button) = input else { return input }
+            let names = Held.allCases.filter { held.contains($0) && $0 != .win }.map(\.rawValue)
+            guard !names.isEmpty else { return input }
+            held = []
+            return .downHolding(button, names.joined(separator: "+"))
+        }
+    }
 
     /// A named key such as "esc", "tab" or "left".
     public mutating func press(_ name: String) -> [HubLiveInput] {

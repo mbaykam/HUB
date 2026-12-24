@@ -32,6 +32,7 @@ struct HubLiveControlView: View {
             ZStack {
                 HubLiveCanvas(mode: mode, covered: covered(room.safeAreaInsets), typing: typing && link.controlling,
                               tapped: { withAnimation(.easeOut(duration: 0.15)) { bars.toggle() } },
+                              touched: { keys.held.isEmpty ? $0 : keys.touch($0) },
                               typed: { link.send(keys.type($0)) }, deleted: { link.send(keys.press("backspace")) },
                               typingEnded: { typing = false })
                     .ignoresSafeArea()
@@ -167,7 +168,7 @@ struct HubLiveControlView: View {
     private func held(_ title: String, _ key: HubScreenKeys.Held) -> some View {
         keyButton(title, on: keys.held.contains(key)) { link.send(keys.toggle(key)) }
             .accessibilityAddTraits(keys.held.contains(key) ? .isSelected : [])
-            .accessibilityHint("Held for the next key")
+            .accessibilityHint("Held for the next key or tap")
     }
     private func arrow(_ symbol: String, _ key: String, _ label: LocalizedStringKey) -> some View {
         Button { link.send(keys.press(key)) } label: { Image(systemName: symbol).frame(width: 44, height: 44) }

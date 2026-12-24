@@ -705,8 +705,17 @@ final class HubWorkspaceUITests: XCTestCase {
             }
             guard waitUntilHittable(home, timeout: 5) else { continue }
             home.tap()
-            XCTAssertTrue(waitUntilHittable(tools, timeout: 15),
-                          "Home is back: tools exist \(tools.exists), home selected \(home.isSelected), bars \(app.navigationBars.count)")
+            if waitUntilHittable(tools, timeout: 15) { return }
+            // iOS 27 can call a visible button "not hittable" here. What counts is
+            // whether a finger on it opens the menu.
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = "Home not hittable"; tree.lifetime = .keepAlways; add(tree)
+            XCTAssertTrue(tools.exists && home.isSelected, "Home is back")
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: tools.frame.midX, dy: tools.frame.midY)).tap()
+            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5), "A touch on Home's menu opens it")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.78)).tap()
+            sleep(1)
             return
         }
     }
