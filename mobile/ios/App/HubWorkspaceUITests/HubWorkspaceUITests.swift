@@ -151,7 +151,7 @@ final class HubWorkspaceUITests: XCTestCase {
         app.launchArguments = ["--hub-native-home-fixture", "--hub-native-read-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM",
                                "-hub.home.tiles.hidden", ""]
-        app.launch()
+        launchQuietly(app)
         XCTAssertTrue(app.buttons["hub.tile.stocks"].waitForExistence(timeout: 20))
         sleep(2)
         capture("Home large text")
@@ -687,8 +687,26 @@ final class HubWorkspaceUITests: XCTestCase {
 
     @MainActor
     private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
-        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: element)
-        return XCTWaiter.wait(for: [hittable], timeout: timeout) == .completed
+        // Asking whether something can be tapped while a page is still moving, and
+        // it has no place on the screen yet, fails the whole test. Its frame goes first.
+        let screen = XCUIApplication().frame, end = Date().addingTimeInterval(timeout)
+        repeat {
+            if element.exists {
+                let frame = element.frame
+                if !frame.isEmpty, screen.contains(CGPoint(x: frame.midX, y: frame.midY)), element.isHittable { return true }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        } while Date() < end
+        return false
+    }
+
+    /// The test tools copy every system log line of the app to the console,
+    /// which made the app itself wait on a slow Mac.
+    @MainActor
+    private func launchQuietly(_ app: XCUIApplication) {
+        app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
+        app.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
+        app.launch()
     }
 
     @MainActor
@@ -696,7 +714,7 @@ final class HubWorkspaceUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--hub-native-home-fixture", "--hub-native-read-fixture",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extraArguments
-        app.launch()
+        launchQuietly(app)
         return app
     }
 }

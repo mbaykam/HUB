@@ -159,6 +159,8 @@ try{
     const runTests=(tests,minutes)=>run('xcodebuild',['test-without-building','-project','mobile/ios/App/App.xcodeproj','-scheme','App',
       '-destination','platform=iOS Simulator,id='+device,'-derivedDataPath','mobile/build/DerivedData',
       '-parallel-testing-enabled','NO',
+      // Collecting system diagnostics after each failure slows every later test.
+      '-collect-test-diagnostics','never',
       // A stuck test ends after eight minutes instead of using up the whole run,
       // which would also lose every screenshot. The longest takes about five.
       '-test-timeouts-enabled','YES','-default-test-execution-time-allowance','480','-maximum-test-execution-time-allowance','480',
@@ -172,10 +174,12 @@ try{
       // in a different test each run. Xcode's own retry is skipped whenever the
       // test runner restarts after a failure, so failed tests get their one
       // second try here; a real failure fails both.
-      const everything=['(all)'],again=error.signal?[]:uiTestsToRetry(error.stdout,everything);
+      // xcodebuild prints its list of failed tests on stderr, not stdout.
+      const everything=['(all)'],firstOutput=String(error.stdout??'')+'\n'+String(error.stderr??'');
+      const again=error.signal?[]:uiTestsToRetry(firstOutput,everything);
       if(!again.length)throw error;
       retried=again;
-      await writeFile(resolve(folder,'screens','xctest-output-first.txt'),String(error.stdout??''));
+      await writeFile(resolve(folder,'screens','xctest-output-first.txt'),firstOutput);
       await exportScreens(bundle,folder,'-first');
       try{reportTests(bundle,'UI TEST first try ');}catch(summaryError){console.warn('No test list: '+String(summaryError.message).slice(0,400));}
       console.log('Second try for: '+again.join(', '));
