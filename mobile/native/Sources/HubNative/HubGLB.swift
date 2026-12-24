@@ -16,6 +16,8 @@ public struct HubGLBMesh: Equatable, Sendable {
 public struct HubGLBLines: Equatable, Sendable {
     public var positions: [Float]
     public var name: String?
+
+    public init(positions: [Float], name: String? = nil) { self.positions = positions; self.name = name }
 }
 
 public enum HubGLBError: Error, Equatable {

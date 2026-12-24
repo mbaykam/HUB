@@ -21,6 +21,11 @@
 		A1C00000000000000000001B /* HubRoutineEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C00000000000000000001C /* HubRoutineEditorView.swift */; };
 		A1C00000000000000000001D /* HubMarkdownText.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C00000000000000000001E /* HubMarkdownText.swift */; };
 		A1C00000000000000000000F /* HubConversationAppsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C000000000000000000010 /* HubConversationAppsView.swift */; };
+		B3D000000000000000000001 /* HubBuildScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3D000000000000000000011 /* HubBuildScene.swift */; };
+		B3D000000000000000000002 /* HubBuildsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3D000000000000000000012 /* HubBuildsView.swift */; };
+		B3D000000000000000000003 /* HubBuildPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3D000000000000000000013 /* HubBuildPage.swift */; };
+		B3D000000000000000000004 /* HubBuildView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3D000000000000000000014 /* HubBuildView.swift */; };
+		B3D000000000000000000005 /* HubBuildPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3D000000000000000000015 /* HubBuildPanels.swift */; };
 		A1C00000000000000000000D /* HubPlannerEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C00000000000000000000E /* HubPlannerEditor.swift */; };
 		A1C0000000000000000A6E01 /* HubAgendaViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000A6E02 /* HubAgendaViews.swift */; };
 		A1C00000000000000000000B /* HubModelSlotsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C00000000000000000000C /* HubModelSlotsView.swift */; };
@@ -137,6 +142,11 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A1C00000000000000000001C /* HubRoutineEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubRoutineEditorView.swift; sourceTree = "<group>"; };
 		A1C00000000000000000001E /* HubMarkdownText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubMarkdownText.swift; sourceTree = "<group>"; };
 		A1C000000000000000000010 /* HubConversationAppsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubConversationAppsView.swift; sourceTree = "<group>"; };
+		B3D000000000000000000011 /* HubBuildScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubBuildScene.swift; sourceTree = "<group>"; };
+		B3D000000000000000000012 /* HubBuildsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubBuildsView.swift; sourceTree = "<group>"; };
+		B3D000000000000000000013 /* HubBuildPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubBuildPage.swift; sourceTree = "<group>"; };
+		B3D000000000000000000014 /* HubBuildView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubBuildView.swift; sourceTree = "<group>"; };
+		B3D000000000000000000015 /* HubBuildPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubBuildPanels.swift; sourceTree = "<group>"; };
 		A1C00000000000000000000E /* HubPlannerEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubPlannerEditor.swift; sourceTree = "<group>"; };
 		A1C0000000000000000A6E02 /* HubAgendaViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubAgendaViews.swift; sourceTree = "<group>"; };
 		A1C00000000000000000000C /* HubModelSlotsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubModelSlotsView.swift; sourceTree = "<group>"; };
@@ -294,6 +304,11 @@ A17000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A1C00000000000000000000E /* HubPlannerEditor.swift */,
 				A1C0000000000000000A6E02 /* HubAgendaViews.swift */,
 				A1C000000000000000000010 /* HubConversationAppsView.swift */,
+				B3D000000000000000000011 /* HubBuildScene.swift */,
+				B3D000000000000000000012 /* HubBuildsView.swift */,
+				B3D000000000000000000013 /* HubBuildPage.swift */,
+				B3D000000000000000000014 /* HubBuildView.swift */,
+				B3D000000000000000000015 /* HubBuildPanels.swift */,
 				A1C000000000000000000012 /* HubSpeechSettingsView.swift */,
 				A1C000000000000000000016 /* HubToolsView.swift */,
 				A1C0000000000000000A5AD2 /* HubHomeView+Saved.swift */,
@@ -520,6 +535,11 @@ A17000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 				A1C00000000000000000000D /* HubPlannerEditor.swift in Sources */,
 				A1C0000000000000000A6E01 /* HubAgendaViews.swift in Sources */,
 				A1C00000000000000000000F /* HubConversationAppsView.swift in Sources */,
+				B3D000000000000000000001 /* HubBuildScene.swift in Sources */,
+				B3D000000000000000000002 /* HubBuildsView.swift in Sources */,
+				B3D000000000000000000003 /* HubBuildPage.swift in Sources */,
+				B3D000000000000000000004 /* HubBuildView.swift in Sources */,
+				B3D000000000000000000005 /* HubBuildPanels.swift in Sources */,
 				A1C000000000000000000011 /* HubSpeechSettingsView.swift in Sources */,
 				A1C000000000000000000015 /* HubToolsView.swift in Sources */,
 				A1C0000000000000000A5AD1 /* HubHomeView+Saved.swift in Sources */,

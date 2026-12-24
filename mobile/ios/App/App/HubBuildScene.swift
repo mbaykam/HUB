@@ -209,7 +209,7 @@ struct HubBuildScene: UIViewRepresentable {
         }
 
         private func line(_ from: SCNVector3, _ to: SCNVector3, _ length: Double) {
-            let drawn = SCNNode(geometry: Self.edges(HubGLBLines(points: [from.x, from.y, from.z, to.x, to.y, to.z]), color: HubWorkspacePalette.accentUIColor))
+            let drawn = SCNNode(geometry: Self.edges(HubGLBLines(positions: [from.x, from.y, from.z, to.x, to.y, to.z]), color: HubWorkspacePalette.accentUIColor))
             sizes.addChildNode(drawn)
             let image = Self.label(HubBuildText.number(length) + " mm")
             let height = CGFloat(span) * 0.075

@@ -197,6 +197,7 @@ struct HubAppsView: View {
                         .hubTile()
                         .transition(.opacity)
                 }
+                HubBuildsEntry(api: api)
                 if let snapshot {
                     if snapshot.apps.isEmpty && knowledge.isEmpty { empty }
                     if !snapshot.apps.isEmpty {
