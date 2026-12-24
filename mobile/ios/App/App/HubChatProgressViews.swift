@@ -288,7 +288,7 @@ struct HubHelpersSheet: View {
         HubNavigation(pushed: pushed) {
             List {
                 Section {
-                    Text("Helpers are separate tasks with their own recorded work and model. Open one to see its progress, findings and result.")
+                    Text("Helpers work on separate jobs. Open one to see how it is going.")
                         .font(.footnote).foregroundStyle(.secondary)
                     HubHelperRoutingPolicySection()
                 }

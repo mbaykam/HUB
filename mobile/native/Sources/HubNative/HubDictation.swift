@@ -95,7 +95,16 @@ public struct HubDictationTranscript: Equatable, Sendable {
             finished = true
             pending = ""
         }
-        if confirmed.utf8.count > 20_000 { throw Failure.service }
+        if confirmed.utf8.count > 200_000 { throw Failure.service }
+    }
+
+    /// The connection was lost and opens again: what was heard so far stays,
+    /// and the next words follow it.
+    public mutating func reconnect() {
+        let heard = text
+        confirmed = heard.isEmpty ? "" : heard + " "
+        pending = ""
+        finished = false
     }
 
     /// Adds dictated text after what was already in the composer.

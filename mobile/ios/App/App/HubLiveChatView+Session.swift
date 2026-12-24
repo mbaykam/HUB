@@ -345,6 +345,8 @@ extension HubLiveChatView {
                 error = "Delivery could not be confirmed. Check this conversation before sending again."
             } catch HubAttachmentError.invalidFile {
                 self.error = "One attachment could not be sent. Photos must be JPEG, PNG, GIF or WebP."
+            } catch let failure as HubSendFailure {
+                self.error = failure.reason
             } catch {
                 self.error = "Message could not be sent. Your text is still here."
             }

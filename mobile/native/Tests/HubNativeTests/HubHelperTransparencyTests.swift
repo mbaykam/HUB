@@ -6,10 +6,27 @@ final class HubHelperTransparencyTests: XCTestCase {
     func testOldHostPayloadRemainsReadable() throws {
         let data = Data(#"{"sessionId":"child","title":"Helper","brief":"Read a file","running":false,"outcome":"done","entries":[]}"#.utf8)
         let work = try JSONDecoder().decode(HubHelperTransparency.self, from: data)
-        XCTAssertEqual(work.statusLabel, "Completed")
+        XCTAssertEqual(work.statusLabel, "Done")
+        XCTAssertNil(work.duration())
+        XCTAssertFalse(work.canRetry)
         XCTAssertNil(work.actualRoute)
         XCTAssertNil(work.routing)
         XCTAssertEqual(HubHelperTransparency.billingLabel(nil), "Billing unknown")
+    }
+
+    func testOnePlainLineSaysModelTimeAndLatestStep() throws {
+        let data = Data(#"{"sessionId":"child","title":"Helper","brief":"Compare","running":true,"outcome":"running","startedAt":1000000,"doing":"Reading example.com","actualRoute":{"provider":"claude-code","model":"claude-sonnet-5","billingBasis":"subscription","evidence":"response"},"entries":[]}"#.utf8)
+        let work = try JSONDecoder().decode(HubHelperTransparency.self, from: data)
+        XCTAssertEqual(work.summary(now: Date(timeIntervalSince1970: 1000 + 185)), "Working · Claude Sonnet 5 · 3 min")
+        XCTAssertEqual(work.latest, "Reading example.com")
+        XCTAssertFalse(work.canRetry)
+    }
+
+    func testAFailedHelperSaysWhyAndCanBeTriedAgain() throws {
+        let data = Data(#"{"sessionId":"child","title":"Helper","brief":"Compare","running":false,"outcome":"failed","startedAt":0,"reason":"The connection to the model failed.","blocker":"ECONNRESET","entries":[]}"#.utf8)
+        let work = try JSONDecoder().decode(HubHelperTransparency.self, from: data)
+        XCTAssertEqual(work.latest, "The connection to the model failed.")
+        XCTAssertTrue(work.canRetry)
     }
 
     func testChosenAndObservedModelsRemainDistinct() throws {

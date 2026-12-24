@@ -87,6 +87,35 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Made tile options")
     }
 
+    /// The small window over the app, and the PC on the whole phone.
+    @MainActor
+    func testLiveScreenFloatsAndOpens() {
+        for (kind, name) in [("research", "Floating research"), ("pc", "Floating PC screen"), ("control", "Controlling the PC")] {
+            let app = readFixtureApp(extraArguments: ["--hub-native-live-fixture", kind])
+            let float = app.descendants(matching: .any)["hub.live.float"].firstMatch
+            XCTAssertTrue(float.waitForExistence(timeout: 30), kind)
+            sleep(1)
+            if kind != "control" { capture(name) }
+            float.tap()
+            if kind == "research" {
+                XCTAssertTrue(app.navigationBars["Research"].waitForExistence(timeout: 15))
+                capture("Research pages")
+            } else {
+                XCTAssertTrue(app.buttons["hub.live.close"].waitForExistence(timeout: 15))
+                XCTAssertEqual(app.buttons["hub.live.done"].exists, kind == "control")
+                capture(kind == "control" ? name : "PC on the whole phone")
+                if kind == "control" {
+                    app.buttons["Show keyboard"].tap()
+                    XCTAssertTrue(app.buttons["Esc"].waitForExistence(timeout: 15))
+                    sleep(1)
+                    capture("Controlling the PC with the keyboard")
+                }
+                app.buttons["hub.live.close"].tap()
+            }
+            app.terminate()
+        }
+    }
+
     /// The calendar, to-dos and what the assistant does by itself.
     @MainActor
     func testCalendarAndTodosOpenFromHome() {

@@ -105,14 +105,6 @@ struct HubGoalEditorView: View {
             if let schedule = current.schedule { scheduleFields(schedule) }
             collaborators(data, current: current)
         }
-        if data.canNotifyTelegram {
-            Section("Results") {
-                Picker("Notify me in", selection: optional(\.notification, default: "pwa")) {
-                    Text("HUB activity").tag("pwa")
-                    Text("Originating Telegram chat").tag("telegram")
-                }
-            }
-        }
         Section {
             Button(id == nil ? "Save draft" : "Save changes") { Task { await save() } }
                 .disabled(!canSave(current))

@@ -124,6 +124,12 @@ import HubNative
     /// Whether this iPhone opted in to HUB notifications.
     var isOn: Bool { (try? state?.pushIdentity())?.enabled == true }
 
+    /// The connected HUB, for settings that belong with notifications.
+    var conversation: HubConversationAPI? {
+        guard let server, let state else { return nil }
+        return HubConversationAPI(server: server) { (try? state.cookies()) ?? [] }
+    }
+
     func preferences() async throws -> HubPushPreferences {
         guard let api else { throw HubPushError.unavailable }
         return try await api.status().preferences ?? .standard

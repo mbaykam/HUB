@@ -72,7 +72,7 @@ final class HubSiriInbox {
     func takeChat() -> String? { defer { chat = nil }; return chat }
 }
 
-/// "Ask HUB" (or "Ask Vera"): whatever the user says, understood on the PC in
+/// "Ask HUB": whatever the user says, understood on the PC in
 /// plain language. A question or research runs in a new chat and ends with a
 /// notification; a note is saved; a chat opens; "let's talk" starts a call.
 @available(iOS 18.0, *)

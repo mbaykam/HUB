@@ -2,6 +2,7 @@ import {execFileSync,spawn} from 'node:child_process';
 import {copyFile,mkdir,readFile,readdir,writeFile,lstat,realpath} from 'node:fs/promises';
 import {resolve,sep} from 'node:path';
 import {selectSimulatorSeed,uiTestsToRetry} from './simulator-source.mjs';
+import {shardTests,uiTestNames} from './ui-test-shards.mjs';
 
 if(process.platform!=='darwin')throw Error('Native simulator launch requires macOS/Xcode.');
 const run=(command,args,timeout=60000)=>execFileSync(command,args,{encoding:'utf8',timeout,killSignal:'SIGKILL',maxBuffer:10_000_000,stdio:['ignore','pipe','pipe']}).trim();
@@ -13,6 +14,8 @@ const workspaceUITest=nativeDevelopment && process.env.HUB_NATIVE_WORKSPACE_UI_T
 const screensOnly=workspaceUITest && process.env.HUB_SCREENS_ONLY==='1';
 const onlyTest=process.env.HUB_SCREENS_TEST??'';
 if(onlyTest&&!/^test[A-Za-z0-9_]+$/.test(onlyTest))throw Error('HUB_SCREENS_TEST must be one UI test method name.');
+// One of several Macs that share the tests, for example 1/3. Each uses the same build.
+const shard=screensOnly&&!onlyTest?process.env.HUB_SCREENS_SHARD??'':'';
 
 // Every XCTAttachment screenshot leaves the Mac-only result bundle as a PNG
 // named after its test and capture, so a headless reviewer can look at it.
@@ -156,8 +159,12 @@ try{
     console.log('Exercising the HUB workspace with XCUITest');
     await mkdir(resolve(folder,'screens'),{recursive:true});
     watcher=watchBusyApp(resolve(folder,'screens'));
-    const runTests=(tests,minutes)=>run('xcodebuild',['test-without-building','-project','mobile/ios/App/App.xcodeproj','-scheme','App',
-      '-destination','platform=iOS Simulator,id='+device,'-derivedDataPath','mobile/build/DerivedData',
+    // A build from another Mac is described by its .xctestrun file, not by the project.
+    const products='mobile/build/DerivedData/Build/Products',plan=(await readdir(products)).filter(name=>name.endsWith('.xctestrun'));
+    if(shard&&plan.length!==1)throw Error('Expected one .xctestrun file, found '+plan.length+'.');
+    const what=shard?['-xctestrun',products+'/'+plan[0]]:['-project','mobile/ios/App/App.xcodeproj','-scheme','App'];
+    const runTests=(tests,minutes)=>run('xcodebuild',['test-without-building',...what,
+      '-destination','platform=iOS Simulator,id='+device,'-derivedDataPath',shard?'mobile/build/ShardData':'mobile/build/DerivedData',
       '-parallel-testing-enabled','NO',
       // Collecting system diagnostics after each failure slows every later test.
       '-collect-test-diagnostics','never',
@@ -166,7 +173,8 @@ try{
       '-test-timeouts-enabled','YES','-default-test-execution-time-allowance','480','-maximum-test-execution-time-allowance','480',
       ...(tests.length?tests.map(test=>'-only-testing:HubWorkspaceUITests/HubWorkspaceUITests/'+test):['-only-testing:HubWorkspaceUITests']),
       '-resultBundlePath',bundle,'CODE_SIGNING_ALLOWED=NO'],minutes*60000);
-    const limit=Math.min(90,Number(process.env.HUB_UI_TEST_MINUTES)||30),wanted=onlyTest?[onlyTest]:[];
+    const limit=Math.min(90,Number(process.env.HUB_UI_TEST_MINUTES)||30),wanted=onlyTest?[onlyTest]:shard?shardTests(uiTestNames(await readFile('mobile/ios/App/HubWorkspaceUITests/HubWorkspaceUITests.swift','utf8')),shard):[];
+    if(shard)console.log('Group '+shard+': '+wanted.join(', '));
     let retried=[],output;
     try{output=runTests(wanted,limit);}
     catch(error){

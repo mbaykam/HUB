@@ -77,7 +77,7 @@ struct HubRoutineEditorView: View {
     }
 
     private func limits(_ current: HubRoutineEditorData.Draft) -> some View {
-        Section("Limits, tools & notifications") {
+        Section("Limits & tools") {
             Picker("If HUB missed a run", selection: field(\.missed, current)) {
                 Text("Catch up once").tag("catch-up")
                 Text("Skip").tag("skip")
@@ -91,10 +91,6 @@ struct HubRoutineEditorView: View {
             TextField("Allowed tools, separated by commas", text: $tools)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             Toggle("Allow the listed tools to make external changes", isOn: field(\.allowWrites, current))
-            Picker("Results", selection: field(\.notification, current)) {
-                Text("HUB activity").tag("pwa")
-                if current.sourceSessionId != nil { Text("Originating Telegram chat").tag("telegram") }
-            }
         }
     }
 

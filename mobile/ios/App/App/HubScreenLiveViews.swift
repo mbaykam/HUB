@@ -3,18 +3,23 @@ import UIKit
 import HubNative
 import UniformTypeIdentifiers
 
-/// The PC's whole screen, live: closed until tapped, about one picture a
-/// second while open and the app is in front, full screen with pinch zoom.
+/// The PC's whole screen, live: closed until tapped; a tap on the picture
+/// opens it on the whole phone, where the owner can take control. A HUB from
+/// before the live connection sends about one picture a second instead.
 @MainActor
 struct HubScreenLiveCard: View {
     let api: HubConversationAPI
     @Binding var open: Bool
     let visible: Bool
     @ObservedObject private var activity = HubAppActivity.shared
+    @ObservedObject private var link = HubLiveScreenLink.shared
     @State private var image: UIImage?
     @State private var updated: Date?
     @State private var failed = false
     @State private var fullScreen = false
+
+    private var watching: Bool { open && visible && activity.isActive }
+    private var older: Bool { watching && !link.available && !fullScreen }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -25,7 +30,7 @@ struct HubScreenLiveCard: View {
                 HStack(spacing: 8) {
                     Image(systemName: "display").foregroundStyle(HubWorkspacePalette.accent)
                     Text("PC screen").font(.subheadline.weight(.semibold))
-                    if open, updated != nil {
+                    if open, link.available ? link.connected && link.showing?.source == .pc && link.trouble == nil : updated != nil {
                         Circle().fill(Color.red).frame(width: 6, height: 6).accessibilityHidden(true)
                         Text("Live").font(.caption).foregroundStyle(.secondary)
                     }
@@ -38,10 +43,17 @@ struct HubScreenLiveCard: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("hub.work.screen")
             if open {
-                Button { fullScreen = true } label: {
+                Button { if link.available { HubLiveScreen.watchPC() } else { fullScreen = true } } label: {
                     ZStack {
                         RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.35))
-                        if let image {
+                        if link.available {
+                            if link.showing?.source == .pc { HubLivePreview().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+                            if let trouble = link.trouble {
+                                Text(trouble).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
+                            } else if !link.connected {
+                                ProgressView()
+                            }
+                        } else if let image {
                             Image(uiImage: image).resizable().scaledToFit()
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         } else if failed {
@@ -57,11 +69,16 @@ struct HubScreenLiveCard: View {
                 .accessibilityLabel("PC screen. Tap for full screen.")
             }
         }
-        .task(id: open && visible && activity.isActive && !fullScreen) { await stream(open && visible && activity.isActive && !fullScreen) }
+        .task(id: older) { await stream(older) }
+        .onAppear { watch(watching) }
+        .onChange(of: watching) { watch($0) }
+        .onDisappear { watch(false) }
         .fullScreenCover(isPresented: $fullScreen) {
             HubScreenFullView(api: api)
         }
     }
+
+    private func watch(_ on: Bool) { link.want(on ? HubLiveScreenLink.Want(source: .pc, full: true) : nil, for: .card) }
 
     private func stream(_ running: Bool) async {
         guard running else { return }

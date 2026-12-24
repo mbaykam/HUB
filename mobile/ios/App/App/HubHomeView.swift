@@ -190,6 +190,7 @@ struct HubHomeView: View {
                                               touched: { channels.lastTouch = Date() },
                                               leave: { selectedChat = nil }))
         }
+        .background(HubLiveScreenAnchor(api: chatAPI(), calling: model.voiceCall != nil))
         .foregroundStyle(.primary)
         .tint(accent)
         // The Theme page's font style; reading the theme here also redraws Home at once when it changes.

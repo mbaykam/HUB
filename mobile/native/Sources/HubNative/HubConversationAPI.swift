@@ -909,10 +909,11 @@ public struct HubQueuedChatMessage: Decodable, Equatable, Identifiable {
     private let message: Message
 
     public var text: String {
-        message.content.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n")
+        HubSentFiles.shown(message.content.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n"))
     }
+    /// A message with files cannot be edited as text: that would lose them.
     public var canEdit: Bool {
-        !message.content.isEmpty && message.content.allSatisfy { $0.type == "text" && $0.text != nil }
+        !message.content.isEmpty && message.content.allSatisfy { $0.type == "text" && $0.text != nil && HubSentFiles.split($0.text ?? "").names.isEmpty }
     }
 }
 
@@ -1195,6 +1196,10 @@ public struct HubChatActivity: Identifiable, Codable {
     public let failed: Bool
     /// The pages a web search or research step found or read (HUB 1.10.49+).
     public var web: HubWebSources? = nil
+    /// Joins a tool's result to its call when several run at once.
+    public var callID: String? = nil
+    /// The picture the model got back, for example the PC screen after a step.
+    public var photo: HubChatMessage.Photo? = nil
     public var id: Int { sequence }
 
     /// The title of the entry holding what the model thought in one step.
@@ -1220,8 +1225,11 @@ public struct HubWebSources: Codable, Equatable {
     public let tokens: Int
     /// A plain search (titles and links) rather than pages that were read.
     public let search: Bool?
+    /// Sites that refuse automatic reading (newer HUB only).
+    public let blocked: [String]?
 
-    public init(queries: [String], sources: [Source], failed: Int, elapsedMs: Int, tokens: Int, search: Bool? = nil) {
+    public init(queries: [String], sources: [Source], failed: Int, elapsedMs: Int, tokens: Int, search: Bool? = nil, blocked: [String]? = nil) {
+        self.blocked = blocked
         self.queries = queries; self.sources = sources; self.failed = failed
         self.elapsedMs = elapsedMs; self.tokens = tokens; self.search = search
     }
@@ -1233,7 +1241,7 @@ public struct HubWebSources: Codable, Equatable {
             return scheme == "https" || scheme == "http"
         }
         return HubWebSources(queries: Array(queries.prefix(8)), sources: Array(links.prefix(40)), failed: max(0, failed),
-                             elapsedMs: max(0, elapsedMs), tokens: max(0, tokens), search: search)
+                             elapsedMs: max(0, elapsedMs), tokens: max(0, tokens), search: search, blocked: blocked.map { Array($0.prefix(12)) })
     }
 
     /// One line for the activity list, e.g. "Read 6 pages in 14 s · about 3.1k tokens".
@@ -1241,7 +1249,7 @@ public struct HubWebSources: Codable, Equatable {
         var parts: [String] = []
         if search == true { parts.append("Found \(sources.count) results") }
         else { parts.append("Read \(sources.count) \(sources.count == 1 ? "page" : "pages")" + (elapsedMs > 0 ? " in \(Self.seconds(elapsedMs))" : "")) }
-        if failed > 0 { parts.append("\(failed) not readable") }
+        if failed > 0 { parts.append("\(failed) not readable" + (blocked?.first.map { " (refused by \($0))" } ?? "")) }
         if tokens > 0 { parts.append("about \(Self.tokenCount(tokens)) tokens") }
         return parts.joined(separator: " · ")
     }
@@ -1266,7 +1274,8 @@ public struct HubWebSources: Codable, Equatable {
         return HubWebSources(queries: steps.flatMap(\.queries), sources: sources,
                              failed: pool.reduce(0) { $0 + $1.failed },
                              elapsedMs: steps.reduce(0) { $0 + $1.elapsedMs },
-                             tokens: steps.reduce(0) { $0 + $1.tokens }, search: read.isEmpty ? true : nil)
+                             tokens: steps.reduce(0) { $0 + $1.tokens }, search: read.isEmpty ? true : nil,
+                             blocked: pool.compactMap(\.blocked).flatMap { $0 }.isEmpty ? nil : pool.compactMap(\.blocked).flatMap { $0 })
     }
 }
 
@@ -1873,6 +1882,21 @@ struct HubChatStreamFrame: Decodable {
                     let attachment: HubChatMessage.Photo?
                     let toolCallId: String?
                     let isError: Bool?
+                    let content: Inner?
+                }
+                /// What a tool gave back. Only its picture is used, and an
+                /// unknown shape is skipped, never an error.
+                struct Inner: Decodable {
+                    private struct Item: Decodable { let type: String?; let attachment: HubChatMessage.Photo? }
+                    private struct Lenient: Decodable {
+                        let item: Item?
+                        init(from decoder: Decoder) throws { item = try? Item(from: decoder) }
+                    }
+                    let photo: HubChatMessage.Photo?
+                    init(from decoder: Decoder) throws {
+                        let items = (try? [Lenient](from: decoder)) ?? []
+                        photo = items.compactMap(\.item).last { $0.type == "image" && $0.attachment != nil }?.attachment
+                    }
                 }
                 struct Message: Decodable { let content: [Block]? }
                 struct Source: Decodable { let kind: String }
@@ -1926,6 +1950,7 @@ struct HubChatStreamFrame: Decodable {
                 let meta: Metadata?
                 let header: RequestHeader?
                 let name: String?
+                let callId: String?
                 let arguments: String?
                 let error: ToolError?
                 let title: String?
@@ -2013,6 +2038,7 @@ struct HubChatStreamFrame: Decodable {
                 case "tool/result":
                     activityTitle = payload?.error == nil ? "Tool result" : "Tool failed"
                     detail = payload?.error?.code ?? payload?.meta?.research?.summary
+                        ?? (payload?.meta?.kind == "hub-desktop" ? payload?.meta?.name : nil)
                 case "request/context":
                     activityTitle = "Context updated"
                     detail = nil
@@ -2049,7 +2075,9 @@ struct HubChatStreamFrame: Decodable {
                     activity = HubChatActivity(sequence: seq, title: activityTitle, detail: detail,
                                                turn: payload?.turn, failed: failure != nil || payload?.error != nil ||
                                                 (type == "command/done" && payload?.kind == "error"),
-                                               web: type == "tool/result" && payload?.error == nil ? payload?.meta?.research : nil)
+                                               web: type == "tool/result" && payload?.error == nil ? payload?.meta?.research : nil,
+                                               callID: type == "tool/call" ? payload?.callId : type == "tool/result" ? payload?.message?.content?.first?.toolCallId : nil,
+                                               photo: type == "tool/result" ? payload?.message?.content?.first?.content?.photo : nil)
                 } else {
                     activity = nil
                 }
@@ -2078,7 +2106,7 @@ struct HubChatStreamFrame: Decodable {
                     .filter { seen.insert($0.attachmentId).inserted }
                 message = text.isEmpty && photos.isEmpty ? nil : HubChatMessage(
                     id: String(seq), role: type == "user/message" ? "user" : "assistant",
-                    text: text, turn: payload.turn, photos: photos,
+                    text: type == "user/message" ? HubSentFiles.shown(text) : text, turn: payload.turn, photos: photos,
                     at: (try? values.decodeIfPresent(Double.self, forKey: .time)) ?? nil)
             }
         }
@@ -2356,6 +2384,7 @@ public final class HubConversationAPI {
         case 300...399, 401, 403: throw HubAttachmentError.signInRequired
         case 410 where path == "api/hub/artifacts" && headers["x-hub-artifact-format"] == "file":
             throw HubConversationFileError.versionUnavailable
+        case let status where path == "api/hub/uploads/send" && [400, 404, 409, 413, 422, 501].contains(status): throw HubSendFailure(answer: data)
         default: throw HubAttachmentError.unavailable
         }
         guard let mimeType = response.mimeType, mediaTypes.contains(mimeType), data.count <= maxBytes else {
@@ -3769,6 +3798,9 @@ public final class HubConversationAPI {
         guard input.utf8.count <= 32_768, !input.isEmpty || !files.isEmpty || !photos.isEmpty,
               files.count + photos.count <= 8, files.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 262_144 }),
               photos.allSatisfy(Self.validChatPhoto) else { throw HubChatSendError.invalidDraft }
+        if photos.isEmpty, let uploads = HubSentFiles.uploads(files) {
+            return try await sendUploads(input, sessionID: sessionID, uploads: uploads, delivery: delivery)
+        }
         let text = ([input].filter { !$0.isEmpty } + files).joined(separator: "\n\n")
         var content = text.isEmpty ? [] : [["type": "text", "text": text]]
         content.append(contentsOf: photos.map {
@@ -4212,8 +4244,13 @@ public final class HubConversationAPI {
         id.utf8.count == 64 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
-    private func remoteSocket() async throws -> (URLSessionWebSocketTask, URLSession) {
-        let httpsURL = server.origin.appendingPathComponent("api/remote.mux")
+    /// The live screen: what the assistant does, its picture, and control of the PC.
+    public func liveScreenSocket() async throws -> (URLSessionWebSocketTask, URLSession) {
+        try await remoteSocket("api/hub/live-screen", headers: ["x-hub-live-screen": "1"])
+    }
+
+    private func remoteSocket(_ path: String = "api/remote.mux", headers: [String: String] = [:]) async throws -> (URLSessionWebSocketTask, URLSession) {
+        let httpsURL = server.origin.appendingPathComponent(path)
         guard var components = URLComponents(url: httpsURL, resolvingAgainstBaseURL: false) else {
             throw HubAttachmentError.invalidResponse
         }
@@ -4221,6 +4258,7 @@ public final class HubConversationAPI {
         guard let url = components.url else { throw HubAttachmentError.invalidResponse }
         var request = URLRequest(url: url, timeoutInterval: 12)
         request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: server.cookies(await cookies(), for: httpsURL))
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let streamConfiguration = session.configuration
         streamConfiguration.timeoutIntervalForResource = 604_800
         let streamSession = URLSession(configuration: streamConfiguration, delegate: HubNoRedirects(), delegateQueue: nil)

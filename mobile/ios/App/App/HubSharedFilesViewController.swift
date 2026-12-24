@@ -14,7 +14,7 @@ import HubNative
     private var pending: [HubAttachmentDraft] = []
     private var recovery: [(id: UUID, damaged: Bool)] = []
     private var busy = false { didSet { isModalInPresentation = busy; navigationController?.isModalInPresentation = busy; navigationItem.rightBarButtonItem?.isEnabled = !busy } }
-    private var message = "Choose a saved file and its conversation. Review the message in HUB before pressing Send."
+    private var message = "Tap a file to put it into a chat. It is sent when you press Send there."
     init(server: HubServer, state: HubDeviceState, stillConnected: @escaping () -> Bool, openDraft: @escaping (HubAttachmentDraft) -> Void) throws {
         self.server = server; self.stillConnected = stillConnected; self.openDraft = openDraft
         inbox = try HubShareInbox.appGroupInbox()
@@ -44,7 +44,7 @@ import HubNative
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { section < 2 ? 1 : section == 2 ? shared.count : section == 3 ? pending.count : recovery.count }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { section == 2 ? "Saved from other apps" : section == 3 ? "Prepared copies on this iPhone" : section == 4 && !recovery.isEmpty ? "Interrupted preparation" : nil }
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        section == 1 ? "Up to 8 saved files, 10 MB each. Files are uploaded when you press Send in the conversation. Swipe a saved file to remove its local copy." : section == 3 ? "Prepared copies keep their original conversation for safe retries." : nil
+        section == 1 ? "Up to 200 MB each. Swipe a saved file to remove it from this iPhone." : section == 3 ? "Prepared copies keep their original conversation for safe retries." : nil
     }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
@@ -66,7 +66,7 @@ import HubNative
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true); guard !busy else { return }
         if indexPath.section == 1 {
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true); picker.delegate = self; present(picker, animated: true)
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true); picker.allowsMultipleSelection = true; picker.delegate = self; present(picker, animated: true)
         } else if indexPath.section == 2 {
             let item = shared[indexPath.row]
             let picker = HubConversationPicker(api: catalog) { [weak self] choice in self?.review(item, choice: choice) }
@@ -75,12 +75,17 @@ import HubNative
         else if indexPath.section == 4 { reviewRecovery(recovery[indexPath.row]) }
     }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first, !busy else { return }; busy = true
+        guard !urls.isEmpty, !busy else { return }; busy = true
         Task {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() }; busy = false; reload() }
-            do { let data = try HubShareInbox.readSelectedFile(url); _ = try await inbox.save(data, name: url.lastPathComponent); message = "Saved locally. Tap the file to choose its conversation." }
-            catch { message = "Could not save this copy. Choose a nonempty file up to 10 MB; at most eight can wait here." }
+            defer { busy = false; reload() }
+            message = "Saved. Tap a file to choose its chat."
+            for url in urls {
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                do { _ = try await inbox.save(file: url, name: url.lastPathComponent) }
+                catch HubAttachmentError.full { message = "Too many files are waiting here. Send or remove some first." }
+                catch { message = "Could not save \(url.lastPathComponent). A file can have up to 200 MB." }
+            }
         }
     }
     override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
@@ -106,8 +111,9 @@ import HubNative
                 defer { self.busy = false; self.reload() }
                 do {
                     guard self.stillConnected() else { throw HubAttachmentError.signInRequired }
-                    let data = try await self.inbox.bytes(item)
-                    let draft = try await self.store.stage(data: data, name: item.name, server: self.server, sessionID: choice.sessionId, callID: "text-composer", id: item.id, requestID: item.id)
+                    let copy = try await self.inbox.export(item)
+                    defer { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
+                    let draft = try await self.store.stage(source: copy, server: self.server, sessionID: choice.sessionId, callID: "text-composer")
                     try await self.inbox.remove(item)
                     try await self.prepare(draft)
                 } catch { self.message = self.describe(error) }
@@ -137,13 +143,13 @@ import HubNative
     }
     private func prepare(_ draft: HubAttachmentDraft) async throws {
         guard stillConnected() else { throw HubAttachmentError.signInRequired }
-        _ = try await store.bytes(draft, server: server, sessionID: draft.sessionID, callID: "text-composer")
+        _ = try await store.part(draft, from: 0, count: 1)
         guard stillConnected() else { throw HubAttachmentError.signInRequired }
         dismiss(animated: true) { [openDraft] in openDraft(draft) }
     }
     private func describe(_ error: Error) -> String {
         switch error {
-        case HubAttachmentError.full: return "Eight prepared copies are waiting. Review Prepared copies or Interrupted preparation and explicitly remove an unneeded local copy, then retry. Nothing was deleted."
+        case HubAttachmentError.full: return "Too many files are waiting in chats. Send or remove some first. Nothing was deleted."
         case HubAttachmentError.signInRequired: return "Sign in to HUB again, then retry. Your saved copy is preserved."
         case HubAttachmentError.wrongConversation: return "This copy is already assigned. Retry its saved entry in Prepared copies; it was not moved."
         default: return "Could not open the prepared message. Retry its local copy from Files."

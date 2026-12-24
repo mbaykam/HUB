@@ -13,6 +13,17 @@ struct HubVoiceCallSummary: Equatable {
     /// HUB sees the screen. Inside HUB there is no sharing panel, so the call
     /// bar's screen button stops sharing.
     var sharingScreen = false
+    /// The call stays open but only listens for the assistant's name.
+    var waitingForName = false
+    var wakeName = ""
+
+    @MainActor init(sessionID: String?, status: String, muted: Bool, hearing: String = "", sharingScreen: Bool = false) {
+        self.sessionID = sessionID; self.status = status; self.muted = muted
+        self.hearing = hearing; self.sharingScreen = sharingScreen
+        let voice = HubAssistantCoordinator.shared.voice
+        waitingForName = voice?.listeningInBackground == true
+        wakeName = voice?.wakePhrase ?? HubAssistantName.current
+    }
 }
 
 enum HubVoiceCallControl {
@@ -40,28 +51,30 @@ struct HubVoiceCallBar: View {
             // The message box of a call: what you say is written here as you
             // speak, like dictation in other assistants.
             // Outside that chat the bar stays one line, with the words in it.
-            if inThisChat { HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: call.muted ? "mic.slash" : "waveform")
+            if inThisChat { HStack(spacing: 8) {
+                Image(systemName: call.muted ? "mic.slash" : call.waitingForName ? "ear" : "waveform")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(call.muted ? Color.orange : HubTint.up)
-                    .symbolEffectPulse(active: !call.muted && call.hearing.isEmpty)
+                    .symbolEffectPulse(active: !call.muted && !call.waitingForName && call.hearing.isEmpty)
                     .accessibilityHidden(true)
-                Text(call.muted ? "Muted. Tap the microphone to talk." : call.hearing.isEmpty ? "Speak, your words appear here" : call.hearing)
+                Text(call.muted ? "Muted. Tap the microphone to talk." : call.waitingForName ? "Say \u{201C}\(call.wakeName)\u{201D} to talk" : call.hearing.isEmpty ? "Speak, your words appear here" : call.hearing)
                     .font(.body)
                     .foregroundStyle(call.hearing.isEmpty || call.muted ? Color.secondary : Color.primary)
                     .lineLimit(3)
                     .truncationMode(.head)
                     .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                    .padding(.trailing, 36)
                     .animation(nil, value: call.hearing)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(HubWorkspacePalette.border.opacity(0.07)))
-            .padding(.top, 4)
-            .padding(.trailing, 4)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(call.hearing.isEmpty ? Text("Listening") : Text("You said: \(call.hearing)"))
-            .accessibilityIdentifier("hub.voice.hearing") }
+            .accessibilityIdentifier("hub.voice.hearing")
+            .overlay(alignment: .trailing) { HubVoiceWaitButton(waiting: call.waitingForName) }
+            .padding(.top, 4)
+            .padding(.trailing, 4) }
             HStack(spacing: 6) {
                 Button { control(.open) } label: {
                     HStack(spacing: 10) {
@@ -126,6 +139,25 @@ struct HubVoiceCallBar: View {
         .animation(.easeOut(duration: 0.2), value: call.hearing.isEmpty)
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
+    }
+}
+
+/// Rest without hanging up: the call then waits for the assistant's name,
+/// heard on the PC only, and costs nothing meanwhile.
+private struct HubVoiceWaitButton: View {
+    let waiting: Bool
+
+    var body: some View {
+        Button { HubAssistantCoordinator.shared.voice?.toggleAttention() } label: {
+            Image(systemName: waiting ? "play.fill" : "moon.zzz")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(waiting ? "Talk again" : "Wait until I say your name")
+        .accessibilityIdentifier("hub.voice.wait")
     }
 }
 

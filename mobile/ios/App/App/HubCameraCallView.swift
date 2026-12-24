@@ -16,7 +16,7 @@ struct HubCameraCallView: View {
             }
             .ignoresSafeArea()
             .accessibilityHidden(true)
-            if vision.showMarks { HubSeenMarksLayer(marks: vision.marks).ignoresSafeArea() }
+            if vision.showMarks { HubSeenMarksLayer(marks: vision.marks, overlays: vision.overlays).ignoresSafeArea() }
             HubCameraOverlayLayer(items: vision.overlays).ignoresSafeArea()
             if vision.fixture {
                 GeometryReader { geometry in Color.clear.onAppear { vision.layoutFixture(size: geometry.size) } }
@@ -167,10 +167,6 @@ struct HubCameraOverlayLayer: View {
     /// Each label's usual spot, beside its own mark; when that would cover
     /// another label or an edge pointer, the nearest free spot nearby.
     static func labels(_ items: [HubProjectedOverlay], size: CGSize) -> [PlacedLabel] {
-        func frame(_ text: String, _ center: CGPoint) -> CGRect {
-            let width = CGFloat(text.count) * 8.6 + 40
-            return CGRect(x: center.x - width / 2, y: center.y - 17, width: width, height: 34)
-        }
         var taken: [CGRect] = items.filter { !$0.visible }.map {
             CGRect(x: $0.edgePoint.x - 30, y: $0.edgePoint.y - 26, width: 60, height: 76)
         }
@@ -190,6 +186,12 @@ struct HubCameraOverlayLayer: View {
             placed.append(PlacedLabel(id: item.id, text: text, tint: HubOverlayPalette.tint(for: item.step), center: choice))
         }
         return placed
+    }
+
+    /// The room a label takes on screen.
+    static func frame(_ text: String, _ center: CGPoint) -> CGRect {
+        let width = CGFloat(text.count) * 8.6 + 40
+        return CGRect(x: center.x - width / 2, y: center.y - 17, width: width, height: 34)
     }
 
     /// Where each style puts its label when nothing is in the way.
@@ -477,42 +479,41 @@ struct HubOffscreenPointer: View {
     }
 }
 
-/// What the phone recognised, as HUB sees it: a few named pins, not a box
-/// around every line of text. Overlapping finds collapse into the larger one,
-/// and at most eight show, so the view stays readable.
+/// What the phone recognised, as HUB sees it: a few names on the things
+/// themselves, not a box around every find.
 struct HubSeenMarksLayer: View {
     let marks: [HubProjectedMark]
+    var overlays: [HubProjectedOverlay] = []
 
-    static func visible(_ marks: [HubProjectedMark], limit: Int = 8) -> [HubProjectedMark] {
-        var kept: [HubProjectedMark] = []
-        for mark in marks.sorted(by: { $0.rect.width * $0.rect.height > $1.rect.width * $1.rect.height }) {
-            let center = CGPoint(x: mark.rect.midX, y: mark.rect.midY)
-            if kept.contains(where: { $0.rect.insetBy(dx: -12, dy: -12).contains(center) }) { continue }
-            kept.append(mark)
-            if kept.count == limit { break }
-        }
-        return kept.sorted { $0.id < $1.id }
+    static func names(_ marks: [HubProjectedMark], overlays: [HubProjectedOverlay], size: CGSize) -> [HubCameraNames.Placed] {
+        let shown = overlays.filter(\.visible)
+        // Clear of the bar at the top and the buttons at the bottom.
+        let area = CGRect(x: 8, y: 110, width: max(0, size.width - 16), height: max(0, size.height - 230))
+        return HubCameraNames.place(marks.map { .init(id: $0.id, label: $0.label, text: $0.text, box: $0.rect) }, in: area,
+            taken: HubCameraOverlayLayer.labels(overlays, size: size).map { HubCameraOverlayLayer.frame($0.text, $0.center) },
+            pointed: shown.map(\.point), said: shown.compactMap(\.label))
     }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            ForEach(Self.visible(marks)) { mark in
-                HStack(spacing: 5) {
-                    Text("\(mark.id)").font(.caption2.weight(.heavy)).foregroundStyle(.black)
-                        .frame(minWidth: 18, minHeight: 18)
-                        .background(Circle().fill(HubOverlayPalette.amber))
-                    Text(mark.label).font(.caption.weight(.semibold)).lineLimit(1)
+        GeometryReader { geometry in
+            let names = Self.names(marks, overlays: overlays, size: geometry.size)
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                ForEach(names, id: \.id) { item in
+                    HStack(spacing: 6) {
+                        Circle().fill(HubOverlayPalette.amber).frame(width: 6, height: 6)
+                        Text(item.name).font(.caption.weight(.semibold)).lineLimit(1)
+                    }
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(Capsule().fill(Color.black.opacity(0.45)))
+                    .hubGlass(Capsule())
+                    .fixedSize()
+                    .position(x: item.box.midX, y: item.box.midY)
+                    .transition(.opacity)
                 }
-                .padding(.leading, 3).padding(.trailing, 9).padding(.vertical, 3)
-                .background(Capsule().fill(Color.black.opacity(0.45)))
-                .hubGlass(Capsule())
-                .fixedSize()
-                .position(x: mark.rect.midX, y: mark.rect.midY)
-                .transition(.opacity)
             }
+            .animation(.easeInOut(duration: 0.25), value: names.map(\.id))
         }
-        .animation(.easeInOut(duration: 0.25), value: marks.map(\.id))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

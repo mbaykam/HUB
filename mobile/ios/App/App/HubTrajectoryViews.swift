@@ -17,6 +17,9 @@ enum HubTrajectory {
         let detail: String?
         let result: String?
         let failed: Bool
+        var callID: String? = nil
+        /// What the model saw after this step.
+        var photo: HubChatMessage.Photo? = nil
     }
 
     struct Turn: Identifiable {
@@ -57,11 +60,17 @@ enum HubTrajectory {
         for entry in entries {
             switch entry.title {
             case "Tool result", "Tool failed":
-                if let index = steps.lastIndex(where: { $0.kind == .tool && $0.result == nil }) {
+                // Several tools can run at once, so the result goes to the call it names.
+                let open = { (step: Step) in step.kind == .tool && step.result == nil }
+                let named = entry.callID.flatMap { id in steps.lastIndex { open($0) && $0.callID == id } }
+                if let index = named ?? steps.lastIndex(where: { open($0) && ($0.callID == nil || entry.callID == nil) }) {
                     let call = steps[index]
-                    steps[index] = Step(id: call.id, kind: .tool, title: call.title, rawName: call.rawName, detail: call.detail,
-                                        result: entry.detail ?? (entry.title == "Tool failed" ? "Failed" : "Done"),
-                                        failed: entry.title == "Tool failed" || entry.failed)
+                    // A computer step says itself what it did, in plain words.
+                    let onPC = call.rawName?.hasPrefix("hub_desktop_") == true
+                    steps[index] = Step(id: call.id, kind: .tool, title: onPC && !entry.failed ? entry.detail ?? call.title : call.title,
+                                        rawName: call.rawName, detail: call.detail,
+                                        result: (onPC && !entry.failed ? nil : entry.detail) ?? (entry.title == "Tool failed" ? "Failed" : "Done"),
+                                        failed: entry.title == "Tool failed" || entry.failed, callID: call.callID, photo: entry.photo)
                 }
             case "System prompt":
                 steps.append(Step(id: entry.sequence, kind: .instructions, title: "Instructions sent to the model", rawName: nil, detail: entry.detail, result: nil, failed: false))
@@ -76,7 +85,8 @@ enum HubTrajectory {
             case "This turn failed":
                 steps.append(Step(id: entry.sequence, kind: .failure, title: "This one failed", rawName: nil, detail: entry.detail, result: nil, failed: true))
             default:
-                steps.append(Step(id: entry.sequence, kind: .tool, title: HubLiveSteps.describe(tool: entry.title), rawName: entry.title, detail: entry.detail, result: nil, failed: entry.failed))
+                let title = entry.title == "hub_desktop_look" ? "Looking at the PC screen" : entry.title == "hub_desktop_act" ? "Using the PC" : HubLiveSteps.describe(tool: entry.title)
+                steps.append(Step(id: entry.sequence, kind: .tool, title: title, rawName: entry.title, detail: entry.detail, result: nil, failed: entry.failed, callID: entry.callID))
             }
         }
         // Context refreshes are noise once there are real steps.
@@ -119,6 +129,8 @@ struct HubTrajectorySummary: View {
 struct HubTrajectoryTurnCard: View {
     let turn: HubTrajectory.Turn
     let running: Bool
+    /// Loads a step's picture. Without it, steps show their text only.
+    var picture: ((HubChatMessage.Photo) async throws -> Data)? = nil
     @State private var expanded: Set<Int> = []
 
     var body: some View {
@@ -197,6 +209,9 @@ struct HubTrajectoryTurnCard: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                if let photo = step.photo, let picture {
+                    HubChatImageView(name: step.title) { try await picture(photo) }
+                }
                 if open {
                     if let detail = step.detail, !detail.isEmpty {
                         Text(detail.count > 4000 ? String(detail.prefix(4000)) + "…" : detail)

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Things the phone recognised on a camera frame, numbered as drawn on it.
@@ -40,6 +41,60 @@ public struct HubVisionScene: Equatable, Sendable {
     private static func clamp(_ value: Double) -> Double {
         guard value.isFinite else { return 0 }
         return (min(1, max(0, value)) * 1000).rounded() / 1000
+    }
+}
+
+/// Names on the live picture for things the phone recognised: each name once,
+/// never over another name or over what the assistant is pointing out.
+public enum HubCameraNames {
+    public struct Thing: Equatable, Sendable {
+        public let id: Int
+        public let label: String
+        public let text: String?
+        public let box: CGRect
+        public init(id: Int, label: String, text: String?, box: CGRect) { self.id = id; self.label = label; self.text = text; self.box = box }
+
+        /// What to call it: its own words, or what it is. A shape the phone
+        /// could not name gets nothing; "Object" helps nobody.
+        public var name: String? {
+            if let words = text?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
+                return words.count <= 24 ? words : words.prefix(23).trimmingCharacters(in: .whitespaces) + "…"
+            }
+            return ["Text", "Panel", "Object", "Fingertip"].contains(label) ? nil : label
+        }
+    }
+
+    public struct Placed: Equatable, Sendable {
+        public let id: Int
+        public let name: String
+        public let box: CGRect
+    }
+
+    /// `taken` holds the assistant's own labels, `pointed` the spots it points
+    /// at and `said` the names it already shows.
+    public static func place(_ things: [Thing], in area: CGRect, taken: [CGRect] = [], pointed: [CGPoint] = [],
+                             said: [String] = [], limit: Int = 6) -> [Placed] {
+        var used = Set(said.map(key)), boxes = taken, placed: [Placed] = []
+        // First seen comes first, so names do not swap while the camera moves.
+        for thing in things.sorted(by: { $0.id < $1.id }) where placed.count < limit {
+            guard let name = thing.name, !used.contains(key(name)), !pointed.contains(where: { thing.box.contains($0) }) else { continue }
+            let size = CGSize(width: CGFloat(name.count) * 7.6 + 26, height: 26)
+            let centers = [CGPoint(x: thing.box.midX, y: thing.box.midY),
+                           CGPoint(x: thing.box.midX, y: thing.box.minY - 17),
+                           CGPoint(x: thing.box.midX, y: thing.box.maxY + 17)]
+            let spots = centers.map { CGRect(x: $0.x - size.width / 2, y: $0.y - size.height / 2, width: size.width, height: size.height) }
+            let free = spots.first { box in
+                area.contains(box) && !boxes.contains(where: { $0.insetBy(dx: -4, dy: -4).intersects(box) })
+            }
+            guard let free else { continue }
+            used.insert(key(name)); boxes.append(free)
+            placed.append(Placed(id: thing.id, name: name, box: free))
+        }
+        return placed
+    }
+
+    private static func key(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
