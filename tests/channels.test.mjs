@@ -72,7 +72,7 @@ test("a thread sees its channel, folder and state note, and keeps the note curre
   const thread = await createThreadOpener(store, () => characters.host.sessionController)(trip.id);
   assert.match(section.text({scope: {id: thread, session: {header: {id: thread}}}}), /ongoing thread of the user's "Trip" channel/);
   await tools.hub_thread_state.execute({action: "replace", content: "Focus: hotel in Lisbon.\nOpen: train tickets."}, {agent: {session: {header: {id: thread}}}});
-  assert.match(await readFile(join(trip.folder, THREAD_STATE_FILE), "utf8"), /hotel in Lisbon/);
+  assert.ok((await readFile(join(trip.folder, THREAD_STATE_FILE), "utf8")).includes("hotel in Lisbon"), "the note is saved in the project's folder");
   assert.match(section.text({scope: {id: thread, session: {header: {id: thread}}}}), /Open: train tickets/);
   await assert.rejects(tools.hub_thread_state.execute({action: "read"}, {agent: {session: {header: {id: "session-old"}}}}), /not a channel's thread/);
   assert.ok(routes["/api/hub/channel-files"], "the phone can list channel files");
