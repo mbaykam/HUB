@@ -62,7 +62,7 @@ test('opening a tab retries the brief newPage failure after the last tab closed 
  const actions=new CamofoxRuntime({},new AbortController().signal,async(url)=>url.endsWith('/health')?new Response(JSON.stringify({ok:true,engine:'camoufox'})):new Response('{}',{status:500}));
  await assert.rejects(actions.request('/tabs/t1/click','POST',{ref:'e1'},new AbortController().signal),/500/);
 });
-test('a frozen Camofox is stopped and started again instead of failing every browser task (1.10.57)',async()=>{
+test('a frozen Camofox is stopped and started again instead of failing every browser task (1.10.57)',{skip:process.platform!=='win32'},async()=>{
  const root=mkdtempSync(join(tmpdir(),'camofox-'));writeFileSync(join(root,'runtime.json'),JSON.stringify({launcher:'C:\\hub\\camofox.cmd'}));
  let frozen=true,stopped=0,spawned=0;const timeout=()=>{throw new DOMException('timed out','TimeoutError');};
  const subprocess={resolveExecutable:async()=>'C:/Windows/System32/cmd.exe',spawn(){spawned++;frozen=false;return {done:new Promise(()=>{}),terminate(){},waitForExit:async()=>true};}};
