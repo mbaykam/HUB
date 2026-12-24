@@ -6,14 +6,15 @@ import UniformTypeIdentifiers
 /// The tiles the app draws itself. Their order, and tiles the assistant made,
 /// come from `HubHomeTilesModel`.
 enum HomeTile: String, CaseIterable, Hashable {
-    case stocks, news, work, coming, todo, pc, steps, notes
+    case stocks, news, coming, todo, usage, work, pc, steps, notes
 
-    var wide: Bool { self == .work || self == .notes }
+    var wide: Bool { self == .usage || self == .work || self == .notes }
 
     var name: String {
         switch self {
         case .stocks: return String(localized: "Stocks")
         case .news: return String(localized: "News")
+        case .usage: return String(localized: "Usage")
         case .work: return String(localized: "Work")
         case .coming: return String(localized: "Coming up")
         case .todo: return String(localized: "To do")
@@ -75,10 +76,11 @@ extension HubHomeView {
                         subtitle: Text(context.date.formatted(.dateTime.day().month(.wide)))) {
                 Menu {
                     Button { planOpen = true } label: { Label("Calendar and to-dos", systemImage: "calendar") }
-                    Button { notesOpen = HubNotesRequest() } label: { Label("Notes", systemImage: "note.text") }
                     Button { tasksOpen = true } label: { Label("Schedule", systemImage: "calendar.badge.clock") }
+                    Button { homePanel = .work } label: { Label("Work", systemImage: "bolt") }
                     Button { knowledgeActivityOpen = true } label: { Label("Activity", systemImage: "clock.arrow.circlepath") }
                     Button { usageOpen = true } label: { Label("Usage", systemImage: "chart.bar.xaxis") }
+                    Button { homePanel = .pc } label: { Label("Mini PC", systemImage: "display") }
                     Menu { tilesMenu } label: { Label("Tiles on Home", systemImage: "rectangle.grid.2x2") }
                     Divider()
                     Button { settingsOpen = true } label: { Label("Settings", systemImage: "gearshape") }
@@ -123,7 +125,14 @@ extension HubHomeView {
     // MARK: - The grid
 
     var shownTiles: [String] {
-        homeTiles.value.shown.filter { $0 != HomeTile.steps.rawValue || steps.state != .unavailable }
+        // Work takes a place only while there is some.
+        homeTiles.value.shown.filter {
+            switch HomeTile(rawValue: $0) {
+            case .steps: return steps.state != .unavailable
+            case .work: return workLine.id != nil
+            default: return true
+            }
+        }
     }
 
     /// With very large text each tile gets the whole row, so words stay whole.
@@ -165,6 +174,8 @@ extension HubHomeView {
         case .news:
             Button { briefingTopicsOpen = true } label: { Label("Choose topics", systemImage: "slider.horizontal.3") }
             Button { Task { await briefing.write() } } label: { Label("Write a new briefing", systemImage: "arrow.clockwise") }
+        case .usage:
+            Button { usageOpen = true } label: { Label("All limits and costs", systemImage: "list.bullet") }
         case .work:
             Button { tasksOpen = true } label: { Label("Schedule", systemImage: "calendar.badge.clock") }
         case .coming:
@@ -173,11 +184,10 @@ extension HubHomeView {
             Button { plannerEditor = PlannerEdit(item: nil, kind: .todo) } label: { Label("Add a to-do", systemImage: "plus") }
         case .pc:
             Button { homePanel = .pc } label: { Label("Watch the screen", systemImage: "display") }
-            Button { usageOpen = true } label: { Label("Usage", systemImage: "chart.bar.xaxis") }
         case .steps:
             Button { steps.load() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
         case .notes:
-            Button { notesOpen = HubNotesRequest(startNew: true) } label: { Label("New note", systemImage: "square.and.pencil") }
+            Button { noteOpen = .new() } label: { Label("New note", systemImage: "square.and.pencil") }
         case nil: EmptyView()
         }
         Button { askToChange(id) } label: { Label("Ask \(HubAssistantName.current) to change it", systemImage: "wand.and.stars") }
@@ -196,6 +206,7 @@ extension HubHomeView {
         switch HomeTile(rawValue: id) {
         case .stocks: return AnyView(stocksTile)
         case .news: return AnyView(newsTile)
+        case .usage: return AnyView(usageTile)
         case .work: return AnyView(workTile)
         case .coming: return AnyView(comingTile)
         case .todo: return AnyView(todoTile)
@@ -288,7 +299,13 @@ extension HubHomeView {
 
     static let newsStart = Date()
 
-    /// Something running first, then something that failed, then the last thing finished.
+    var usageTile: some View {
+        tile(.usage, height: 112, tint: HubTint.blue, action: { usageOpen = true }) {
+            HubUsageSummary(api: model.connection == .connected ? chatAPI() : nil, visible: homeVisible)
+        }
+    }
+
+    /// Something running first, then something that failed, then what has just finished.
     var workLine: (id: String?, title: String, detail: String, state: HubHomeWork.Helper.State?) {
         guard let work = model.work else {
             return (nil, String(localized: "Work"), model.workUnavailable ? String(localized: "Could not load it") : String(localized: "Loading"), nil)
@@ -305,7 +322,7 @@ extension HubHomeView {
         if let first = recent.first(where: { $0.value.failed }), now - first.value.updatedAt < 2 * 3_600_000 {
             return (first.key, name(first.value), String(localized: "Did not finish"), .failed)
         }
-        if let first = recent.first(where: { $0.value.completed }) {
+        if let first = recent.first(where: { $0.value.completed }), now - first.value.updatedAt < 3_600_000 {
             return (first.key, name(first.value), String(localized: "Done \(Self.ago(first.value.updatedAt))"), .done)
         }
         return (nil, String(localized: "Nothing running"), String(localized: "Work you hand over shows up here"), nil)
@@ -453,7 +470,7 @@ extension HubHomeView {
 
     var notesTile: some View {
         let note = notesModel.index.notes.first
-        return tile(.notes, height: 88, tint: HubTint.lilac, action: { notesOpen = note.map { HubNotesRequest(noteID: $0.id) } ?? HubNotesRequest(startNew: true) }) {
+        return tile(.notes, height: 88, tint: HubTint.lilac, action: { noteOpen = note.map { HubOpenNote(id: $0.id, isNew: false) } ?? .new() }) {
             HStack(spacing: 14) {
                 Image(systemName: note?.pinned == true ? "pin" : "note.text").font(.body.weight(.semibold)).foregroundStyle(HubTint.lilac)
                     .frame(width: 48, height: 48).background(Circle().fill(HubTint.lilac.opacity(0.14)))

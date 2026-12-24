@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import HubNative
 
-// The main tabs (Home, Projects, Apps, Brain), the bar under them and the
+// The main tabs (Home, Notes, Apps, Brain), the bar under them and the
 // panels that open from Home's tiles.
 extension HubHomeView {
     /// Nothing covers the main tabs.
@@ -32,6 +32,8 @@ extension HubHomeView {
             // While typing, the keyboard has the bottom of the screen.
             if !todoFocused { tabBar }
         }
+        .accessibilityHidden(channels.drawerOpen)
+        .overlay { chatsDrawer }
         .animation(.easeOut(duration: 0.16), value: tab)
         .onChange(of: tab) { value in
             hideKeyboard()
@@ -73,7 +75,7 @@ extension HubHomeView {
     func tabContent(_ value: HubTab) -> AnyView {
         switch value {
         case .home: return AnyView(homeTab)
-        case .projects: return AnyView(projectsTab)
+        case .notes: return AnyView(HubNotesView(model: notesModel, visible: tab == .notes && uncovered, searching: $todoFocused) { noteOpen = $0 })
         case .apps: return AnyView(appsTab)
         case .brain: return AnyView(brainTab)
         }
@@ -83,15 +85,7 @@ extension HubHomeView {
 
     var tabBar: some View {
         HubTabBar(tab: $tab, assistant: HubAssistantName.current, opening: channels.opening == HubChannelRef.main.id || creatingChat,
-                  openAssistant: openAssistant) {
-            Button { voice() } label: { Label("Talk", systemImage: "waveform") }
-            Button { voiceControl(.camera) } label: { Label("Camera", systemImage: "camera") }
-            Divider()
-            Button { Task { await newChat() } } label: { Label("New chat", systemImage: "square.and.pencil") }
-            startChatAction("Photos", icon: "photo", action: .photos)
-            startChatAction("Files", icon: "paperclip", action: .files)
-            startChatAction("Research", icon: "magnifyingglass", action: .research)
-        }
+                  openAssistant: openAssistant, openDrawer: openDrawer)
     }
 
     func openAssistant() {

@@ -1,7 +1,8 @@
 import SwiftUI
 import HubNative
 
-// The Projects tab: projects with their ongoing threads, and one-off chats.
+// Projects with their ongoing threads, and one-off chats: the drawer that
+// rises from the assistant in the bar.
 extension HubHomeView {
     /// A chat being renamed from its long-press menu.
     struct ChatRename: Identifiable {
@@ -9,18 +10,62 @@ extension HubHomeView {
         var id: String { chat.sessionId }
     }
 
-    var projectsTab: some View {
+    func openDrawer() {
+        hideKeyboard()
+        withAnimation(Self.channelSpring) { channels.drawerOpen = true }
+        guard model.connection == .connected else { return }
+        connect()
+        Task { await loadProjects() }
+    }
+
+    func closeDrawer() {
+        withAnimation(Self.channelSpring) { channels.drawerOpen = false }
+    }
+
+    var chatsDrawer: some View {
+        HubDrawer(isOpen: channels.drawerOpen, close: closeDrawer) {
+            HStack {
+                Text("Projects").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { naming = HubChannelNaming(parent: nil) } label: { HubRoundIcon(systemName: "plus") }
+                    .buttonStyle(.plain)
+                    .disabled(model.connection != .connected)
+                    .accessibilityLabel("New project")
+                    .accessibilityIdentifier("hub.projects.new")
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+        } content: {
+            projectsAndChats
+        } actions: {
+            drawerActions
+        }
+    }
+
+    /// Ways to start something new, next to the thumb.
+    var drawerActions: some View {
+        HStack(spacing: 8) {
+            Button { closeDrawer(); voice() } label: { HubDrawerAction(title: "Talk", icon: "waveform") }
+                .accessibilityIdentifier("hub.drawer.talk")
+            Button { closeDrawer(); voiceControl(.camera) } label: { HubDrawerAction(title: "Camera", icon: "camera") }
+                .accessibilityIdentifier("hub.drawer.camera")
+            Button { Task { await newChat() } } label: { HubDrawerAction(title: "New chat", icon: "square.and.pencil") }
+                .accessibilityIdentifier("hub.drawer.newChat")
+            Menu {
+                startChatAction("Photos", icon: "photo", action: .photos)
+                startChatAction("Files", icon: "paperclip", action: .files)
+                startChatAction("Research", icon: "magnifyingglass", action: .research)
+            } label: { HubDrawerAction(title: "More", icon: "ellipsis") }
+        }
+        .buttonStyle(HubTilePress())
+        .disabled(model.connection != .connected)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    var projectsAndChats: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                HubTabTitle(title: Text("Projects")) {
-                    Menu {
-                        Button { Task { await newChat() } } label: { Label("New chat", systemImage: "square.and.pencil") }
-                        Button { naming = HubChannelNaming(parent: nil) } label: { Label("New project", systemImage: "folder.badge.plus") }
-                    } label: { HubRoundIcon(systemName: "plus") }
-                        .disabled(model.connection != .connected)
-                        .accessibilityLabel("New chat or project")
-                        .accessibilityIdentifier("hub.projects.new")
-                }
                 connectionRow
                 projectGrid
                 chatList

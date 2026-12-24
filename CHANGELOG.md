@@ -2,10 +2,12 @@
 
 ## 1.10.60
 
-- The tiles on the iPhone's Home screen can be changed by asking Vera, also during a call: she can add a tile, swap, move, hide or remove one, and bring one back. An open phone shows the change at once, and the last changes can be undone.
-- Vera can make small tiles of her own: a number, a countdown, a short list, progress, a chart or a shortcut.
+- The tiles on the iPhone's Home screen can be changed by asking the assistant, also during a call: it can add a tile, swap, move, hide or remove one, and bring one back. An open phone shows the change at once, and the last changes can be undone.
+- The assistant can make small tiles of its own: a number, a countdown, a short list, progress, a chart or a shortcut.
 - A scheduled task can keep such a tile up to date. It cannot add, move or remove tiles, or change what a tile opens.
-- Vera can look up and change the price watchlist during a call.
+- The assistant can look up and change the price watchlist during a call.
+- iPhone: hold the assistant button and swipe up for projects and earlier chats, with Talk, Camera and New chat next to your thumb. Notes has the place in the bar that Projects had.
+- iPhone: Home starts with less on it. Work shows only while something runs, failed or just finished; Mini PC, Steps and Notes can be added from the menu. A new Usage tile shows how much of each AI plan is used.
 ## 1.10.59
 
 - Files are read in full. Before, HUB kept only the first 18,000 characters of a document and nothing of a recording. Now the whole text of documents, pictures and recordings is kept on the PC, can be searched, and is read page by page. Recordings are turned into text on the PC.

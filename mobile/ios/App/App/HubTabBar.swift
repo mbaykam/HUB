@@ -2,12 +2,12 @@ import SwiftUI
 
 /// HUB's four places. The assistant sits in the middle of the bar.
 enum HubTab: String, CaseIterable, Hashable {
-    case home, projects, apps, brain
+    case home, notes, apps, brain
 
     var title: LocalizedStringKey {
         switch self {
         case .home: return "Home"
-        case .projects: return "Projects"
+        case .notes: return "Notes"
         case .apps: return "Apps"
         case .brain: return "Brain"
         }
@@ -16,37 +16,28 @@ enum HubTab: String, CaseIterable, Hashable {
     var icon: String {
         switch self {
         case .home: return "house"
-        case .projects: return "square.stack"
+        case .notes: return "note.text"
         case .apps: return "square.grid.2x2"
         case .brain: return "brain"
         }
     }
 }
 
-/// The bar at the bottom: a tap on the assistant opens the conversation, a
-/// long press offers talking, the camera and a new chat.
-struct HubTabBar<Options: View>: View {
+/// The bar at the bottom: a tap on the assistant opens the conversation;
+/// holding it and swiping up brings projects and earlier chats.
+struct HubTabBar: View {
     @Binding var tab: HubTab
     let assistant: String
     let opening: Bool
     let openAssistant: () -> Void
-    @ViewBuilder var options: () -> Options
+    let openDrawer: () -> Void
     @Namespace private var selection
 
     var body: some View {
         HStack(spacing: 0) {
             item(.home)
-            item(.projects)
-            Button(action: openAssistant) {
-                HubAssistantMark(busy: opening)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(HubTilePress())
-            .contextMenu { options() }
-            .accessibilityLabel("Talk to \(assistant)")
-            .accessibilityHint("Opens your conversation. Touch and hold for voice, camera and a new chat.")
-            .accessibilityIdentifier("hub.tab.assistant")
+            item(.notes)
+            HubAssistantButton(name: assistant, opening: opening, open: openAssistant, openDrawer: openDrawer)
             item(.apps)
             item(.brain)
         }

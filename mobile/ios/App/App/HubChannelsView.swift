@@ -33,6 +33,8 @@ final class HubChannelsModel: ObservableObject {
 
     @Published var snapshot: HubProjectsSnapshot?
     @Published var info: HubChannelRef?
+    /// Projects and earlier chats, up over the tabs.
+    @Published var drawerOpen = false
     @Published var opening: String?
     @Published var error: String?
     /// Old chats opened from a channel's info page: read-only.

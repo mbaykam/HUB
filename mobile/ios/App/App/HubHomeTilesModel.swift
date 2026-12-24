@@ -34,7 +34,8 @@ final class HubHomeTilesModel: ObservableObject {
         func list(_ key: String) -> [String] {
             (defaults.string(forKey: key) ?? "").split(separator: ",").map(String.init).filter(HubHomeTiles.builtIn.contains)
         }
-        var value = HubHomeTiles(order: list(orderKey), hidden: list(hiddenKey))
+        let hidden = defaults.object(forKey: hiddenKey) == nil ? HubHomeTiles.hiddenAtFirst : list(hiddenKey)
+        var value = HubHomeTiles(order: list(orderKey), hidden: hidden)
         value.order = value.known
         return value
     }

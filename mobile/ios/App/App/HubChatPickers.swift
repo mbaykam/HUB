@@ -65,7 +65,7 @@ struct HubChatCommandsView: View {
                     } header: {
                         Text("HUB skills")
                     } footer: {
-                        Text("Skills HUB saved or learned. Tap one to ask Vera to use it.").foregroundStyle(.secondary)
+                        Text("Skills HUB saved or learned. Tap one to ask \(HubAssistantName.current) to use it.").foregroundStyle(.secondary)
                     }
                 } else if !loading {
                     Text("HUB skills could not be loaded.").foregroundStyle(.secondary)
@@ -84,7 +84,7 @@ struct HubChatCommandsView: View {
                     } header: {
                         Text("What HUB can do")
                     } footer: {
-                        Text("Tools Vera uses on her own when a task needs them.").foregroundStyle(.secondary)
+                        Text("\(HubAssistantName.current) uses these by itself when a task needs them.").foregroundStyle(.secondary)
                     }
                 }
                 if !loading && (commands == nil || skills == nil || hubSkills == nil) {

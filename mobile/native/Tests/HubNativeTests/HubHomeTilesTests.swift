@@ -15,18 +15,19 @@ final class HubHomeTilesTests: XCTestCase {
          "tiles":[{"id":"c-0a1b2c3d","kind":"progress","title":"Shelf","tint":"warm","icon":"hammer","wide":true,"progress":0.4,
                    "detail":"Sanding","open":{"type":"calendar"},"by":"assistant","createdAt":1,"updatedAt":2}]}
         """#.utf8))
-        XCTAssertEqual(value.known, ["news", "c-0a1b2c3d", "stocks", "work", "coming", "todo", "pc", "steps", "notes"])
-        XCTAssertEqual(value.shown.prefix(3), ["news", "c-0a1b2c3d", "work"])
+        XCTAssertEqual(value.known, ["news", "c-0a1b2c3d", "stocks", "coming", "todo", "usage", "work", "pc", "steps", "notes"])
+        XCTAssertEqual(value.shown.prefix(3), ["news", "c-0a1b2c3d", "coming"])
         XCTAssertEqual(value.tile("c-0a1b2c3d")?.progress, 0.4)
         XCTAssertEqual(try JSONDecoder().decode(HubHomeTiles.self, from: JSONEncoder().encode(value)), value)
     }
 
     func testMovesShowsAndHides() {
-        var value = HubHomeTiles()
+        XCTAssertEqual(HubHomeTiles().shown, ["stocks", "news", "coming", "todo", "usage", "work"], "The rest waits in the menu")
+        var value = HubHomeTiles(hidden: [])
         XCTAssertEqual(value.move("notes", to: "stocks"), 0)
         XCTAssertEqual(value.order.first, "notes")
-        XCTAssertEqual(value.move("notes", to: "work"), 3)
-        XCTAssertEqual(Array(value.order.prefix(4)), ["stocks", "news", "work", "notes"])
+        XCTAssertEqual(value.move("notes", to: "coming"), 3)
+        XCTAssertEqual(Array(value.order.prefix(4)), ["stocks", "news", "coming", "notes"])
         XCTAssertNil(value.move("notes", to: "notes"))
         value.show("news", false)
         value.show("news", false)

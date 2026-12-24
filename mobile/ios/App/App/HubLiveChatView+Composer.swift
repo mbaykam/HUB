@@ -41,7 +41,7 @@ extension HubLiveChatView {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let hidden = hiddenChoice {
                 // A question set aside stays unanswered until the next message,
-                // so it can be brought back while Vera keeps working.
+                // so it can be brought back while the assistant keeps working.
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) { setAsideChoice = nil }
                 } label: {

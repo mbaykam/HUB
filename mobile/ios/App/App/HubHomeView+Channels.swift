@@ -8,9 +8,10 @@ extension HubHomeView {
     static let channelSpring = Animation.spring(response: 0.42, dampingFraction: 0.9)
     static let edgeWidth: CGFloat = 30
 
-    /// Closes a project's info page and the panel over Home.
+    /// Closes a project's info page, the chats drawer and the panel over Home.
     func closePanel() {
         channels.info = nil
+        channels.drawerOpen = false
         homePanel = nil
     }
 
@@ -72,7 +73,7 @@ extension HubHomeView {
             } catch {
                 guard chatAPI() === api else { return }
                 let message = String(localized: "Could not open \(channel.isMain ? HubAssistantName.current : channel.name). Check the connection, and that HUB on your PC is up to date.")
-                if tab == .projects { channels.error = message } else { model.sendError = message }
+                if channels.drawerOpen { channels.error = message } else { model.sendError = message }
             }
         }
     }
@@ -154,7 +155,7 @@ extension HubHomeView {
         knowledgeActivityOpen = false
         closePlan()
         briefingTopicsOpen = false
-        notesOpen = nil
+        noteOpen = nil
         selectedChat = nil
         tab = .home
     }

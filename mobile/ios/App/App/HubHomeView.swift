@@ -37,7 +37,6 @@ final class HubHomeModel: ObservableObject {
 struct HubNotesRequest: Identifiable, Equatable {
     let id = UUID()
     var startNew = false
-    var noteID: String?
 }
 
 struct HubNativeChatRequest: Equatable {
@@ -136,7 +135,7 @@ struct HubHomeView: View {
     @State var knowledgeSearchResponse: KnowledgeSearchResponse?
     @State var knowledgeSearchRetry = 0
     @State var selectedChat: (request: HubNativeChatRequest, api: HubConversationAPI)?
-    @State var notesOpen: HubNotesRequest?
+    @State var noteOpen: HubOpenNote?
     @ObservedObject var notesModel = HubNotesModel.shared
     @ObservedObject var theme = HubThemeStore.shared
     @State var libraryPlanOpen: HubHomeKnowledge.Library.Plan?
@@ -218,7 +217,7 @@ struct HubHomeView: View {
     /// A page is open over Home or the chat.
     var pageOpen: Bool {
         channels.info != nil || knowledgeOpen || tasksOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
-            planOpen || notesOpen != nil || libraryPlanOpen != nil || projectToEdit != nil || briefingTopicsOpen
+            planOpen || noteOpen != nil || libraryPlanOpen != nil || projectToEdit != nil || briefingTopicsOpen
     }
 
     var callLayers: some View {
@@ -329,8 +328,10 @@ struct HubHomeView: View {
             HubLibraryPlanView(plan: plan, busy: libraryDeciding, error: libraryError, pushed: pushed,
                                apply: { decideLibrary(plan, approve: true) }, notNow: { decideLibrary(plan, approve: false) })
         }
-        .hubPage(item: $notesOpen) { request, pushed in
-            HubNotesView(model: HubNotesModel.shared, close: { notesOpen = nil }, startNew: request.startNew, openID: request.noteID, pushed: pushed)
+        .hubPage(item: $noteOpen) { note, pushed in
+            HubNavigation(pushed: pushed) {
+                HubNoteEditorView(model: HubNotesModel.shared, noteID: note.id, isNew: note.isNew, folder: note.folder)
+            }
         }
         .hubPage(isPresented: $briefingTopicsOpen) { pushed in
             HubBriefingTopicsView(model: briefing, pushed: pushed)
@@ -338,10 +339,10 @@ struct HubHomeView: View {
         .onChange(of: model.notesRequest) { request in
             guard let request else { return }
             model.notesRequest = nil
-            notesOpen = request
+            if request.startNew { noteOpen = .new() } else { showNotes() }
         }
         .onChange(of: model.composerRequest) { _ in
-            notesOpen = nil
+            noteOpen = nil
             selectedChat = nil
             closePanel()
             Task { await newChat() }

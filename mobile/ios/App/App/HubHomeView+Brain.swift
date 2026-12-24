@@ -19,11 +19,10 @@ extension HubHomeView {
             VStack(alignment: .leading, spacing: 12) {
                 HubTabTitle(title: Text("Brain"), subtitle: brainCount) {
                     Menu {
-                        Button { notesOpen = HubNotesRequest(startNew: true) } label: { Label("New note", systemImage: "square.and.pencil") }
+                        Button { noteOpen = .new() } label: { Label("New note", systemImage: "square.and.pencil") }
                         startChatAction("Add files", icon: "paperclip", action: .files)
                         startChatAction("Add photos", icon: "photo", action: .photos)
                         Divider()
-                        Button { notesOpen = HubNotesRequest() } label: { Label("My notes", systemImage: "note.text") }
                         Button { knowledgeActivityOpen = true } label: { Label("What it learned", systemImage: "clock.arrow.circlepath") }
                     } label: { HubRoundIcon(systemName: "plus") }
                         .accessibilityLabel("Add to your brain")

@@ -629,7 +629,7 @@ private struct HubQuickLookPreview: UIViewControllerRepresentable {
         func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { url as NSURL }
     }
 }
-/// A picture Vera sent, shown inside the chat. Downloaded once per version and
+/// A picture the assistant sent, shown inside the chat. Downloaded once per version and
 /// scaled down for the chat; the full file opens on tap.
 struct HubSentImagePreview: View {
     let api: HubConversationAPI

@@ -5,7 +5,9 @@ import Foundation
 /// the assistant made.
 public struct HubHomeTiles: Codable, Equatable, Sendable {
     /// Tiles the app draws itself, in their first order.
-    public static let builtIn = ["stocks", "news", "work", "coming", "todo", "pc", "steps", "notes"]
+    public static let builtIn = ["stocks", "news", "coming", "todo", "usage", "work", "pc", "steps", "notes"]
+    /// Tiles that wait in the menu until they are asked for.
+    public static let hiddenAtFirst = ["pc", "steps", "notes"]
 
     /// A tile made for the user, filled in by the assistant.
     public struct Tile: Codable, Equatable, Identifiable, Sendable {
@@ -55,7 +57,7 @@ public struct HubHomeTiles: Codable, Equatable, Sendable {
     public var removed: [Tile]
     public var canUndo: Bool
 
-    public init(revision: Int = 0, order: [String] = HubHomeTiles.builtIn, hidden: [String] = [], tiles: [Tile] = [],
+    public init(revision: Int = 0, order: [String] = HubHomeTiles.builtIn, hidden: [String] = HubHomeTiles.hiddenAtFirst, tiles: [Tile] = [],
                 removed: [Tile] = [], canUndo: Bool = false) {
         self.revision = revision; self.order = order; self.hidden = hidden; self.tiles = tiles
         self.removed = removed; self.canUndo = canUndo

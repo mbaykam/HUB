@@ -1391,7 +1391,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
     // MARK: Home tiles
 
     private static let tilesLock = NSLock()
-    private static var tilesRevision = 1, tilesHidden: [String] = [], tilesOrder = HubHomeTiles.builtIn
+    private static var tilesRevision = 1, tilesHidden = HubHomeTiles.hiddenAtFirst, tilesOrder = HubHomeTiles.builtIn
     /// With this argument Home has tiles the assistant made, and a few seconds
     /// later the assistant swaps Stocks for another one.
     private static let madeTiles = ProcessInfo.processInfo.arguments.contains("--hub-native-tiles-fixture")
@@ -1531,8 +1531,8 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
              "unlid":{"state":"not-configured"},
              "soniox":{"state":"not-configured"},
              "claudeCode":{"state":"ready","observedAt":"2026-11-14T17:40:00.000Z","windows":[
-                {"id":"five_hour","usedPercent":34,"resetsAt":1795010400,"status":"allowed"},
-                {"id":"seven_day","usedPercent":86,"resetsAt":1795154400,"status":"allowed_warning"}]}}
+                {"id":"five_hour","usedPercent":34,"resetsAt":\#(Int(Date().timeIntervalSince1970) + 7_200),"status":"allowed"},
+                {"id":"seven_day","usedPercent":86,"resetsAt":\#(Int(Date().timeIntervalSince1970) + 200_000),"status":"allowed_warning"}]}}
             """#.utf8)
         }
         if request.httpMethod == "GET", url.path == "/api/hub/markets", request.value(forHTTPHeaderField: "x-hub-markets") == "1" {

@@ -10,8 +10,9 @@ import {join} from "node:path";
 export const HOME_TILES_TOOLS=["hub_home_tiles"] as const;
 export const HOME_TILES_MAX=12,HOME_TILES_REMOVED_MAX=10,HOME_TILES_UNDO_MAX=20,HOME_TILES_WAIT_MS=20_000;
 /** In default order, with the names the phone shows. */
-const BUILT_IN:Record<string,string>={stocks:"Stocks",news:"News",work:"Work",coming:"Coming up",todo:"To do",pc:"Mini PC",steps:"Steps",notes:"Notes"};
-export const HOME_BUILT_IN=Object.keys(BUILT_IN);
+const BUILT_IN:Record<string,string>={stocks:"Stocks",news:"News",coming:"Coming up",todo:"To do",usage:"Usage",work:"Work",pc:"Mini PC",steps:"Steps",notes:"Notes"};
+/** The second list waits in the menu until it is asked for. */
+export const HOME_BUILT_IN=Object.keys(BUILT_IN),HOME_HIDDEN_AT_FIRST=["pc","steps","notes"];
 const KINDS=["number","countdown","list","progress","chart","shortcut"] as const,TINTS=["warm","lilac","blue","teal","green","red"] as const;
 const ICONS=["star","heart","bell","calendar","clock","flag","book","cart","box","hammer","car","plane","house","person","money","chart","bolt","leaf","music","game","link","app","folder","note"];
 const KIND_ICON:Record<HomeTileKind,string>={number:"star",countdown:"calendar",list:"note",progress:"flag",chart:"chart",shortcut:"link"};
@@ -110,13 +111,13 @@ function storedState(raw:string):State{
 
 export class HomeTilesService {
   #state?:State;#loading?:Promise<State>;#queue:Promise<unknown>=Promise.resolve();readonly #waiting=new Set<()=>void>();
-  constructor(readonly root=join(homedir(),".dsh","hub-home-tiles"),readonly now=()=>Date.now(),readonly waitMs=HOME_TILES_WAIT_MS){}
+  constructor(readonly root=join(homedir(),".dsh","hub-home-tiles"),readonly now=()=>Date.now(),readonly waitMs=HOME_TILES_WAIT_MS,readonly hiddenAtFirst:readonly string[]=HOME_HIDDEN_AT_FIRST){}
 
   async #load():Promise<State>{
     if(this.#state)return this.#state;
     this.#loading??=readFile(join(this.root,"tiles.json"),"utf8").then(storedState,(error:any)=>{
       if(error?.code!=="ENOENT")throw error;
-      return {revision:0,order:[...HOME_BUILT_IN],hidden:[],tiles:[],removed:[],undo:[]};
+      return {revision:0,order:[...HOME_BUILT_IN],hidden:[...this.hiddenAtFirst],tiles:[],removed:[],undo:[]};
     }).then(state=>this.#state=state).finally(()=>{this.#loading=undefined;});
     return this.#loading;
   }
@@ -261,7 +262,7 @@ export function installHomeTiles(ctx:any,service=new HomeTilesService()){
   }});
   const string={type:"string"};
   const offTool=ctx.tools?.register?.({name:"hub_home_tiles",
-    description:"The tiles on the user's iPhone Home screen; they see changes live. Add, remove, move, hide or show only when the user asks (suggesting is fine). Updating the content of an existing custom tile, for example from a scheduled job (put the tile's id in the job), needs no asking. Start with list for ids. Built-in tiles can only be hidden, shown and moved. add makes a custom tile: number (value), countdown (date), list (items), progress (progress 0-1), chart (points) or shortcut (open); replace puts it in another tile's place. update changes only the given fields. move takes to: top, bottom, before:<id> or after:<id>. restore brings back a removed tile; undo reverts the last layout change. open: app id from hub_app_list, project id from hub_projects list, an https url for link; calendar and notes need nothing. Show only real data.",
+    description:"The tiles on the user's iPhone Home screen; they see changes live. Add, remove, move, hide or show only when the user asks (suggesting is fine). Updating the content of an existing custom tile, for example from a scheduled job (put the tile's id in the job), needs no asking. Start with list for ids. Built-in tiles can only be hidden, shown and moved; Work appears only while something runs, failed or just finished. add makes a custom tile: number (value), countdown (date), list (items), progress (progress 0-1), chart (points) or shortcut (open); replace puts it in another tile's place. update changes only the given fields. move takes to: top, bottom, before:<id> or after:<id>. restore brings back a removed tile; undo reverts the last layout change. open: app id from hub_app_list, project id from hub_projects list, an https url for link; calendar and notes need nothing. Show only real data.",
     parameters:{type:"object",properties:{action:{type:"string",enum:["list","add","update","remove","show","hide","move","restore","undo"]},id:string,to:string,replace:{type:"string",description:"add: id of the tile to replace"},
       kind:{type:"string",enum:[...KINDS]},title:{type:"string",maxLength:40},value:{type:"string",maxLength:16},detail:{type:"string",maxLength:80},date:{type:"string",description:"YYYY-MM-DD"},
       items:{type:"array",items:{type:"string",maxLength:60},maxItems:4},progress:{type:"number"},points:{type:"array",items:{type:"number"},maxItems:40},
