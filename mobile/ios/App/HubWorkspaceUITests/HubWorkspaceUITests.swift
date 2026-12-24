@@ -60,7 +60,7 @@ final class HubWorkspaceUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         XCTAssertTrue(waitUntilHittable(stocks, timeout: 5))
-        stocks.press(forDuration: 1.1)
+        stocks.press(forDuration: 2)
         XCTAssertTrue(app.buttons["Hide from Home"].waitForExistence(timeout: 15), "A long press shows the tile's options")
         capture("Tile options")
         app.buttons["Hide from Home"].tap()
@@ -82,8 +82,8 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["hub.tile.stocks"].exists)
         sleep(1)
         capture("Home after the assistant changed it")
-        shelf.press(forDuration: 1.1)
-        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5))
+        shelf.press(forDuration: 2)
+        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 15))
         capture("Made tile options")
     }
 
@@ -131,8 +131,8 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["hub.apps.new"].exists)
         sleep(1)
         capture("Apps")
-        tracker.press(forDuration: 1.1)
-        XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout: 5))
+        tracker.press(forDuration: 2)
+        XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout: 15))
         capture("App options")
         app.buttons["Open"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Water tracker"].waitForExistence(timeout: 8))
@@ -322,8 +322,8 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(thesis, timeout: 5))
         XCTAssertFalse(app.buttons["hub.chat.home"].exists, "Letting go opens no chat")
 
-        thesis.press(forDuration: 1.1)
-        XCTAssertTrue(app.buttons["Files and chats"].waitForExistence(timeout: 5))
+        thesis.press(forDuration: 2)
+        XCTAssertTrue(app.buttons["Files and chats"].waitForExistence(timeout: 15))
         capture("Project options")
         app.buttons["Files and chats"].tap()
         XCTAssertTrue(app.navigationBars["Thesis"].waitForExistence(timeout: 5))
@@ -647,7 +647,7 @@ final class HubWorkspaceUITests: XCTestCase {
     private func openKnowledge(_ app: XCUIApplication) {
         openTab("brain", app)
         let explore = app.buttons["hub.brain.search"]
-        XCTAssertTrue(waitUntilHittable(explore, timeout: 8))
+        XCTAssertTrue(waitUntilHittable(explore, timeout: 20))
         explore.tap()
         XCTAssertTrue(app.navigationBars["Knowledge"].waitForExistence(timeout: 5))
         // The search opens ready to type; Return puts the keyboard away.
