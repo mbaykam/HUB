@@ -104,7 +104,8 @@ const app=resolve(extracted,'App.app');
 if((await lstat(app)).isSymbolicLink()||!(await realpath(app)).startsWith(extracted+sep))throw Error('Unexpected simulator bundle location.');
 const info=JSON.parse(run('/usr/bin/plutil',['-convert','json','-o','-',resolve(app,'Info.plist')]));
 if(info.CFBundleIdentifier!=='com.mbaykam.hub'||!info.CFBundleSupportedPlatforms?.includes('iPhoneSimulator')||info.CFBundleExecutable!=='App')throw Error('Not the expected HUB simulator app.');
-const available=JSON.parse(sim('list','devices','available','-j')).devices;
+// The first simulator command on a fresh Mac can take minutes.
+const available=JSON.parse(run('xcrun',['simctl','list','devices','available','-j'],240000)).devices;
 // Prefer the ordinary iOS runtime used for the phone-sized acceptance
 // fixture. A model-specific Duo runtime booted but hung installing App.app.
 const ordinary=Object.fromEntries(Object.entries(available).filter(([runtime]) => /\.iOS-\d+(?:-\d+)*$/.test(runtime)));
@@ -136,13 +137,17 @@ try{
     const type=seed.deviceTypeIdentifier??JSON.parse(sim('list','devicetypes','-j')).devicetypes.find(type=>type.name===seed.name)?.identifier;
     if(!/^com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[A-Za-z0-9-]+$/.test(type??''))throw Error('No device type for the isolated iPhone.');
     console.log('Creating an isolated '+type+' for '+selected.runtime);
-    device=sim('create',name,type,selected.runtime);
+    // prepare-simulator.mjs may already have started this run's own iPhone.
+    const prepared=screensOnly?process.env.HUB_SIMULATOR_DEVICE??'':'';
+    if(prepared&&!available[selected.runtime].some(entry=>entry.udid===prepared&&entry.name===name))throw Error('The prepared iPhone is not from this run.');
+    device=prepared||sim('create',name,type,selected.runtime);
   }else{
     console.log('Cloning an isolated simulator without modifying its runner seed: '+JSON.stringify(selected));
     device=sim('clone',selected.seed,name);
   }
   if(!/^[A-F0-9-]{36}$/i.test(device))throw Error('Invalid new simulator identity.');
-  stage='boot';console.log('Booting '+device);sim('boot',device);
+  stage='boot';
+  if(device!==process.env.HUB_SIMULATOR_DEVICE){console.log('Booting '+device);sim('boot',device);}
   // Hosted Xcode installations may not register Simulator with Launch Services.
   // Use the Simulator belonging to the selected toolchain, not an app-name lookup.
   const simulatorApp=resolve(run('/usr/bin/xcode-select',['-p']),'Applications/Simulator.app');

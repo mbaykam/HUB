@@ -37,6 +37,7 @@ public actor HubAttachmentStore {
     }
     private func file(_ id: UUID, _ suffix: String) -> URL { root.appendingPathComponent(id.uuidString.lowercased() + suffix) }
     private func readRegular(_ url: URL, maximum: Int) throws -> Data {
+        var url = url; url.removeAllCachedResourceValues()
         let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard attributes.isRegularFile == true, attributes.isSymbolicLink != true else { throw HubAttachmentError.invalidFile }
         guard (attributes.fileSize ?? Int.max) <= maximum else { throw HubAttachmentError.tooLarge }
@@ -100,6 +101,8 @@ public actor HubAttachmentStore {
     /// Copies a regular file in pieces and returns its size and hash. Without a
     /// target it only measures; `skipping` leaves out that many first bytes.
     static func copy(_ source: URL, to target: URL?, appending: Bool = false, skipping: Int = 0, maximum: Int = maximumBytes) throws -> (Int, String) {
+        // A URL remembers the size it saw first; a file that has changed since must be measured again.
+        var source = source; source.removeAllCachedResourceValues()
         let info = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard info.isRegularFile == true, info.isSymbolicLink != true else { throw HubAttachmentError.invalidFile }
         guard (1...maximum).contains((info.fileSize ?? 0) - skipping) else { throw HubAttachmentError.tooLarge }

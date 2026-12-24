@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ios-native-screens-${{ github.ref }}
@@ -28,12 +29,13 @@ jobs:
   # Macs with Xcode 27 can stay busy for a long time. The standard ones have
   # Xcode 26, which leaves out the iOS 27 screen sharing code but builds and
   # shows everything else. Good for a design review; it proves no release.
-  # One Mac compiles, then several run the UI tests at the same time.
+  # One Mac compiles while the others already start their iPhone; then those run
+  # the UI tests at the same time.
   compile:
     if: github.repository == 'mbaykam/HUB'
     # Intel: the arm64 ones are the Macs that run out.
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: mobile
@@ -58,41 +60,33 @@ jobs:
         run: pnpm ios:build:simulator
       - name: Pack the build for the other Macs
         run: tar -czf build/ui-test-build.tgz build/HUB-ios-simulator.zip build/DerivedData/Build/Products
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - name: Hand the build to the other Macs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: HUB-ui-test-build-${{ github.sha }}
           path: mobile/build/ui-test-build.tgz
           if-no-files-found: error
           retention-days: 2
           compression-level: 0
-
-  package:
-    if: github.repository == 'mbaykam/HUB'
-    runs-on: macos-26-intel
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
       - name: Test the shared Swift package
-        run: swift test --package-path mobile/native
+        run: swift test --package-path native
 
   screens:
-    needs: compile
+    if: github.repository == 'mbaykam/HUB'
     strategy:
       fail-fast: false
       matrix:
         group: [1, 2, 3]
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: HUB-ui-test-build-${{ github.sha }}
-          path: mobile/build
+      - name: Start the iPhone and wait for the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node mobile/scripts/prepare-simulator.mjs
       - run: tar -xzf mobile/build/ui-test-build.tgz -C mobile
       - name: Capture the screens on an isolated iPhone
         if: inputs.test == '' || matrix.group == 1
@@ -114,8 +108,9 @@ jobs:
 
   # The iOS 27 screen sharing code only compiles with Xcode 27, and phones run
   # iOS 27. When no such Mac is free, this job alone is dropped; nothing waits for it.
+  # Only when started by hand, so it never takes such a Mac from a release.
   xcode-27:
-    if: github.repository == 'mbaykam/HUB'
+    if: github.repository == 'mbaykam/HUB' && github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     timeout-minutes: 75
     defaults:
