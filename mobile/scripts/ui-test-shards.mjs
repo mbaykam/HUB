@@ -5,6 +5,9 @@ const seconds={
   testProjectsOpenTheirThreadAndInfo:102,testAssistantChangesHomeLive:97,testNativeKnowledgeSkillsFindsExistingWorkflows:86,
   testChatShowsAnInteractiveVisualFromTheModel:79,testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft:66,testAppsTab:58,
   testNativeGeneralSettingsDisplaySharedHUBPreferences:55,testCalendarAndTodosOpenFromHome:53,testNotesTab:51,testBrainTab:33,testHomeWithLargeText:23,
+  // Guesses until they have run once.
+  testBuildsOpenTurnChangeAndExport:200,testLiveScreenFloatsAndOpens:110,testLiveScreenFloatsOverAChat:60,
+  testFilesShowProgressAndTryAgain:60,testStepsOnThePCShowTheirPicture:45,testNewBuildPage:45,
 };
 
 export const uiTestNames=source=>[...String(source).matchAll(/^\s*func (test[A-Za-z0-9_]+)\s*\(/gm)].map(match=>match[1]);

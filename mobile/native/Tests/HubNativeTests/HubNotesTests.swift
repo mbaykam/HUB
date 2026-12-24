@@ -56,9 +56,7 @@ final class HubNotesTests: XCTestCase {
     func testACardShowsWhatFollowsTheTitle() {
         let lines = HubNoteMarkdown.preview(HubNoteMarkdown.parse("Shopping\n\n![a](x.png)\n- [ ] Rice\n- [x] Salt"))
         XCTAssertEqual(lines.map(\.text), ["Rice", "Salt"])
-        let only = HubNoteMarkdown.preview(HubNoteMarkdown.parse("Just a title"))
-        XCTAssertEqual(only.map(\.text), ["Just a title"])
-        XCTAssertEqual(only.first?.kind, .title)
+        XCTAssertTrue(HubNoteMarkdown.preview(HubNoteMarkdown.parse("Just a title\n\n")).isEmpty, "The title under the card is enough")
         XCTAssertTrue(HubNoteMarkdown.preview([]).isEmpty)
     }
 

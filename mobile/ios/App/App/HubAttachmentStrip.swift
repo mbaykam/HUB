@@ -171,22 +171,24 @@ private struct HubAttachmentChip: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Group {
-                if isPicture, let thumbnail {
+                // A failure needs its words, also for a picture.
+                if isPicture, !failed, let thumbnail {
                     Image(uiImage: thumbnail).resizable().scaledToFill().frame(width: 72, height: 72)
                         .overlay { progress(onPicture: true) }
                 } else {
                     HStack(spacing: 8) {
                         ZStack {
-                            if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFit() }
+                            if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous)) }
                             else { Image(systemName: isPicture ? "photo" : "doc.fill").font(.title3).foregroundStyle(HubWorkspacePalette.accent) }
                         }
                         .frame(width: 36, height: 48)
                         .overlay { progress(onPicture: false) }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(file.name).font(.caption.weight(.semibold)).lineLimit(2)
-                            Text(detail).font(.caption2).foregroundStyle(failed ? HubTint.down : .secondary).lineLimit(1)
+                            Text(file.name).font(.footnote.weight(.semibold)).lineLimit(failed ? 1 : 2).truncationMode(.middle)
+                            Text(detail).font(.caption).foregroundStyle(failed ? HubTint.down : .secondary).lineLimit(1)
+                            if failed { Text("Try again").font(.footnote.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent) }
                         }
-                        .frame(maxWidth: 130, alignment: .leading)
+                        .frame(maxWidth: 150, alignment: .leading)
                     }
                     .padding(.leading, 10).padding(.trailing, 28)
                     .frame(height: 72)
@@ -197,7 +199,7 @@ private struct HubAttachmentChip: View {
             .contentShape(Rectangle())
             .onTapGesture { if failed { retry() } }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(file.name), \(detail)")
+            .accessibilityLabel("\(file.name), \(detail)" + (failed ? ". Try again" : ""))
             .accessibilityAddTraits(failed ? .isButton : [])
             Button(action: remove) {
                 Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.white)
@@ -218,7 +220,7 @@ private struct HubAttachmentChip: View {
         case .sending(let share): return share > 0 ? "Sending \(Int(share * 100)) %" : "Sending…"
         case .waiting: return "Waiting for connection"
         case .stored, .withMessage: return ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file)
-        case .failed(let reason): return reason + " · Tap to try again"
+        case .failed(let reason): return reason
         }
     }
 
@@ -226,7 +228,7 @@ private struct HubAttachmentChip: View {
         switch state {
         case .stored, .withMessage: EmptyView()
         case .failed:
-            Image(systemName: "arrow.clockwise.circle.fill").font(.title2).foregroundStyle(.white, HubTint.down)
+            Image(systemName: "exclamationmark.circle.fill").font(.title3).foregroundStyle(.white, HubTint.down)
         case .sending, .waiting:
             ZStack {
                 Circle().stroke(Color.white.opacity(0.3), lineWidth: 3)

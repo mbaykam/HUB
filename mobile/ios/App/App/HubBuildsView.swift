@@ -187,14 +187,16 @@ private struct HubBuildThumb: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(image == nil ? 0.06 : 0.94))
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(image == nil ? 0.06 : 0.62))
             if let image {
-                Image(uiImage: image).resizable().scaledToFit().padding(3)
+                // The PC draws it on white; here it takes the calmer grey behind it.
+                Image(uiImage: image).resizable().scaledToFit().padding(4).blendMode(.multiply)
             } else {
                 Image(systemName: "cube.transparent").font(.title2).foregroundStyle(.secondary)
             }
         }
         .frame(width: 72, height: 72)
+        .compositingGroup()
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityHidden(true)
         .task(id: "\(build.id)/\(build.current)") {
@@ -223,7 +225,6 @@ struct HubNewBuildView: View {
     @FocusState private var typing: Bool
 
     struct Photo: Identifiable { let id = UUID(); let data: Data; let image: UIImage }
-    private static let ideas: [LocalizedStringKey] = ["Include the sizes that must fit: what it holds, the screw, the shelf.", "Say how it will be used and how it is fixed.", "For a photo or sketch, give one size you know."]
 
     private var ready: Bool { !sending && (!words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !photos.isEmpty) }
 
@@ -246,11 +247,7 @@ struct HubNewBuildView: View {
                     if !photos.isEmpty {
                         TextField("One size you know, such as: 80 mm wide", text: $known).hubTile(padding: 14)
                     }
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(Self.ideas.enumerated()), id: \.offset) { _, idea in
-                            Label { Text(idea) } icon: { Image(systemName: "ruler") }.font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
+                    Text("Give the sizes that must fit, and say how it will be used.").font(.subheadline).foregroundStyle(.secondary)
                     if let problem { Label(problem, systemImage: "exclamationmark.triangle").font(.subheadline) }
                 }
                 .padding(16)

@@ -353,7 +353,8 @@ extension HubLiveChatView {
                 if entries.isEmpty && turns.isEmpty { Text("No recorded activity").foregroundStyle(.secondary) }
                 if !turns.isEmpty { HubTrajectorySummary(turns: turns, model: (selectedModel ?? snapshot?.model)?.model) }
                 ForEach(turns) { turn in
-                    HubTrajectoryTurnCard(turn: turn, running: snapshot?.running == true && turn.id == turns.last?.id)
+                    HubTrajectoryTurnCard(turn: turn, running: snapshot?.running == true && turn.id == turns.last?.id,
+                                          picture: { photo in try await api.chatPhoto(sessionID: chat.sessionId, photo: photo) })
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

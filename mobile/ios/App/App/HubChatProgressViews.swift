@@ -15,6 +15,7 @@ enum HubLiveSteps {
         let detail: String?
         let failed: Bool
         var thought = false
+        var callID: String? = nil
     }
 
     static let shown = 8
@@ -25,10 +26,12 @@ enum HubLiveSteps {
             switch entry.title {
             case "System prompt", "Context updated", "Tool result", "Command finished", "This turn failed": continue
             case "Tool failed":
-                if let index = result.lastIndex(where: { !$0.thought }) {
+                // Several tools can run at once, so the failure goes to the call it names.
+                let named = entry.callID.flatMap { id in result.lastIndex { $0.callID == id } }
+                if let index = named ?? result.lastIndex(where: { !$0.thought && ($0.callID == nil || entry.callID == nil) }) {
                     let last = result[index]
                     let reason = entry.detail.map { "Failed: " + $0 }
-                    result[index] = Step(id: last.id, title: last.title, detail: reason ?? last.detail, failed: true)
+                    result[index] = Step(id: last.id, title: last.title, detail: reason ?? last.detail, failed: true, callID: last.callID)
                 }
             case "Waiting to retry model request", "Retrying model request":
                 result.append(Step(id: entry.sequence, title: "Retrying the model", detail: short(entry.detail), failed: false))
@@ -40,7 +43,7 @@ enum HubLiveSteps {
                 result.append(Step(id: entry.sequence, title: "Thought it through", detail: short(entry.detail, limit: 4_000), failed: false, thought: true))
             default:
                 result.append(Step(id: entry.sequence, title: describe(tool: entry.title),
-                                   detail: subject(of: entry.detail), failed: entry.failed))
+                                   detail: subject(of: entry.detail), failed: entry.failed, callID: entry.callID))
             }
         }
         return result
@@ -86,6 +89,9 @@ enum HubLiveSteps {
     static func describe(tool name: String) -> String {
         let key = name.lowercased()
         let known: [(String, String)] = [
+            ("desktop_look", "Looking at the PC screen"),
+            ("desktop_act", "Using the PC"),
+            ("capture_desktop", "Taking a picture of the PC"),
             ("image_search", "Searching for pictures"),
             ("ask_choice", "Asking you a question"),
             ("phone_context", "Checking your phone"),

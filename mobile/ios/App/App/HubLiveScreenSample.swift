@@ -40,7 +40,43 @@ enum HubLiveScreenSample {
                            research: try? JSONDecoder().decode(HubResearchProgress.self, from: Data(json.utf8)))
     }
 
-    private static func picture() -> CGImage? {
+    // MARK: Steps on the PC, in a chat
+
+    /// `--hub-native-pc-steps-fixture`: a running turn that works on the PC.
+    nonisolated static let stepsAsked = ProcessInfo.processInfo.arguments.contains("--hub-native-pc-steps-fixture")
+    nonisolated private static let screenshot = picture().map { UIImage(cgImage: $0).jpegData(compressionQuality: 0.8) ?? Data() } ?? Data()
+    nonisolated private static var attachment: [String: Any] {
+        ["attachmentId": "sha256:" + String(repeating: "e", count: 64), "mediaType": "image/jpeg", "bytes": screenshot.count]
+    }
+    nonisolated static var photo: [String: Any] { ["attachment": attachment, "data": screenshot.base64EncodedString()] }
+
+    /// Two tools run at once here; the first of them fails.
+    nonisolated static func steps(now: Int) -> Data {
+        func event(_ sequence: Int, _ type: String, _ data: [String: Any]) -> [String: Any] {
+            ["event": ["type": type, "seq": sequence, "time": now, "data": data] as [String: Any]]
+        }
+        func call(_ sequence: Int, _ id: String, _ name: String, _ arguments: String) -> [String: Any] {
+            event(sequence, "tool/call", ["turn": 1, "callId": id, "name": name, "arguments": arguments])
+        }
+        func done(_ sequence: Int, _ id: String, _ words: String) -> [String: Any] {
+            let result: [String: Any] = ["type": "tool-result", "toolCallId": id, "isError": false, "content": [["type": "image", "attachment": attachment] as [String: Any]]]
+            return event(sequence, "tool/result", ["turn": 1, "meta": ["kind": "hub-desktop", "name": words], "message": ["content": [result]]])
+        }
+        let failed: [String: Any] = ["type": "tool-result", "toolCallId": "c2", "isError": true]
+        let records = [
+            event(1, "user/message", ["source": ["kind": "user"], "content": [["type": "text", "text": "Save the shopping list on my PC, and see when the library opens."]]]),
+            event(2, "turn/start", [:]),
+            call(3, "c1", "hub_desktop_look", "{}"),
+            done(4, "c1", "Looked at the screen"),
+            call(5, "c2", "web_fetch", #"{"url":"https://example.com/library"}"#),
+            call(6, "c3", "hub_desktop_act", #"{"action":"click","target":"Save"}"#),
+            event(7, "tool/result", ["turn": 1, "error": ["name": "Error", "code": "The page did not open"], "message": ["content": [failed]]]),
+            done(8, "c3", "Clicked Save"),
+        ]
+        return (try? JSONSerialization.data(withJSONObject: ["type": "snapshot", "records": records])) ?? Data()
+    }
+
+    nonisolated private static func picture() -> CGImage? {
         let size = CGSize(width: 1368, height: 768), format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
@@ -52,8 +88,8 @@ enum HubLiveScreenSample {
             box(CGRect(x: 0, y: 728, width: 1368, height: 40), UIColor(white: 0.12, alpha: 1))
             box(CGRect(x: 220, y: 90, width: 900, height: 560), .white)
             box(CGRect(x: 220, y: 90, width: 900, height: 40), UIColor(white: 0.88, alpha: 1))
-            words("Shopping list - Notepad", 236, 98)
-            for (row, text) in ["Flour, two bags", "Apples", "Coffee for Sunday", "Batteries"].enumerated() { words(text, 244, 156 + CGFloat(row) * 34, 22) }
+            words("Alışveriş listesi - Notepad", 236, 98)
+            for (row, text) in ["Un, iki paket", "Kırmızı elma", "Pazar için kahve", "Şarjlı pil"].enumerated() { words(text, 244, 156 + CGFloat(row) * 34, 22) }
             words("14:05", 1296, 736, 18, .white)
         }.cgImage
     }

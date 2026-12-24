@@ -123,9 +123,9 @@ struct HubBuildView: View {
 
     private var history: some View {
         HStack(spacing: 10) {
-            Button { if let undo = page.build?.undoVersion { page.use(undo) } } label: { HubRoundIcon(systemName: "arrow.uturn.backward") }
-                .disabled(page.build?.undoVersion == nil).opacity(page.build?.undoVersion == nil ? 0.35 : 1)
-                .accessibilityLabel("Undo the last change")
+            if let undo = page.build?.undoVersion {
+                Button { page.use(undo) } label: { HubRoundIcon(systemName: "arrow.uturn.backward") }.accessibilityLabel("Undo the last change")
+            }
             if let redo = page.build?.redoVersion {
                 Button { page.use(redo) } label: { HubRoundIcon(systemName: "arrow.uturn.forward") }.accessibilityLabel("Redo")
             }

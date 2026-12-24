@@ -94,7 +94,7 @@ final class HubWorkspaceUITests: XCTestCase {
             let app = readFixtureApp(extraArguments: ["--hub-native-live-fixture", kind])
             let float = app.descendants(matching: .any)["hub.live.float"].firstMatch
             XCTAssertTrue(float.waitForExistence(timeout: 30), kind)
-            sleep(1)
+            sleep(2)
             if kind != "control" { capture(name) }
             float.tap()
             if kind == "research" {
@@ -114,6 +114,192 @@ final class HubWorkspaceUITests: XCTestCase {
             }
             app.terminate()
         }
+    }
+
+    /// The small window over a chat keeps out of the message box, with and
+    /// without the keyboard.
+    @MainActor
+    func testLiveScreenFloatsOverAChat() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-live-fixture", "pc"])
+        let float = app.descendants(matching: .any)["hub.live.float"].firstMatch
+        XCTAssertTrue(float.waitForExistence(timeout: 30))
+        openMain(app)
+        let draft = app.descendants(matching: .any)["hub.chat.draft"].firstMatch
+        XCTAssertTrue(waitUntilHittable(draft, timeout: 15))
+        sleep(2)
+        capture("Floating PC screen over a chat")
+        XCTAssertFalse(float.frame.intersects(draft.frame), "The message box stays free")
+        draft.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        draft.typeText("Şimdi kaydet")
+        sleep(2)
+        capture("Floating PC screen while writing")
+        XCTAssertFalse(float.frame.intersects(draft.frame), "Also above the keyboard")
+        XCTAssertFalse(float.frame.intersects(app.keyboards.firstMatch.frame))
+    }
+
+    /// What the assistant did on the PC: plain words in the chat, and under
+    /// Steps the picture it got back.
+    @MainActor
+    func testStepsOnThePCShowTheirPicture() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-pc-steps-fixture"])
+        openMain(app)
+        XCTAssertTrue(app.staticTexts["Looking at the PC screen"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Using the PC"].exists)
+        XCTAssertTrue(app.staticTexts["Failed: The page did not open"].exists)
+        sleep(1)
+        capture("PC steps in a chat")
+        app.buttons["Chat options"].firstMatch.tap()
+        let steps = app.buttons["hub.chat.trajectory"].firstMatch
+        XCTAssertTrue(steps.waitForExistence(timeout: 5))
+        steps.tap()
+        XCTAssertTrue(app.images["Looked at the screen"].waitForExistence(timeout: 15), "The step shows what the PC looked like")
+        sleep(1)
+        capture("PC steps with their pictures")
+    }
+
+    /// Several files at once: one there, one on its way, one that failed and
+    /// goes through on a second try.
+    @MainActor
+    func testFilesShowProgressAndTryAgain() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-files-fixture"])
+        openMain(app)
+        func file(_ name: String, _ words: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", name, words)).firstMatch
+        }
+        let failed = file("Kesim listesi.pdf", "Try again")
+        XCTAssertTrue(failed.waitForExistence(timeout: 20), "A file that did not arrive says so")
+        sleep(1)
+        capture("Files with one failure")
+        // The third one can be past the edge of the screen.
+        failed.swipeLeft()
+        XCTAssertTrue(file("Workshop tour.mov", "Sending").waitForExistence(timeout: 5), "A long one shows how far it is")
+        capture("File on its way")
+        failed.swipeRight()
+        XCTAssertTrue(waitUntilHittable(failed, timeout: 5))
+        failed.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: failed)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed, "The second try works")
+        sleep(1)
+        capture("Files after trying again")
+        let remove = app.buttons["Remove Kesim listesi.pdf"]
+        remove.tap()
+        let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: remove)
+        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 8), .completed)
+    }
+
+    /// 3D builds: the list, one build with its parts and sizes, a try with a
+    /// slider, saving a file, and a build that is still being made.
+    @MainActor
+    func testBuildsOpenTurnChangeAndExport() {
+        let app = readFixtureApp()
+        openTab("apps", app)
+        let entry = app.buttons["hub.apps.builds"]
+        XCTAssertTrue(waitUntilHittable(entry, timeout: 8))
+        entry.tap()
+        func build(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
+        XCTAssertTrue(build("Radio box").waitForExistence(timeout: 10))
+        sleep(1)
+        capture("3D builds")
+
+        build("Headphone holder").tap()
+        XCTAssertTrue(app.staticTexts["This often takes a few minutes. You can leave this page."].waitForExistence(timeout: 10))
+        sleep(1)
+        capture("3D build in work")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        XCTAssertTrue(waitUntilHittable(build("Radio box"), timeout: 8))
+        build("Radio box").tap()
+        let model = app.descendants(matching: .any)["hub.build.model"].firstMatch
+        XCTAssertTrue(model.waitForExistence(timeout: 20))
+        sleep(2)
+        capture("3D build")
+        app.buttons["hub.build.sizes"].tap()
+        sleep(1)
+        capture("3D build with its sizes")
+        app.buttons["hub.build.sizes"].tap()
+        model.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: model.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.42)))
+        sleep(2)
+        capture("3D build turned")
+        app.buttons["Show the whole build"].tap()
+        sleep(1)
+        model.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let picked = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "The change is about")).firstMatch
+        XCTAssertTrue(picked.waitForExistence(timeout: 5), "A tap on the model picks a part")
+        capture("3D build with a part picked")
+        picked.tap()
+
+        // The panels scroll below the model.
+        func scrollPanels() {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.8))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.6)))
+            sleep(1)
+        }
+        let apart = app.sliders["Take apart"]
+        for _ in 0..<4 where !apart.isHittable { scrollPanels() }
+        apart.adjust(toNormalizedSliderPosition: 1)
+        sleep(1)
+        capture("3D build taken apart")
+        apart.adjust(toNormalizedSliderPosition: 0)
+
+        app.buttons["hub.build.options"].tap()
+        let print3MF = app.buttons["3MF for printing, all parts"]
+        XCTAssertTrue(print3MF.waitForExistence(timeout: 5))
+        sleep(1)
+        capture("3D build options")
+        print3MF.tap()
+        let sheet = app.otherElements["ActivityListView"].firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 30), "The file is ready to share or save")
+        sleep(1)
+        capture("3D build export")
+        let close = app.buttons["Close"].firstMatch
+        if close.exists, close.isHittable { close.tap() } else { sheet.swipeDown(velocity: .fast) }
+
+        let length = app.sliders["Inside length"]
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.build.options"], timeout: 8))
+        for _ in 0..<5 where !length.isHittable { scrollPanels() }
+        length.adjust(toNormalizedSliderPosition: 0.6)
+        let keep = app.buttons["Keep these sizes"]
+        for _ in 0..<4 where !keep.isHittable { scrollPanels() }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: keep)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, "The new size was tried")
+        sleep(1)
+        capture("3D build with a new size")
+        for _ in 0..<4 { scrollPanels() }
+        capture("3D build checks and steps")
+
+        let change = app.textFields["hub.build.change"]
+        change.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        change.typeText("Köşeleri yuvarlat")
+        sleep(1)
+        capture("3D build asking for a change")
+    }
+
+    /// The page where a new build is described.
+    @MainActor
+    func testNewBuildPage() {
+        let app = readFixtureApp()
+        openTab("apps", app)
+        let entry = app.buttons["hub.apps.builds"]
+        XCTAssertTrue(waitUntilHittable(entry, timeout: 8))
+        entry.tap()
+        let new = app.buttons["hub.builds.new"]
+        XCTAssertTrue(waitUntilHittable(new, timeout: 10))
+        // Off until HUB has said that it can build.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: new)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        new.tap()
+        let words = app.textViews["hub.builds.words"]
+        XCTAssertTrue(words.waitForExistence(timeout: 8))
+        sleep(2)
+        capture("New 3D build")
+        XCTAssertFalse(app.buttons["hub.builds.send"].isEnabled)
+        words.tap()
+        words.typeText("Duvara asılan bir anahtarlık")
+        XCTAssertTrue(app.buttons["hub.builds.send"].isEnabled)
+        capture("New 3D build written")
     }
 
     /// The calendar, to-dos and what the assistant does by itself.

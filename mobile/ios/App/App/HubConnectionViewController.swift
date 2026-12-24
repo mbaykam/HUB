@@ -319,6 +319,12 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 api.simulatorChatFrames = HubWorkspaceChatFixture.shared.frames
             }
             conversationAPI = api
+            if HubFilesFixture.on, let store = HubFilesFixture.outbox() {
+                server = fixtureServer
+                chatAttachmentStore = store
+                chatAttachmentAPI = HubAttachmentAPI(server: fixtureServer, configuration: configuration) { [] }
+                Task { await HubFilesFixture.fill(store, server: fixtureServer) }
+            }
             connected = true
         }
     }
@@ -1472,6 +1478,20 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respondToCancellation()
             return
         }
+        if request.url?.path == "/api/session/attachment", HubLiveScreenSample.stepsAsked, let envelope = rpcEnvelope("session/attachment"),
+           let id = envelope["rpcId"] as? String {
+            respond(with: rpcResult(id, value: HubLiveScreenSample.photo))
+            return
+        }
+        if let answer = HubFilesFixture.answer(for: request) {
+            later = answer.data
+            perform(#selector(sendLater), with: nil, afterDelay: answer.after)
+            return
+        }
+        if let answer = HubBuildsFixture.answer(for: request, body: request.httpMethod == "POST" ? requestJSON() : nil) {
+            respond(with: answer.data, mediaType: answer.type)
+            return
+        }
         if request.url?.path == "/api/hub/artifacts", request.httpMethod == "GET",
            request.value(forHTTPHeaderField: "x-hub-session") == "fixture-work",
            request.value(forHTTPHeaderField: "x-hub-daily-use") == "1",
@@ -1508,6 +1528,9 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         }
         respond(with: HubSettingsFixture.data(for: request) ?? request.url.flatMap(responseData))
     }
+
+    private var later: Data?
+    @objc private func sendLater() { respond(with: later) }
 
     private func respond(with data: Data?, mediaType: String = "application/json") {
         guard let url = request.url, url.host == "hub-workspace-fixture.invalid",
@@ -1892,6 +1915,11 @@ private actor HubWorkspaceChatFixture {
             ]}
             """#
             if case .terminated = continuation.yield(Data(old.utf8)) { return }
+            observers[id] = continuation
+            return
+        }
+        if HubLiveScreenSample.stepsAsked {
+            if case .terminated = continuation.yield(HubLiveScreenSample.steps(now: now)) { return }
             observers[id] = continuation
             return
         }
