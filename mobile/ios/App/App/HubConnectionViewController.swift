@@ -310,7 +310,11 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         home.knowledge = try? decoder.decode(HubHomeKnowledge.self, from: Data(graph.utf8))
         home.planner = try? decoder.decode(HubHomePlanner.self, from: Data(planner.utf8))
         home.work = try? decoder.decode(HubHomeWork.self, from: Data(work.utf8))
-        home.conversations = [HubConversationChoice(sessionId: "fixture-work", title: "Collect reading notes", updatedAt: 0)]
+        let now = Date().timeIntervalSince1970 * 1_000
+        home.conversations = [HubConversationChoice(sessionId: "fixture-work", title: "Collect reading notes", updatedAt: 0),
+                              HubConversationChoice(sessionId: "fixture-soup", title: "Lentil soup for four", updatedAt: now - 3_000_000),
+                              HubConversationChoice(sessionId: "fixture-drill", title: "Which drill bit for birch plywood", updatedAt: now - 90_000_000),
+                              HubConversationChoice(sessionId: "fixture-train", title: "Train times to the coast and a place to stay near the harbour", updatedAt: now - 400_000_000)]
         home.connection = .connected
         if Self.voiceBarFixture {
             home.voiceCall = HubVoiceCallSummary(sessionID: "fixture-work", status: "Listening", muted: false,

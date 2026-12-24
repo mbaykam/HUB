@@ -39,7 +39,8 @@ struct HubVoiceCallBar: View {
         VStack(alignment: .leading, spacing: 6) {
             // The message box of a call: what you say is written here as you
             // speak, like dictation in other assistants.
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            // Outside that chat the bar stays one line, with the words in it.
+            if inThisChat { HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: call.muted ? "mic.slash" : "waveform")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(call.muted ? Color.orange : HubTint.up)
@@ -60,7 +61,7 @@ struct HubVoiceCallBar: View {
             .padding(.trailing, 4)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(call.hearing.isEmpty ? Text("Listening") : Text("You said: \(call.hearing)"))
-            .accessibilityIdentifier("hub.voice.hearing")
+            .accessibilityIdentifier("hub.voice.hearing") }
             HStack(spacing: 6) {
                 Button { control(.open) } label: {
                     HStack(spacing: 10) {
@@ -73,10 +74,11 @@ struct HubVoiceCallBar: View {
                             Text(inThisChat ? "Call · this chat" : "Voice call")
                                 .font(.subheadline.weight(.semibold))
                                 .lineLimit(1)
-                            Text(call.muted ? "Muted" : call.status)
+                            Text(call.muted ? String(localized: "Muted") : !inThisChat && !call.hearing.isEmpty ? call.hearing : call.status)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                                .truncationMode(!inThisChat && !call.hearing.isEmpty ? .head : .tail)
                         }
                         Spacer(minLength: 0)
                     }

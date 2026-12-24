@@ -1468,7 +1468,10 @@ struct HubMailSettingsView: View {
 
     var body: some View {
         HubList {
-            if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
+            if let notice {
+                Text(notice).font(.footnote).foregroundStyle(.secondary)
+                if state == nil { Button("Try again") { self.notice = nil; Task { await load() } } }
+            }
             if let state {
                 if !state.connected.isEmpty {
                     Section {
@@ -1507,7 +1510,7 @@ struct HubMailSettingsView: View {
                 Section {
                     Link("Open Google app passwords", destination: URL(string: "https://myaccount.google.com/apppasswords")!)
                 }
-            } else {
+            } else if notice == nil {
                 ProgressView()
             }
         }

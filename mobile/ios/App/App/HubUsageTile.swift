@@ -59,9 +59,7 @@ struct HubUsageSummary: View {
             Text(verbatim: Self.name(meter.id)).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(verbatim: "\(Int(meter.used.rounded()))%").font(.title3.weight(.semibold).monospacedDigit())
-                if let window = Self.window(meter.seconds) {
-                    Text(window).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                }
+                Text(Self.window(meter.seconds)).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
@@ -84,11 +82,11 @@ struct HubUsageSummary: View {
         }
     }
 
-    /// The length of the limit that is fullest: "5 h", "week".
-    private static func window(_ seconds: Double?) -> String? {
-        guard let seconds, seconds > 0 else { return nil }
-        if seconds == 604_800 { return String(localized: "week") }
-        if seconds < 172_800 { return String(localized: "\(Int((seconds / 3_600).rounded())) h") }
-        return String(localized: "\(Int((seconds / 86_400).rounded())) days")
+    /// What the share is of: "of week", "of 5 h", or just "used".
+    private static func window(_ seconds: Double?) -> String {
+        guard let seconds, seconds > 0 else { return String(localized: "used") }
+        if seconds == 604_800 { return String(localized: "of week") }
+        if seconds < 172_800 { return String(localized: "of \(Int((seconds / 3_600).rounded())) h") }
+        return String(localized: "of \(Int((seconds / 86_400).rounded())) days")
     }
 }

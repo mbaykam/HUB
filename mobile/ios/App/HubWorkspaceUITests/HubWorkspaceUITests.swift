@@ -136,7 +136,8 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("App options")
         app.buttons["Open"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Water tracker"].waitForExistence(timeout: 8))
-        sleep(2)
+        _ = app.webViews.firstMatch.descendants(matching: .staticText).firstMatch.waitForExistence(timeout: 60)
+        sleep(1)
         capture("App running")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(waitUntilHittable(tracker, timeout: 5))
@@ -216,7 +217,7 @@ final class HubWorkspaceUITests: XCTestCase {
 
         app.buttons["Workspace tools"].tap()
         app.buttons["Activity"].tap()
-        let review = app.buttons["Review proposed changes"]
+        let review = app.buttons["Review changes"]
         XCTAssertTrue(review.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Read source record"].exists)
         capture("Knowledge AI activity")
@@ -289,7 +290,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(claude.waitForExistence(timeout: 5), "Claude Code limits are shown")
         capture("Claude Code limits")
         let remaining = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "42%", "42%")).firstMatch
+            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "58% used", "58% used")).firstMatch
         XCTAssertTrue(remaining.waitForExistence(timeout: 5))
         let updated = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Updated ")).firstMatch
         XCTAssertTrue(updated.exists)
@@ -306,6 +307,7 @@ final class HubWorkspaceUITests: XCTestCase {
         let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
         openDrawer(app)
         XCTAssertFalse(app.buttons["hub.chat.home"].exists, "Holding and swiping up opens no chat")
+        XCTAssertTrue(app.buttons["hub.chat.fixture-soup"].waitForExistence(timeout: 5), "Earlier chats are listed")
         let thesis = app.buttons["hub.channel.\(Self.thesis)"]
         let chapter = app.buttons["hub.channel.\(Self.chapter)"]
         XCTAssertTrue(thesis.waitForExistence(timeout: 8))
@@ -555,6 +557,8 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertGreaterThan(bar.frame.midY, app.windows.firstMatch.frame.height * 0.6, "The call bar is at the bottom")
         XCTAssertTrue(app.descendants(matching: .any)["hub.voice.hearing"].exists, "What the user says shows live")
         XCTAssertFalse(app.buttons["hub.chat.video"].exists, "One camera button during a call")
+        XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 60), "The visual works again after reopening")
+        sleep(1)
         capture("Call bar")
 
         // Video: the live camera with HUB's overlays (a stand-in scene here,

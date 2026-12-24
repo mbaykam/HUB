@@ -106,7 +106,7 @@ struct HubScheduleView: View {
                     Section {
                         heartbeatRow(schedule.heartbeat)
                     } header: {
-                        Text("Heartbeat")
+                        Text("Regular check")
                     } footer: {
                         Text("Every so often HUB goes through this list and messages you only when something needs you. An empty list costs nothing.").foregroundStyle(.secondary)
                     }
@@ -160,7 +160,7 @@ struct HubScheduleView: View {
                 Task { await change(["action": "heartbeat", "heartbeat": ["enabled": on]]) }
             })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(heartbeat.enabled ? "On" : "Off").font(.body.weight(.semibold))
+                    Text("Goes through your checklist").font(.body.weight(.semibold))
                     Text("Every \(Self.interval(heartbeat.everyMinutes)), \(heartbeat.start)–\(heartbeat.end)")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -448,7 +448,7 @@ private struct HubHeartbeatEditor: View {
                 }
             }
             .disabled(saving)
-            .navigationTitle("Heartbeat")
+            .navigationTitle("Regular check")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

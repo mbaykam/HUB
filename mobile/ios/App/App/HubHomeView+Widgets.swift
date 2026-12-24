@@ -36,7 +36,7 @@ extension HubHomeView {
                 ForEach(needsYou, id: \.id) { entry in workRow(entry.id, entry.item, status: "Failed · open to see why", stop: false) }
             }
             if !running.isEmpty {
-                workGroup("Working", tint: HubWorkspacePalette.accent)
+                workGroup("Now", tint: HubWorkspacePalette.accent)
                 ForEach(running, id: \.id) { entry in
                     workRow(entry.id, entry.item, status: Self.doing(entry.item), stop: true)
                     ForEach(helpers.filter { $0.item.parentId == entry.id && $0.item.running }, id: \.id) { helper in

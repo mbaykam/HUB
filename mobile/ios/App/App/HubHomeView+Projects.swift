@@ -96,7 +96,8 @@ extension HubHomeView {
                 Text("Make a project for each part of your life or work. Each one keeps its own conversation, files and notes.")
                     .font(.body).foregroundStyle(.secondary)
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: textSize.isAccessibilitySize ? 1 : 2)
+            LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(tree) { node in projectTile(node.channel) }
             }
         } else if channels.error == nil, model.connection == .connected {
@@ -118,7 +119,7 @@ extension HubHomeView {
         if !inside.isEmpty { return inside.joined(separator: ", ") }
         let line = project.note.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty && !$0.hasPrefix("#") }
-        return line ?? String(localized: "Nothing noted yet")
+        return line ?? ""
     }
 
     func projectTile(_ project: HubProject) -> some View {
@@ -134,7 +135,8 @@ extension HubHomeView {
                     if channels.opening == project.id { ProgressView() }
                 }
                 Spacer(minLength: 0)
-                Text(projectDetail(project)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                let detail = projectDetail(project)
+                if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
             .hubTile(tint)

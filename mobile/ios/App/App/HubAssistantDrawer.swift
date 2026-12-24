@@ -150,5 +150,7 @@ struct HubDrawerAction: View {
         .frame(maxWidth: .infinity, minHeight: 60)
         .background(HubWorkspacePalette.border.opacity(0.09), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contentShape(Rectangle())
+        // Four next to each other: beyond this size the words would not fit.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 }

@@ -271,7 +271,7 @@ struct HubNotesView: View {
             } header: {
                 if !pinned.isEmpty && query.isEmpty { Text("Notes") }
             } footer: {
-                syncFooter(count: notes.count)
+                syncFooter(count: notes.count).foregroundStyle(.secondary)
             }
         }
         .listStyle(.insetGrouped)
@@ -316,11 +316,12 @@ struct HubNotesView: View {
     }
 
     @ViewBuilder private func syncFooter(count: Int) -> some View {
+        let notes = count == 1 ? String(localized: "1 note") : String(localized: "\(count) notes")
         switch model.syncState {
-        case .syncing: Text("\(count) notes · Syncing…")
-        case .offline(let waiting) where waiting > 0: Text("\(count) notes · \(waiting) waiting for HUB")
-        case .offline: Text("\(count) notes · HUB is not reachable; you can keep writing")
-        default: Text("\(count) notes")
+        case .syncing: Text("\(notes) · Syncing…")
+        case .offline(let waiting) where waiting > 0: Text("\(notes) · \(waiting) not synced yet")
+        case .offline: Text("\(notes) · HUB is not reachable; you can keep writing")
+        default: Text(notes)
         }
     }
 
