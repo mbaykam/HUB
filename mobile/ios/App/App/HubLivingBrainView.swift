@@ -582,6 +582,8 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
     }
     /// Names in the order they claim space: the selected dot, domains, projects, the rest.
     private var labelOrder: [Int] = []
+    /// Which side of its dot each name stands on.
+    private var labelSpots: [Int: HubLabelPlacer.Spot] = [:]
 
     private var simulation: HubBrainSimulation?
     private var interactive = false
@@ -781,7 +783,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
         for layer in dots { layer.removeFromSuperlayer() }
         for layer in labels { layer?.removeFromSuperlayer() }
         for layer in spokes.values { layer.removeFromSuperlayer() }
-        dots = []; labels = []; spokes = [:]; lastGrow = 0; labelOrder = []
+        dots = []; labels = []; spokes = [:]; lastGrow = 0; labelOrder = []; labelSpots = [:]
         guard let simulation else { return }
         let border = UIColor(HubWorkspacePalette.border).resolvedColor(with: traitCollection)
         mesh.strokeColor = border.cgColor
@@ -811,13 +813,10 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
                 case .chat:
                     dot.addSublayer(Self.circle(node.radius, tone.withAlphaComponent(0.55)))
                 case .note:
-                    dot.addSublayer(Self.circle(node.radius * 2.2, tone.withAlphaComponent(0.10)))
                     dot.addSublayer(Self.circle(node.radius, tone.withAlphaComponent(0.95)))
                 case .hub:
-                    dot.addSublayer(Self.circle(node.radius * 3.6, tone.withAlphaComponent(0.07)))
-                    dot.addSublayer(Self.circle(node.radius * 2.2, tone.withAlphaComponent(0.14)))
+                    dot.addSublayer(Self.circle(node.radius * 1.7, tone.withAlphaComponent(0.14)))
                     dot.addSublayer(Self.circle(node.radius, tone))
-                    dot.addSublayer(Self.circle(node.radius * 0.4, UIColor.white.withAlphaComponent(0.75)))
                 case .image:
                     // A picture: a small photo tile with a light frame.
                     let tile = CALayer()
@@ -1000,7 +999,8 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
         // Names: domains and projects always; notes fade in as you zoom, like
         // Obsidian's text fade, and around the selected dot. No two overlap.
         let noteNames: Float = few ? 1 : (interactive ? Float(min(1, max(0, (zoom - 1.35) / 0.5))) : 0)
-        var taken: [CGRect] = []
+        var placer = HubLabelPlacer(bounds: bounds)
+        for i in nodes.indices where !dots[i].isHidden && dotShown[i] > 0.3 { placer.add(dot: points[i], radius: nodes[i].radius * lastGrow) }
         if labelOrder.count != nodes.count {
             labelOrder = nodes.indices.sorted { rank(kinds[$0], $0) < rank(kinds[$1], $1) }
         }
@@ -1017,19 +1017,21 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
             let node = nodes[i]
             guard let layer = label(i, node) else { continue }
             let below = node.radius * lastGrow * (node.kind == .project ? 1.9 : 1) * (i == focus ? 1.8 : 1) + 4
-            // A name near the edge moves in, so it is never cut off.
-            let left = max(6, min(points[i].x - layer.bounds.width / 2, bounds.width - layer.bounds.width - 6))
-            let box = CGRect(x: left, y: points[i].y + below,
-                             width: layer.bounds.width, height: layer.bounds.height)
+            var box: CGRect?
             if target > 0 {
-                if taken.contains(where: { $0.insetBy(dx: -2, dy: -1).intersects(box) }) { target = 0 } else { taken.append(box) }
+                let needed = i == focus || kinds[i] == .hub || kinds[i] == .project
+                if let place = placer.place(layer.bounds.size, at: points[i], gap: below, last: labelSpots[i], needed: needed) {
+                    box = place.box
+                    labelSpots[i] = place.spot
+                } else { target = 0 }
             }
             if shown != target {
                 shown += (target - shown) * 0.22
                 if abs(shown - target) < 0.02 { shown = target } else { fading = true }
                 labelShown[i] = shown
             }
-            layer.position = CGPoint(x: box.midX, y: box.midY)
+            // One without a place fades where it is.
+            if let box { layer.position = CGPoint(x: box.midX, y: box.midY) }
             layer.opacity = shown
         }
         return fading

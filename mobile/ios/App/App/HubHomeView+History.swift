@@ -15,7 +15,7 @@ extension HubHomeView {
     }
 
     func loadProjects() async {
-        guard let api = chatAPI() else { if projects == nil { projects = [] }; return }
+        guard let api = chatAPI() else { return }
         do {
             let snapshot = try await api.projects()
             guard !Task.isCancelled, chatAPI() === api else { return }
@@ -24,10 +24,12 @@ extension HubHomeView {
             channels.error = nil
             projectError = nil
             if let archived = try? await api.archivedSessionIDs(), chatAPI() === api { archivedChats = Set(archived) }
+            await loadPinned(api)
         } catch {
             if !Task.isCancelled && chatAPI() === api {
                 projectError = "Projects need HUB 1.10.18 or newer on your PC."
-                channels.error = "Could not load your projects. Check the connection and try again."
+                // With the last list on screen, a refresh that failed says nothing.
+                if channels.snapshot == nil { channels.error = "Could not load your projects. Check the connection and try again." }
             }
         }
     }

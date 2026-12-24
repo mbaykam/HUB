@@ -24,7 +24,7 @@ struct HubChatCommandsView: View {
     var body: some View {
         NavigationView {
             HubList {
-                if loading { ProgressView("Loading commands and skills…") }
+                if loading { ProgressView().accessibilityLabel("Loading commands and skills") }
                 if let commands {
                     Section("Commands") {
                         let matching = commands.filter { matches($0.name, description: $0.description) }
@@ -91,7 +91,7 @@ struct HubChatCommandsView: View {
                     Button("Retry") { attempt += 1 }
                 }
             }
-            .searchable(text: $query, prompt: "Find a command or skill")
+            .hubSearchBar("Find a command or skill", text: $query)
             .navigationTitle("Commands & skills")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -239,7 +239,7 @@ struct HubChatModelPicker: View {
 
     private var catalogue: some View {
         HubList {
-            if loading { ProgressView("Loading models…") }
+            if loading { ProgressView().accessibilityLabel("Loading models") }
             if let error {
                 Text(error).foregroundStyle(.secondary)
                 Button("Retry") { attempt += 1 }
@@ -293,7 +293,7 @@ struct HubChatModelPicker: View {
                 }
             }
         }
-        .searchable(text: $query, prompt: "Find a model…")
+        .hubSearchBar("Find a model", text: $query)
     }
 
     private func lookup(_ selection: HubChatModelSelection, in catalog: HubChatModels) -> (model: HubChatModels.Provider.Model, provider: String)? {
@@ -512,7 +512,7 @@ struct HubChatCharacterView: View {
                     }
                 }
             } else if error == nil {
-                ProgressView("Loading characters…")
+                ProgressView().accessibilityLabel("Loading characters")
             }
         }
         .task(id: attempt) { await load() }

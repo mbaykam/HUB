@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import WebKit
+import HubNative
 
 /// An assistant reply, laid out for reading: Markdown in native text, plus two
 /// things a chat needs to show rather than tell. Lines that are only images
@@ -75,12 +76,13 @@ struct HubMarkdownBlocks: View {
     var body: some View {
         let blocks = Self.blocks(source)
         let sections = Self.sections(blocks)
+        let continued = Self.continued(sections)
         VStack(alignment: .leading, spacing: 12) {
             ForEach(sections.indices, id: \.self) { index in
                 let section = sections[index]
                 if let first = section.first {
                     if Self.tableID(first) != nil { table(section) }
-                    else { block(first) }
+                    else { block(first, continued: continued.contains(index)) }
                 }
             }
         }
@@ -133,6 +135,19 @@ struct HubMarkdownBlocks: View {
         return result
     }
 
+    /// Paragraphs that belong to a list item already begun: they get no second bullet.
+    private static func continued(_ sections: [[Block]]) -> Set<Int> {
+        var begun = Set<Int>(), result = Set<Int>()
+        for index in sections.indices {
+            let item = sections[index].first?.intent?.components.first {
+                if case .listItem = $0.kind { return true }
+                return false
+            }?.identity
+            if let item, !begun.insert(item).inserted { result.insert(index) }
+        }
+        return result
+    }
+
     private static func tableID(_ block: Block) -> Int? {
         block.intent?.components.first {
             if case .table = $0.kind { return true }
@@ -140,7 +155,7 @@ struct HubMarkdownBlocks: View {
         }?.identity
     }
 
-    @ViewBuilder private func block(_ block: Block) -> some View {
+    @ViewBuilder private func block(_ block: Block, continued: Bool) -> some View {
         let kinds = block.intent?.components.map(\.kind) ?? []
         if case .codeBlock(let language)? = kinds.first {
             code(block.text, language: language)
@@ -158,17 +173,33 @@ struct HubMarkdownBlocks: View {
                   case .listItem(let ordinal) = kinds[index] {
             let list = kinds.dropFirst(index + 1).first
             let depth = kinds.filter { $0 == .orderedList || $0 == .unorderedList }.count
+            let box = HubAnswerLayout.checkbox(String(block.text.characters.prefix(4)))
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(list == .orderedList ? "\(ordinal)." : "•")
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .frame(minWidth: list == .orderedList ? 20 : 10, alignment: .trailing)
-                Text(block.text)
+                if let box, !continued {
+                    Image(systemName: box.done ? "checkmark.circle.fill" : "circle").foregroundStyle(.secondary)
+                        .accessibilityLabel(box.done ? "Done" : "Not done")
+                    Text(Self.dropping(box.length, from: block.text))
+                } else {
+                    Text(list == .orderedList ? "\(ordinal)." : "•")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .frame(minWidth: list == .orderedList ? 20 : 10, alignment: .trailing)
+                        .opacity(continued ? 0 : 1)
+                        .accessibilityHidden(continued)
+                    Text(block.text)
+                }
             }
             .padding(.leading, CGFloat(max(0, depth - 1)) * 18)
         } else {
             Text(block.text)
         }
+    }
+
+    private static func dropping(_ count: Int, from text: AttributedString) -> AttributedString {
+        var value = text
+        let end = value.index(value.startIndex, offsetByCharacters: count)
+        value.removeSubrange(value.startIndex..<end)
+        return value
     }
 
     /// A short one-off line (a formula, a command) sits in a quiet card and
@@ -208,7 +239,8 @@ struct HubMarkdownBlocks: View {
     }
 
     /// A clean table: small header row, hairlines between rows, the first
-    /// column in bold, columns sized to their content; wide tables scroll.
+    /// column in bold, numbers on the right, columns sized to their content;
+    /// wide tables scroll.
     private func table(_ cells: [Block]) -> some View {
         var rows: [[Block]] = []
         var current: Int?
@@ -225,7 +257,12 @@ struct HubMarkdownBlocks: View {
         let columns = rows.map(\.count).max() ?? 0
         let widths: [CGFloat] = (0..<columns).map { column in
             let longest = rows.compactMap { $0.indices.contains(column) ? $0[column].text.characters.count : nil }.max() ?? 8
-            return min(220, max(90, CGFloat(longest) * 7.5))
+            return min(220, max(64, CGFloat(longest) * 8.5))
+        }
+        let numbers: [Bool] = (0..<columns).map { column in
+            column > 0 && HubAnswerLayout.isNumberColumn(rows.dropFirst().compactMap {
+                $0.indices.contains(column) ? String($0[column].text.characters) : nil
+            })
         }
         return ScrollView(.horizontal, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
@@ -234,14 +271,17 @@ struct HubMarkdownBlocks: View {
                         ForEach(rows[row].indices, id: \.self) { index in
                             Group {
                                 if row == 0 {
-                                    Text(String(rows[row][index].text.characters).uppercased())
-                                        .font(.caption2.weight(.semibold)).tracking(0.5).foregroundStyle(.secondary)
+                                    Text(rows[row][index].text)
+                                        .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                                 } else {
                                     Text(rows[row][index].text).font(.subheadline)
                                         .fontWeight(index == 0 ? .semibold : .regular)
+                                        .monospacedDigit()
                                 }
                             }
-                            .frame(width: index < widths.count ? widths[index] : 120, alignment: .leading)
+                            .multilineTextAlignment(index < numbers.count && numbers[index] ? .trailing : .leading)
+                            .frame(width: index < widths.count ? widths[index] : 120,
+                                   alignment: index < numbers.count && numbers[index] ? .trailing : .leading)
                             .padding(.horizontal, 12)
                             .padding(.vertical, row == 0 ? 9 : 11)
                         }

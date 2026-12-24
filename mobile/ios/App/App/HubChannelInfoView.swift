@@ -2,6 +2,14 @@ import SwiftUI
 import UIKit
 import HubNative
 
+/// What each project page showed last, so opening it again shows it at once.
+@MainActor
+enum HubChannelPages {
+    static var files: [String: [HubChannelFile]] = [:]
+    static var chats: [String: [HubConversationChoice]] = [:]
+    static func key(_ api: HubConversationAPI, _ id: String) -> String { "\(ObjectIdentifier(api).hashValue)/\(id)" }
+}
+
 /// A channel's info page: its instructions and note, sub-channels, the files
 /// kept in it and the old chats filed under it (newest first, read-only).
 struct HubChannelInfoView: View {
@@ -51,6 +59,9 @@ struct HubChannelInfoView: View {
                             Button { open(HubChannelRef(sub)) } label: {
                                 Label(sub.name, systemImage: "arrow.turn.down.right").frame(minHeight: 44, alignment: .leading)
                             }
+                            .contextMenu {
+                                Button { open(HubChannelRef(sub)) } label: { Label("Open", systemImage: "arrow.up.forward") }
+                            }
                         }
                         if depth < 2 {
                             Button { naming = HubChannelNaming(parent: channel) } label: {
@@ -69,6 +80,9 @@ struct HubChannelInfoView: View {
                             NavigationLink {
                                 HubChannelFilePage(api: api, channelID: channel.id, file: file)
                             } label: { fileRow(file) }
+                            .contextMenu {
+                                Button { UIPasteboard.general.string = file.name } label: { Label("Copy name", systemImage: "doc.on.doc") }
+                            }
                         }
                     } else if filesFailed {
                         Button("Retry loading files") { Task { await loadFiles() } }
@@ -92,6 +106,10 @@ struct HubChannelInfoView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                Button { openOldChat(chat) } label: { Label("Open", systemImage: "arrow.up.forward") }
+                                Button { UIPasteboard.general.string = chat.title } label: { Label("Copy title", systemImage: "doc.on.doc") }
+                            }
                             .accessibilityIdentifier("hub.oldChat.\(chat.sessionId)")
                         }
                     } else if chatsFailed {
@@ -100,7 +118,7 @@ struct HubChannelInfoView: View {
                         ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Loading chats")
                     }
                 } header: { Text("Older chats") } footer: {
-                    Text("Older chats. You can read them here; new messages go in the ongoing conversation.").foregroundStyle(.secondary)
+                    Text("For reading. New messages go in the ongoing conversation.").foregroundStyle(.secondary)
                 }
             }
             .navigationTitle(project?.name ?? (channel.isMain ? HubAssistantName.current : channel.name))
@@ -113,6 +131,9 @@ struct HubChannelInfoView: View {
         }
         .hubChannelNaming($naming, create: create)
         .task(id: channel.id) {
+            let key = HubChannelPages.key(api, channel.id)
+            if files == nil { files = HubChannelPages.files[key] }
+            if oldChats == nil { oldChats = HubChannelPages.chats[key] }
             await loadFiles()
             await loadChats()
         }
@@ -131,7 +152,11 @@ struct HubChannelInfoView: View {
 
     func loadFiles() async {
         filesFailed = false
-        do { files = try await api.channelFiles(channel.id) } catch { if files == nil { filesFailed = true } }
+        do {
+            let value = try await api.channelFiles(channel.id)
+            files = value
+            HubChannelPages.files[HubChannelPages.key(api, channel.id)] = value
+        } catch { if files == nil { filesFailed = true } }
     }
 
     func loadChats() async {
@@ -150,7 +175,9 @@ struct HubChannelInfoView: View {
             if !missing.isEmpty, let titles = try? await api.workspaceChatTitles() {
                 found += missing.compactMap { titles[$0] }
             }
-            oldChats = found.sorted { $0.updatedAt > $1.updatedAt }
+            let sorted = found.sorted { $0.updatedAt > $1.updatedAt }
+            oldChats = sorted
+            HubChannelPages.chats[HubChannelPages.key(api, channel.id)] = sorted
         } catch { if oldChats == nil { chatsFailed = true } }
     }
 

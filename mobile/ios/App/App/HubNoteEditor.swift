@@ -41,7 +41,7 @@ struct HubNoteEditorView: View {
                 ProgressView()
             }
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(Color(uiColor: HubWorkspacePalette.background).ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -51,8 +51,8 @@ struct HubNoteEditorView: View {
                     Button { share() } label: { Label("Share", systemImage: "square.and.arrow.up") }
                     Button { moveOpen = true } label: { Label("Move to Folder", systemImage: "folder") }
                     Button { historyOpen = true } label: { Label("Version History", systemImage: "clock.arrow.circlepath") }
-                    Button(role: .destructive) { deleteAsk = true } label: { Label("Delete", systemImage: "trash") }
-                } label: { Image(systemName: "ellipsis.circle") }
+                    HubDeleteAction(title: "Delete") { deleteAsk = true }
+                } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
                 .accessibilityLabel("Note options")
             }
         }
@@ -219,7 +219,7 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
     func attach(_ view: UITextView) {
         textView = view
         view.delegate = self
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = HubWorkspacePalette.background
         view.textContainerInset = UIEdgeInsets(top: 14, left: 18, bottom: 160, right: 18)
         view.textContainer.lineFragmentPadding = 0
         view.alwaysBounceVertical = true

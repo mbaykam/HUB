@@ -118,6 +118,17 @@ struct HubTilePress: ButtonStyle {
     }
 }
 
+/// "Delete" or "Remove" in a press-and-hold menu: words and icon in one red.
+struct HubDeleteAction: View {
+    let title: LocalizedStringKey
+    var icon = "trash"
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: .destructive, action: action) { Label(title, systemImage: icon) }.tint(.red)
+    }
+}
+
 /// The small line at the top of a tile that says what it is.
 struct HubTileLabel: View {
     let title: LocalizedStringKey

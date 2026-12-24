@@ -40,6 +40,19 @@ final class HubModelSlotTests: XCTestCase {
         XCTAssertEqual(helpers.map(\.state), [.running, .done])
     }
 
+    func testTheModelPageKeepsTheLongestReplyAndRefusesImpossibleNumbers() throws {
+        let json = #"{"provider":"sample","id":"sample-large","name":"Sample Large","maxTokens":4000,"input":["text"],"tools":true,"reasoning":true,"enabled":true}"#
+        let model = try JSONDecoder().decode(HubModelCatalog.Model.self, from: Data(json.utf8))
+        let route = try XCTUnwrap(model.route(effort: "high", longestReply: " 2000 ", temperature: "0,7"))
+        XCTAssertEqual(route, .init(provider: "sample", model: "sample-large", reasoningEffort: "high", temperature: 0.7, maxTokens: 2000))
+        let plain = try XCTUnwrap(model.route(effort: "", longestReply: "", temperature: ""))
+        XCTAssertNil(plain.maxTokens)
+        XCTAssertNil(plain.reasoningEffort)
+        XCTAssertNil(model.route(effort: "", longestReply: "4001", temperature: ""))
+        XCTAssertNil(model.route(effort: "", longestReply: "many", temperature: ""))
+        XCTAssertNil(model.route(effort: "", longestReply: "", temperature: "3"))
+    }
+
     func testHelperWorkDecodes() throws {
         let json = #"{"sessionId":"h1","title":"Compare cookers","brief":"Compare three cookers","running":false,"outcome":"done","entries":[{"kind":"step","title":"web_search","detail":"pasta cooker","failed":true,"at":1},{"kind":"text","text":"Pick the 4-basket one.","at":2}]}"#
         let work = try JSONDecoder().decode(HubHelperWork.self, from: Data(json.utf8))

@@ -172,6 +172,7 @@ extension HubLiveChatView {
                 history.follow(value, previous: snapshot)
                 snapshot = value
                 cachedMessages = nil
+                failures = 0
                 connectionLost = false
                 reconnecting = false
                 autoLoadEarlier()
@@ -197,6 +198,11 @@ extension HubLiveChatView {
                 reconnecting = false
                 awaitingAfter = nil
                 queuedMessages = nil
+                // Try again by itself, quietly; the notice stays until it works.
+                let delay = HubConversationAPI.retryDelay(after: failures)
+                failures += 1
+                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+                if activity.isActive { attempt += 1 }
             }
         }
     }

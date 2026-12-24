@@ -7,6 +7,8 @@ import HubNative
 struct HubUsageSummary: View {
     /// Nil while HUB is not connected.
     let api: HubConversationAPI?
+    /// The last reading kept on the phone, shown until HUB answers.
+    var saved: HubUsageSnapshot?
     let visible: Bool
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var usage: HubUsageSnapshot?
@@ -21,7 +23,7 @@ struct HubUsageSummary: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HubTileLabel(title: "Usage", icon: "chart.bar.xaxis", tint: HubTint.blue)
-            if let usage {
+            if let usage = usage ?? saved {
                 let meters = usage.meters()
                 if meters.isEmpty {
                     Text("No limits reported yet").font(.subheadline).foregroundStyle(.secondary)
@@ -33,7 +35,7 @@ struct HubUsageSummary: View {
             } else if failed || api == nil {
                 Text(api == nil ? "Not connected" : "Could not load your usage").font(.subheadline).foregroundStyle(.secondary)
             } else {
-                ProgressView()
+                Text(" ").font(.title3)
             }
         }
         .task(id: Load(api: api.map { ObjectIdentifier($0) }, visible: visible)) { await follow() }

@@ -10,8 +10,8 @@ extension HubHomeView {
         guard model.connection == .connected, let api = chatAPI() else { return }
         Task {
             if let value = try? await api.workActivity(), chatAPI() === api {
-                model.work = value
-                model.workUnavailable = false
+                if model.work != value { model.work = value }
+                if model.workUnavailable { model.workUnavailable = false }
             }
         }
     }
@@ -30,13 +30,13 @@ extension HubHomeView {
             .sorted { $0.item.updatedAt > $1.item.updatedAt }
         let stale = model.connection != .connected || model.workUnavailable
         return VStack(alignment: .leading, spacing: 10) {
-            if stale { Text("Status unavailable. Showing the last known work.").font(.footnote).foregroundStyle(.secondary) }
+            if stale { Text("Not connected. This is how it was last time.").font(.subheadline).foregroundStyle(.secondary) }
             if !needsYou.isEmpty {
-                workGroup("Needs you", tint: .orange)
-                ForEach(needsYou, id: \.id) { entry in workRow(entry.id, entry.item, status: "Failed · open to see why", stop: false) }
+                workGroup("Needs you", tint: HubTint.down)
+                ForEach(needsYou, id: \.id) { entry in workRow(entry.id, entry.item, status: "Did not finish", stop: false) }
             }
             if !running.isEmpty {
-                workGroup("Now", tint: HubWorkspacePalette.accent)
+                workGroup("Now", tint: HubTint.up)
                 ForEach(running, id: \.id) { entry in
                     workRow(entry.id, entry.item, status: Self.doing(entry.item), stop: true)
                     ForEach(helpers.filter { $0.item.parentId == entry.id && $0.item.running }, id: \.id) { helper in
@@ -53,7 +53,7 @@ extension HubHomeView {
                         workRow(entry.id, entry.item, status: entry.item.stopped ? "Stopped" : "Done · " + Self.ago(entry.item.updatedAt), stop: false)
                     }
                 } label: {
-                    Text("Done · \(done.count)").font(.caption.bold()).foregroundStyle(.secondary)
+                    Text("Done · \(done.count)").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
                 .accessibilityIdentifier("hub.work.done")
             }
@@ -63,7 +63,7 @@ extension HubHomeView {
     func workGroup(_ title: String, tint: Color) -> some View {
         HStack(spacing: 6) {
             Circle().fill(tint).frame(width: 7, height: 7)
-            Text(title).font(.caption.bold()).foregroundStyle(.secondary)
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
         }
         .padding(.top, 2)
     }
@@ -76,7 +76,7 @@ extension HubHomeView {
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title?.isEmpty == false ? item.title! : (nested ? "Helper" : "Conversation")).lineLimit(2)
-                    Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if !status.isEmpty { Text(status).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -94,13 +94,26 @@ extension HubHomeView {
             }
         }
         .padding(.leading, nested ? 14 : 0)
+        .contextMenu {
+            Button {
+                showChat(HubConversationChoice(sessionId: id, title: item.title ?? "Conversation", updatedAt: item.updatedAt))
+            } label: { Label("Open", systemImage: "arrow.up.forward") }
+            if item.running, let api = chatAPI() {
+                Button {
+                    Task { try? await api.cancelChat(sessionID: id); refreshWork() }
+                } label: { Label("Stop", systemImage: "stop.circle") }
+            }
+        }
         .disabled(model.connection != .connected)
     }
 
     /// What a running item is doing, in plain words, and for how long.
     static func doing(_ item: HubHomeWork.Item) -> String {
-        let since = item.since.map { " · " + Self.duration(Date().timeIntervalSince1970 * 1_000 - $0) } ?? ""
-        guard let tool = item.doing else { return "Working" + since }
+        // Under "Now", how long it has run says enough when the step is not known.
+        let time = item.since.map { Self.duration(Date().timeIntervalSince1970 * 1_000 - $0) }
+        let since = time.map { " · " + $0 } ?? ""
+        let unknown = time.map { String(localized: "For \($0)") } ?? ""
+        guard let tool = item.doing else { return unknown }
         let text: String
         switch true {
         case tool.hasPrefix("camofox_") || tool == "web_fetch": text = "Browsing the web"
@@ -115,7 +128,7 @@ extension HubHomeView {
         case tool == "hub_send_file": text = "Sending you a file"
         case tool.hasPrefix("hub_skill"): text = "Using a skill"
         case tool.hasPrefix("hub_schedule") || tool == "hub_planner": text = "Planning"
-        default: text = "Working"
+        default: return unknown
         }
         return text + since
     }
@@ -131,28 +144,14 @@ extension HubHomeView {
         duration(Date().timeIntervalSince1970 * 1_000 - milliseconds) + " ago"
     }
 
-    func knowledgeSectionChip(_ title: LocalizedStringKey, icon: String, count: Int, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.caption)
-                Text(title).font(.caption).lineLimit(1)
-                Text(count, format: .number).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 10)
-            .frame(minHeight: 32)
-            .overlay(Capsule().strokeBorder(HubWorkspacePalette.border.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-        }
-        .buttonStyle(.plain)
-    }
-
     /// Knowledge AI's proposal for the whole library, waiting for the user.
     func libraryPlanCard(_ plan: HubHomeKnowledge.Library.Plan) -> some View {
         Button { libraryPlanOpen = plan } label: {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "books.vertical").font(.title3).foregroundStyle(HubWorkspacePalette.accent)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Knowledge AI has a plan for your library").font(.subheadline.weight(.semibold))
-                    Text("\(plan.changes.count) changes · review before anything moves").font(.caption).foregroundStyle(.secondary)
+                    Text("A plan to tidy your library").font(.headline)
+                    Text("\(plan.changes.count) changes for you to check").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)

@@ -23,6 +23,8 @@ struct HubConversationAppsView: View {
     @State private var fileError = false
     @State private var loadingFiles = true
     @State private var exporting = false
+    /// Chosen by holding a file in the list: it is saved as soon as it is here.
+    @State private var exportWhenReady = false
     @State private var exportError = false
     @State private var selected: HubConversationApp?
     @State private var document: HubConversationAppDocument?
@@ -78,7 +80,7 @@ struct HubConversationAppsView: View {
                 Button("Retry") { failed = false; attempt += 1 }
                 Spacer()
             } else if selected != nil || artifacts == nil {
-                ProgressView("Loading outputs…").frame(maxHeight: .infinity)
+                ProgressView().accessibilityLabel("Loading outputs").frame(maxHeight: .infinity)
             } else if let artifacts {
                 List {
                     if !artifacts.isEmpty {
@@ -88,26 +90,35 @@ struct HubConversationAppsView: View {
                                     selected = item
                                     failed = false
                                 } label: {
-                                    Label(item.name, systemImage: "doc.richtext").frame(minHeight: 44)
+                                    Label(item.name, systemImage: "doc.richtext").lineLimit(2).frame(minHeight: 44)
+                                }
+                                .contextMenu {
+                                    Button { failed = false; selected = item } label: { Label("Open", systemImage: "arrow.up.forward") }
+                                    Button { UIPasteboard.general.string = item.name } label: { Label("Copy name", systemImage: "doc.on.doc") }
                                 }
                             }
                         }
                     }
                     Section("Files") {
                         if let files {
-                            if files.isEmpty { Text("No saved outputs in this conversation.").foregroundStyle(.secondary) }
+                            if files.isEmpty { Text("Nothing here yet.").foregroundStyle(.secondary) }
                             ForEach(files) { file in
                                 Button { selectedFile = file } label: {
-                                    Label(file.name, systemImage: "doc").frame(minHeight: 44)
+                                    Label(file.name, systemImage: "doc").lineLimit(2).frame(minHeight: 44)
+                                }
+                                .contextMenu {
+                                    Button { selectedFile = file } label: { Label("Open", systemImage: "arrow.up.forward") }
+                                    Button { exportWhenReady = true; selectedFile = file } label: { Label("Save to Files", systemImage: "square.and.arrow.down") }
+                                    Button { UIPasteboard.general.string = file.name } label: { Label("Copy name", systemImage: "doc.on.doc") }
                                 }
                                 .accessibilityIdentifier("hub.chat.output.\(file.id)")
                             }
                         } else if fileError {
                             Button("Retry files") { attempt += 1 }
                         } else if loadingFiles {
-                            ProgressView("Loading files…")
+                            ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Loading files")
                         } else {
-                            Text("File downloads require an updated HUB host.").font(.footnote).foregroundStyle(.secondary)
+                            Text("Update HUB on the PC to see files here.").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -122,7 +133,10 @@ struct HubConversationAppsView: View {
                 fileFailureMessage = nil
                 do {
                     let value = try await api.conversationFileBytes(sessionID: sessionID, file: selectedFile)
-                    if !Task.isCancelled { fileBytes = value }
+                    if !Task.isCancelled {
+                        fileBytes = value
+                        if exportWhenReady { exportWhenReady = false; exporting = true }
+                    }
                 } catch {
                     if !Task.isCancelled {
                         fileError = true
@@ -177,6 +191,7 @@ struct HubConversationAppsView: View {
         failed = false
         fileError = false
         exportError = false
+        exportWhenReady = false
     }
 
     @ViewBuilder private func fileDetail(_ file: HubConversationFile) -> some View {
@@ -249,7 +264,7 @@ struct HubConversationAppsView: View {
                 .frame(minHeight: 44)
             Spacer()
         } else {
-            ProgressView("Loading file…").frame(maxHeight: .infinity)
+            ProgressView().accessibilityLabel("Loading file").frame(maxHeight: .infinity)
         }
     }
 

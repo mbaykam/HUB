@@ -6,47 +6,12 @@ import HubNative
 // ongoing conversation.
 extension HubHomeView {
     static let channelSpring = Animation.spring(response: 0.42, dampingFraction: 0.9)
-    static let edgeWidth: CGFloat = 30
 
     /// Closes a project's info page, the chats drawer and the panel over Home.
     func closePanel() {
         channels.info = nil
         channels.drawerOpen = false
         homePanel = nil
-    }
-
-    /// From a chat, a swipe from the left edge goes back Home; on Home, a
-    /// swipe to the left opens the channel list.
-    func homeSwipe(size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 10)
-            .onChanged { value in
-                channels.lastTouch = Date()
-                let dx = value.translation.width, dy = value.translation.height
-                if leavingChat { chatSwipe = max(0, dx); return }
-                guard !pageOpen, abs(dx) > abs(dy) * 1.2 else { return }
-                if value.startLocation.x < Self.edgeWidth && dx > 0 && selectedChat != nil {
-                    hideKeyboard()
-                    leavingChat = true
-                    chatSwipe = dx
-                }
-            }
-            .onEnded { value in
-                let dx = value.translation.width
-                let predicted = value.predictedEndTranslation.width
-                if leavingChat {
-                    leavingChat = false
-                    if max(dx, predicted) > size.width * 0.35 {
-                        withAnimation(.easeOut(duration: 0.2)) { chatSwipe = size.width }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                            selectedChat = nil
-                            chatSwipe = 0
-                        }
-                    } else {
-                        withAnimation(Self.channelSpring) { chatSwipe = 0 }
-                    }
-                    return
-                }
-            }
     }
 
     /// Opens a project's conversation, or the assistant's own (Main). A known

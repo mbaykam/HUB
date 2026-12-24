@@ -53,12 +53,15 @@ struct HubWorkspaceSettingsView: View {
                         NavigationLink(destination: HubInstructionsView(api: api)) {
                             Label("Instructions", systemImage: "doc.text")
                         }
+                        .accessibilityIdentifier("hub.settings.instructions")
                         NavigationLink(destination: HubSpeechSettingsView(api: api)) {
                             Label("Speech", systemImage: "waveform")
                         }
-                        NavigationLink(destination: HubToolCatalogView(api: api)) {
+                        .accessibilityIdentifier("hub.settings.speech")
+                        NavigationLink(destination: HubToolsView(api: api)) {
                             Label("Tools", systemImage: "wrench.and.screwdriver")
                         }
+                        .accessibilityIdentifier("hub.settings.tools")
                         NavigationLink(destination: HubUsageView(api: api, embedded: true)) {
                             Label("Usage limits", systemImage: "chart.bar.xaxis")
                         }
@@ -68,6 +71,7 @@ struct HubWorkspaceSettingsView: View {
                         NavigationLink(destination: HubKnowledgeSettingsView(api: api)) {
                             Label("Knowledge AI", systemImage: "circle.hexagongrid")
                         }
+                        .accessibilityIdentifier("hub.settings.knowledge")
                         NavigationLink(destination: HubMailSettingsView(api: api)) {
                             Label("Email", systemImage: "envelope")
                         }
@@ -75,13 +79,11 @@ struct HubWorkspaceSettingsView: View {
                         NavigationLink(destination: HubModelsView(api: api)) {
                             Label("All models", systemImage: "cpu")
                         }
+                        .accessibilityIdentifier("hub.settings.allModels")
                         NavigationLink(destination: HubThreeDSettingsView(api: api)) {
                             Label("3D models", systemImage: "cube")
                         }
                         .accessibilityIdentifier("hub.settings.threeD")
-                        NavigationLink(destination: HubTelegramSettingsView(api: api)) {
-                            Label("Telegram", systemImage: "paperplane")
-                        }
                     }
                 } else {
                     Text("Connect to HUB to view its settings.").foregroundStyle(.secondary)
@@ -300,13 +302,13 @@ private struct HubVoiceProfileEditor: View {
                 } else if failedModelProvider == route.provider {
                     Button("Retry loading models") { modelAttempt += 1 }
                 } else {
-                    ProgressView("Loading models…")
+                    ProgressView().accessibilityLabel("Loading models")
                 }
             } else if catalogError {
                 Text(route.model)
                 Button("Retry loading voice options") { catalogAttempt += 1; modelAttempt += 1 }
             } else {
-                ProgressView("Loading voice options…")
+                ProgressView().accessibilityLabel("Loading voice options")
             }
         }
     }
@@ -456,14 +458,6 @@ private struct HubGeneralSettingsView: View {
         HubForm {
             if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
             if let settings {
-                Section("Appearance") {
-                    Picker("Theme", selection: Binding(get: { settings.appearance }, set: { update(.appearance($0)) })) {
-                        Text("System").tag(HubChatPreferences.Appearance.system)
-                        Text("Light").tag(HubChatPreferences.Appearance.light)
-                        Text("Dark").tag(HubChatPreferences.Appearance.dark)
-                    }
-                }
-                .disabled(busy || !settings.writable)
                 if settings.canSetLanguage {
                     Section("Language") {
                         Picker("App language", selection: Binding(get: { settings.interfaceLanguage ?? "" }, set: { id in
@@ -479,10 +473,8 @@ private struct HubGeneralSettingsView: View {
                     }
                     .disabled(busy)
                 }
-                Section("Chat") {
-                    Stepper("Conversation text size · \(settings.fontSize)", value: Binding(
-                        get: { settings.fontSize }, set: { update(.fontSize($0)) }), in: 12...17)
-                    Picker("Messages while it works", selection: Binding(
+                Section {
+                    Picker("New messages", selection: Binding(
                         get: { settings.busyEnter }, set: { update(.busyEnter($0)) })) {
                         Text("Wait their turn").tag(HubChatPreferences.Delivery.queue)
                         Text("Go in right away").tag(HubChatPreferences.Delivery.steer)
@@ -492,6 +484,8 @@ private struct HubGeneralSettingsView: View {
                         Text("Shown").tag(HubChatPreferences.Transcript.normal)
                         Text("Short").tag(HubChatPreferences.Transcript.compact)
                     }
+                } header: { Text("Chat") } footer: {
+                    Text("What a message does while the assistant is still working on the last one.").foregroundStyle(.secondary)
                 }
                 .disabled(busy || !settings.writable)
                 if !settings.writable { Text("These preferences are read-only on this HUB.").font(.footnote) }
@@ -535,184 +529,6 @@ private struct HubGeneralSettingsView: View {
     }
 }
 
-@MainActor
-private struct HubToolCatalogView: View {
-    let api: HubConversationAPI
-    @State private var catalog: HubToolCatalog?
-    @State private var characterID = ""
-    @State private var filter = Filter.current
-    @State private var search = ""
-    @State private var failed = false
-    @State private var loading = true
-    @State private var attempt = 0
-
-    private enum Filter: String, CaseIterable {
-        case current = "Current tools"
-        case allowed = "Allowed by character"
-        case denied = "Disabled for character"
-        case unregistered = "Not registered"
-        case retired = "Retired tools"
-    }
-
-    var body: some View {
-        HubList {
-            if loading { ProgressView("Loading tools…") }
-            if failed {
-                Text("Could not load tools.").foregroundStyle(.secondary)
-                Button("Retry") { attempt += 1 }
-            }
-            if let catalog {
-                let character = catalog.characters.first { $0.id == characterID }
-                Section {
-                    Picker("Used by", selection: $characterID) {
-                        ForEach(catalog.characters) { Text($0.name).tag($0.id) }
-                    }
-                    Picker("Tool access", selection: $filter) {
-                        ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    if character?.configured == false {
-                        Text("This one needs a model before it can run.").foregroundStyle(.secondary)
-                    }
-                    if let browser = catalog.services?.browser {
-                        Text(browser.ready ? "Browser ready" : (browser.installed ? "Browser starts when needed" : "Browser setup needed on HUB"))
-                    }
-                    Button("Refresh") { attempt += 1 }.disabled(loading)
-                }
-                let tools = matchingTools(catalog.tools, character: character)
-                Section {
-                    if tools.isEmpty { Text("No matching tools").foregroundStyle(.secondary) }
-                    ForEach(tools) { tool in toolRow(tool, character: character) }
-                } header: { Text("\(tools.count) tools") }
-                Section { Text(catalog.meaning).font(.footnote).foregroundStyle(.secondary) }
-            }
-        }
-        .navigationTitle("Tools")
-        .searchable(text: $search, prompt: "Find a tool…")
-        .task(id: attempt) { await load() }
-        .refreshable { await load() }
-    }
-
-    private func matchingTools(_ tools: [HubToolCatalog.Tool], character: HubToolCatalog.Character?) -> [HubToolCatalog.Tool] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return tools.filter { tool in
-            guard tool.isRetired == (filter == .retired),
-                  query.isEmpty || "\(tool.name) \(tool.description)".localizedCaseInsensitiveContains(query) else { return false }
-            let allowed = character?.allows(tool) ?? !tool.isRetired
-            switch filter {
-            case .current, .retired: return true
-            case .allowed: return allowed
-            case .denied: return !allowed
-            case .unregistered: return !tool.isRegistered
-            }
-        }
-    }
-
-    private func toolRow(_ tool: HubToolCatalog.Tool, character: HubToolCatalog.Character?) -> some View {
-        DisclosureGroup {
-            Text(tool.isRetired ? "Use the current Knowledge and Skills tools." : tool.description)
-                .textSelection(.enabled)
-            if let parameters = tool.parameters {
-                DisclosureGroup("Tool inputs") {
-                    Text(parameters.displayText).font(.footnote.monospaced()).textSelection(.enabled)
-                }
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(tool.name)
-                Text(accessLabel(tool, character: character)).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func accessLabel(_ tool: HubToolCatalog.Tool, character: HubToolCatalog.Character?) -> String {
-        if tool.isRetired { return "Retired" }
-        if character?.allows(tool) == false { return "Disabled" }
-        if !tool.isRegistered { return "Not registered" }
-        if tool.hostRegistered { return "Allowed · host tool" }
-        if let character, tool.characterContexts.contains(character.id) { return "Allowed · active context" }
-        return "Allowed · context dependent"
-    }
-
-    private func load() async {
-        loading = true
-        failed = false
-        defer { loading = false }
-        do {
-            let value = try await api.toolCatalog()
-            guard !Task.isCancelled else { return }
-            catalog = value
-            if !value.characters.contains(where: { $0.id == characterID }) {
-                characterID = value.characters.first?.id ?? ""
-            }
-        } catch {
-            if !Task.isCancelled { failed = true }
-        }
-    }
-}
-
-@MainActor
-private struct HubTelegramSettingsView: View {
-    let api: HubConversationAPI
-    @State private var status: HubTelegramStatus?
-    @State private var token = ""
-    @State private var busy = false
-    @State private var failed = false
-    @State private var confirmApproval = false
-
-    var body: some View {
-        HubForm {
-            if busy { ProgressView("Checking Telegram…") }
-            if failed { Text("Could not confirm the operation. Refresh Telegram status to check.").foregroundStyle(.secondary) }
-            if let status {
-                Section("Connection") {
-                    Text(status.state.replacingOccurrences(of: "-", with: " ").capitalized)
-                    if let label = status.accountLabel { Text(label) }
-                    if let issue = status.issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
-                    Button("Reconnect") { Task { await update { try await api.reconnectTelegram() } } }
-                }
-                if let pairing = status.request {
-                    Section("Pairing request") {
-                        Text(pairing.senderLabel)
-                        Text(pairing.code).font(.body.monospaced()).textSelection(.enabled)
-                        if let expires = pairing.expiresAt {
-                            Text(Date(timeIntervalSince1970: expires / 1000).formatted()).font(.caption)
-                        }
-                        Button("Approve pairing") { confirmApproval = true }
-                    }
-                }
-            }
-            Section("Bot setup") {
-                SecureField("Bot token", text: $token)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Connect bot") {
-                    let submitted = token.trimmingCharacters(in: .whitespacesAndNewlines)
-                    token = ""
-                    Task { await update { try await api.connectTelegram(token: submitted) } }
-                }
-                .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            Button("Refresh") { Task { await update { try await api.telegramStatus() } } }
-        }
-        .disabled(busy)
-        .navigationTitle("Telegram")
-        .task { await update { try await api.telegramStatus() } }
-        .confirmationDialog("Approve this Telegram account?", isPresented: $confirmApproval,
-                            titleVisibility: .visible, presenting: status?.request) { pairing in
-            Button("Approve pairing") { Task { await update { try await api.approveTelegram(requestID: pairing.requestId) } } }
-        } message: { pairing in
-            Text(pairing.senderLabel)
-        }
-    }
-
-    private func update(_ operation: () async throws -> HubTelegramStatus) async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        do { status = try await operation(); failed = false }
-        catch { if !Task.isCancelled { failed = true } }
-    }
-}
-
 /// Photo to 3D with TRELLIS.2 on Hugging Face's free GPUs. A free read
 /// token gives this account its own daily quota; it is kept on HUB only.
 @MainActor
@@ -743,7 +559,7 @@ private struct HubThreeDSettingsView: View {
                 if settings?.huggingFace.configured == true {
                     Button("Remove token", role: .destructive) { save("") }.disabled(busy)
                 }
-                if let problem { Text(problem).font(.footnote).foregroundStyle(.orange) }
+                if let problem { Text(problem).font(.footnote).foregroundStyle(HubTint.warm) }
                 Link("Create a free token on huggingface.co", destination: URL(string: "https://huggingface.co/settings/tokens")!)
                     .font(.footnote)
             } header: {
@@ -785,7 +601,7 @@ private struct HubKnowledgeSettingsView: View {
     var body: some View {
         HubForm {
             if let error { Text(error).foregroundStyle(.secondary) }
-            if busy { ProgressView("Updating Knowledge AI…") }
+            if busy && status == nil { ProgressView() }
             if modelCheckPassed { Label("Model connection verified", systemImage: "checkmark.circle") }
             if let status, let draft {
                 form(status, draft: draft)
@@ -821,7 +637,8 @@ private struct HubKnowledgeSettingsView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Choose model")
-                        Text("\(draft.provider) · \(draft.model)").font(.caption).foregroundStyle(.secondary)
+                        Text(models?.models.first { $0.provider == draft.provider && $0.modelID == draft.model }?.name ?? draft.model)
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
                 if let model = models?.models.first(where: { $0.provider == draft.provider && $0.modelID == draft.model }),
@@ -854,7 +671,7 @@ private struct HubKnowledgeSettingsView: View {
                 Toggle("Extract lasting notes", isOn: flag(\.extractMemories))
             }
             Section("Sources") {
-                choices([("pwa", "HUB chats"), ("telegram", "Telegram"), ("voice", "Voice"),
+                choices([("pwa", "HUB chats"), ("voice", "Voice"),
                          ("workers", "Delegated work"), ("imports", "Imports")], key: \.channels)
                 DisclosureGroup("What to remember") {
                     choices([("preferences", "Personal preferences"), ("decisions", "Decisions"),
@@ -885,17 +702,20 @@ private struct HubKnowledgeSettingsView: View {
                 Toggle("Save sourced reflections", isOn: flag(\.reflections))
                 Toggle("Suggest profile edits", isOn: flag(\.profileSuggestions))
                 NavigationLink("Reflections and profile suggestions", destination: HubKnowledgeProfileReviewView(api: api))
+            }
+            Section {
                 TextEditor(text: setting(\.instructions, fallback: draft.instructions))
                     .frame(minHeight: 86).accessibilityLabel("Knowledge instructions")
-            }
+            } header: { Text("Extra instructions") }
             Section("Usage and limits") {
-                Text(status.status.replacingOccurrences(of: "-", with: " ").capitalized)
                 Text("\(status.counts["queued"] ?? 0) queued · \(status.counts["working"] ?? 0) working · \(status.counts["failed"] ?? 0) failed")
                 Text("Today $\(status.todayEstimatedCost, specifier: "%.4f") · Month $\(status.monthEstimatedCost ?? 0, specifier: "%.4f")")
-                number("Daily budget (USD)", key: \.dailyBudget, fallback: draft.dailyBudget)
-                number("Monthly budget (USD)", key: \.monthlyBudget, fallback: draft.monthlyBudget)
-                number("Input price per 1M tokens", key: \.inputPrice, fallback: draft.inputPrice)
-                number("Output price per 1M tokens", key: \.outputPrice, fallback: draft.outputPrice)
+                number("Daily budget, $", key: \.dailyBudget, fallback: draft.dailyBudget)
+                number("Monthly budget, $", key: \.monthlyBudget, fallback: draft.monthlyBudget)
+                DisclosureGroup("Price per million tokens") {
+                    number("Reading, $", key: \.inputPrice, fallback: draft.inputPrice)
+                    number("Writing, $", key: \.outputPrice, fallback: draft.outputPrice)
+                }
                 NavigationLink("Knowledge AI Activity", destination: HubKnowledgeActivityView(api: api, pushed: true))
                 if let recalls = status.recalls {
                     NavigationLink("Notes recalled in chats", destination: HubKnowledgeRecallsView(api: api, records: recalls))
@@ -934,7 +754,7 @@ private struct HubKnowledgeSettingsView: View {
                         }
                     }
                 } else {
-                    ProgressView("Loading models…")
+                    ProgressView().frame(maxWidth: .infinity)
                     Button("Retry") { Task { models = try? await api.modelCatalog() } }
                 }
             }
@@ -966,11 +786,18 @@ private struct HubKnowledgeSettingsView: View {
     }
 
     private func number(_ label: String, key: WritableKeyPath<HubKnowledgeSettings, Double>, fallback: Double) -> some View {
-        TextField(label, value: setting(key, fallback: fallback), format: .number).keyboardType(.decimalPad)
+        HStack {
+            Text(LocalizedStringKey(label))
+            Spacer(minLength: 12)
+            TextField(label, value: setting(key, fallback: fallback), format: .number)
+                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(maxWidth: 110)
+        }
     }
 
     private func load() async {
         guard !busy else { return }
+        if status == nil, let kept: HubKnowledgeStatus = api.saved(.knowledgeSettings) { status = kept; draft = kept.settings }
+        if models == nil { models = await api.savedInBackground(.models) }
         busy = true
         defer { busy = false }
         do {
@@ -1118,7 +945,7 @@ private struct HubKnowledgeProfileReviewView: View {
                 Section("Sourced reflections") {
                     if review.reflections.isEmpty { Text("No reflections yet.").foregroundStyle(.secondary) }
                     ForEach(review.reflections.reversed()) { reflection in
-                        DisclosureGroup(reflection.scope == "character" ? "Character reflection" : "User reflection") {
+                        DisclosureGroup(reflection.scope == "character" ? "About the assistant" : "About you") {
                             Text(reflection.observation).textSelection(.enabled)
                             Text(reflection.evidence).italic().textSelection(.enabled)
                             if let id = reflection.conversationId { sourceLink(id) }
@@ -1185,7 +1012,7 @@ private struct HubKnowledgeProfileSourceView: View {
         ScrollView {
             if let note { Text(note.content).textSelection(.enabled).padding() }
             else if failed { Button("Retry loading source") { attempt += 1 }.padding() }
-            else { ProgressView("Loading source…").padding() }
+            else { ProgressView().accessibilityLabel("Loading source").padding() }
         }
         .navigationTitle(note?.title ?? "Original source")
         .navigationBarTitleDisplayMode(.inline)
@@ -1214,7 +1041,7 @@ private struct HubModelsView: View {
     var body: some View {
         HubList {
             if let error { Text(error).foregroundStyle(.secondary) }
-            if busy { ProgressView("Updating models…") }
+            if busy && catalog == nil { ProgressView() }
             if let catalog {
                 Section {
                     Picker("Provider", selection: $provider) {
@@ -1238,15 +1065,12 @@ private struct HubModelsView: View {
                     }
                     if filtered.count > 100 { Text("Refine search to see more models.").foregroundStyle(.secondary) }
                 } header: { Text("\(filtered.count) models") }
-                Section("Providers") {
-                    ForEach(catalog.providers) { Text($0.name) }
-                }
             } else if !busy {
                 Button("Retry") { Task { await load() } }
             }
         }
         .navigationTitle("All models")
-        .searchable(text: $query, prompt: "Search models")
+        .hubSearchBar("Find a model", text: $query)
         .task { await load() }
         .refreshable { await load() }
     }
@@ -1268,6 +1092,10 @@ private struct HubModelsView: View {
     private func modelRow(_ model: HubModelCatalog.Model) -> some View {
         DisclosureGroup {
             if let description = model.description { Text(description).font(.footnote) }
+            Text("\(model.provider) · \(model.modelID)").font(.footnote).textSelection(.enabled)
+            if let price = model.pricing {
+                Text("$\(price.input, specifier: "%.2f") in, $\(price.output, specifier: "%.2f") out per million tokens").font(.footnote)
+            }
             Text("Input · \(model.input.joined(separator: ", "))").font(.footnote)
             if let maxTokens = model.maxTokens { Text("Output limit · \(maxTokens)").font(.footnote) }
             if let efforts = model.efforts, !efforts.isEmpty {
@@ -1285,13 +1113,8 @@ private struct HubModelsView: View {
         } label: {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.name).font(.headline)
-                    Text("\(model.provider) · \(model.modelID)").font(.caption).foregroundStyle(.secondary)
-                    Text(capabilities(model)).font(.caption).foregroundStyle(.secondary)
-                    if let price = model.pricing {
-                        Text("$\(price.input, specifier: "%.3f") input / $\(price.output, specifier: "%.3f") output per 1M tokens")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    Text(model.name)
+                    Text(capabilities(model)).font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button { Task { await favorite(model) } } label: {
@@ -1317,6 +1140,7 @@ private struct HubModelsView: View {
 
     private func load(refresh: Bool = false) async {
         guard !busy else { return }
+        if catalog == nil { catalog = await api.savedInBackground(.models) }
         busy = true
         error = nil
         defer { busy = false }
@@ -1378,14 +1202,15 @@ struct HubInstructionsView: View {
                 Text(error)
                 Button("Retry") { attempt += 1 }
             } else {
-                ProgressView("Loading instructions…")
+                ProgressView()
             }
         }
         .navigationTitle("Instructions")
         .task(id: attempt) {
             error = nil
+            if catalog == nil, sessionID == nil { catalog = api.saved(.instructions) }
             do { catalog = try await api.instructions(sessionID: sessionID) }
-            catch { if !Task.isCancelled { self.error = "Could not load instructions." } }
+            catch { if !Task.isCancelled, catalog == nil { self.error = "Could not load instructions." } }
         }
     }
 
@@ -1479,12 +1304,10 @@ struct HubMailSettingsView: View {
                             HStack {
                                 Label(account, systemImage: "checkmark.circle.fill")
                                 Spacer()
-                                Button(role: .destructive) { confirmRemove = account } label: {
-                                    Image(systemName: "minus.circle").frame(width: 44, height: 44)
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(.red)
-                                .accessibilityLabel("Disconnect \(account)")
+                                Button("Disconnect") { confirmRemove = account }
+                                    .buttonStyle(.borderless)
+                                    .foregroundStyle(HubTint.down)
+                                    .accessibilityLabel("Disconnect \(account)")
                             }
                         }
                     } header: {
@@ -1524,6 +1347,7 @@ struct HubMailSettingsView: View {
     }
 
     private func load() async {
+        if state == nil { state = api.saved(.mail) }
         do { state = try await api.mail(); notice = nil }
         catch { notice = "Could not reach HUB. Check that it is online." }
     }
@@ -1553,7 +1377,6 @@ struct HubThemeSettingsView: View {
     let api: HubConversationAPI?
     let changed: (HubChatPreferences) -> Void
     @ObservedObject private var store = HubThemeStore.shared
-    @Environment(\.colorScheme) private var colorScheme
     @State private var preferences: HubChatPreferences?
     @State private var busy = false
     @State private var error: String?
@@ -1563,17 +1386,6 @@ struct HubThemeSettingsView: View {
     var body: some View {
         Form {
             Section { preview.listRowInsets(EdgeInsets()) } footer: { Text("Changes apply at once and are saved on this iPhone.").foregroundStyle(.secondary) }
-            if let preferences {
-                Section("Mode") {
-                    Picker("Mode", selection: Binding(get: { preferences.appearance }, set: { update(.appearance($0)) })) {
-                        Text("System").tag(HubChatPreferences.Appearance.system)
-                        Text("Light").tag(HubChatPreferences.Appearance.light)
-                        Text("Dark").tag(HubChatPreferences.Appearance.dark)
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(busy || !preferences.writable)
-                }
-            }
             Section {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 12)], spacing: 12) {
                     ForEach(HubThemeChoice.Accent.allCases.filter { $0 != .custom }, id: \.self) { accent in
@@ -1676,7 +1488,7 @@ struct HubThemeSettingsView: View {
 
     private func swatch(_ accent: HubThemeChoice.Accent) -> some View {
         let shades = HubThemeChoice.shades(accent, custom: choice.customAccent)
-        let color = Color(uiColor: HubThemeSettings.rgb(colorScheme == .dark ? shades.dark : shades.light))
+        let color = Color(uiColor: HubThemeSettings.rgb(shades.dark))
         return Button { store.update { $0.accent = accent } } label: {
             Circle().fill(color).frame(width: 36, height: 36)
                 .overlay { if choice.accent == accent { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white) } }
@@ -1691,7 +1503,7 @@ struct HubThemeSettingsView: View {
         busy = true
         defer { busy = false }
         do { let value = try await api.chatPreferences(); preferences = value; changed(value); error = nil }
-        catch { if !Task.isCancelled { self.error = "Mode and text size need HUB to be connected." } }
+        catch { if !Task.isCancelled { self.error = "The text size can change when HUB is connected." } }
     }
 
     private func update(_ change: HubChatPreferences.Change) {
@@ -1734,7 +1546,7 @@ struct HubAssistantNameView: View {
                     .onSubmit { Task { await save() } }
                     .accessibilityIdentifier("hub.settings.assistant.name")
             } header: { Text("Name") } footer: {
-                Text("Your assistant introduces itself with this name in chats, voice and Telegram. HUB remains the name of the app and the PC system.").foregroundStyle(.secondary)
+                Text("Your assistant introduces itself with this name in chats and calls. HUB remains the name of the app and the PC system.").foregroundStyle(.secondary)
             }
             Section {
                 Button {
@@ -1752,6 +1564,10 @@ struct HubAssistantNameView: View {
     }
 
     private func load() async {
+        if settings == nil, let kept: HubCharacterSettings = api.saved(.assistant) {
+            settings = kept
+            if draft.isEmpty { draft = kept.characters.first { $0.id == kept.mainId }?.name ?? "" }
+        }
         do {
             let value = try await api.characterSettings()
             settings = value

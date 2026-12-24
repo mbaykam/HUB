@@ -126,8 +126,8 @@ public struct HubHelperWork: Decodable, Equatable {
     public let entries: [Entry]
 }
 
-public struct HubHomeWork: Decodable {
-    public struct Item: Decodable {
+public struct HubHomeWork: Decodable, Equatable {
+    public struct Item: Decodable, Equatable {
         public let title: String?
         public let running: Bool
         public let completed: Bool
@@ -1493,19 +1493,6 @@ public enum HubProjectChange {
     }
 }
 
-public struct HubWorkspaceDirectory: Decodable {
-    public struct Entry: Decodable, Identifiable {
-        public let name: String
-        public let path: String
-        public let hidden: Bool
-        public var id: String { path }
-    }
-    public let path: String
-    public let crumbs: [Entry]
-    public let entries: [Entry]
-    public let truncated: Bool
-}
-
 public struct HubChatArtifacts: Decodable {
     public let screenshots: [HubChatScreenshot]
     public let artifacts: [HubConversationApp]?
@@ -2374,8 +2361,10 @@ public final class HubConversationAPI {
         guard let mimeType = response.mimeType, mediaTypes.contains(mimeType), data.count <= maxBytes else {
             throw HubAttachmentError.invalidResponse
         }
+        if let page = HubSavedPage.page(path: path, query: query, isChange: body != nil) { savedPages.write(data, for: page) }
         return data
     }
+    var savedPages: HubSavedPages { HubSavedPages(origin: server.origin) }
     public func list(search: String = "") async throws -> HubConversationCatalog {
         guard search.count <= 120 else { throw HubAttachmentError.invalidResponse }
         let encoded = search.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")) ?? ""
@@ -2650,34 +2639,6 @@ public final class HubConversationAPI {
         guard body.count <= 80_000 else { throw HubAttachmentError.tooLarge }
         let data = try await requestData("api/hub/instructions", headers: ["x-hub-instructions": "1"], body: body)
         return try JSONDecoder().decode(HubInstructionCatalog.self, from: data)
-    }
-
-    public func telegramStatus() async throws -> HubTelegramStatus {
-        try await telegramRequest(nil)
-    }
-
-    public func reconnectTelegram() async throws -> HubTelegramStatus {
-        try await telegramRequest(["action": "reconnect"])
-    }
-
-    public func connectTelegram(token: String) async throws -> HubTelegramStatus {
-        guard token.range(of: #"^\d{6,16}:[A-Za-z0-9_-]{30,100}$"#, options: .regularExpression) != nil else {
-            throw HubAttachmentError.invalidResponse
-        }
-        return try await telegramRequest(["action": "connect", "token": token])
-    }
-
-    public func approveTelegram(requestID: String) async throws -> HubTelegramStatus {
-        guard requestID.range(of: #"^[A-Za-z0-9_-]{1,128}$"#, options: .regularExpression) != nil else {
-            throw HubAttachmentError.invalidResponse
-        }
-        return try await telegramRequest(["action": "approve", "requestId": requestID])
-    }
-
-    private func telegramRequest(_ command: [String: String]?) async throws -> HubTelegramStatus {
-        let body = try command.map { try JSONEncoder().encode($0) }
-        let data = try await requestData("api/hub/telegram", headers: ["x-hub-telegram": "1"], body: body)
-        return try JSONDecoder().decode(HubTelegramStatus.self, from: data)
     }
 
     /// Sends step notes (no audio, images, transcripts or credentials) so phone-only failures can be traced on HUB.
@@ -4097,13 +4058,6 @@ public final class HubConversationAPI {
         return path
     }
 
-    public func workspaceDirectory(_ path: String?) async throws -> HubWorkspaceDirectory {
-        let arguments: [String: Any]
-        if let path { arguments = ["path": path] } else { arguments = [:] }
-        let value = try await rpc("directoryPicker/list", arguments: arguments, maxBytes: 4_194_304)
-        return try JSONDecoder().decode(HubWorkspaceDirectory.self, from: JSONSerialization.data(withJSONObject: value))
-    }
-
     public func workspaceChatTitles() async throws -> [String: HubConversationChoice] {
         struct Catalog: Decodable {
             let items: [Item]
@@ -4691,6 +4645,12 @@ extension HubConversationAPI {
 
     private static var chatCacheFolder: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("hub-chats", isDirectory: true)
+    }
+
+    /// Forgets every chat kept on the phone; for signing out.
+    public static func forgetSavedChats() {
+        let folder = chatCacheFolder
+        chatCacheQueue.async { try? FileManager.default.removeItem(at: folder) }
     }
 
     private func chatCacheURL(_ sessionID: String) -> URL? {

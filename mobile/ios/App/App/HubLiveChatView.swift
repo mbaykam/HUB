@@ -47,6 +47,8 @@ struct HubLiveChatView: View {
     /// Opening from the saved copy: the connection check stays quiet unless it is slow.
     @State var quietCheck = false
     @State var attempt = 0
+    /// Failed connections in a row; each waits longer before the next try.
+    @State var failures = 0
     @State var sending = false
     @State var awaitingAfter: String?
     @State var deliveryUncertain = false
@@ -67,9 +69,7 @@ struct HubLiveChatView: View {
     @State var readingLatest = true
     @State var historyTopVisible = false
     @State var historyAutoPaused = false
-    @State var readingMessageID: String?
     @State var restoredPosition = false
-    @State var readingOffset: CGFloat = 0
     @State var pendingReadingPosition: (id: String, offset: CGFloat)?
     @State var scrollAccess = ChatScrollAccess()
     /// The chat's normal and unrestricted models, for the lock and retry.
@@ -93,11 +93,14 @@ struct HubLiveChatView: View {
     @State var latestVisible = false
     /// Height of the chat's content and whether a finger is on it, to catch a
     /// view left scrolled past its end when content gets shorter.
-    @State var contentHeight: CGFloat = 0
-    @State var dragging = false
+    var contentHeight: CGFloat { get { scrollAccess.contentHeight } nonmutating set { scrollAccess.contentHeight = newValue } }
+    var dragging: Bool { get { scrollAccess.dragging } nonmutating set { scrollAccess.dragging = newValue } }
+    /// The message being read and its place on screen. These change with every
+    /// scrolled point, so they live outside the view's state: nothing is drawn
+    /// again because of them.
+    var readingMessageID: String? { get { scrollAccess.messageID } nonmutating set { scrollAccess.messageID = newValue } }
+    var readingOffset: CGFloat { get { scrollAccess.offset } nonmutating set { scrollAccess.offset = newValue } }
     @State var bottomRequest = 0
-    @State var characterPickerOpen = false
-    @State var character: String?
     @State var researchMode: ResearchMode?
     @State var filePickerOpen = false
     @State var photoPickerOpen = false
@@ -303,11 +306,6 @@ struct HubLiveChatView: View {
                 case .success(let items): Task { await stagePicked(items) }
                 case .failure: error = "Could not add these photos or videos."
                 }
-            }
-        }
-        .sheet(isPresented: $characterPickerOpen) {
-            HubChatCharacterView(sessionID: chat.sessionId, api: api) { name in
-                character = name
             }
         }
         .hubPage(isPresented: $instructionsOpen) { pushed in

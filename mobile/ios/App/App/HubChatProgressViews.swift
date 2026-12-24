@@ -168,7 +168,7 @@ struct HubLiveStepsView: View {
         return HStack(alignment: .top, spacing: 8) {
             Group {
                 if step.failed {
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(HubTint.warm)
                 } else if current {
                     ProgressView().controlSize(.mini)
                 } else {
@@ -248,40 +248,6 @@ struct HubThinkingIndicator: View {
     }
 }
 
-/// A running helper in the chat: its task, a live indicator, Open and Stop.
-struct HubHelperCard: View {
-    let helper: HubHomeWork.Helper
-    let open: () -> Void
-    let stop: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Button(action: open) {
-                HStack(spacing: 10) {
-                    HubHelperStateIcon(state: helper.state)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(helper.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                        Text(HubHelperStateIcon.label(helper.state)).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Shows the helper's steps")
-            if helper.state == .running {
-                Button(action: stop) { Image(systemName: "stop.circle").font(.title3).frame(width: 44, height: 44) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Stop helper")
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(HubWorkspacePalette.border.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityIdentifier("hub.chat.helper.\(helper.id)")
-    }
-}
-
 struct HubHelperStateIcon: View {
     let state: HubHomeWork.Helper.State
 
@@ -299,7 +265,7 @@ struct HubHelperStateIcon: View {
             switch state {
             case .running: ProgressView()
             case .done: Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
-            case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+            case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundColor(HubTint.warm)
             case .stopped: Image(systemName: "stop.circle.fill").foregroundColor(.secondary)
             }
         }
@@ -346,78 +312,6 @@ struct HubHelpersSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { if !pushed { Button("Done") { dismiss() } } } }
             .onAppear { if selection == nil { selection = opened?.id } }
-        }
-    }
-}
-
-/// One helper's work, read-only: its brief, each step and what it wrote.
-struct HubHelperWorkView: View {
-    let api: HubConversationAPI
-    let helper: HubHomeWork.Helper
-    let stop: (HubHomeWork.Helper) async -> Void
-    @State private var work: HubHelperWork?
-    @State private var failed = false
-    @State private var stopping = false
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let work {
-                    Text("Task").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    HubMarkdownText(source: work.brief.isEmpty ? helper.title : work.brief)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(HubWorkspacePalette.border.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    ForEach(Array(work.entries.enumerated()), id: \.offset) { _, entry in
-                        if entry.kind == "step" {
-                            Label {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.title ?? "Step").font(.footnote.weight(.semibold))
-                                    if let detail = entry.detail, !detail.isEmpty {
-                                        Text(detail).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(3)
-                                    }
-                                }
-                            } icon: {
-                                Image(systemName: entry.failed == true ? "xmark.circle" : "wrench.and.screwdriver")
-                                    .foregroundColor(entry.failed == true ? .orange : .secondary)
-                            }
-                        } else if let text = entry.text {
-                            HubMarkdownText(source: text)
-                        }
-                    }
-                    if work.running {
-                        HStack(spacing: 8) { ProgressView(); Text("Working…").foregroundStyle(.secondary) }
-                    }
-                } else if failed {
-                    Text("Could not load this helper's work. Check that HUB is online.").foregroundStyle(.secondary)
-                } else {
-                    ProgressView("Loading…")
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-        }
-        .navigationTitle(helper.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                if work?.running ?? (helper.state == .running) {
-                    Button(stopping ? "Stopping…" : "Stop") {
-                        stopping = true
-                        Task { await stop(helper); stopping = false }
-                    }
-                    .disabled(stopping)
-                }
-            }
-        }
-        .task {
-            // Refreshes while the helper is still working.
-            while !Task.isCancelled {
-                if let value = try? await api.helperWork(sessionID: helper.id) { work = value; failed = false }
-                else if work == nil { failed = true }
-                guard work?.running == true else { return }
-                do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
-            }
         }
     }
 }

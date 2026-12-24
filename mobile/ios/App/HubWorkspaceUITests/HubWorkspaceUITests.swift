@@ -260,8 +260,8 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(general.waitForExistence(timeout: 8))
         general.tap()
 
-        XCTAssertTrue(app.staticTexts["Appearance"].waitForExistence(timeout: 5))
-        for value in ["Dark", "English", "Conversation text size · 16", "Go in right away", "Short"] {
+        XCTAssertTrue(app.navigationBars["General"].waitForExistence(timeout: 5))
+        for value in ["English", "Go in right away", "Short"] {
             let preference = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "label CONTAINS %@ OR value == %@", value, value)).firstMatch
             if !preference.exists { app.swipeUp() }
@@ -308,6 +308,8 @@ final class HubWorkspaceUITests: XCTestCase {
         openDrawer(app)
         XCTAssertFalse(app.buttons["hub.chat.home"].exists, "Holding and swiping up opens no chat")
         XCTAssertTrue(app.buttons["hub.chat.fixture-soup"].waitForExistence(timeout: 5), "Earlier chats are listed")
+        XCTAssertTrue(app.images["Pinned"].waitForExistence(timeout: 5) || app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Pinned")).firstMatch.exists, "A pinned chat shows its pin")
         let thesis = app.buttons["hub.channel.\(Self.thesis)"]
         let chapter = app.buttons["hub.channel.\(Self.chapter)"]
         XCTAssertTrue(thesis.waitForExistence(timeout: 8))
@@ -478,9 +480,12 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["hub.chat.send"].isEnabled)
         XCTAssertEqual(app.webViews.count, 0)
         capture("Conversation after Stop")
-        // The trajectory is one button in the header, not a second tab.
+        // The steps are one line in the chat's menu, not a second tab.
         XCTAssertFalse(app.segmentedControls.firstMatch.exists, "No Chat/Trajectory tab bar")
-        app.buttons["hub.chat.trajectory"].tap()
+        app.buttons["Chat options"].firstMatch.tap()
+        let steps = app.buttons["hub.chat.trajectory"].firstMatch
+        XCTAssertTrue(steps.waitForExistence(timeout: 5))
+        steps.tap()
         XCTAssertTrue(app.buttons["Back to chat"].waitForExistence(timeout: 3))
         sleep(1)
         capture("Steps")

@@ -93,9 +93,7 @@ struct HubPlannerEditor: View {
                     }
                 }
                 if item != nil {
-                    Button(role: .destructive) { confirmRemove = true } label: {
-                        Label("Delete", systemImage: "trash").frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    HubDeleteAction(title: "Delete") { confirmRemove = true }
                     .accessibilityIdentifier("hub.planner.delete")
                 }
             }
@@ -106,7 +104,9 @@ struct HubPlannerEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { await submit() } }.disabled(busy || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    let ready = !busy && !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    // The tint of the bar would keep a disabled Save looking ready.
+                    Button("Save") { Task { await submit() } }.disabled(!ready).opacity(ready ? 1 : 0.4)
                 }
             }
         }

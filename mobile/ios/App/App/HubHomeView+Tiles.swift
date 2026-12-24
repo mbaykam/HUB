@@ -54,7 +54,8 @@ extension HubHomeView {
                 tileGrid
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+            // Room for the call bar, so it never lies over the last tile.
+            .padding(.bottom, model.voiceCall == nil ? 12 : 28)
             .erased()
         }
         .refreshable {
@@ -194,9 +195,9 @@ extension HubHomeView {
             .disabled(model.connection != .connected)
         Divider()
         if HomeTile(rawValue: id) == nil {
-            Button(role: .destructive) {
+            HubDeleteAction(title: "Remove") {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { homeTiles.remove(id) }
-            } label: { Label("Remove", systemImage: "trash") }
+            }
         } else {
             Button { showTile(id, false) } label: { Label("Hide from Home", systemImage: "eye.slash") }
         }
@@ -244,15 +245,16 @@ extension HubHomeView {
         tile(.stocks, height: 162, tint: HubTint.teal, action: { homePanel = .stocks }) {
             if let entry = markets.value?.entries.first {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.name).font(.subheadline.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                    HubTileLabel(title: "Stocks", icon: "chart.line.uptrend.xyaxis", tint: HubTint.teal)
                     if let quote = entry.quote {
-                        HubSparklineView(points: quote.points, tint: quote.tint).frame(maxHeight: .infinity).padding(.vertical, 6)
+                        HubSparklineView(points: quote.points, tint: quote.tint).frame(maxHeight: .infinity).padding(.vertical, 4)
                         Text(quote.changeText() ?? quote.text(quote.price))
-                            .font(.title.weight(.semibold).monospacedDigit()).foregroundStyle(quote.tint).lineLimit(1).minimumScaleFactor(0.7)
+                            .font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(quote.tint).lineLimit(1).minimumScaleFactor(0.7)
                     } else {
                         Spacer(minLength: 0)
                         Text("No price right now").font(.subheadline).foregroundStyle(.secondary)
                     }
+                    Text(entry.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             } else {
                 emptyTile("Stocks", icon: "chart.line.uptrend.xyaxis", tint: HubTint.teal,
@@ -265,10 +267,11 @@ extension HubHomeView {
     /// Headlines for the News tile: the written briefing's stories, or else the
     /// top headline of each topic.
     var newsLines: [(title: String, source: String)] {
-        if let written = briefing.value?.written {
+        let value = briefing.value ?? saved.briefing
+        if let written = value?.written {
             return written.sections.flatMap(\.stories).prefix(8).map { ($0.title, $0.source) }
         }
-        let sections = briefing.value?.briefing?.sections ?? []
+        let sections = value?.briefing?.sections ?? []
         return sections.compactMap(\.items.first).prefix(8).map { ($0.title, $0.source) }
     }
 
@@ -283,8 +286,9 @@ extension HubHomeView {
                 // One headline at a time, changing every few seconds.
                 TimelineView(.periodic(from: Self.newsStart, by: 8)) { context in
                     let line = lines[max(0, Int(context.date.timeIntervalSince(Self.newsStart) / 8)) % lines.count]
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(line.title).font(.headline).lineLimit(5).minimumScaleFactor(0.9).multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HubTileLabel(title: "News", icon: "newspaper", tint: HubTint.lilac)
+                        Text(line.title).font(.callout.weight(.semibold)).lineLimit(4).minimumScaleFactor(0.9).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         Text(line.source).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -301,14 +305,14 @@ extension HubHomeView {
 
     var usageTile: some View {
         tile(.usage, height: 112, tint: HubTint.blue, action: { usageOpen = true }) {
-            HubUsageSummary(api: model.connection == .connected ? chatAPI() : nil, visible: homeVisible)
+            HubUsageSummary(api: model.connection == .connected ? chatAPI() : nil, saved: saved.usage, visible: homeVisible)
         }
     }
 
     /// Something running first, then something that failed, then what has just finished.
     var workLine: (id: String?, title: String, detail: String, state: HubHomeWork.Helper.State?) {
         guard let work = model.work else {
-            return (nil, String(localized: "Work"), model.workUnavailable ? String(localized: "Could not load it") : String(localized: "Loading"), nil)
+            return (nil, String(localized: "Work"), model.workUnavailable ? String(localized: "Could not load it") : "", nil)
         }
         let now = Date().timeIntervalSince1970 * 1_000
         let items = work.byId.filter { $0.value.origin != "subagent" }.sorted { $0.value.updatedAt > $1.value.updatedAt }
@@ -401,7 +405,7 @@ extension HubHomeView {
             }
             if todos.isEmpty {
                 Spacer(minLength: 0)
-                Text(model.planner == nil ? "Loading" : "All clear").font(.subheadline).foregroundStyle(.secondary)
+                if model.planner != nil { Text("All clear").font(.subheadline).foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
             }
             ForEach(todos.prefix(2)) { compactTodo($0) }
@@ -424,7 +428,7 @@ extension HubHomeView {
             Button { finishTodo(item) } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.title3)
                     .foregroundStyle(done ? HubTint.up : Color.secondary)
-                    .frame(width: 26, height: 44).contentShape(Rectangle())
+                    .frame(minWidth: 26, minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Complete \(item.title)")
             Button { plannerEditor = PlannerEdit(item: item, kind: .todo) } label: {

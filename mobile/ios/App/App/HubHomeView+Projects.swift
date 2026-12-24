@@ -142,7 +142,7 @@ extension HubHomeView {
             .hubTile(tint)
         }
         .buttonStyle(HubTilePress())
-        .disabled(channels.opening != nil || model.connection != .connected)
+        .disabled(channels.opening != nil || !canOpen)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("hub.channel.\(project.id)")
@@ -152,16 +152,19 @@ extension HubHomeView {
             Button { projectToEdit = project } label: { Label("Name, instructions and note", systemImage: "pencil") }
             Button { naming = HubChannelNaming(parent: channel) } label: { Label("New project inside", systemImage: "plus") }
             Divider()
-            Button(role: .destructive) { projectToRemove = project } label: { Label("Remove project", systemImage: "trash") }
+            HubDeleteAction(title: "Remove project") { projectToRemove = project }
         }
     }
 
     // MARK: - Chats
 
-    /// Chats that are not a project's (or the assistant's) ongoing conversation.
+    /// Chats that are not a project's (or the assistant's) ongoing conversation, pinned ones first.
     var looseChats: [HubConversationChoice] {
         let threads = channels.snapshot?.threadSessionIDs ?? []
-        return (model.conversations ?? []).filter { !threads.contains($0.sessionId) && $0.sessionId != channels.mainID && !archivedChats.contains($0.sessionId) }
+        let recent = model.conversations ?? [], known = Set(recent.map(\.sessionId))
+        let all = (recent + olderPinned.filter { !known.contains($0.sessionId) && pinnedChats.contains($0.sessionId) })
+            .filter { !threads.contains($0.sessionId) && $0.sessionId != channels.mainID && !archivedChats.contains($0.sessionId) }
+        return HubConversationAPI.pinnedFirst(all, pinned: pinnedChats)
     }
 
     @ViewBuilder var chatList: some View {
@@ -169,9 +172,8 @@ extension HubHomeView {
         VStack(alignment: .leading, spacing: 4) {
             Text("Chats").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader).padding(.top, 4)
             if let chatNotice { Text(chatNotice).font(.footnote).foregroundStyle(.secondary) }
-            if chats.isEmpty {
-                Text(model.conversations == nil ? "Loading your chats" : "One-off chats show up here.").font(.body).foregroundStyle(.secondary)
-                    .frame(minHeight: 44)
+            if chats.isEmpty, model.conversations != nil {
+                Text("One-off chats show up here.").font(.body).foregroundStyle(.secondary).frame(minHeight: 44)
             }
             LazyVStack(spacing: 0) {
                 ForEach(Array(chats.enumerated()), id: \.element.sessionId) { index, chat in
@@ -191,6 +193,9 @@ extension HubHomeView {
     func chatRow(_ chat: HubConversationChoice) -> some View {
         Button { showChat(chat) } label: {
             HStack(spacing: 10) {
+                if pinnedChats.contains(chat.sessionId) {
+                    Image(systemName: "pin.fill").font(.footnote).foregroundStyle(.secondary).accessibilityLabel("Pinned")
+                }
                 Text(chat.title.isEmpty ? String(localized: "New chat") : chat.title).font(.body).lineLimit(1)
                 Spacer(minLength: 8)
                 if chat.updatedAt > 0 { Text(HubChannelInfoView.time(chat.updatedAt)).font(.subheadline).foregroundStyle(.secondary) }
@@ -199,9 +204,10 @@ extension HubHomeView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(model.connection != .connected)
+        .disabled(!canOpen)
         .accessibilityIdentifier("hub.chat.\(chat.sessionId)")
         .contextMenu {
+            pinAction(chat)
             Button { chatName = chat.title; chatToRename = ChatRename(chat: chat) } label: { Label("Rename", systemImage: "pencil") }
             if let projects = channels.snapshot?.projects, !projects.isEmpty {
                 Menu {

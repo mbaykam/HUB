@@ -49,7 +49,7 @@ extension HubHomeView {
         .task(id: HomeLoad(api: connectedAPI, visible: homeVisible)) {
             guard homeVisible, let api = chatAPI(), connectedAPI != nil else { return }
             steps.load()
-            markets.api = api
+            if markets.api !== api { markets.restore(api) }
             await markets.follow()
         }
         // Live while Home is on screen: every few seconds when something runs, slowly otherwise.
@@ -89,7 +89,10 @@ extension HubHomeView {
     }
 
     func openAssistant() {
-        guard model.connection == .connected else { connect(); return }
+        guard canOpen else { connect(); return }
+        // Not connected: try again, and show the conversation the phone kept.
+        if model.connection == .unavailable { connect() }
+        if model.connection != .connected, channels.mainID == nil { return }
         openChannel(.main)
     }
 
