@@ -53,114 +53,6 @@ struct HubKnowledgeAppIcon: View {
     }
 }
 
-/// Runs a saved app full screen.
-struct HubKnowledgeAppRunner: View {
-    let file: HubOpenedKnowledgeFile
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationView {
-            HubKnowledgeFilePreview(name: file.asset.name, mediaType: file.asset.mediaType, data: file.data)
-                .navigationTitle(HubKnowledgeApps.title(file.asset))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                    ToolbarItem(placement: .primaryAction) {
-                        HubShareFileButton(bytes: file.data, name: file.asset.name, label: "Share or save file")
-                    }
-                }
-                .hubBackdrop()
-        }
-        .navigationViewStyle(.stack)
-    }
-}
-
-@MainActor
-struct HubKnowledgeAppsView: View {
-    let api: HubConversationAPI
-    @Environment(\.dismiss) private var dismiss
-    @State private var apps: [HubKnowledgeAsset]?
-    @State private var failed = false
-    @State private var opening: String?
-    @State private var openFailed = false
-    @State private var running: HubAppRun?
-
-    var body: some View {
-        NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Web apps HUB has built and saved to Knowledge. Each one runs here, sealed off from your account.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if openFailed { Text("Could not open that app. Try again.").font(.footnote).foregroundStyle(.orange) }
-                    if let apps {
-                        if apps.isEmpty {
-                            VStack(spacing: 10) {
-                                Image(systemName: "square.grid.2x2").font(.largeTitle).foregroundStyle(.secondary)
-                                Text("No apps yet").font(.headline)
-                                Text("Ask HUB to build something, like a game or a calculator. When Knowledge saves it, it shows up here.")
-                                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 40)
-                        } else {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 14, alignment: .top)], spacing: 18) {
-                                ForEach(apps) { app in tile(app) }
-                            }
-                        }
-                    } else if failed {
-                        Button("Retry loading apps") { Task { await load() } }.hubGlassButton()
-                    } else {
-                        ProgressView("Loading apps…").frame(maxWidth: .infinity).padding(.vertical, 40)
-                    }
-                }
-                .padding(18)
-            }
-            .hubBackdrop()
-            .navigationTitle("Apps")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
-        }
-        .navigationViewStyle(.stack)
-        .task { await load() }
-        .fullScreenCover(item: $running) { HubAppRunner(run: $0) }
-    }
-
-    private func tile(_ app: HubKnowledgeAsset) -> some View {
-        Button { Task { await run(app) } } label: {
-            VStack(spacing: 8) {
-                ZStack {
-                    HubKnowledgeAppIcon(asset: app, size: 64)
-                    if opening == app.id { ProgressView().tint(.white) }
-                }
-                Text(HubKnowledgeApps.title(app)).font(.caption.weight(.medium)).lineLimit(2).multilineTextAlignment(.center)
-                Text(ByteCountFormatter.string(fromByteCount: Int64(app.bytes), countStyle: .file))
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
-        .disabled(opening != nil)
-        .accessibilityLabel("Run \(HubKnowledgeApps.title(app))")
-        .accessibilityIdentifier("hub.knowledge.app.\(app.id)")
-    }
-
-    private func load() async {
-        failed = false
-        do { apps = HubKnowledgeApps.apps(in: try await api.knowledgeAssets()) }
-        catch { if !Task.isCancelled { failed = true } }
-    }
-
-    private func run(_ app: HubKnowledgeAsset) async {
-        guard opening == nil else { return }
-        opening = app.id
-        openFailed = false
-        defer { opening = nil }
-        do { running = try await api.runnableKnowledgeApp(app) }
-        catch { openFailed = true }
-    }
-}
-
-
 // MARK: - Apps page
 
 /// An app opened from the Apps page, running in the sealed web view.
@@ -187,6 +79,7 @@ struct HubAppRunner: View {
         NavigationView {
             HubContainedDocumentView(document: run.contained ? run.html : HubContainedDocumentView.normalized(run.html))
                 .ignoresSafeArea(edges: .bottom)
+                .background(Color(uiColor: HubWorkspacePalette.background).ignoresSafeArea())
                 .navigationTitle(run.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
@@ -237,13 +130,27 @@ private struct HubShareLinkSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
-/// The Apps page: every app HUB made, plus web files saved in Knowledge.
+extension HubHomeView {
+    /// The Apps tab. "New app" opens a chat with the request started.
+    var appsTab: some View {
+        HubAppsView(api: connectedAPI == nil ? nil : chatAPI(), visible: tab == .apps && uncovered,
+                    signedOut: model.connection == .needsSetup || model.connection == .signInRequired,
+                    webPage: attachments()?.server.origin.appendingPathComponent("apps"), connection: AnyView(connectionRow)) {
+            Task { await newChat(draft: String(localized: "Build me an app that ")) }
+        }
+    }
+}
+
+/// The Apps tab: every app the assistant made, plus web files saved in Knowledge.
 @MainActor
 struct HubAppsView: View {
-    let api: HubConversationAPI
-    var webPage: URL?
-    var pushed = false
-    @Environment(\.dismiss) private var dismiss
+    /// Nil until HUB is connected; apps already shown stay on screen.
+    let api: HubConversationAPI?
+    let visible: Bool
+    let signedOut: Bool
+    let webPage: URL?
+    let connection: AnyView
+    let build: () -> Void
     @Environment(\.openURL) private var openURL
     @State private var snapshot: HubAppsSnapshot?
     @State private var knowledge: [HubKnowledgeAsset] = []
@@ -261,66 +168,65 @@ struct HubAppsView: View {
     private let columns = [GridItem(.adaptive(minimum: 84), spacing: 14, alignment: .top)]
     private static let durations: [(hours: Int, label: LocalizedStringKey)] = [(1, "1 hour"), (24, "1 day"), (168, "1 week"), (720, "30 days")]
 
+    private struct Load: Equatable { let api: ObjectIdentifier?; let visible: Bool }
+
     var body: some View {
-        HubNavigation(pushed: pushed) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    if let notice {
-                        Label(notice, systemImage: "info.circle").font(.footnote)
-                            .padding(.horizontal, 14).padding(.vertical, 10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .hubGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .transition(.opacity)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 24) {
+                HubTabTitle(title: Text("Apps")) {
+                    HStack(spacing: 8) {
+                        Menu {
+                            if let webPage { Button { openURL(webPage) } label: { Label("Open in browser", systemImage: "safari") } }
+                            Button { key = ""; keyOpen = true } label: { Label("here.now account key", systemImage: "key") }
+                        } label: { HubRoundIcon(systemName: "ellipsis") }
+                            .accessibilityLabel("Apps options")
+                        Button(action: build) { HubRoundIcon(systemName: "plus") }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("New app")
+                            .accessibilityHint("Opens a chat where you say what to build.")
+                            .accessibilityIdentifier("hub.apps.new")
                     }
-                    if let snapshot {
-                        if snapshot.apps.isEmpty && knowledge.isEmpty {
-                            VStack(spacing: 10) {
-                                Image(systemName: "square.grid.2x2").font(.largeTitle).foregroundStyle(.secondary)
-                                Text("No apps yet").font(.headline)
-                                Text("Ask HUB to build something — a tracker, a calculator, a game. It appears here, ready to open or share.")
-                                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                            }
-                            .frame(maxWidth: .infinity).padding(.vertical, 48)
-                        }
-                        if !snapshot.apps.isEmpty {
-                            section("Your apps") {
-                                ForEach(snapshot.apps) { app in appTile(app) }
-                            }
-                        }
-                        if !knowledge.isEmpty {
-                            section("From Knowledge") {
-                                ForEach(knowledge) { asset in knowledgeTile(asset) }
-                            }
-                        }
-                        Text(snapshot.sharing.accountKey
-                             ? "Shared links use your here.now account and last as long as you choose."
-                             : "Shared links use here.now and last up to 24 hours. Add your here.now key for longer links.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else if failed {
-                        Button("Retry loading apps") { Task { await load() } }.hubGlassButton()
-                    } else {
-                        ProgressView("Loading apps…").frame(maxWidth: .infinity).padding(.vertical, 48)
-                    }
+                    .disabled(api == nil)
                 }
-                .padding(18)
-                .animation(.easeInOut(duration: 0.2), value: notice)
-            }
-            .hubBackdrop()
-            .refreshable { await load() }
-            .navigationTitle("Apps")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { if !pushed { Button("Done") { dismiss() } } }
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        if let webPage { Button { openURL(webPage) } label: { Label("Open in browser", systemImage: "safari") } }
-                        Button { key = ""; keyOpen = true } label: { Label("here.now account key", systemImage: "key") }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                    .accessibilityLabel("Apps options")
+                connection
+                if let notice {
+                    Label(notice, systemImage: "info.circle").font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .hubTile()
+                        .transition(.opacity)
+                }
+                if let snapshot {
+                    if snapshot.apps.isEmpty && knowledge.isEmpty { empty }
+                    if !snapshot.apps.isEmpty {
+                        section("Your apps") {
+                            ForEach(snapshot.apps) { app in appTile(app) }
+                        }
+                    }
+                    if !knowledge.isEmpty {
+                        section("From Knowledge") {
+                            ForEach(knowledge) { asset in knowledgeTile(asset) }
+                        }
+                    }
+                } else if failed {
+                    Button("Retry loading apps") { Task { await load() } }.hubGlassButton()
+                } else if api != nil {
+                    ProgressView("Loading apps…").frame(maxWidth: .infinity).padding(.vertical, 48)
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+            .animation(.easeInOut(duration: 0.2), value: notice)
+            .erased()
         }
-        .task { await load() }
+        .refreshable { await load() }
+        .task(id: Load(api: api.map { ObjectIdentifier($0) }, visible: visible)) { if visible { await load() } }
+        .onChange(of: visible) { shown in if !shown { notice = nil } }
+        .onChange(of: signedOut) { out in
+            guard out else { return }
+            snapshot = nil
+            knowledge = []
+            notice = nil
+        }
         .fullScreenCover(item: $running) { HubAppRunner(run: $0) }
         .sheet(item: Binding(get: { sharing.map { IdentifiedURL(url: $0) } }, set: { sharing = $0?.url })) { HubShareLinkSheet(url: $0.url) }
         .alert("Rename app", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { app in
@@ -339,11 +245,22 @@ struct HubAppsView: View {
         } message: { Text("With your key, shared links last as long as you choose and can be taken down early. The key stays on your HUB. Leave it empty to remove it.") }
     }
 
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("No apps yet").font(.headline)
+            Text("Ask for a tracker, a calculator or a game. It appears here, ready to open or share.")
+                .font(.body).foregroundStyle(.secondary)
+            Button("Build an app", action: build).hubGlassButton().disabled(api == nil).padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .hubTile(HubTint.warm)
+    }
+
     private struct IdentifiedURL: Identifiable { let url: URL; var id: String { url.absoluteString } }
 
     private func section<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.headline)
+            Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: columns, spacing: 20, content: content)
         }
     }
@@ -355,7 +272,7 @@ struct HubAppsView: View {
                     HubAppTile(app: app)
                     if busy == app.id { ProgressView().tint(.white) }
                 }
-                Text(app.title).font(.caption.weight(.medium)).lineLimit(2).multilineTextAlignment(.center)
+                Text(app.title).font(.subheadline).lineLimit(2).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
         }
@@ -387,7 +304,7 @@ struct HubAppsView: View {
                     HubKnowledgeAppIcon(asset: asset, size: 64)
                     if busy == asset.id { ProgressView().tint(.white) }
                 }
-                Text(HubKnowledgeApps.title(asset)).font(.caption.weight(.medium)).lineLimit(2).multilineTextAlignment(.center)
+                Text(HubKnowledgeApps.title(asset)).font(.subheadline).lineLimit(2).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
         }
@@ -397,17 +314,20 @@ struct HubAppsView: View {
     }
 
     private func load() async {
+        guard let api else { return }
         failed = false
         do {
             async let apps = api.apps()
             async let files = api.knowledgeAssets()
-            snapshot = try await apps
-            knowledge = HubKnowledgeApps.apps(in: (try? await files) ?? [])
-        } catch { if snapshot == nil { failed = true } }
+            let latest = try await apps, saved = try? await files
+            guard !Task.isCancelled else { return }
+            snapshot = latest
+            if let saved { knowledge = HubKnowledgeApps.apps(in: saved) }
+        } catch { if !Task.isCancelled, snapshot == nil { failed = true } }
     }
 
     private func run(_ app: HubApp) async {
-        guard busy == nil else { return }
+        guard busy == nil, let api else { return }
         busy = app.id
         defer { busy = nil }
         do { running = HubAppRun(title: app.title, html: try await api.appHTML(app)) }
@@ -415,7 +335,7 @@ struct HubAppsView: View {
     }
 
     private func runFile(_ asset: HubKnowledgeAsset) async {
-        guard busy == nil else { return }
+        guard busy == nil, let api else { return }
         busy = asset.id
         defer { busy = nil }
         do { running = try await api.runnableKnowledgeApp(asset) }
@@ -423,6 +343,7 @@ struct HubAppsView: View {
     }
 
     private func share(_ app: HubApp, hours: Int) async {
+        guard let api else { return }
         busy = app.id
         defer { busy = nil }
         do {
@@ -437,6 +358,7 @@ struct HubAppsView: View {
     }
 
     private func change(_ app: HubApp?, _ action: HubConversationAPI.AppAction) async {
+        guard let api else { return }
         busy = app?.id ?? "settings"
         defer { busy = nil }
         do {

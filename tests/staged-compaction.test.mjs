@@ -34,3 +34,22 @@ test('quota failure and cancellation keep the source history and permit a later 
 test('cancellation during an uncooperative provider response closes the bracket without committing its summary',async t=>{
  const {engine,adapter,session,agent}=await fixture(t);addTurns(session,1,40);session.append('turn/start',{turn:41});const before=JSON.stringify(session.deriveMessages()),generation=session.surface.replaceGeneration,abort=new AbortController();adapter.during=()=>abort.abort();await assert.rejects(engine.compactIfNeeded(agent,'pressure',abort.signal));assert.equal(session.surface.replaceGeneration,generation);assert.equal(JSON.stringify(session.deriveMessages()),before);assert.equal(session.snapshotEvents().filter(e=>e.type==='compaction/start').length,1);assert.equal(session.snapshotEvents().filter(e=>e.type==='compaction/end').length,1);assert.equal(session.snapshotEvents().filter(e=>e.type==='compaction/summary').length,0);
 });
+
+// Claude Code reports the size of its own running copy of the chat, which HUB
+// cannot shorten. Trusting it compacted again after every step of a long turn.
+function longTurn(session,provider,usage){session.append('turn/start',{turn:1});session.append('request/header',{header:{config:{provider,model:'small'}},reason:'initial'});session.append('user/message',createUserMessage({source:{kind:'user'},content:[{type:'text',text:'Find a jacket. '.repeat(40)}]}),{surfaceOp:'append'});for(let step=1;step<=8;step++){session.append('step/start',{turn:1,step});session.append('assistant/message',{turn:1,step,message:createAssistantMessage({source:{kind:'model',provider,model:'small'},content:[{type:'text',text:'Looking. '.repeat(130)}]}),usage},{surfaceOp:'append'});session.append('step/end',{turn:1,step});}}
+test('the size Claude Code reports for its own copy does not trigger compaction, while other providers still do',async t=>{
+ for(const [provider,compacts]of [['claude-code',false],['qa',true]]){
+  const {ctx,engine,adapter,session,agent}=await fixture(t);if(provider!=='qa')ctx.llm.registerAdapter([provider],adapter);agent.options.provider=provider;
+  longTurn(session,provider,{inputTokens:5900,outputTokens:10});
+  await engine.compactIfNeeded(agent,'pressure',AbortSignal.timeout(10000)).catch(error=>assert.ok(compacts,error.message));
+  assert.equal(adapter.requests.length>0,compacts,provider);
+ }
+});
+
+test('a Claude Code chat that is long in HUB itself is compacted once, then left alone',async t=>{
+ const {ctx,engine,adapter,session,agent}=await fixture(t);ctx.llm.registerAdapter(['claude-code'],adapter);agent.options.provider='claude-code';
+ addTurns(session,1,40);session.append('turn/start',{turn:41});session.append('request/header',{header:{config:{provider:'claude-code',model:'small'}},reason:'series'});
+ assert.ok(await engine.compactIfNeeded(agent,'pressure',AbortSignal.timeout(10000)));const calls=adapter.requests.length;
+ assert.equal(await engine.compactIfNeeded(agent,'pressure',AbortSignal.timeout(10000)),null);assert.equal(adapter.requests.length,calls);
+});

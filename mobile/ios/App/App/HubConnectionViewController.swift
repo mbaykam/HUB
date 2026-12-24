@@ -222,7 +222,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         controller.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(controller.view)
         NSLayoutConstraint.activate([
-            controller.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            // To the very top: SwiftUI keeps content under the clock, the backdrop fills behind it.
+            controller.view.topAnchor.constraint(equalTo: view.topAnchor),
             controller.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             controller.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             controller.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -286,9 +287,21 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
              "memberships":[{"nodeId":"note-project","domainId":"coding"},{"nodeId":"note-device","domainId":"coding"},
              {"nodeId":"note-research","domainId":"research"}]}
             """
+        func day(_ offset: Int) -> String {
+            let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date().addingTimeInterval(Double(offset) * 86_400))
+            return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        }
         let planner = """
             {"revision":1,"items":[{"id":"11111111-1111-4111-8111-111111111111","title":"Review the weekly plan",
-             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1}]}
+             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1},
+             {"id":"22222222-2222-4222-8222-222222222222","title":"Ask the workshop about the birch shelf and its delivery",
+             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1,"date":"\(day(1))"},
+             {"id":"33333333-3333-4333-8333-333333333333","title":"Return the library books",
+             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1},
+             {"id":"44444444-4444-4444-8444-444444444444","title":"Lunch with Fixture Friend",
+             "kind":"event","state":"open","deleted":false,"version":1,"date":"\(day(0))"},
+             {"id":"55555555-5555-4555-8555-555555555555","title":"Fixture Friend's birthday",
+             "kind":"event","state":"open","deleted":false,"version":1,"date":"\(day(8))","repeat":"yearly"}]}
             """
         let work = """
             {"byId":{"fixture-work":{"title":"Collect reading notes","running":true,"completed":false,
@@ -297,7 +310,11 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         home.knowledge = try? decoder.decode(HubHomeKnowledge.self, from: Data(graph.utf8))
         home.planner = try? decoder.decode(HubHomePlanner.self, from: Data(planner.utf8))
         home.work = try? decoder.decode(HubHomeWork.self, from: Data(work.utf8))
-        home.conversations = [HubConversationChoice(sessionId: "fixture-work", title: "Collect reading notes", updatedAt: 0)]
+        let now = Date().timeIntervalSince1970 * 1_000
+        home.conversations = [HubConversationChoice(sessionId: "fixture-work", title: "Collect reading notes", updatedAt: 0),
+                              HubConversationChoice(sessionId: "fixture-soup", title: "Lentil soup for four", updatedAt: now - 3_000_000),
+                              HubConversationChoice(sessionId: "fixture-drill", title: "Which drill bit for birch plywood", updatedAt: now - 90_000_000),
+                              HubConversationChoice(sessionId: "fixture-train", title: "Train times to the coast and a place to stay near the harbour", updatedAt: now - 400_000_000)]
         home.connection = .connected
         if Self.voiceBarFixture {
             home.voiceCall = HubVoiceCallSummary(sessionID: "fixture-work", status: "Listening", muted: false,
@@ -899,12 +916,14 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         home.sendError = nil
         sendTask = Task { [weak self] in
             do {
-                let id = try await conversationAPI.sendNewChat(draft)
+                // Home is Main's thread: what you type there goes into it.
+                let id = try await conversationAPI.sendToMain(draft)
                 guard let self, generation == self.connectionGeneration else { return }
                 self.home.sending = false
                 self.home.draft = ""
+                self.home.mainThreadID = id
                 self.home.openNativeChat = HubNativeChatRequest(choice: HubConversationChoice(
-                    sessionId: id, title: "New chat", updatedAt: Date().timeIntervalSince1970 * 1000))
+                    sessionId: id, title: "Main", updatedAt: Date().timeIntervalSince1970 * 1000))
             } catch {
                 guard let self, generation == self.connectionGeneration else { return }
                 self.home.sending = false
@@ -1371,7 +1390,68 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 private final class HubWorkspaceFixtureProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    override func stopLoading() { NSObject.cancelPreviousPerformRequests(withTarget: self) }
+
+    // MARK: Home tiles
+
+    private static let tilesLock = NSLock()
+    private static var tilesRevision = 1, tilesHidden = HubHomeTiles.hiddenAtFirst, tilesOrder = HubHomeTiles.builtIn
+    /// With this argument Home has tiles the assistant made, and a few seconds
+    /// later the assistant swaps Stocks for another one.
+    private static let madeTiles = ProcessInfo.processInfo.arguments.contains("--hub-native-tiles-fixture")
+    private static let shelf = #"{"id":"c-0000000a","kind":"progress","title":"Birch shelf","tint":"warm","icon":"hammer","wide":false,"progress":0.4,"detail":"Sanding next"}"#
+    private static let exam: String = {
+        let day = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date().addingTimeInterval(18 * 86_400))
+        let date = String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+        return #"{"id":"c-0000000b","kind":"countdown","title":"Exam","tint":"lilac","icon":"book","wide":false,"date":"\#(date)","detail":"Statics, room 204"}"#
+    }()
+    private static let list = #"{"id":"c-0000000c","kind":"list","title":"Shopping","tint":"teal","icon":"cart","wide":false,"items":["Wood glue","Sandpaper 240","Coffee"]}"#
+    private static let power = #"{"id":"c-0000000d","kind":"chart","title":"Power use","tint":"blue","icon":"bolt","wide":false,"points":[4,5,4.4,6,7.2,6.1,5.2,4.8],"value":"4.8 kWh"}"#
+    private static let parcel = #"{"id":"c-0000000e","kind":"number","title":"Parcel","tint":"green","icon":"box","wide":false,"value":"2 stops","detail":"Arrives before 18:00"}"#
+
+    private static func homeTiles() -> Data {
+        tilesLock.lock()
+        defer { tilesLock.unlock() }
+        let swapped = madeTiles && tilesRevision > 1
+        let tiles = !madeTiles ? [] : [shelf, exam, list, power] + (swapped ? [parcel] : [])
+        var order = tilesOrder
+        if madeTiles { order = [swapped ? "c-0000000e" : "stocks", "c-0000000a", "c-0000000b", "c-0000000c", "c-0000000d"] + order.filter { $0 != "stocks" } + (swapped ? ["stocks"] : []) }
+        let value: [String: Any] = ["revision": tilesRevision, "order": order, "hidden": tilesHidden + (swapped ? ["stocks"] : []),
+                                    "tiles": tiles.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) },
+                                    "removed": [Any](), "canUndo": tilesRevision > 1]
+        return (try? JSONSerialization.data(withJSONObject: value)) ?? Data()
+    }
+
+    private func respondWithHomeTiles() {
+        if request.httpMethod == "POST" {
+            guard let command = requestJSON(), let id = command["id"] as? String else { respond(with: nil); return }
+            Self.tilesLock.lock()
+            Self.tilesHidden.removeAll { $0 == id }
+            if command["action"] as? String == "hide" { Self.tilesHidden.append(id) }
+            if command["action"] as? String == "move", let to = command["to"] as? Int, Self.tilesOrder.contains(id) {
+                Self.tilesOrder.removeAll { $0 == id }
+                Self.tilesOrder.insert(id, at: min(to, Self.tilesOrder.count))
+            }
+            Self.tilesRevision += 1
+            Self.tilesLock.unlock()
+            respond(with: Self.homeTiles())
+        } else if request.url?.query?.contains("after=1") == true, Self.madeTiles {
+            perform(#selector(swapTile), with: nil, afterDelay: 6)
+        } else if request.url?.query?.contains("after=") == true {
+            perform(#selector(sendTiles), with: nil, afterDelay: 20)
+        } else {
+            respond(with: Self.homeTiles())
+        }
+    }
+
+    @objc private func sendTiles() { respond(with: Self.homeTiles()) }
+
+    @objc private func swapTile() {
+        Self.tilesLock.lock()
+        Self.tilesRevision = max(2, Self.tilesRevision)
+        Self.tilesLock.unlock()
+        sendTiles()
+    }
 
     override func startLoading() {
         if request.url?.path == "/api/session/cancel", request.httpMethod == "POST" {
@@ -1401,6 +1481,15 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             } else {
                 respond(with: Data("{\"screenshots\":[{\"id\":\"\(id)\",\"name\":\"Fixture screenshot.png\",\"turn\":1}]}".utf8))
             }
+            return
+        }
+        if request.url?.path == "/api/hub/home-tiles", request.value(forHTTPHeaderField: "x-hub-home-tiles") == "1" {
+            respondWithHomeTiles()
+            return
+        }
+        if request.url?.path == "/apps/run/6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01", request.httpMethod == "GET" {
+            let page = "<!doctype html><meta name=viewport content='width=device-width'><body style='background:#14161f;color:#eee;font:20px system-ui;padding:24px'><h1>Water tracker</h1><p>4 of 8 glasses today</p></body>"
+            respond(with: Data(page.utf8), mediaType: "text/html")
             return
         }
         respond(with: request.url.flatMap(responseData))
@@ -1446,16 +1535,93 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
              "unlid":{"state":"not-configured"},
              "soniox":{"state":"not-configured"},
              "claudeCode":{"state":"ready","observedAt":"2026-11-14T17:40:00.000Z","windows":[
-                {"id":"five_hour","usedPercent":34,"resetsAt":1795010400,"status":"allowed"},
-                {"id":"seven_day","usedPercent":86,"resetsAt":1795154400,"status":"allowed_warning"}]}}
+                {"id":"five_hour","usedPercent":34,"resetsAt":\#(Int(Date().timeIntervalSince1970) + 7_200),"status":"allowed"},
+                {"id":"seven_day","usedPercent":86,"resetsAt":\#(Int(Date().timeIntervalSince1970) + 200_000),"status":"allowed_warning"}]}}
             """#.utf8)
         }
-        if request.httpMethod == "GET", url.path == "/api/hub/projects" {
+        if request.httpMethod == "GET", url.path == "/api/hub/markets", request.value(forHTTPHeaderField: "x-hub-markets") == "1" {
+            let now = Int(Date().timeIntervalSince1970 * 1_000)
+            return Data("""
+            {"updatedAt":\(now),"entries":[
+             {"symbol":"XU100.IS","name":"BIST 100","by":"user","at":1,"quote":{"symbol":"XU100.IS","name":"BIST 100","currency":"TRY","price":10250.5,
+              "previousClose":10169.1,"changePercent":0.8,"decimals":2,"at":\(now - 900_000),"open":true,"kind":"index",
+              "points":[10169,10160,10182,10176,10195,10204,10190,10187,10208,10221,10215,10230,10226,10241,10236,10250]}},
+             {"symbol":"BTC-USD","name":"Bitcoin USD","by":"assistant","at":2,"quote":{"symbol":"BTC-USD","name":"Bitcoin USD","currency":"USD","price":61240,
+              "previousClose":61984,"changePercent":-1.2,"decimals":0,"at":\(now - 60_000),"open":true,"kind":"cryptocurrency",
+              "points":[61984,61900,62050,61820,61700,61760,61500,61420,61510,61300,61240]}},
+             {"symbol":"USDTRY=X","name":"USD/TRY","by":"user","at":3,"failed":true}]}
+            """.utf8)
+        }
+        if url.path == "/api/hub/check-in", request.value(forHTTPHeaderField: "x-hub-check-in") == "1" {
+            return Data(#"{"enabled":true,"perDay":2,"said":[],"lastCheckAt":null,"lastError":null}"#.utf8)
+        }
+        if request.httpMethod == "GET", url.path == "/api/hub/briefing", request.value(forHTTPHeaderField: "x-hub-briefing") == "1" {
+            let now = Int(Date().timeIntervalSince1970 * 1_000)
+            return Data("""
+            {"topics":[{"id":"t1","title":"Technology","by":"user","at":1},{"id":"t2","title":"Science","by":"assistant","at":2}],
+             "refreshing":false,"stale":false,"writing":false,"briefing":null,
+             "written":{"at":\(now - 7_200_000),"by":"Fixture","intro":"Two quiet stories today.","sections":[
+              {"topicId":"t1","title":"Technology","stories":[{"title":"Small models now run well on ordinary phones",
+               "summary":"A sample story for the screenshots.","source":"Fixture Daily","url":"https://hub-workspace-fixture.invalid/a"}]},
+              {"topicId":"t2","title":"Science","stories":[{"title":"A telescope finds water vapour around a distant world",
+               "summary":"Another sample story.","source":"Fixture Science","url":"https://hub-workspace-fixture.invalid/b"}]}]}}
+            """.utf8)
+        }
+        if request.httpMethod == "GET", url.path == "/api/hub/apps", request.value(forHTTPHeaderField: "x-hub-apps") == "1" {
             return Data(#"""
-            {"revision":2,"projects":[
+            {"sharing":{"accountKey":false},"apps":[
+             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01","title":"Water tracker","description":"","icon":"W","color":"#3F7FB5",
+              "createdAt":0,"updatedAt":0,"bytes":4200,"shares":[]},
+             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a02","title":"Shelf cut list","description":"","icon":"S","color":"#A8714A",
+              "createdAt":0,"updatedAt":0,"bytes":9100,"shares":[]},
+             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a03","title":"Exam countdown","description":"","icon":"E","color":"#6B5BB0",
+              "createdAt":0,"updatedAt":0,"bytes":5300,"shares":[]}]}
+            """#.utf8)
+        }
+        if url.path == "/api/hub/projects" {
+            // Channels: Thesis with a Chapter 2 sub-channel; Main's thread is
+            // the chat fixture's conversation.
+            let thesis = "7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11", chapter = "4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33"
+            let threads = ["main": "fixture-work", thesis: "fixture-thesis-thread", chapter: "fixture-chapter-thread"]
+            var opened = ""
+            if request.httpMethod == "POST" {
+                guard let command = requestJSON(), command["action"] as? String == "openThread",
+                      let id = command["id"] as? String, let thread = threads[id] else { return nil }
+                opened = #","threadSessionId":"\#(thread)""#
+            }
+            return Data(#"""
+            {"revision":2,"main":{"threadSessionId":"fixture-work"}\#(opened),"projects":[
                 {"id":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11","name":"Thesis","folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Thesis",
                  "instructions":"Answer formally.","sessionIds":["fixture-project-chat"],"note":"# Thesis\n\nDraft due 1 March.",
-                 "createdAt":0,"updatedAt":0}]}
+                 "threadSessionId":"fixture-thesis-thread","createdAt":0,"updatedAt":0},
+                {"id":"4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33","name":"Chapter 2","parentId":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11",
+                 "folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Thesis\\Chapter 2","instructions":"","sessionIds":[],"note":"",
+                 "createdAt":0,"updatedAt":0},
+                {"id":"9a0c2e51-7b3d-4f8a-a1c6-5e2d9b4f7a10","name":"Home move","folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Home move",
+                 "instructions":"","sessionIds":[],"note":"","createdAt":0,"updatedAt":0}]}
+            """#.utf8)
+        }
+        if request.httpMethod == "GET", url.path == "/api/hub/channel-files" {
+            let now = Int(Date().timeIntervalSince1970 * 1000)
+            if request.value(forHTTPHeaderField: "x-hub-channel-file") != nil {
+                let bytes = Data("Chapter 2 outline\n\n1. Method\n2. Results".utf8)
+                return try? JSONSerialization.data(withJSONObject: ["name": "Outline.txt", "bytes": bytes.count,
+                    "sha256": HubAttachmentStore.digest(bytes), "data": bytes.base64EncodedString()])
+            }
+            return Data("""
+            {"channelId":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11","files":[
+             {"path":"Attachments/Survey results.xlsx","name":"Survey results.xlsx","bytes":48213,"modifiedAt":\(now - 3_600_000),"channelId":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11"},
+             {"path":"Chapter 2/Outline.txt","name":"Outline.txt","bytes":41,"modifiedAt":\(now - 90_000_000),"channelId":"4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33"},
+             {"path":"Draft v3.docx","name":"Draft v3.docx","bytes":220311,"modifiedAt":\(now - 400_000_000),"channelId":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11"}]}
+            """.utf8)
+        }
+        if request.httpMethod == "GET", url.path == "/api/hub/conversations" {
+            return Data(#"""
+            {"hasMore":false,"conversations":[
+             {"sessionId":"fixture-work","title":"Collect reading notes","updatedAt":1794500000000},
+             {"sessionId":"fixture-project-chat","title":"Literature review plan","updatedAt":1794400000000},
+             {"sessionId":"fixture-old-trip","title":"Trip ideas for October","updatedAt":1794300000000},
+             {"sessionId":"fixture-old-bike","title":"Bike repair checklist","updatedAt":1794200000000}]}
             """#.utf8)
         }
         if request.httpMethod == "GET", url.path == "/api/hub/voice/profiles" {
@@ -1622,6 +1788,18 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         return rpcResult(rpcID, value: ["writable": true, "namespaces": namespaces])
     }
 
+    private func requestJSON() -> [String: Any]? {
+        var body = request.httpBody
+        if body == nil, let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4_096)
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count > 0 { body = Data(buffer.prefix(count)) }
+        }
+        return body.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+    }
+
     private func rpcEnvelope(_ method: String) -> [String: Any]? {
         let body: Data
         if let bytes = request.httpBody {
@@ -1658,12 +1836,12 @@ private actor HubWorkspaceChatFixture {
 
     nonisolated func frames(_ session: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
-            guard session == "fixture-work" else {
+            guard ["fixture-work", "fixture-thesis-thread", "fixture-old-trip"].contains(session) else {
                 continuation.finish(throwing: URLError(.resourceUnavailable))
                 return
             }
             let id = UUID()
-            let registration = Task { await self.register(id, continuation: continuation) }
+            let registration = Task { await self.register(id, session: session, continuation: continuation) }
             continuation.onTermination = { _ in
                 registration.cancel()
                 Task { await self.remove(id) }
@@ -1671,11 +1849,41 @@ private actor HubWorkspaceChatFixture {
         }
     }
 
-    private func register(_ id: UUID, continuation: Stream.Continuation) {
+    private func register(_ id: UUID, session: String, continuation: Stream.Continuation) {
         guard !Task.isCancelled else { return }
+        let now = Int(Date().timeIntervalSince1970 * 1000), day = 86_400_000
+        if session == "fixture-thesis-thread" {
+            // A channel's thread over two days, for its day dividers.
+            let thread = #"""
+            {"type":"snapshot","records":[
+             {"event":{"type":"user/message","seq":1,"time":\#(now - day),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Can you outline chapter 2 from the survey results?"}]}}},
+             {"event":{"type":"assistant/message","seq":2,"time":\#(now - day + 40_000),"data":{"turn":1,"message":{"content":[{"type":"text","text":"Here is a first outline: method, results by question, and what the survey cannot show. I saved it as Outline.txt in Chapter 2."}]}}}},
+             {"event":{"type":"turn/end","seq":3,"data":{"reason":{"kind":"completed"}}}},
+             {"event":{"type":"user/message","seq":4,"time":\#(now - 600_000),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Add a short limitations section."}]}}},
+             {"event":{"type":"assistant/message","seq":5,"time":\#(now - 560_000),"data":{"turn":2,"message":{"content":[{"type":"text","text":"Done. The limitations section is at the end of the outline: a small sample and answers given by people in one city."}]}}}},
+             {"event":{"type":"turn/end","seq":6,"data":{"reason":{"kind":"completed"}}}}
+            ]}
+            """#
+            if case .terminated = continuation.yield(Data(thread.utf8)) { return }
+            observers[id] = continuation
+            return
+        }
+        if session == "fixture-old-trip" {
+            // A chat from before threads: read-only now.
+            let old = #"""
+            {"type":"snapshot","records":[
+             {"event":{"type":"user/message","seq":1,"time":\#(now - 40 * day),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Ideas for a long weekend in October?"}]}}},
+             {"event":{"type":"assistant/message","seq":2,"time":\#(now - 40 * day + 30_000),"data":{"turn":1,"message":{"content":[{"type":"text","text":"Three that fit a long weekend: Cappadocia, the Aegean coast around Ayvalık, or a quiet week in Bozcaada."}]}}}},
+             {"event":{"type":"turn/end","seq":3,"data":{"reason":{"kind":"completed"}}}}
+            ]}
+            """#
+            if case .terminated = continuation.yield(Data(old.utf8)) { return }
+            observers[id] = continuation
+            return
+        }
         let initial = #"""
         {"type":"snapshot","records":[
-         {"event":{"type":"user/message","seq":1,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Fixture request"}]}}},
+         {"event":{"type":"user/message","seq":1,"time":\#(now - 120_000),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Fixture request"}]}}},
          {"event":{"type":"turn/start","seq":2,"data":{}}},
          {"event":{"type":"assistant/chunk","seq":3,"data":{"chunk":{"type":"text-delta","index":0,"text":"Collecting fixture references…"}}}}
         ]}

@@ -792,6 +792,11 @@ public struct HubChatMessage: Identifiable, Codable {
     public let text: String
     public let turn: Int?
     public let photos: [Photo]
+    /// When the message was written (milliseconds since 1970), where HUB says.
+    public var at: Double? = nil
+
+    /// The message's day, for a thread's day dividers.
+    public var date: Date? { at.map { Date(timeIntervalSince1970: $0 / 1000) } }
 }
 
 public struct HubChatCommand: Decodable, Identifiable {
@@ -1431,6 +1436,8 @@ public struct HubWorkspaceItem: Decodable, Identifiable {
 
 /// A named group of chats with shared instructions and a shared note. HUB
 /// keeps its files in a folder it creates on the PC; the phone never picks one.
+/// A HUB project is a channel: Main sits above them all, and a channel
+/// can hold sub-channels (parentId). Each channel has one ongoing thread.
 public struct HubProject: Decodable, Identifiable, Equatable {
     public let id: String
     public let name: String
@@ -1438,20 +1445,33 @@ public struct HubProject: Decodable, Identifiable, Equatable {
     public let instructions: String
     public let sessionIds: [String]
     public let note: String
+    public var parentId: String? = nil
+    public var threadSessionId: String? = nil
 
-    public init(id: String, name: String, folder: String, instructions: String, sessionIds: [String], note: String) {
+    public init(id: String, name: String, folder: String, instructions: String, sessionIds: [String], note: String,
+                parentId: String? = nil, threadSessionId: String? = nil) {
         self.id = id; self.name = name; self.folder = folder
         self.instructions = instructions; self.sessionIds = sessionIds; self.note = note
+        self.parentId = parentId; self.threadSessionId = threadSessionId
     }
+}
+
+public struct HubMainChannel: Decodable, Equatable {
+    public var threadSessionId: String? = nil
+    public init(threadSessionId: String? = nil) { self.threadSessionId = threadSessionId }
 }
 
 public struct HubProjectsSnapshot: Decodable {
     public let revision: Int
     public let projects: [HubProject]
+    /// Main's own thread; Main has no folder of its own in this list.
+    public var main: HubMainChannel? = nil
+    /// Set when this answer opened (or found) a channel's thread.
+    public var threadSessionId: String? = nil
 }
 
 public enum HubProjectChange {
-    case create(name: String)
+    case create(name: String, parentID: String? = nil)
     case rename(id: String, name: String)
     case instructions(id: String, text: String)
     case note(id: String, text: String)
@@ -1461,7 +1481,8 @@ public enum HubProjectChange {
 
     var command: [String: String] {
         switch self {
-        case .create(let name): return ["action": "create", "name": name]
+        case .create(let name, let parentID):
+            return parentID.map { ["action": "create", "name": name, "parentId": $0] } ?? ["action": "create", "name": name]
         case .rename(let id, let name): return ["action": "rename", "id": id, "name": name]
         case .instructions(let id, let text): return ["action": "instructions", "id": id, "instructions": text]
         case .note(let id, let text): return ["action": "note", "id": id, "content": text]
@@ -1948,7 +1969,7 @@ struct HubChatStreamFrame: Decodable {
             let usage: (turn: Int, receipt: Payload.Usage)?
 
             struct Replacement: Decodable { let op: String; let start: Int; let end: Int }
-            private enum CodingKeys: String, CodingKey { case type, seq, data, surfaceOp }
+            private enum CodingKeys: String, CodingKey { case type, seq, data, surfaceOp, time }
 
             init(from decoder: Decoder) throws {
                 let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -2070,7 +2091,8 @@ struct HubChatStreamFrame: Decodable {
                     .filter { seen.insert($0.attachmentId).inserted }
                 message = text.isEmpty && photos.isEmpty ? nil : HubChatMessage(
                     id: String(seq), role: type == "user/message" ? "user" : "assistant",
-                    text: text, turn: payload.turn, photos: photos)
+                    text: text, turn: payload.turn, photos: photos,
+                    at: (try? values.decodeIfPresent(Double.self, forKey: .time)) ?? nil)
             }
         }
         let event: Event
@@ -3735,7 +3757,7 @@ public final class HubConversationAPI {
         return branch
     }
 
-    private func promptText(_ draft: String) throws -> String {
+    func promptText(_ draft: String) throws -> String {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf8.count <= 32_768 else { throw HubChatSendError.invalidDraft }
         return text
@@ -4514,6 +4536,9 @@ public struct HubSchedule: Decodable, Equatable {
         public let hour: Int?
         public let minute: Int?
         public let days: [Int]?
+        /// For a yearly (month and day) or monthly (day) job.
+        public let month: Int?
+        public let day: Int?
         public let timezone: String?
         public let summary: String?
     }
@@ -4558,7 +4583,7 @@ public struct HubSchedule: Decodable, Equatable {
 /// One job as the phone edits it.
 public struct HubScheduleDraft: Equatable {
     public enum Kind: String, CaseIterable, Identifiable { case reminder, task; public var id: String { rawValue } }
-    public enum Repeat: String, CaseIterable, Identifiable { case once, daily, every; public var id: String { rawValue } }
+    public enum Repeat: String, CaseIterable, Identifiable { case once, daily, monthly, yearly, every; public var id: String { rawValue } }
     public var id: String?
     public var name = ""
     public var kind = Kind.reminder
@@ -4585,6 +4610,16 @@ public struct HubScheduleDraft: Equatable {
             let today = calendar.startOfDay(for: Date())
             at = calendar.date(byAdding: .minute, value: (job.when.hour ?? 9) * 60 + (job.when.minute ?? 0), to: today) ?? Date()
             days = Set(job.when.days ?? Array(0...6))
+        case "monthly", "yearly":
+            repeats = job.when.kind == "yearly" ? .yearly : .monthly
+            // The day in a month that has it, so the 31st stays the 31st.
+            var parts = DateComponents()
+            parts.year = 2028
+            parts.month = job.when.month ?? 1
+            parts.day = job.when.day ?? 1
+            parts.hour = job.when.hour ?? 9
+            parts.minute = job.when.minute ?? 0
+            at = calendar.date(from: parts) ?? Date()
         default:
             repeats = .once
             if let ms = job.when.at { at = Date(timeIntervalSince1970: ms / 1_000) }
@@ -4609,6 +4644,11 @@ public struct HubScheduleDraft: Equatable {
             let parts = calendar.dateComponents([.hour, .minute], from: at)
             when = ["kind": "daily", "hour": parts.hour ?? 9, "minute": parts.minute ?? 0, "days": days.sorted(),
                     "timezone": calendar.timeZone.identifier]
+        case .monthly, .yearly:
+            let parts = calendar.dateComponents([.month, .day, .hour, .minute], from: at)
+            when = ["kind": repeats.rawValue, "day": parts.day ?? 1, "hour": parts.hour ?? 9, "minute": parts.minute ?? 0,
+                    "timezone": calendar.timeZone.identifier]
+            if repeats == .yearly { when["month"] = parts.month ?? 1 }
         }
         var job: [String: Any] = ["name": name.trimmingCharacters(in: .whitespacesAndNewlines), "kind": kind.rawValue,
                                   "text": text.trimmingCharacters(in: .whitespacesAndNewlines), "when": when]

@@ -49,10 +49,10 @@ struct HubGoalEditorView: View {
                 .accessibilityLabel("Acceptance criteria")
             Toggle("Ask me to accept the final result", isOn: field(\.humanApproval, current))
         }
-        Section("Character & approach") {
-            Picker("Owner character", selection: field(\.characterID, current)) {
+        Section("Who and how") {
+            Picker("Done by", selection: field(\.characterID, current)) {
                 if !data.characters.contains(where: { $0.id == current.characterID }) {
-                    Text("Choose a character").tag(current.characterID)
+                    Text("Choose").tag(current.characterID)
                 }
                 ForEach(data.characters) { character in
                     Text(character.route == nil ? "\(character.name) · model needed" : character.name).tag(character.id)
@@ -259,7 +259,7 @@ struct HubGoalEditorView: View {
             Picker("Independent verifier", selection: optional(\.verifierID, default: "")) {
                 Text("None").tag("")
                 if let verifier = current.verifierID, !verifier.isEmpty, !characters.contains(where: { $0.id == verifier }) {
-                    Text("Unavailable character").tag(verifier)
+                    Text("Not available").tag(verifier)
                 }
                 ForEach(characters) { Text($0.name).tag($0.id) }
             }

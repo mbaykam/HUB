@@ -394,6 +394,8 @@ private final class HubBrainHolder: ObservableObject {
 struct HubLivingBrainView: View {
     let graph: HubHomeKnowledge
     var height: CGFloat = 300
+    /// Space at the top that controls cover; the graph frames itself below it.
+    var topInset: CGFloat = 0
     /// Drag notes around and pinch to zoom. Off: the graph only takes taps.
     var interactive = false
     var scope = HubKnowledgeGraphView.Scope.all
@@ -421,7 +423,7 @@ struct HubLivingBrainView: View {
                 HubBrainSurface(simulation: simulation, interactive: interactive, allowsPan: allowsPan,
                                 // Not scenePhase: in this UIKit-hosted app it never reads .active.
                                 // The display link stops by itself in the background.
-                                running: active, padding: interactive ? 36 : 22,
+                                running: active, padding: interactive ? 36 : 22, topInset: topInset,
                                 selectedID: selected, refit: refit, tap: tap)
                 if let selected, let node = simulation.nodes.first(where: { $0.id == selected }) {
                     selectionChip(node)
@@ -538,6 +540,7 @@ private struct HubBrainSurface: UIViewRepresentable {
     let allowsPan: Bool
     let running: Bool
     let padding: CGFloat
+    let topInset: CGFloat
     let selectedID: String?
     let refit: Int
     let tap: (String?) -> Void
@@ -547,6 +550,7 @@ private struct HubBrainSurface: UIViewRepresentable {
     func updateUIView(_ view: HubBrainLayerView, context: Context) {
         view.tap = tap
         view.padding = padding
+        view.topInset = topInset
         view.configure(simulation: simulation, interactive: interactive, allowsPan: allowsPan)
         view.selectedID = selectedID
         view.refit(token: refit)
@@ -562,6 +566,10 @@ private struct HubBrainSurface: UIViewRepresentable {
 final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
     var tap: ((String?) -> Void)?
     var padding: CGFloat = 22
+    var topInset: CGFloat = 0 { didSet { if topInset != oldValue { setNeedsLayout() } } }
+    /// The part of the view nothing covers, and its middle.
+    private var openSize: CGSize { CGSize(width: bounds.width, height: max(bounds.height * 0.4, bounds.height - topInset)) }
+    private var middleY: CGFloat { bounds.height - openSize.height / 2 }
     var running = false { didSet { if running != oldValue { running ? wake() : sleep() } } }
     var selectedID: String? {
         didSet {
@@ -688,7 +696,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
     /// Places every layer once, so the graph shows even before (or without) animation.
     private func drawStill() {
         guard let simulation, bounds.width > 0, bounds.height > 0 else { return }
-        if !userMoved { simulation.fit(bounds.size, padding: padding, immediate: simulation.scale == 0) }
+        if !userMoved { simulation.fit(openSize, padding: padding, immediate: simulation.scale == 0) }
         _ = render(simulation)
     }
 
@@ -760,7 +768,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
             if hypot(glide.x, glide.y) < 8 { glide = .zero } else { gliding = true }
         }
         var framing = false
-        if !userMoved { framing = simulation.fit(bounds.size, padding: padding, immediate: false) }
+        if !userMoved { framing = simulation.fit(openSize, padding: padding, immediate: false) }
         let fading = render(simulation)
         if !moving && !gliding && !framing && !fading && now > awakeUntil {
             sleep()
@@ -929,7 +937,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
         for i in nodes.indices {
             let p = simulation.position(i)
             points[i] = CGPoint(x: size.width / 2 + pan.x + (CGFloat(p.0) - simulation.center.x) * scale,
-                                y: size.height / 2 + pan.y + (CGFloat(p.1) - simulation.center.y) * scale)
+                                y: middleY + pan.y + (CGFloat(p.1) - simulation.center.y) * scale)
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1009,7 +1017,9 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
             let node = nodes[i]
             guard let layer = label(i, node) else { continue }
             let below = node.radius * lastGrow * (node.kind == .project ? 1.9 : 1) * (i == focus ? 1.8 : 1) + 4
-            let box = CGRect(x: points[i].x - layer.bounds.width / 2, y: points[i].y + below,
+            // A name near the edge moves in, so it is never cut off.
+            let left = max(6, min(points[i].x - layer.bounds.width / 2, bounds.width - layer.bounds.width - 6))
+            let box = CGRect(x: left, y: points[i].y + below,
                              width: layer.bounds.width, height: layer.bounds.height)
             if target > 0 {
                 if taken.contains(where: { $0.insetBy(dx: -2, dy: -1).intersects(box) }) { target = 0 } else { taken.append(box) }
@@ -1053,7 +1063,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
         guard let simulation else { return (0, 0) }
         let s = max(0.0001, (simulation.scale > 0 ? simulation.scale : 1) * zoom)
         return (Double(simulation.center.x + (point.x - bounds.width / 2 - pan.x) / s),
-                Double(simulation.center.y + (point.y - bounds.height / 2 - pan.y) / s))
+                Double(simulation.center.y + (point.y - middleY - pan.y) / s))
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -1167,7 +1177,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
                 // Zoom around the fingers: the point under them stays put.
                 let anchor = recognizer.location(in: self)
                 let ratio = next / zoom
-                let fromCenter = CGPoint(x: anchor.x - bounds.width / 2 - pan.x, y: anchor.y - bounds.height / 2 - pan.y)
+                let fromCenter = CGPoint(x: anchor.x - bounds.width / 2 - pan.x, y: anchor.y - middleY - pan.y)
                 pan.x -= fromCenter.x * (ratio - 1)
                 pan.y -= fromCenter.y * (ratio - 1)
                 panStart = pan

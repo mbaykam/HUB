@@ -20,7 +20,7 @@ struct HubSpeechSettingsView: View {
     @State private var quality = 6
     @State private var voice = ""
     @State private var idle = 180
-    @State private var wake = "Vera"
+    @State private var wake = HubAssistantName.current
     @State private var context = 60
     @State private var notice: String?
     @State private var loading = true
@@ -47,8 +47,8 @@ struct HubSpeechSettingsView: View {
         .disabled(busy)
         .navigationTitle(downloadsOnly ? "Speech downloads" : "Speech")
         .toolbar {
-            if !downloadsOnly {
-                ToolbarItem(placement: .confirmationAction) {
+            ToolbarItem(placement: .confirmationAction) {
+                if !downloadsOnly {
                     Button("Save") { Task { await save() } }
                         .disabled(loading || busy || settings == nil || catalog == nil)
                 }
@@ -150,7 +150,7 @@ struct HubSpeechSettingsView: View {
         } header: {
             Text("Spoken voice")
         } footer: {
-            Text("Every call uses this voice. Higher quality sounds clearer but starts talking a little later.")
+            Text("Every call uses this voice. Higher quality sounds clearer but starts talking a little later.").foregroundStyle(.secondary)
         }
     }
 
@@ -227,7 +227,7 @@ struct HubSpeechSettingsView: View {
             quality = saved.speech.tts.steps ?? 6
             voice = saved.speech.tts.voice ?? ""
             idle = saved.speech.attention?.idleSeconds ?? 180
-            wake = saved.speech.attention?.wakePhrases.joined(separator: ", ") ?? "Vera"
+            wake = saved.speech.attention?.wakePhrases.joined(separator: ", ") ?? HubAssistantName.current
             context = saved.speech.attention?.contextSeconds ?? 60
             download = try? await api.speechDownload()
             soniox = try? await api.sonioxConnection()

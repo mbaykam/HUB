@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const api = read('mobile/native/Sources/HubNative/HubConversationAPI.swift');
-const view = read('mobile/ios/App/App/HubLiveChatView.swift');
-const home = read('mobile/ios/App/App/HubHomeView.swift');
+// The whole app target, so views can move between files.
+const appTarget = readdirSync(new URL('../mobile/ios/App/App/', import.meta.url)).filter(name => name.endsWith('.swift')).sort()
+  .map(name => read('mobile/ios/App/App/' + name)).join('\n');
+const view = appTarget;
+const home = appTarget;
 // Source guards only: executable Swift behavior is covered by HubChatRestoreTests
 // and HubConversationTests on an Apple runner, not simulated by these checks.
 test('cache is server/chat scoped, serialized, protected and size bounded', () => {

@@ -33,26 +33,30 @@ struct HubUsageView: View {
                                 Text("Codex did not report usage limits.").foregroundStyle(.secondary)
                             }
                             ForEach(usage.codex.rateLimits ?? []) { limit in
-                                Text(limit.name ?? limit.id).font(.subheadline.bold())
+                                let name = limit.name ?? limit.id
+                                if name.lowercased() != "codex" { Text(name).font(.subheadline.bold()) }
                                 ForEach(Array(limit.windows.enumerated()), id: \.offset) { item in
                                     let window = item.element
-                                    let remaining = max(0, min(100, window.remainingPercent))
-                                    ProgressView(value: remaining, total: 100) {
+                                    let used = max(0, min(100, 100 - window.remainingPercent))
+                                    ProgressView(value: used, total: 100) {
                                         Text(windowLabel(window.windowSeconds))
                                     } currentValueLabel: {
-                                        Text("\(remaining, specifier: "%.0f")% remaining")
+                                        Text("\(used, specifier: "%.0f")% used")
                                     }
+                                    .tint(limitTint(used))
                                 }
                             }
                             if let credits = usage.codex.credits {
                                 row("Credits", credits.unlimited ? "Unlimited" : (credits.balance ?? "Available"))
                             }
                             if let limit = usage.codex.individualLimit {
-                                ProgressView(value: max(0, min(100, limit.remainingPercent)), total: 100) {
+                                let used = max(0, min(100, 100 - limit.remainingPercent))
+                                ProgressView(value: used, total: 100) {
                                     Text("Monthly spend")
                                 } currentValueLabel: {
-                                    Text("\(usdString(limit.remaining)) left of \(usdString(limit.limit))")
+                                    Text("\(used, specifier: "%.0f")% used · \(usdString(limit.remaining)) left of \(usdString(limit.limit))")
                                 }
+                                .tint(limitTint(used))
                             }
                         }
                         provider("OpenRouter", usage.openRouter) {
@@ -78,7 +82,7 @@ struct HubUsageView: View {
                             money("Monthly", usage.unlid.usageMonthly)
                             if let account = usage.unlid.account {
                                 if let available = usage.unlid.available, account.totalCredits > 0 {
-                                    creditProgress("Available credit", available: available, total: account.totalCredits)
+                                    creditProgress("Credit", available: available, total: account.totalCredits)
                                 }
                                 money("Lifetime spend", account.totalUsage)
                                 money("Total credits", account.totalCredits)
@@ -140,17 +144,25 @@ struct HubUsageView: View {
         .hubBackdrop()
     }
 
-    private func provider<Content: View>(_ title: String, _ provider: HubUsageSnapshot.Provider, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
-            if provider.state == "ready" { content() }
-            else { Text(provider.message ?? provider.state.replacingOccurrences(of: "-", with: " ").capitalized).foregroundStyle(.secondary) }
-            if let warning = provider.warning { Text(warning).font(.footnote).foregroundStyle(.secondary) }
+    /// One service. One that is not set up has nothing to show.
+    @ViewBuilder private func provider<Content: View>(_ title: String, _ provider: HubUsageSnapshot.Provider, @ViewBuilder content: () -> Content) -> some View {
+        if provider.state != "not-configured" {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.headline)
+                if provider.state == "ready" { content() }
+                else { Text(provider.message ?? provider.state.replacingOccurrences(of: "-", with: " ").capitalized).foregroundStyle(.secondary) }
+                if let warning = provider.warning { Text(warning).font(.footnote).foregroundStyle(.secondary) }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(HubWorkspacePalette.border.opacity(0.08)))
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(HubWorkspacePalette.border.opacity(0.08)))
+    }
+
+    /// Every bar fills with what is used, like the tile on Home.
+    private func limitTint(_ used: Double) -> Color {
+        used >= 90 ? .red : used >= 75 ? .orange : HubWorkspacePalette.accent
     }
 
     /// Claude subscription limits, as Claude Code reported them on HUB's last
@@ -171,7 +183,7 @@ struct HubUsageView: View {
                     } currentValueLabel: {
                         Text("\(used, specifier: "%.0f")% used")
                     }
-                    .tint(used >= 90 ? .red : used >= 75 ? .orange : HubWorkspacePalette.accent)
+                    .tint(limitTint(used))
                     if let resetsAt = window.resetsAt {
                         Text("Resets \(Date(timeIntervalSince1970: resetsAt).formatted(.relative(presentation: .named)))")
                             .font(.caption).foregroundStyle(.secondary)
@@ -228,12 +240,13 @@ struct HubUsageView: View {
     }
 
     private func creditProgress(_ label: String, available: Double, total: Double) -> some View {
-        let fraction = total > 0 ? min(1, max(0, available / total)) : 0
-        return ProgressView(value: fraction) {
+        let used = total > 0 ? min(100, max(0, (1 - available / total) * 100)) : 0
+        return ProgressView(value: used, total: 100) {
             Text(label)
         } currentValueLabel: {
-            Text("\(usd(available)) left of \(usd(total))")
+            Text("\(used, specifier: "%.0f")% used · \(usd(available)) left of \(usd(total))")
         }
+        .tint(limitTint(used))
     }
 
     private func usd(_ value: Double) -> String {

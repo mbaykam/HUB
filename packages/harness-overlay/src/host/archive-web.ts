@@ -22,7 +22,7 @@ export function installArchiveWeb(ctx:any){
     const send=(code:number,data:unknown)=>{res.writeHead(code,{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(data));};
     const rejected=ctx.connection.requestRejection(req);
     if(rejected||req.headers["sec-fetch-site"]==="cross-site"||req.headers["x-hub-archive"]!=="1"){send(rejected??403,{error:"unauthorized"});return;}
-    const registry=ctx.get?.("workspaceRegistry")??ctx.workspaceRegistry;
+    const registry=ctx.get?ctx.get("workspaceRegistry"):ctx.workspaceRegistry;
     try{
       if(req.method==="GET"){send(200,{archivedSessionIds:[...(registry?.archivedSessionIds??[])]});return;}
       if(req.method!=="POST"){send(405,{error:"method-not-allowed"});return;}

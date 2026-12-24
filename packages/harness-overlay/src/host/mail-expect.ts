@@ -76,7 +76,7 @@ export function arrivalPrompt(wait: MailExpect): string {
 
 export class MailExpectStore {
   waits: MailExpect[] = [];
-  constructor(readonly root: string) {}
+  constructor(readonly root: string, private readonly clock: () => number = Date.now) {}
   async load() {
     await mkdir(this.root, {recursive: true});
     try { this.waits = JSON.parse(await readFile(join(this.root, "expects.json"), "utf8")); } catch { this.waits = []; }
@@ -84,7 +84,7 @@ export class MailExpectStore {
   async save() {
     const target = join(this.root, "expects.json"), temp = `${target}.${randomUUID()}.tmp`;
     // Finished waits are kept a week so the assistant can still list them.
-    const weekAgo = Date.now() - 7 * 24 * HOUR;
+    const weekAgo = this.clock() - 7 * 24 * HOUR;
     this.waits = this.waits.filter(w => w.status === "waiting" || w.until > weekAgo).slice(-50);
     await writeFile(temp, JSON.stringify(this.waits, null, 2), {encoding: "utf8", mode: 0o600});
     await rename(temp, target);

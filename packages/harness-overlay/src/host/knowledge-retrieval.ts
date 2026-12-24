@@ -3,7 +3,7 @@ import type {KnowledgeDomainState} from "../knowledge-domain-contract.ts";
 import {knowledgeTextForms} from "./knowledge-recall.ts";
 import type {KnowledgeLexicalIndex} from "./knowledge-lexical-index.ts";
 const stop=new Set("the and for with this that what which about have has how your you are was were ben bir bu ile ve için ne hangi şey gibi daha bana bunu şunu mı mi mu mü".split(" "));
-const terms=(query:string)=>[...new Set(knowledgeTextForms(query).flatMap(q=>q.match(/[\p{L}\p{N}]{2,40}/gu)??[]))].filter(t=>!stop.has(t)).slice(0,80);
+export const terms=(query:string)=>[...new Set(knowledgeTextForms(query).flatMap(q=>q.match(/[\p{L}\p{N}]{2,40}/gu)??[]))].filter(t=>!stop.has(t)).slice(0,80);
 const words=(text:string)=>" "+text.replace(/[^\p{L}\p{N}]+/gu," ").trim()+" ";
 export interface RankedKnowledge {kind:"lexical"|"semantic"|"domain-navigation"|"linked";score:number;chunk?:KnowledgeSemanticHit["chunk"];via?:string}
 

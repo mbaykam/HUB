@@ -334,7 +334,7 @@ struct HubBriefingTopicsView: View {
                             .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.busy)
                     }
                 } footer: {
-                    Text("Short search words work best. \(HubAssistantName.current) can add or remove topics too when your interests change; those are marked.")
+                    Text("Short search words work best. \(HubAssistantName.current) can add or remove topics too when your interests change; those are marked.").foregroundStyle(.secondary)
                 }
                 if !topics.isEmpty {
                     Section("Following") {

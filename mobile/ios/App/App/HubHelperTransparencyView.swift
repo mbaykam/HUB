@@ -108,8 +108,8 @@ struct HubHelperTransparencyView: View {
         }
         .navigationTitle(helper.title).navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if work?.running ?? (helper.state == .running) {
-                ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .primaryAction) {
+                if work?.running ?? (helper.state == .running) {
                     Button(stopping ? "Stopping…" : stopRequested ? "Stop requested" : "Stop") {
                         Task { await stop() }
                     }.disabled(stopping || stopRequested)

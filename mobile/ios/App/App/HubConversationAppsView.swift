@@ -327,6 +327,7 @@ struct HubContainedDocumentView: UIViewRepresentable {
             """
         let prefix = "<!doctype html><html><head>"
         let html = prefix + csp + document.dropFirst(prefix.count)
+        context.coordinator.showLoading(in: view)
         view.loadHTMLString(html, baseURL: nil)
         return view
     }
@@ -349,6 +350,29 @@ struct HubContainedDocumentView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        private weak var spinner: UIActivityIndicatorView?
+
+        /// Web content takes a moment to start: a spinner instead of an empty box.
+        func showLoading(in view: WKWebView) {
+            let spinner = UIActivityIndicatorView(style: .medium)
+            spinner.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(spinner)
+            NSLayoutConstraint.activate([
+                spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+            ])
+            spinner.startAnimating()
+            self.spinner = spinner
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            spinner?.removeFromSuperview()
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            spinner?.removeFromSuperview()
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let target = action.targetFrame, let url = action.request.url,
@@ -629,7 +653,7 @@ private struct HubQuickLookPreview: UIViewControllerRepresentable {
         func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { url as NSURL }
     }
 }
-/// A picture Vera sent, shown inside the chat. Downloaded once per version and
+/// A picture the assistant sent, shown inside the chat. Downloaded once per version and
 /// scaled down for the chat; the full file opens on tap.
 struct HubSentImagePreview: View {
     let api: HubConversationAPI

@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.10.60
+
+- The tiles on the iPhone's Home screen can be changed by asking the assistant, also during a call: it can add a tile, swap, move, hide or remove one, and bring one back. An open phone shows the change at once, and the last changes can be undone.
+- The assistant can make small tiles of its own: a number, a countdown, a short list, progress, a chart or a shortcut.
+- A scheduled task can keep such a tile up to date. It cannot add, move or remove tiles, or change what a tile opens.
+- The assistant can look up and change the price watchlist during a call.
+- iPhone: hold the assistant button and swipe up for projects and earlier chats, with Talk, Camera and New chat next to your thumb. Notes has the place in the bar that Projects had.
+- iPhone: Home starts with less on it. Work shows only while something runs, failed or just finished; Mini PC, Steps and Notes can be added from the menu. A new Usage tile shows how much of each AI plan is used.
+## 1.10.59
+
+- Files are read in full. Before, HUB kept only the first 18,000 characters of a document and nothing of a recording. Now the whole text of documents, pictures and recordings is kept on the PC, can be searched, and is read page by page. Recordings are turned into text on the PC.
+- Reminders can repeat every year or every month. Birthday reminders no longer end after the first one.
+- Vera can write first: once or twice a day she looks at dates, to-dos, prices and open chats, and writes only when it helps. It can be switched off.
+- Market prices: a watchlist that you or Vera can fill.
+- The news briefing works. It asked for two tools that do not exist, so it had never been written.
+- Web research keeps its time limit. A search with a 30-second limit could run for more than 8 minutes, because searches and browser pages ignored it.
+- PC control: every action returns the new screen, up to eight steps run in one go, and buttons can be pressed by name.
+- The test for mail access no longer uses the mailbox connected on the PC that runs it.
+## 1.10.58
+
+- Vera says in one sentence what she is about to do before she uses a tool, instead of working in silence. In a test on 23 December with three questions, her first words came after 3.3 to 3.5 seconds; before, she said nothing until the tools had run.
+- Long chats with Claude no longer get stuck shortening themselves. HUB shortened the chat again after every step because Claude Code's own copy never got smaller: 340 of 375 times since 20 November were repeats within one reply, mostly 20 to 30 seconds each.
+- Vera's Opus is now Opus 5.6.
+## 1.10.57
+
+- Vera's browser (Camofox) can read several pages in a row again. Right after one page closed, opening the next one failed for a moment and HUB gave up, so most back-to-back reads failed (1 of 12 pages in a test on 13 December; 12 of 12 now). HUB now waits briefly and opens the page again.
+- When Camofox freezes after many pages, HUB stops it and starts it again by itself. Before, every browser task failed until the browser was killed by hand.
 ## 1.10.56
 
 - Continue after limit is now off unless you turn it on for a chat (chat menu, "Continue after limit"). Chats that were on only because of the old default are off too.

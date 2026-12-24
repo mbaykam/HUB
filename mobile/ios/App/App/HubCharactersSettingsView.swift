@@ -75,7 +75,8 @@ struct HubModelSlotsView: View {
                     slot(.voice, id: settings.voiceId, in: settings)
                     slot(.unrestricted, id: settings.unrestrictedId, in: settings)
                 } footer: {
-                    Text("It is the same assistant with one memory in every mode; only the model that answers changes. Switch between them in any chat from the model button at the top.")
+                    Text("The same assistant with one memory; only the model that answers changes. Switch in any chat from the model button at the top.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             } else if failed {
                 Button("Retry loading models") { failed = false; attempt += 1 }
@@ -229,21 +230,21 @@ struct HubModelSlotEditor: View {
                         Text(character.route?.model ?? "Loading…").foregroundStyle(.secondary)
                     }
                 }
-            } footer: { Text(slot.note) }
+            } footer: { Text(slot.note).foregroundStyle(.secondary) }
             if slot == .voice {
                 Section {
                     NavigationLink("Speaking voice", destination: HubSpeechSettingsView(api: api))
-                } footer: { Text("One voice for every call, chosen in Speech.") }
+                } footer: { Text("One voice for every call, chosen in Speech.").foregroundStyle(.secondary) }
             }
             Section {
                 TextEditor(text: $character.instructions).frame(minHeight: 140).accessibilityLabel("Instructions")
-            } header: { Text("Instructions") } footer: { Text(slot.instructionsHint) }
+            } header: { Text("Instructions") } footer: { Text(slot.instructionsHint).foregroundStyle(.secondary) }
             if !creating {
                 Section {
                     NavigationLink("Last model request",
                                    destination: HubCharacterRequestView(api: api, characterID: character.id))
                 } footer: {
-                    Text("Exactly what HUB last sent to this model.")
+                    Text("Exactly what HUB last sent to this model.").foregroundStyle(.secondary)
                 }
             }
         }
@@ -435,7 +436,7 @@ private struct HubCharacterEditor: View {
                     NavigationLink("Last model request",
                                    destination: HubCharacterRequestView(api: api, characterID: character.id))
                 } footer: {
-                    Text("See exactly what HUB last sent to the model for this character.")
+                    Text("See exactly what HUB last sent to the model for this character.").foregroundStyle(.secondary)
                 }
             }
         }

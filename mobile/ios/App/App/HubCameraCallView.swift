@@ -245,7 +245,7 @@ struct HubOverlayTag: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Circle().fill(tint).frame(width: 7, height: 7).shadow(color: tint, radius: 3)
+            Circle().fill(tint).frame(width: 7, height: 7)
             Text(text).font(.subheadline.weight(.semibold)).lineLimit(1)
         }
         .foregroundStyle(.white)
@@ -304,8 +304,8 @@ struct HubOverlayGlyph: View {
             Circle()
                 .strokeBorder(AngularGradient(colors: [tint, .white, HubOverlayPalette.violet, tint], center: .center), lineWidth: 3)
                 .frame(width: r * 2, height: r * 2)
-                .shadow(color: tint.opacity(0.9), radius: 8)
-            Circle().fill(.white).frame(width: 5, height: 5).shadow(color: tint, radius: 4)
+                .shadow(color: .black.opacity(0.35), radius: 3)
+            Circle().fill(.white).frame(width: 5, height: 5)
         }
         .frame(width: r * 2, height: r * 2)
         .overlay(alignment: .top) {
@@ -320,7 +320,7 @@ struct HubOverlayGlyph: View {
             HubPulseRing(tint: tint, radius: 20)
             Circle().fill(HubOverlayPalette.gradient(for: item.step)).frame(width: 40, height: 40)
                 .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
-                .shadow(color: tint.opacity(0.9), radius: 10)
+                .shadow(color: .black.opacity(0.35), radius: 3)
             Text("\(item.step ?? 1)").font(.system(size: 19, weight: .heavy, design: .rounded)).foregroundStyle(.black.opacity(0.82))
         }
         .frame(width: 40, height: 40)
@@ -338,7 +338,7 @@ struct HubOverlayGlyph: View {
                 .position(x: rect.midX, y: rect.midY)
             HubCornerBrackets(rect: rect)
                 .stroke(HubOverlayPalette.gradient(for: item.step), style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
-                .shadow(color: tint.opacity(0.85), radius: 8)
+                .shadow(color: .black.opacity(0.35), radius: 3)
             if showLabel, let label = item.label {
                 HubOverlayTag(text: label, tint: tint)
                     .position(x: min(max(rect.minX + 60, 70), size.width - 70), y: max(rect.minY - 24, 70))
@@ -356,7 +356,7 @@ struct HubOverlayGlyph: View {
             .stroke(LinearGradient(colors: [tint, .white.opacity(0.9)], startPoint: .bottom, endPoint: .top), lineWidth: 1.6)
             Circle().fill(.white).frame(width: 10, height: 10)
                 .overlay(Circle().strokeBorder(tint, lineWidth: 2.5))
-                .shadow(color: tint, radius: 6)
+                .shadow(color: .black.opacity(0.35), radius: 3)
                 .position(item.point)
             if showLabel, let label = item.label {
                 HubOverlayTag(text: label, tint: tint).position(x: item.point.x, y: item.point.y - 56)
@@ -416,11 +416,11 @@ struct HubOverlayArrow: View {
                 .stroke(Color.black.opacity(0.35), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
             HubArrowShape(start: start, control: control, end: end)
                 .stroke(HubOverlayPalette.gradient(for: item.step), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-                .shadow(color: tint.opacity(0.9), radius: 8)
+                .shadow(color: .black.opacity(0.35), radius: 3)
             HubArrowShape(start: start, control: control, end: end, headless: true)
                 .stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, dash: [1, 14], dashPhase: flow ? -30 : 0))
             HubPulseRing(tint: tint, radius: 14).position(target)
-            Circle().fill(.white).frame(width: 8, height: 8).shadow(color: tint, radius: 5).position(target)
+            Circle().fill(.white).frame(width: 8, height: 8).position(target)
             if showLabel, let label = item.label {
                 HubOverlayTag(text: label, tint: tint).position(x: start.x, y: start.y + (below ? 24 : -24))
             }
@@ -467,7 +467,7 @@ struct HubOffscreenPointer: View {
                 .rotationEffect(.radians(item.edgeAngle))
                 .frame(width: 44, height: 44)
                 .hubGlassCircle(interactive: false)
-                .shadow(color: tint.opacity(0.6), radius: 6)
+                .shadow(color: .black.opacity(0.35), radius: 3)
             if let text = item.label ?? item.step.map({ "Step \($0)" }) {
                 Text(text).font(.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
                     .hubGlass(Capsule()).fixedSize()

@@ -17,7 +17,7 @@ jobs:
   simulator:
     if: github.repository == 'mbaykam/HUB' && github.ref == 'refs/heads/codex/ios-native-workspace'
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: mobile
@@ -58,3 +58,11 @@ jobs:
             mobile/build/simulator-launch/workspace-ui.xcresult
           if-no-files-found: ignore
           retention-days: 7
+      # The same screens as plain PNGs, for review without a Mac.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: HUB-native-screens-${{ github.sha }}
+          path: mobile/build/simulator-launch/screens/
+          if-no-files-found: ignore
+          retention-days: 30

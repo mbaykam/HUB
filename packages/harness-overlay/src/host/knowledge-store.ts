@@ -266,8 +266,13 @@ export class KnowledgeStore {
     return out;
   }
   /** Small relevant memory, stable human preferences and one-hop real links. */
-  async recall(query:string,topicContext="",coverage?:ScanCoverage){
-    const [direct,context,notes,meta]=await Promise.all([this.search(query,4,coverage),topicContext.trim()?this.search(topicContext,3):Promise.resolve([]),this.scan(undefined,false,true),this.metadata()]);
+  /** scope: archive records of the asking conversation's channel. Its
+   * matches come first; everything else still follows. */
+  async recall(query:string,topicContext="",coverage?:ScanCoverage,scope?:{has(conversationId:string):boolean}){
+    const [found,context,notes,meta]=await Promise.all([this.search(query,scope?8:4,coverage),topicContext.trim()?this.search(topicContext,3):Promise.resolve([]),this.scan(undefined,false,true),this.metadata()]);
+    const sourced=scope?await this.sourcedMetadata().catch(()=>({} as Record<string,{sources:KnowledgeNote["sources"]}>)):undefined;
+    const inScope=(n:Stored)=>!!scope&&(scope.has(n.id)||!!sourced?.[n.id]?.sources?.some(s=>!!s.conversationId&&scope.has(s.conversationId)));
+    const direct=scope?[...found.filter(inScope),...found.filter(n=>!inScope(n))]:found;
     const selected:{note:Stored;reason:string}[]=[];
     const add=(note:Stored,reason:string)=>{if(note.body.trim()&&!selected.some(n=>n.note.id===note.id))selected.push({note,reason});};
     for(const n of notes.filter(n=>meta[n.id]?.category==="preferences"&&!meta[n.id]?.deleted).sort((a,b)=>(meta[b.id]?.completedAt??0)-(meta[a.id]?.completedAt??0)).slice(0,2))add(n,"personal-preference");
@@ -280,7 +285,7 @@ export class KnowledgeStore {
     const adjacency=new Map<string,Set<string>>();for(const edge of await this.organization.relations())for(const [from,to]of [[edge.source,edge.target],[edge.target,edge.source]]){if(!adjacency.has(from!))adjacency.set(from!,new Set());adjacency.get(from!)!.add(to!);}for(const {note} of [...selected])for(const id of adjacency.get(note.id)??[]){const related=byId.get(id);if(related&&selected.length<7&&neighbors<2&&!selected.some(n=>n.note.id===related.id)){add(related,"linked-note");neighbors++;}}
     // Dates and replacements travel with each memory, so the assistant tells the current fact from an old one.
     const outdated=await this.outdated(notes);
-    const result=await Promise.all(selected.slice(0,7).map(async s=>({...s,reason:s.note.retrieval?.kind==="domain-navigation"?"domain-navigation":s.reason,
+    const result=await Promise.all(selected.slice(0,7).map(async s=>({...s,...(inScope(s.note)?{thisChannel:true}:{}),reason:s.note.retrieval?.kind==="domain-navigation"?"domain-navigation":s.reason,
       freshness:outdated.has(s.note.id)?`outdated since ${new Date(outdated.get(s.note.id)!.at).toISOString().slice(0,10)}, replaced by "${outdated.get(s.note.id)!.title}"`:`as of ${new Date(s.note.modifiedAt).toISOString().slice(0,10)}`,citations:await this.citations(s.note,query+" "+topicContext),note:{...s.note,body:memoryExcerpt(s.note.body,query+" "+topicContext,1200,s.note.retrieval?.chunk)}}))),blocked=await this.admission.blocked();return result.filter(s=>!blocked.has(s.note.id));
   }
   /** Resolve legacy provenance from retained transaction receipts without

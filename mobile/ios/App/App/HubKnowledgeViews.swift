@@ -515,13 +515,13 @@ struct HubKnowledgeSkillsView: View {
                     TextField("When to use this", text: field(\.description))
                 }
             }
-            Section("Workflow instructions") {
+            Section("What to do") {
                 TextEditor(text: field(\.content)).frame(minHeight: 175)
-                    .accessibilityLabel("Workflow instructions")
+                    .accessibilityLabel("What to do")
             }
             Section("Advanced") {
-                HubLabeledField(title: "Stable skill name") {
-                    TextField("Stable skill name", text: Binding(get: { draft?.name ?? "" }, set: { name in
+                HubLabeledField(title: "Short name") {
+                    TextField("Short name", text: Binding(get: { draft?.name ?? "" }, set: { name in
                         customName = true
                         draft?.name = name
                     }))
@@ -535,7 +535,6 @@ struct HubKnowledgeSkillsView: View {
                     }))
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
-                Text("Character permissions control which tools a workflow can use.").font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
@@ -942,7 +941,7 @@ struct HubKnowledgeArchivesView: View {
             }
             if let moreBatches { Button("Older archives") { Task { await loadBatches(offset: moreBatches) } } }
         } footer: {
-            Text("ZIP, JSON or HTML up to 80 MB. The upload stays private until you explicitly admit conversations.")
+            Text("ZIP, JSON or HTML up to 80 MB. The upload stays private until you explicitly admit conversations.").foregroundStyle(.secondary)
         }
     }
 
@@ -1188,7 +1187,7 @@ struct HubKnowledgeBackupsView: View {
                     if busy { ProgressView("Checking backup data on HUB…") }
                     if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
                 } footer: {
-                    Text("Copies are saved on the HUB computer. Keep each backup folder with its snapshot.json.")
+                    Text("Copies are saved on the HUB computer. Keep each backup folder with its snapshot.json.").foregroundStyle(.secondary)
                 }
                 if let hold = page?.restoreHold {
                     Section("Restored work is paused") {
@@ -1870,9 +1869,7 @@ struct HubKnowledgeActivityView: View {
     private func activitySummary(_ page: HubKnowledgeActivity) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(page.enabled ? stateLabel(page.state) : "Paused")
-            if let total = page.total { Text("\(total) saved jobs") }
-            Text("Last start: \(activityDate(page.lastStartedAt))")
-            Text("Last end: \(activityDate(page.lastFinishedAt))")
+            Text("Last ran: \(activityDate(page.lastFinishedAt ?? page.lastStartedAt))")
         }
         .font(.footnote)
         .foregroundStyle(.secondary)
@@ -1905,7 +1902,7 @@ struct HubKnowledgeActivityView: View {
             HStack(spacing: 14) {
                 if let source = entry.source { sourceRow(source).font(.caption) }
                 if entry.status == "review" {
-                    Button("Review proposed changes") { reviewEntry = entry }.font(.footnote.weight(.semibold))
+                    Button("Review changes") { reviewEntry = entry }.font(.footnote.weight(.semibold)).buttonStyle(.borderedProminent)
                 }
             }
             DisclosureGroup("Details") {
@@ -2023,7 +2020,7 @@ struct HubKnowledgeActivityView: View {
         if let id = source.sessionId, let openConversation {
             Button("Open source conversation") { openConversation(id) }
         } else if let id = source.recordId, let openRecord {
-            Button("Read source record") { openRecord(id) }
+            Button("Read source record") { openRecord(id) }.foregroundStyle(HubWorkspacePalette.accent)
         }
     }
 
@@ -2154,8 +2151,8 @@ private struct HubKnowledgeCurationReviewView: View {
                         Text(review.source.content).textSelection(.enabled)
                     }
                     Section {
-                        Button("Approve changes") { Task { await decide(review, approve: true) } }
-                        Button("Reject changes", role: .destructive) { Task { await decide(review, approve: false) } }
+                        Button("Approve changes") { Task { await decide(review, approve: true) } }.font(.body.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
+                        Button("Reject changes", role: .destructive) { Task { await decide(review, approve: false) } }.foregroundStyle(.red)
                     }
                 } else if error == nil { ProgressView("Loading review…") }
             }

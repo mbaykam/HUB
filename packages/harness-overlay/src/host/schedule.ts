@@ -9,6 +9,8 @@ export type ScheduleWhen=
   |{kind:"once";at:number}
   |{kind:"every";minutes:number}
   |{kind:"daily";hour:number;minute:number;days:number[];timezone:string}
+  /** `summary` is what an older phone app shows for a repeat it does not know. */
+  |{kind:"yearly"|"monthly";month?:number;day:number;hour:number;minute:number;timezone:string;summary:string}
   |{kind:"other";summary:string};
 export interface ScheduleRun {at:number;status:string;text?:string}
 export interface ScheduleJob {id:string;name:string;kind:"task"|"reminder";text:string;when:ScheduleWhen;enabled:boolean;state:string;status:string;nextAt?:number;last?:ScheduleRun;error?:string;sessionId?:string;
@@ -19,6 +21,7 @@ export interface ScheduleView {revision:number;heartbeat:ScheduleHeartbeat;jobs:
 interface Store {snapshot():{revision:number;automations:HubAutomation[]};change(command:any):Promise<{revision:number;automations:HubAutomation[]}>}
 
 const MANAGED=["id","revision","state","status","createdAt","updatedAt","nextAt","lastCheckAt","lastValue","lastMatch","pendingEvent","lastError","runs"];
+const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
 const hhmm=(m:number)=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 function minutes(text:string){
   const m=/^(\d{1,2}):(\d{2})$/.exec(text.trim());
@@ -29,6 +32,11 @@ function whenOf(t:AutomationTrigger):ScheduleWhen{
   if(t.kind==="once")return {kind:"once",at:t.at};
   if(t.kind==="interval")return {kind:"every",minutes:Math.round(t.seconds/60)};
   if(t.kind==="calendar")return {kind:"daily",hour:t.hour,minute:t.minute,days:t.days,timezone:t.timezone};
+  if(t.kind==="date"){
+    const {month,day,hour,minute,timezone}=t,time=" at "+hhmm(hour*60+minute);
+    return month===undefined?{kind:"monthly",day,hour,minute,timezone,summary:"Every month on day "+day+time}
+      :{kind:"yearly",month,day,hour,minute,timezone,summary:"Every year on "+day+" "+MONTHS[month-1]+time};
+  }
   if(t.kind==="watch")return {kind:"other",summary:"When "+t.url+" changes"};
   return {kind:"other",summary:"On "+t.event};
 }
@@ -49,7 +57,14 @@ export function triggerOf(when:any,timezone:string):AutomationTrigger{
     const days=Array.isArray(when.days)&&when.days.length?[...new Set(when.days.map(Number))].sort():[0,1,2,3,4,5,6];
     return {kind:"calendar",hour:Math.floor(time/60),minute:time%60,days:days as number[],timezone:typeof when.timezone==="string"&&when.timezone?when.timezone:timezone};
   }
-  throw Error("when.kind is once, every or daily");
+  if(when?.kind==="yearly"||when?.kind==="monthly"){
+    const yearly=when.kind==="yearly",time=typeof when.time==="string"?minutes(when.time):Number(when.hour)*60+Number(when.minute);
+    if(!Number.isInteger(time)||time<0||time>=1440)throw Error("Give the time as HH:MM");
+    const day=Number(when.day),month=Number(when.month);
+    if(!Number.isInteger(day)||day<1||day>31||yearly&&(!Number.isInteger(month)||month<1||month>12))throw Error(yearly?"A yearly job needs month (1-12) and day":"A monthly job needs day (1-31)");
+    return {kind:"date",...(yearly?{month}:{}),day,hour:Math.floor(time/60),minute:time%60,timezone:typeof when.timezone==="string"&&when.timezone?when.timezone:timezone};
+  }
+  throw Error("when.kind is once, every, daily, monthly or yearly");
 }
 function last(job:HubAutomation):ScheduleRun|undefined{
   const run=job.runs.at(-1);
@@ -88,7 +103,7 @@ export async function changeSchedule(store:Store,mainId:string,command:any,optio
     if(existing&&(existing.status==="running"||existing.status==="checking"))throw Error("This job is running now; try again when it finishes");
     const base=existing??{...defaultAutomation,dailyMaxRuns:24,dailyBudget:.5,maxSteps:4};
     const automation={...strip(base),title:name.slice(0,160),prompt:text.slice(0,12000),characterId:existing?.characterId??mainId,
-      trigger:triggerOf(input.when,options.timezone),kind,maxSteps:kind==="reminder"?1:Math.max(base.maxSteps,4),
+      trigger:triggerOf(input.when,options.timezone),kind,tools:kind==="reminder"?base.tools:[...new Set([...base.tools,"hub_home_tiles"])],maxSteps:kind==="reminder"?1:Math.max(base.maxSteps,4),
       notification:"pwa",sourceSessionId:existing?.sourceSessionId??options.sourceSessionId};
     return store.change({action:"save",id:existing?.id,revision,automation});
   }
@@ -127,7 +142,8 @@ export async function changeSchedule(store:Store,mainId:string,command:any,optio
 export const SCHEDULE_TOOL_DESCRIPTION="Scheduled jobs and the heartbeat (like cron), for things that must happen or notify the user at a time. "+
   "kind reminder: at the time the text goes to the user's phone as a notification, with no AI run; use it for \"remind me…\". "+
   "kind task: at the time HUB runs the text as an instruction in a fresh background session with read-only web and Knowledge tools, and notifies the user only if something needs them. "+
-  "when: {kind:\"once\",at:\"2026-11-21T09:00:00+03:00\"} (always include the user's UTC offset), {kind:\"every\",minutes:120}, or {kind:\"daily\",time:\"08:30\",days:[1,2,3,4,5]} (0 is Sunday; omit days for every day). "+
+  "when: {kind:\"once\",at:\"2026-11-21T09:00:00+03:00\"} (always include the user's UTC offset), {kind:\"every\",minutes:120}, {kind:\"daily\",time:\"08:30\",days:[1,2,3,4,5]} (0 is Sunday; omit days for every day), {kind:\"monthly\",day:1,time:\"09:00\"} or {kind:\"yearly\",month:3,day:4,time:\"09:00\"}. "+
+  "Use yearly for birthdays and other dates that return each year, never once. "+
   "The heartbeat is one periodic check, every 30 or more minutes within active hours, of a short checklist; it stays silent unless something needs the user. Change it only when the user asks. "+
   "Actions: list; save (job: name, kind, text, when; include id to edit); pause, resume, delete or run (now) with id; heartbeat (heartbeat: enabled, everyMinutes, start, end as HH:MM, checklist). "+
   "Personal to-dos and calendar entries belong in hub_planner instead; a planner entry does not notify by itself, so add a reminder job when the user wants to be told at a time.";

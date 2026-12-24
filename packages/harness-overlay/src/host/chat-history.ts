@@ -49,7 +49,9 @@ export function compactEvent(event: any): any | undefined {
     default:
       compact = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, clip(value)]).filter(([, value]) => typeof value !== "object" || value === null || JSON.stringify(value).length <= 4000));
   }
-  return { type, seq, data: compact, ...(surfaceOp ? { surfaceOp } : {}) };
+  // Messages carry their time so a channel's thread can show a divider for each day.
+  const time = (type === "user/message" || type === "assistant/message") && Number.isSafeInteger(event.time) ? { time: event.time } : {};
+  return { type, seq, ...time, data: compact, ...(surfaceOp ? { surfaceOp } : {}) };
 }
 
 /** Older events before `before` (and through `through`), cut at the start of the Nth earlier user prompt. */

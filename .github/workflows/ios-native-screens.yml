@@ -1,0 +1,149 @@
+name: Native iPhone screens
+
+# A fast design round trip: build for the simulator, run the UI tests (or one
+# of them) on fixtures and publish every captured screen as a PNG. It skips the
+# source checks, package tests and first-launch proof that the full check runs.
+#
+# Round trip from a machine without a Mac or screen:
+#   git push --force publish HEAD:codex/ios-native-screens
+#   node mobile/scripts/fetch-screens.mjs
+on:
+  push:
+    branches: [codex/ios-native-screens]
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "One UI test method (for example testNativeScreenTourForVisualReview); empty runs all"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-native-screens-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Macs with Xcode 27 can stay busy for a long time. The standard ones have
+  # Xcode 26, which leaves out the iOS 27 screen sharing code but builds and
+  # shows everything else. Good for a design review; it proves no release.
+  screens-intel:
+    if: github.repository == 'mbaykam/HUB'
+    # Intel: the arm64 ones are the Macs that run out.
+    runs-on: macos-26-intel
+    timeout-minutes: 110
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+        with:
+          version: 11.7.0
+          run_install: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm ios:prepare
+      - name: Compile the app and its UI tests
+        env:
+          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+        run: pnpm ios:build:simulator
+      - name: Test the shared Swift package
+        if: always()
+        run: swift test --package-path native
+      - name: Capture the screens on an isolated iPhone
+        working-directory: .
+        env:
+          HUB_NATIVE_WORKSPACE_SIMULATOR: '1'
+          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+          HUB_SCREENS_ONLY: '1'
+          HUB_SCREENS_TEST: ${{ inputs.test }}
+          HUB_UI_TEST_MINUTES: '70'
+        run: node mobile/scripts/launch-simulator.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: HUB-native-screens-intel-${{ github.sha }}
+          path: mobile/build/simulator-launch/screens/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  screens:
+    if: github.repository == 'mbaykam/HUB' && (github.ref == 'refs/heads/codex/ios-native-workspace' || github.ref == 'refs/heads/codex/ios-native-screens')
+    # The app needs Xcode 27; macos-latest (Xcode 26.6) does not compile it.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    # Only to publish the PNGs on the ci-screens branch (see the last step).
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+        with:
+          version: 11.7.0
+          run_install: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm ios:prepare
+      - run: pnpm ios:build:simulator
+        env:
+          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+      - name: Capture the screens on an isolated iPhone
+        working-directory: .
+        env:
+          HUB_NATIVE_WORKSPACE_SIMULATOR: '1'
+          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+          HUB_SCREENS_ONLY: '1'
+          HUB_SCREENS_TEST: ${{ inputs.test }}
+        run: node mobile/scripts/launch-simulator.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: HUB-native-screens-${{ github.sha }}
+          path: mobile/build/simulator-launch/screens/
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: HUB-native-screens-failure-${{ github.sha }}
+          path: |
+            mobile/build/simulator-launch/*.json
+            mobile/build/simulator-launch/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
+      # Some review machines can reach GitHub over git but not the storage
+      # that serves artifacts, so the PNGs also go to the ci-screens branch:
+      #   git fetch origin ci-screens && git worktree add /tmp/screens FETCH_HEAD
+      - name: Publish the screens on the ci-screens branch
+        if: always()
+        working-directory: .
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dir=mobile/build/simulator-launch/screens
+          [ -d "$dir" ] && [ -n "$(ls -A "$dir")" ] || { echo "No screens to publish"; exit 0; }
+          cd "$dir"
+          echo "$GITHUB_SHA" > COMMIT
+          git init -q -b ci-screens
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Screens for $GITHUB_SHA"
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-screens

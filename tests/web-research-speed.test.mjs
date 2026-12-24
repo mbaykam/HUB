@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { webResearch, researchPresentation } from "../packages/harness-overlay/src/host/web-research.ts";
-import { directGoogleLinks, imageSearch } from "../packages/harness-overlay/src/host/camofox.ts";
+import { webResearch, researchPresentation, WEB_RESEARCH_LIMITS } from "../packages/harness-overlay/src/host/web-research.ts";
+import { directGoogleLinks, imageSearch, CamofoxRuntime } from "../packages/harness-overlay/src/host/camofox.ts";
 import { conversationPrompt, RECENT_TOOL_RESULTS } from "../packages/harness-overlay/src/host/claude-code-provider.ts";
 
 const html = n => `<html><head><title>Saylor ${n}</title></head><body><article><p>Michael Saylor said bitcoin crash buying more ${n}. ${"Context about the market. ".repeat(40)}</p></article></body></html>`;
@@ -66,4 +66,32 @@ test("the newest tool results reach a Claude Code model whole; older ones are sh
   const prompt = conversationPrompt([{ role: "user", content: [{ type: "text", text: "hi" }] }, ...Array.from({ length: RECENT_TOOL_RESULTS.count + 1 }, () => turn)]);
   const shortened = prompt.match(/more characters/g) ?? [];
   assert.equal(shortened.length, 1, "only the oldest result is shortened");
+});
+
+test("a stuck browser or search never holds up the reply", async t => {
+  // 9 to 10 December: calls with a 30-second budget ran for up to 509 seconds.
+  const { searchMs, browserPageMs } = WEB_RESEARCH_LIMITS;
+  Object.assign(WEB_RESEARCH_LIMITS, { searchMs: 300, browserPageMs: 300 });
+  t.after(() => Object.assign(WEB_RESEARCH_LIMITS, { searchMs, browserPageMs }));
+  const never = () => new Promise(() => {});
+  const refuses = async () => new Response("", { status: 403 });
+  const links = Array.from({ length: 20 }, (_, i) => ({ title: "t" + i, url: `https://stuck${i}.example/`, snippet: "" }));
+  let opened = 0;
+  const search = async q => q === "stuck" ? never() : { engine: "Fake", results: links.slice(0, 10) };
+  const started = Date.now();
+  const result = await webResearch({ question: "anything", queries: ["stuck", "works"], urls: links.slice(10).map(l => l.url), maxPages: 20, readMs: 500 }, AbortSignal.timeout(20000), refuses, search, () => { opened++; return never(); });
+  assert.ok(Date.now() - started < 11000, `took ${Date.now() - started} ms`);
+  assert.equal(result.searched.find(s => s.query === "stuck").error, "search timed out");
+  assert.equal(result.searched.find(s => s.query === "works").results, 10);
+  assert.equal(result.sources.length, 0);
+  assert.equal(result.failed.length, 20, "every page is accounted for");
+  assert.ok(opened <= WEB_RESEARCH_LIMITS.browserTabs, "stuck tabs keep their place, so the browser is not flooded");
+});
+
+test("a browser that is still starting can be stopped", async () => {
+  const runtime = new CamofoxRuntime({}, new AbortController().signal, () => new Promise(() => {}));
+  runtime.ensure = () => new Promise(() => {});
+  const started = Date.now();
+  await assert.rejects(runtime.request("/tabs", "POST", {}, AbortSignal.timeout(200)), { name: "TimeoutError" });
+  assert.ok(Date.now() - started < 2000);
 });

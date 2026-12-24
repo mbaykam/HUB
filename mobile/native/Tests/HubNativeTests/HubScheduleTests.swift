@@ -44,6 +44,21 @@ final class HubScheduleTests: XCTestCase {
         XCTAssertTrue(JSONSerialization.isValidJSONObject(command))
     }
 
+    func testAYearlyReminderKeepsItsDay() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Istanbul")!
+        let json = #"{"id":"b1","name":"Birthday","kind":"reminder","text":"Say happy birthday.","when":{"kind":"yearly","month":2,"day":29,"hour":9,"minute":5,"timezone":"Europe/Istanbul","summary":"Every year on 29 February at 09:05"},"enabled":true,"state":"active","status":"scheduled"}"#
+        let job = try JSONDecoder().decode(HubSchedule.Job.self, from: Data(json.utf8))
+        let draft = HubScheduleDraft(job, calendar: calendar)
+        XCTAssertEqual(draft.repeats, .yearly)
+        let when = try XCTUnwrap((draft.command(calendar: calendar)["job"] as? [String: Any])?["when"] as? [String: Any])
+        XCTAssertEqual(when["kind"] as? String, "yearly")
+        XCTAssertEqual(when["month"] as? Int, 2)
+        XCTAssertEqual(when["day"] as? Int, 29)
+        XCTAssertEqual(when["hour"] as? Int, 9)
+        XCTAssertEqual(when["minute"] as? Int, 5)
+    }
+
     func testANewReminderNeedsANameAndText() {
         var draft = HubScheduleDraft()
         XCTAssertFalse(draft.isValid)

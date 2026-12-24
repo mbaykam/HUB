@@ -7,6 +7,7 @@ import UIKit
 /// later these use the system Liquid Glass; earlier systems get a material.
 enum HubTheme {
     static let cardRadius: CGFloat = 26
+    static let tileRadius: CGFloat = 28
     static let controlRadius: CGFloat = 22
 }
 
@@ -58,18 +59,6 @@ extension View {
             .background(shape.fill(HubWorkspacePalette.card))
             .overlay(shape.strokeBorder(LinearGradient(colors: [HubWorkspacePalette.border.opacity(0.14), HubWorkspacePalette.border.opacity(0.03)],
                                                        startPoint: .top, endPoint: .bottom), lineWidth: 0.7))
-    }
-
-    /// A see-through card for Home: frosted glass over the knowledge graph,
-    /// tinted just enough to read on, with the same lit hairline edge.
-    func hubGlassCard(cornerRadius: CGFloat = HubTheme.cardRadius, padding: CGFloat = 16) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return self
-            .padding(padding)
-            .background(shape.fill(HubWorkspacePalette.card.opacity(0.34)))
-            .background(shape.fill(.ultraThinMaterial))
-            .overlay(shape.strokeBorder(LinearGradient(colors: [HubWorkspacePalette.border.opacity(0.22), HubWorkspacePalette.border.opacity(0.05)],
-                                                       startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
     }
 
     /// Strikes through finished items (iOS 16+; earlier systems just dim them).

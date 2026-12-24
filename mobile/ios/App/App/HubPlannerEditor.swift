@@ -43,7 +43,7 @@ struct HubPlannerEditor: View {
                 if let error { Text(error).foregroundStyle(.secondary) }
                 TextField("Title", text: $draft.title)
                 if draft.kind == .todo {
-                    Picker("Planning horizon", selection: $draft.horizon) {
+                    Picker("When", selection: $draft.horizon) {
                         Text("Soon").tag(HubHomePlanner.Horizon.near)
                         Text("Later").tag(HubHomePlanner.Horizon.later)
                     }

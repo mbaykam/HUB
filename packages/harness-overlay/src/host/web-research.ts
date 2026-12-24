@@ -4,7 +4,7 @@
 // Everything returned is untrusted page text.
 import { fastWebSearch, externalWebUrl } from "./camofox.ts";
 
-export const WEB_RESEARCH_LIMITS = { queries: 8, urls: 40, pages: 40, defaultPages: 20, concurrency: 10, browserTabs: 8, budgetMs: 32000, perPageMs: 12000, maxBytes: 2_000_000, outputChars: 24000 };
+export const WEB_RESEARCH_LIMITS = { queries: 8, urls: 40, pages: 40, defaultPages: 20, concurrency: 10, browserTabs: 8, budgetMs: 32000, perPageMs: 12000, searchMs: 15000, browserPageMs: 15000, maxBytes: 2_000_000, outputChars: 24000 };
 
 type Search = typeof fastWebSearch;
 export interface WebResearchInput { question: string; queries?: string[]; urls?: string[]; maxPages?: number; readMs?: number }
@@ -54,6 +54,19 @@ export function canonicalUrl(url: string) {
   u.hash = "";
   for (const key of [...u.searchParams.keys()]) if (/^(utm_|fbclid|gclid|ref$|ref_src)/i.test(key)) u.searchParams.delete(key);
   return (u.hostname.replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + (u.search || "")).toLowerCase();
+}
+
+/** Waits for work only as long as the signal allows. A browser or search that
+ * ignores its own abort must not hold up the whole reply (reads once ran for
+ * eight minutes on a 30-second budget); its late result is dropped. */
+export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  work.catch(() => {});
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
 }
 
 async function pool<T, R>(items: T[], limit: number, run: (item: T, i: number) => Promise<R>) {
@@ -110,8 +123,8 @@ export async function webResearch(input: WebResearchInput, signal: AbortSignal, 
 
   // Searches run together but not all at once, so engines do not rate-limit them.
   const searched = await pool(queries, 4, async query => {
-    try { const r = await search(query, signal, fetcher); return { query, engine: r.engine, results: r.results }; }
-    catch (error: any) { signal.throwIfAborted(); return { query, error: String(error?.message ?? error).slice(0, 120), results: [] as { title: string; url: string; snippet: string }[] }; }
+    try { const limit = AbortSignal.any([signal, AbortSignal.timeout(WEB_RESEARCH_LIMITS.searchMs)]); const r = await untilAborted(search(query, limit, fetcher), limit); return { query, engine: r.engine, results: r.results }; }
+    catch (error: any) { signal.throwIfAborted(); return { query, error: error?.name === "TimeoutError" ? "search timed out" : String(error?.message ?? error).slice(0, 120), results: [] as { title: string; url: string; snippet: string }[] }; }
   });
 
   const searchMs = Date.now() - started;
@@ -133,10 +146,19 @@ export async function webResearch(input: WebResearchInput, signal: AbortSignal, 
   // Plain fetches are fast and run ten at a time; the browser handles search
   // redirects and pages that refuse plain fetching, six tabs at a time.
   let browsing = 0; const waiting: (() => void)[] = [];
-  const withBrowser = async <T>(run: () => Promise<T>) => {
-    while (browsing >= WEB_RESEARCH_LIMITS.browserTabs) await new Promise<void>(go => waiting.push(go));
-    browsing++;
-    try { return await run(); } finally { browsing--; waiting.shift()?.(); }
+  // A tab that is stuck keeps its slot until it really ends, so the browser is
+  // never given more than its share; the page itself is given up on in time.
+  const withBrowser = (url: string, reading: AbortSignal) => {
+    const queued = async () => {
+      while (browsing >= WEB_RESEARCH_LIMITS.browserTabs) await new Promise<void>(go => waiting.push(go));
+      if (reading.aborted) { waiting.shift()?.(); throw reading.reason; }
+      browsing++;
+      const limit = AbortSignal.any([reading, AbortSignal.timeout(WEB_RESEARCH_LIMITS.browserPageMs)]);
+      const work = browser!(url, limit);
+      void work.catch(() => {}).finally(() => { browsing--; waiting.shift()?.(); });
+      return await untilAborted(work, limit);
+    };
+    return untilAborted(queued(), reading);
   };
   const terms = [input.question, ...queries];
   let readCount = 0;
@@ -152,10 +174,10 @@ export async function webResearch(input: WebResearchInput, signal: AbortSignal, 
       let page: { url: string; title?: string; text: string; published?: string };
       if (searchRedirect(candidate.url)) {
         if (!browser) throw Error("search result link needs a browser");
-        page = await withBrowser(() => browser(candidate.url, AbortSignal.any([reading, AbortSignal.timeout(15000)])));
+        page = await withBrowser(candidate.url, reading);
       } else {
         try { page = await fetchPage(candidate.url, reading, fetcher); if (page.text.length < 400) throw Error("too little text"); }
-        catch (error) { if (!browser) throw error; signal.throwIfAborted(); page = await withBrowser(() => browser(candidate.url, AbortSignal.any([reading, AbortSignal.timeout(15000)]))); }
+        catch (error) { if (!browser) throw error; signal.throwIfAborted(); page = await withBrowser(candidate.url, reading); }
       }
       externalWebUrl(page.url);
       const excerpts = bestPassages(page.text, terms);
