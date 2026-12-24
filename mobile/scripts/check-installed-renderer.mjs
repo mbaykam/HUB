@@ -40,7 +40,10 @@ try{
  if(!/testInstalledRendererActualHomeAndCompactComposer.*passed/u.test(log)||/testInstalledRendererActualHomeAndCompactComposer.*skipped/iu.test(log))throw Error('Required actual renderer test did not explicitly pass.');
  stage='fresh-renderer-receipt';
  const nonce=randomUUID(),bundle='dev.hub.probe.KeyboardAccessory';
- sim('launch','--terminate-running-process',device,bundle,'--installed-renderer','--renderer-receipt-nonce',nonce);
+ // simctl launch hung past 60 s on a busy runner (build 54) after the UI test
+ // itself had passed: give it longer, and one more try.
+ const launch=()=>run('xcrun',['simctl','launch','--terminate-running-process',device,bundle,'--installed-renderer','--renderer-receipt-nonce',nonce],180000);
+ try{launch();}catch(error){if(error.code!=='ETIMEDOUT')throw error;await delay(5000);launch();}
  const container=sim('get_app_container',device,bundle,'data');
  const receiptFile=resolve(container,'Documents',`installed-renderer-${nonce}.json`);
  let receipt;
