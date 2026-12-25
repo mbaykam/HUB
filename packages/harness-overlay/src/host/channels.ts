@@ -41,6 +41,7 @@ export function channelArchiveIds(store: ProjectsStore, channelId: string, now =
   const thread = (sessionId: string | undefined, since: number | undefined) => {
     if (!sessionId) return;
     ids.add(chatArchiveId(sessionId));
+    if (since === Infinity) return; // never an ongoing thread: one record
     // Day records from the thread's first day to today (a few hundred a year at most).
     for (let at = Math.min(since ?? now, now), n = 0; n < 4000; at += 86_400_000, n++) {
       ids.add(threadDayArchiveId(sessionId, dayKey(at)));
@@ -53,7 +54,7 @@ export function channelArchiveIds(store: ProjectsStore, channelId: string, now =
     return ids;
   }
   for (const p of store.subtree(channelId)) {
-    for (const sessionId of p.sessionIds) ids.add(chatArchiveId(sessionId));
+    for (const sessionId of p.sessionIds) thread(sessionId, store.dayThread(sessionId)?.startedAt ?? Infinity);
     thread(p.threadSessionId, p.threadStartedAt);
   }
   return ids;

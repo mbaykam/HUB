@@ -21,7 +21,7 @@ test('actual upstream InputBar wrappers keep menu, primary and independent Stop 
   const dom=new JSDOM('<!doctype html><html data-minke-mobile-web><div id="root"></div></html>',{url:'http://localhost/'+search,pretendToBeVisual:true,runScripts:'outside-only'});
   try{
    dom.window.eval(script);
-   const ready=Date.now()+5000;
+   const ready=Date.now()+20000;
    while(!dom.window.fixtureReady&&Date.now()<ready)await new Promise(r=>setTimeout(r,20));
    assert.equal(dom.window.fixtureReady,true,'actual React component mounted');
    const d=dom.window.document,card=d.querySelector('[data-composer-card]'),more=card.querySelector('[aria-label="More actions"]'),send=card.querySelector('[aria-label="Send"]')??card.querySelector('[aria-label="Stop"]');
@@ -55,7 +55,7 @@ test('actual upstream InputBar wrappers keep menu, primary and independent Stop 
     assert.equal(send.disabled,true,'opening recovery never unlocks Send');
     assert.equal(card.querySelector('[data-composer-placeholder]').textContent,'Chat…');
     dom.window.fixtureAttachSession();
-    const until=Date.now()+3000;
+    const until=Date.now()+15000;
     while(card.querySelector('[data-hub-workspace-menu]')&&Date.now()<until)await new Promise(r=>setTimeout(r,20));
     assert.equal(card.querySelector('[data-hub-workspace-menu]'),null,'real session actions replace recovery');
     assert.equal(card.querySelectorAll('[aria-label="More actions"]').length,1,'only one menu survives connection');

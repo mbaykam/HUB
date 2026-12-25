@@ -104,6 +104,9 @@ const taskFiles = Object.freeze({
   ]),
   host: Object.freeze([
     "channels.test.mjs",
+    "projects.test.mjs",
+    "threads.test.mjs",
+    "threads-native.test.mjs",
     "home-knowledge-ui.test.mjs",
     "knowledge-preview-2d.test.mjs",
     "planner.test.mjs",

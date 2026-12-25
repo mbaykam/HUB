@@ -219,7 +219,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
   const projectsStore=()=>(ctx.hubCharacters??ctx.get?.("hubCharacters"))?.projects;
   const archivedDays=new Map<string,Set<string>>();
   async function putOriginal(header:any,record:import("../knowledge-contract.ts").KnowledgeConversation,all=false){
-    const projects=projectsStore(),channelId=projects?.threadOf?.(header.id);
+    const projects=projectsStore(),channelId=projects?.dayThreadOf?.(header.id);
     if(!channelId)return {record,changed:await store.archive.put(record)};
     const days=threadDayRecords(record,header.id,projects.channelName(channelId)).map(day=>({...day,channelId}));
     const seen=archivedDays.get(header.id)??new Set<string>(),latest=days.at(-1)!;archivedDays.set(header.id,seen);
@@ -229,7 +229,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
     return {record:latest,changed};
   }
   /** The archive record a turn of this session is filed under. */
-  const archiveIdAt=(sessionId:string,at:number)=>projectsStore()?.threadOf?.(sessionId)?threadDayArchiveId(sessionId,dayKey(at)):"conversation-"+digest("hub:"+sessionId).slice(0,32);
+  const archiveIdAt=(sessionId:string,at:number)=>projectsStore()?.dayThreadOf?.(sessionId)?threadDayArchiveId(sessionId,dayKey(at)):"conversation-"+digest("hub:"+sessionId).slice(0,32);
   const track=(task:Promise<unknown>)=>{pending.add(task);void task.catch(()=>{curator.status="capture-needs-attention";}).finally(()=>pending.delete(task));};
   const timers=new Map<string,ReturnType<typeof setTimeout>>();
   const capture=(session:any,event:any,replay=false)=>{
@@ -280,7 +280,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
       await ready;const identity=assertKnowledgeTool(ctx,agent,"hub_knowledge_search");if(typeof args.query!=="string"||args.query.length>2000)throw new Error("Invalid knowledge query");
       if(args.topicContext!==undefined&&(typeof args.topicContext!=="string"||args.topicContext.length>1600))throw new Error("Invalid knowledge topic");
       const results:{id:string;title:string;reason:string;[key:string]:unknown}[]=[],organization=await store.organization.snapshot(),registry=await store.organization.domains(),scanCoverage={files:0,noteSize:0,recordSize:0,indexed:0};
-      const projects=projectsStore(),scope=projects?channelScope(projects,agent.session?.header?.parentSession??agent.session?.header?.id??agent.id):undefined;
+      const projects=projectsStore(),scope=projects?channelScope(projects,projects.scopeSession(agent.session?.header)??agent.id):undefined;
       for(const {note:n,reason,citations,freshness,thisChannel} of await store.recall(args.query,args.topicContext??"",scanCoverage,scope))results.push({id:n.id,title:n.title,kind:n.kind??"note",collection:n.kind==="conversation"?"chat-archive":"brain",...(thisChannel&&scope?{channel:scope.name}:{}),reason,freshness,...(reason==="domain-navigation"?{readRequired:true}:{excerpts:citations}),domains:registry.memberships.filter(m=>m.nodeId===n.id).map(m=>registry.domains.find(d=>d.id===m.domainId)).filter(Boolean).map(d=>({id:d!.id,title:d!.title,status:d!.status})),reflections:visibleKnowledgeReflections(organization.reflections.filter(r=>r.conversationId===n.id),identity?.id).slice(-3).map(r=>({observation:r.observation,evidence:r.evidence,at:r.at,kind:"AI interpretation, not a verified user fact"}))});
       const omitted=scanCoverage.noteSize+scanCoverage.recordSize;const files=await store.assets.searchFiles(terms(args.query),knowledgeTextForms);return JSON.stringify({records:boundKnowledgePayload(results,1800).records,...(files.length?{files}:{}),coverage:{indexed:scanCoverage.indexed,omitted,complete:omitted===0}});
     }});
