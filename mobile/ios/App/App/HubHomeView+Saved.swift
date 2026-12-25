@@ -41,12 +41,14 @@ extension HubHomeView {
             place.chatTitle = chat.title
         }
         HubPlaceStore.save(place)
+        HubPlaceStore.note("left chat \(place.chatID ?? "none")")
     }
 
     /// Once after the app was started again. While it stayed open nothing moved.
     private func returnToPlace() {
-        guard let place = HubPlaceStore.takeForLaunch(), place.isFresh(at: Date()),
-              selectedChat == nil, !pageOpen, model.openNativeChat == nil else { return }
+        guard let place = HubPlaceStore.takeForLaunch() else { return }
+        HubPlaceStore.note("found chat \(place.chatID ?? "none"), fresh \(place.isFresh(at: Date())), free \(selectedChat == nil && !pageOpen && model.openNativeChat == nil)")
+        guard place.isFresh(at: Date()), selectedChat == nil, !pageOpen, model.openNativeChat == nil else { return }
         if let last = HubTab(rawValue: place.tab) { tab = last }
         if let id = place.chatID {
             showChat(HubNativeChatRequest(choice: HubConversationChoice(sessionId: id, title: place.chatTitle ?? "", updatedAt: 0)))
@@ -57,6 +59,14 @@ extension HubHomeView {
 enum HubPlaceStore {
     private static let key = "hub.last.place"
     private static var launched = false
+    /// What happened to the place, for the walkthrough about coming back.
+    private(set) static var notes: [String] = []
+
+    static func note(_ text: String) {
+        #if DEBUG && targetEnvironment(simulator)
+        notes.append(text)
+        #endif
+    }
 
     static func save(_ place: HubLastPlace?) {
         UserDefaults.standard.set(place.flatMap { try? JSONEncoder().encode($0) }, forKey: key)
@@ -64,6 +74,7 @@ enum HubPlaceStore {
     static func takeForLaunch() -> HubLastPlace? {
         guard !launched else { return nil }
         launched = true
+        note("looked, stored \(UserDefaults.standard.data(forKey: key)?.count ?? 0) bytes")
         #if DEBUG && targetEnvironment(simulator)
         // Each test starts on Home; the one about coming back asks for it.
         guard ProcessInfo.processInfo.arguments.contains("--hub-keep-place") else { return nil }

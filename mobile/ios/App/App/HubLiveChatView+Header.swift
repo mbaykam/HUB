@@ -394,7 +394,9 @@ extension HubLiveChatView {
     @ViewBuilder
     func transcriptActivity(_ entries: [HubChatActivity]) -> some View {
         let steps = HubTrajectory.steps(entries)
-        if preferences.transcript == .compact {
+        if steps.isEmpty {
+            EmptyView()
+        } else if preferences.transcript == .compact {
             DisclosureGroup("Steps · \(steps.count)") {
                 ForEach(steps) { activityRow($0) }
             }

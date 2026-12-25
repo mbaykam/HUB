@@ -234,7 +234,16 @@ struct HubProjectPage: View {
         .buttonStyle(.hub)
         .disabled(!connected)
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.top, 20)
+        .padding(.bottom, 8)
+        // The page fades out under the bar, so its words never mix with it.
+        .background {
+            LinearGradient(colors: [Color(uiColor: HubWorkspacePalette.background).opacity(0),
+                                    Color(uiColor: HubWorkspacePalette.background).opacity(0.94)],
+                           startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+        }
     }
 
     private func remove(_ project: HubProject) {

@@ -266,8 +266,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     #if DEBUG && targetEnvironment(simulator)
     private func seedHomeFixture() {
         // What an earlier test typed or moved does not belong to this one.
+        let keepsPlace = ProcessInfo.processInfo.arguments.contains("--hub-keep-place")
         for key in UserDefaults.standard.dictionaryRepresentation().keys
-        where key.hasPrefix("hub.chat.draft.") || ["hub.chats.unused", "hub.live.small", "hub.live.corner"].contains(key) {
+        where key.hasPrefix("hub.chat.draft.") && !keepsPlace || ["hub.chats.unused", "hub.live.small", "hub.live.corner"].contains(key) {
             UserDefaults.standard.removeObject(forKey: key)
         }
         let decoder = JSONDecoder()
@@ -1744,7 +1745,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
            url.query == "characterId=11111111-1111-4111-8111-111111111111" {
             return Data(#"""
             {"record":{"characterId":"11111111-1111-4111-8111-111111111111","sessionId":"fixture-work","at":1763359200000,"bytes":118,
-                       "json":"{\n  \"model\": \"fixture-model\",\n  \"system\": \"Be concise.\",\n  \"messages\": [\n    {\"role\": \"user\", \"content\": \"Fixture request\"}\n  ]\n}"},
+                       "json":"{\n  \"model\": \"fixture-model\",\n  \"system\": \"You are the assistant in HUB.\\n\\n# How you behave\\nBe calm and direct. Say so when something is not known.\\n\\n# About the user\\nLikes woodworking. Studies in the mornings.\\n\\n# Projects\\nBigger work gets its own thread, and the result comes back to the project.\",\n  \"tools\": [{\"name\": \"web_search\", \"description\": \"Search the web.\"}, {\"name\": \"hub_planner\", \"description\": \"Add or change events and to-dos.\"}],\n  \"messages\": [\n    {\"role\": \"user\", \"content\": \"Fixture request\"}\n  ]\n}"},
              "boundary":"Complete HUB request at LLM dispatch, before provider-adapter translation.",
              "retention":"Latest conversational request per character since this host started; kept in memory only."}
             """#.utf8)

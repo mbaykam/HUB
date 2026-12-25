@@ -85,12 +85,20 @@ struct HubSpeechSettingsView: View {
         }
     }
 
+    /// "soniox:live" and "whisper:base" in words.
+    private static func recognitionName(_ id: String) -> String {
+        let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return id }
+        if parts[0] == "soniox" { return String(localized: "Soniox, online") }
+        return parts[0].prefix(1).uppercased() + parts[0].dropFirst() + " " + parts[1]
+    }
+
     private func recognitionSection(_ catalog: HubSpeechCatalog) -> some View {
         Section("Recognition") {
             Picker("Model", selection: $sttID) {
-                if !catalog.stt.contains(where: { $0.id == sttID }) { Text(sttID).tag(sttID) }
+                if !catalog.stt.contains(where: { $0.id == sttID }) { Text(Self.recognitionName(sttID)).tag(sttID) }
                 ForEach(catalog.stt) { option in
-                    Text(option.available ? option.id : "\(option.id) · setup needed").tag(option.id)
+                    Text(Self.recognitionName(option.id) + (option.available ? "" : " · " + String(localized: "setup needed"))).tag(option.id)
                         .disabled(!option.available)
                 }
             }

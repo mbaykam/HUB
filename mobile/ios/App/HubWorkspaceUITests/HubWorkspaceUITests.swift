@@ -159,7 +159,8 @@ final class HubWorkspaceUITests: XCTestCase {
         let follow = app.buttons["hub.research.watch.follow"]
         XCTAssertTrue(follow.waitForExistence(timeout: 15))
         let page = app.webViews.firstMatch
-        XCTAssertTrue(page.staticTexts["Example Domain"].waitForExistence(timeout: 30), "The real page")
+        // The words on that page are not ours and change.
+        XCTAssertTrue(page.staticTexts.firstMatch.waitForExistence(timeout: 30), "The real page")
         capture("Watching research")
         page.swipeUp()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "hub.research.watch.follow", "Follow")).firstMatch
@@ -844,13 +845,14 @@ final class HubWorkspaceUITests: XCTestCase {
     @MainActor
     func testButtonsWorkWithACarelessFinger() {
         let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
-        let back = app.buttons["hub.chat.home"], stocks = app.buttons["hub.tile.stocks"]
+        // Back leads to the projects, where the chat was opened from.
+        let back = app.buttons["hub.chat.home"], main = app.buttons["hub.chat.main"]
         // A reply is running in this chat all the while.
         for (x, y, slide) in [(0.12, 0.5, 0.0), (0.9, 0.85, 0.0), (0.5, 0.5, 14.0), (0.4, 0.5, 34.0)] as [(CGFloat, CGFloat, CGFloat)] {
             openMain(app)
             XCTAssertTrue(waitUntilOnScreen(back, timeout: 10))
             sloppyTap(back, x, y, slide: slide)
-            XCTAssertTrue(waitUntilHittable(stocks, timeout: 5), "Back at \(x), \(y), sliding \(slide)")
+            XCTAssertTrue(waitUntilHittable(main, timeout: 5), "Back at \(x), \(y), sliding \(slide)")
         }
         app.terminate()
         for (x, y) in [(0.08, 0.5), (0.9, 0.12), (0.5, 0.95)] as [(CGFloat, CGFloat)] {
@@ -915,7 +917,9 @@ final class HubWorkspaceUITests: XCTestCase {
         sleep(2)
         app.terminate()
         launchQuietly(app)
-        XCTAssertTrue(app.buttons["hub.chat.home"].waitForExistence(timeout: 20), "The chat opens again after iOS ended the app")
+        let again = app.buttons["hub.chat.home"].waitForExistence(timeout: 20)
+        let notes = app.staticTexts["hub.place.notes"]
+        XCTAssertTrue(again, "The chat opens again after iOS ended the app. \(notes.exists ? notes.label : "no notes")")
         XCTAssertEqual(draft.value as? String, words)
         capture("Back in the same chat")
         app.buttons["hub.chat.home"].tap()
@@ -941,8 +945,8 @@ final class HubWorkspaceUITests: XCTestCase {
     /// Opens the ongoing conversation, the first row of the projects.
     @MainActor
     private func openMain(_ app: XCUIApplication) {
-        openDrawer(app)
         let main = app.buttons["hub.chat.main"]
+        if !main.exists { openDrawer(app) }
         XCTAssertTrue(waitUntilOnScreen(main, timeout: 10))
         touch(main, app)
         XCTAssertTrue(app.descendants(matching: .any)["hub.chat.home"].firstMatch.waitForExistence(timeout: 10), "The chat opens")
@@ -1142,6 +1146,11 @@ final class HubWorkspaceUITests: XCTestCase {
             row.tap()
             sleep(3)
             capture(title)
+            if title == "Speech" {
+                let pauses = app.sliders["hub.speech.pauses"].firstMatch
+                for _ in 0..<5 where !(pauses.exists && pauses.isHittable) { app.swipeUp(); sleep(1) }
+                capture("How it talks")
+            }
             let back = app.navigationBars.buttons["Settings"].firstMatch
             guard back.exists, back.isHittable else { return }
             back.tap()
@@ -1159,6 +1168,12 @@ final class HubWorkspaceUITests: XCTestCase {
         chat.tap()
         sleep(2)
         capture("Chat model")
+        let last = app.buttons["Last model request"].firstMatch
+        for _ in 0..<6 where !(last.exists && last.isHittable) { app.swipeUp(); sleep(1) }
+        guard last.exists, last.isHittable else { return }
+        last.tap()
+        sleep(3)
+        capture("What the model is told")
     }
 
     /// Settings, Knowledge AI: the photo switch is off, and the tidy-up is shown, applied and undone.

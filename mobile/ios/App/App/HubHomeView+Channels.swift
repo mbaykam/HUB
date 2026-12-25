@@ -95,7 +95,21 @@ extension HubHomeView {
             .onChange(of: model.mainThreadID) { id in if let id { channels.mainThreadID = id } }
             // Coming back shows what was open. iOS may end the app meanwhile,
             // so the place is also written down.
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in rememberPlace() })
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in rememberPlace() }
+            .overlay(alignment: .topLeading) { placeNotes })
+    }
+
+    /// Read by the walkthrough about coming back; never in the real app.
+    @ViewBuilder private var placeNotes: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--hub-keep-place") {
+            TimelineView(.periodic(from: Date(), by: 1)) { _ in
+                Text((HubPlaceStore.notes + ["now \(selectedChat?.request.choice.sessionId ?? "none")"]).joined(separator: "; "))
+                    .font(.system(size: 4)).opacity(0.02).allowsHitTesting(false)
+                    .accessibilityIdentifier("hub.place.notes")
+            }
+        }
+        #endif
     }
 
     func returnToHome() {
