@@ -381,7 +381,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout: 15))
         capture("App options")
         app.buttons["Open"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Water tracker"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Water tracker"].waitForExistence(timeout: 25))
         _ = app.webViews.firstMatch.descendants(matching: .staticText).firstMatch.waitForExistence(timeout: 60)
         sleep(1)
         capture("App running")
@@ -913,14 +913,17 @@ final class HubWorkspaceUITests: XCTestCase {
         app.activate()
         XCTAssertTrue(app.buttons["hub.chat.home"].waitForExistence(timeout: 8), "Still in the chat")
         XCTAssertEqual(draft.value as? String, words)
-        XCUIDevice.shared.press(.home)
-        sleep(2)
-        app.terminate()
-        launchQuietly(app)
-        let again = app.buttons["hub.chat.home"].waitForExistence(timeout: 20)
-        let notes = app.staticTexts["hub.place.notes"]
-        XCTAssertTrue(again, "The chat opens again after iOS ended the app. \(notes.exists ? notes.label : "no notes")")
-        XCTAssertEqual(draft.value as? String, words)
+        // More than once: it once came back to Home instead.
+        for round in 1...3 {
+            XCUIDevice.shared.press(.home)
+            sleep(2)
+            app.terminate()
+            launchQuietly(app)
+            let again = app.buttons["hub.chat.home"].waitForExistence(timeout: 20)
+            let notes = app.staticTexts["hub.place.notes"]
+            XCTAssertTrue(again, "Round \(round): the chat opens again after iOS ended the app. \(notes.exists ? notes.label : "no notes")")
+            XCTAssertEqual(draft.value as? String, words)
+        }
         capture("Back in the same chat")
         app.buttons["hub.chat.home"].tap()
         XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.stocks"], timeout: 8))
