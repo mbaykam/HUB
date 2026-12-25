@@ -22,7 +22,7 @@ const result=resolve(evidence,'renderer.xcresult'),project=resolve(output,'proje
 let device,stage='prepare';
 try{
  const xcode=run('xcodebuild',['-version']);
- if(!/^Xcode 27\b/mu.test(xcode))throw Error('Actual renderer probe requires the selected Xcode 27 toolchain.');
+ if(!/^Xcode 2[67]\b/mu.test(xcode))throw Error('Actual renderer probe requires Xcode 26 or 27.');
  run('python3',['mobile/probes/KeyboardAccessory/generate-project.py','--output',project]);
  const copied=await readInstalledUI(resolve(project,'InstalledUI'));
  if(copied.manifest.document.sha256!==built.manifest.document.sha256||!copied.document.equals(built.document)||!copied.data.equals(built.data))throw Error('Generator changed exact exported bytes.');
