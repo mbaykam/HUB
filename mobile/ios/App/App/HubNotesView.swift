@@ -356,7 +356,7 @@ struct HubNotesView: View {
     }
 }
 
-private extension View {
+extension View {
     /// The tab's own background shows behind the list.
     @ViewBuilder func hubClearList() -> some View {
         if #available(iOS 16.0, *) { scrollContentBackground(.hidden) } else { self }
