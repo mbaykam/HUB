@@ -263,7 +263,7 @@ struct HubChatModelPicker: View {
                                         .background(filter == option ? HubWorkspacePalette.accent.opacity(0.2) : HubWorkspacePalette.border.opacity(0.06),
                                                     in: Capsule())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.hub)
                                 .accessibilityAddTraits(filter == option ? .isSelected : [])
                             }
                         }
@@ -341,7 +341,7 @@ struct HubChatModelPicker: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.model.\(provider).\(choice.id)")
     }
 
@@ -442,7 +442,7 @@ struct HubChatModelPicker: View {
             .frame(minHeight: 40)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityAddTraits(effort == id ? .isSelected : [])
     }
 

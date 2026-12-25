@@ -181,7 +181,6 @@ struct HubHomeView: View {
             mainLayers
                 .modifier(HubChatSwipeGesture(swipe: chatSwipe, width: geometry.size.width,
                                               enabled: { !pageOpen && selectedChat != nil },
-                                              touched: { channels.lastTouch = Date() },
                                               leave: { selectedChat = nil }))
         }
         .background(HubLiveScreenAnchor(api: chatAPI(), calling: model.voiceCall != nil, overChat: selectedChat != nil && !pageOpen))

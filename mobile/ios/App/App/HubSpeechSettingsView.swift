@@ -456,7 +456,7 @@ struct HubVoicePickerView: View {
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .accessibilityIdentifier("hub.voice.\(voice)")
                     }
                 }

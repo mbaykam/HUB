@@ -192,7 +192,7 @@ struct HubEarlierChatCard: View {
             .padding(14)
             .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.chat.earlierChat")
     }
 }
@@ -231,7 +231,7 @@ struct HubWebSourcesView: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Capsule().fill(Color.secondary.opacity(0.1)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .accessibilityLabel("Sources: \(web.summary)")
             .accessibilityIdentifier("hub.chat.sources")
             if open {
@@ -254,7 +254,7 @@ struct HubWebSourcesView: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                     }
                     if !web.queries.isEmpty {
                         Text("Searched: " + web.queries.map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", "))

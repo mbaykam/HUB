@@ -131,7 +131,7 @@ struct HubVoiceCallBar: View {
                 .accessibilityLabel("End voice call")
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .padding(.leading, 8)
         .padding(.trailing, 4)
         .padding(.vertical, 4)
@@ -155,7 +155,7 @@ private struct HubVoiceWaitButton: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityLabel(waiting ? "Talk again" : "Wait until I say your name")
         .accessibilityIdentifier("hub.voice.wait")
     }

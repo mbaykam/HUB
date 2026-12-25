@@ -1154,7 +1154,7 @@ struct HubThemeSettingsView: View {
                 .overlay { if choice.accent == accent { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white) } }
                 .overlay(Circle().strokeBorder(Color.primary.opacity(choice.accent == accent ? 0.5 : 0.1), lineWidth: 2).padding(-4))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityLabel(accent.rawValue.capitalized)
     }
 

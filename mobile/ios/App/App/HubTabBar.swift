@@ -76,7 +76,7 @@ struct HubTabBar: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.tab.\(value.rawValue)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

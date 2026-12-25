@@ -303,7 +303,7 @@ struct HubNewBuildView: View {
                                 Image(systemName: "xmark.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
                                     .frame(width: 44, height: 44, alignment: .topTrailing).contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain).accessibilityLabel("Remove picture")
+                            .buttonStyle(.hub).accessibilityLabel("Remove picture")
                         }
                 }
                 if photos.count < 4 {

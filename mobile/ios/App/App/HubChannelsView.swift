@@ -24,9 +24,6 @@ extension EnvironmentValues {
 /// Home's own state so Home does not grow.
 @MainActor
 final class HubChannelsModel: ObservableObject {
-    /// How long Main may sit quiet after a chat before Home opens up again.
-    static let quietBeforeHome: TimeInterval = 120
-
     @Published var snapshot: HubProjectsSnapshot?
     @Published var info: HubChannelRef?
     /// Projects and earlier chats, up over the tabs.
@@ -39,8 +36,6 @@ final class HubChannelsModel: ObservableObject {
     @Published var ordering = false
     /// Main's thread as the last send from Home reported it.
     var mainThreadID: String?
-    var lastTouch = Date()
-    var backgroundedAt: Date?
 
     var mainID: String? { snapshot?.main?.threadSessionId ?? mainThreadID }
 

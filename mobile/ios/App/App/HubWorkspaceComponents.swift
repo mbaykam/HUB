@@ -106,7 +106,7 @@ extension View {
                 Button { text.wrappedValue = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .accessibilityLabel("Clear search")
             }
         }

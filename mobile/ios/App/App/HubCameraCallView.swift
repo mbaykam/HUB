@@ -65,7 +65,7 @@ struct HubCameraCallView: View {
                     .frame(width: 44, height: 44)
                     .hubGlassCircle()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .accessibilityLabel("Back to the chat")
             .accessibilityHint("Stops sharing the camera. The call continues.")
             .accessibilityIdentifier("hub.camera.close")
@@ -103,7 +103,7 @@ struct HubCameraCallView: View {
                         .frame(width: 64, height: 54)
                         .hubGlass(Capsule(), interactive: true, tint: .red)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .accessibilityLabel("End call")
             }
         }
@@ -116,7 +116,7 @@ struct HubCameraCallView: View {
                 .frame(width: 54, height: 54)
                 .hubGlassCircle()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityLabel(label)
     }
 }

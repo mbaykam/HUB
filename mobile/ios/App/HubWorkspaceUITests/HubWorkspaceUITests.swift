@@ -755,6 +755,67 @@ final class HubWorkspaceUITests: XCTestCase {
         tab.tap()
     }
 
+    /// A real finger lands beside the symbol and slides a little. Every such
+    /// touch must count the first time.
+    @MainActor
+    func testButtonsWorkWithACarelessFinger() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
+        let back = app.buttons["hub.chat.home"], stocks = app.buttons["hub.tile.stocks"]
+        // A reply is running in this chat all the while.
+        for (x, y, slide) in [(0.12, 0.5, 0.0), (0.9, 0.85, 0.0), (0.5, 0.5, 14.0), (0.4, 0.5, 34.0)] as [(CGFloat, CGFloat, CGFloat)] {
+            openMain(app)
+            XCTAssertTrue(waitUntilOnScreen(back, timeout: 10))
+            sloppyTap(back, x, y, slide: slide)
+            XCTAssertTrue(waitUntilHittable(stocks, timeout: 5), "Back at \(x), \(y), sliding \(slide)")
+        }
+        app.terminate()
+        for (x, y) in [(0.08, 0.5), (0.9, 0.12), (0.5, 0.95)] as [(CGFloat, CGFloat)] {
+            let viewer = readFixtureApp(extraArguments: ["--hub-native-live-fixture", "pc"])
+            let float = viewer.descendants(matching: .any)["hub.live.float"].firstMatch, close = viewer.buttons["hub.live.close"]
+            XCTAssertTrue(float.waitForExistence(timeout: 30))
+            float.tap()
+            XCTAssertTrue(waitUntilOnScreen(close, timeout: 15))
+            // A tap on the picture hides the other controls, never Close.
+            viewer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            sleep(1)
+            XCTAssertTrue(close.exists)
+            sloppyTap(close, x, y, slide: 4)
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5), "Close at \(x), \(y)")
+            viewer.terminate()
+        }
+    }
+
+    /// Another app for a moment, or iOS ending HUB: the chat and its unsent words stay.
+    @MainActor
+    func testComingBackShowsTheSameChat() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-keep-place"])
+        openMain(app)
+        let draft = app.descendants(matching: .any)["hub.chat.draft"].firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        draft.tap()
+        draft.typeText("Half a thought")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        XCTAssertTrue(app.buttons["hub.chat.home"].waitForExistence(timeout: 8), "Still in the chat")
+        XCTAssertEqual(draft.value as? String, "Half a thought")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.terminate()
+        launchQuietly(app)
+        XCTAssertTrue(app.buttons["hub.chat.home"].waitForExistence(timeout: 20), "The chat opens again after iOS ended the app")
+        XCTAssertEqual(draft.value as? String, "Half a thought")
+        capture("Back in the same chat")
+        app.buttons["hub.chat.home"].tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.stocks"], timeout: 8))
+    }
+
+    @MainActor
+    private func sloppyTap(_ element: XCUIElement, _ x: CGFloat, _ y: CGFloat, slide: CGFloat) {
+        let start = element.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        if slide == 0 { start.tap() } else { start.press(forDuration: 0.03, thenDragTo: start.withOffset(CGVector(dx: slide, dy: 2))) }
+    }
+
     /// Holds the assistant in the bar and swipes up: projects and earlier chats.
     @MainActor
     private func openDrawer(_ app: XCUIApplication) {

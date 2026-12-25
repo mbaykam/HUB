@@ -28,7 +28,7 @@ extension HubHomeView {
                 Spacer(minLength: 4)
                 if !calendar.isDateInToday(agendaDate) {
                     Button("Today") { withAnimation(.easeInOut(duration: 0.2)) { agendaDate = Date() } }
-                        .font(.caption.weight(.semibold)).foregroundStyle(accent).buttonStyle(.plain)
+                        .font(.caption.weight(.semibold)).foregroundStyle(accent).buttonStyle(.hub)
                         .frame(minHeight: 32)
                 }
                 HStack(spacing: 2) {
@@ -74,7 +74,7 @@ extension HubHomeView {
                 .background { if selected { Capsule().fill(accent) } }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -121,7 +121,7 @@ extension HubHomeView {
                     .frame(minHeight: 52)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .contextMenu {
                     Button { withAnimation(.easeInOut(duration: 0.2)) { agendaDate = day.date } } label: { Label("Show this day", systemImage: "calendar") }
                     if let item, canEditPlanner, item.version != nil {
@@ -178,7 +178,7 @@ extension HubHomeView {
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(tone.opacity(special ? 0.12 : 0.08)))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .disabled(!canEditPlanner || item.version == nil)
         .contextMenu {
             Button { plannerEditor = PlannerEdit(item: item, kind: .event) } label: { Label("Edit", systemImage: "pencil") }
@@ -193,7 +193,7 @@ extension HubHomeView {
                     Image(systemName: "map.fill").font(.caption).foregroundStyle(tone)
                         .frame(width: 36, height: 36).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .accessibilityLabel("Directions to \(place) in Google Maps")
             }
         }
@@ -235,7 +235,7 @@ extension HubHomeView {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .accessibilityLabel(day.formatted(date: .complete, time: .omitted) + (special ? ", special day" : "") + (busy ? ", has plans" : ""))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
@@ -300,7 +300,7 @@ extension HubHomeView {
                             } label: {
                                 Image(systemName: "trash").font(.footnote).foregroundStyle(.red.opacity(0.85)).frame(width: 40, height: 44)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.hub)
                             .disabled(!canEditPlanner || item.version == nil)
                             .accessibilityLabel("Delete \(item.title) for good")
                         }
@@ -339,7 +339,7 @@ extension HubHomeView {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .disabled(model.plannerSaving)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -384,7 +384,7 @@ extension HubHomeView {
             }
             .accessibilityIdentifier("hub.planner.todo.\(item.id)")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .disabled(!canEditPlanner || item.version == nil)
         .contextMenu {
             Button { plannerEditor = PlannerEdit(item: item, kind: .todo) } label: { Label("Edit", systemImage: "pencil") }
@@ -446,7 +446,7 @@ extension HubHomeView {
                     .frame(width: 44, height: 44)
                     .animation(.easeOut(duration: 0.15), value: empty)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .accessibilityLabel(empty ? "Add with details" : "Add")
         }
         .padding(.leading, 12)

@@ -264,7 +264,7 @@ struct HubLiveFloatView: View {
                             Text(verbatim: "+\(link.floating.choices.count - 1)").font(.footnote.weight(.semibold))
                                 .frame(minWidth: 44, minHeight: 40).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .foregroundStyle(HubWorkspacePalette.accent)
                         .accessibilityLabel("Show what else is running")
                     }
@@ -309,7 +309,7 @@ struct HubLiveFloatView: View {
                 .frame(width: 26, height: 26).background(Color.black.opacity(0.6), in: Circle())
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
     }
 
     /// Which picture belongs to this work; research has pages instead.

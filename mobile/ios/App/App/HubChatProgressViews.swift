@@ -158,7 +158,7 @@ struct HubLiveStepsView: View {
             if hidden > 0 {
                 Button("\(hidden) earlier step\(hidden == 1 ? "" : "s")") { withAnimation { showAll = true } }
                     .font(.caption.weight(.semibold))
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .foregroundStyle(HubWorkspacePalette.accent)
                     .accessibilityIdentifier("hub.chat.liveSteps.earlier")
             }

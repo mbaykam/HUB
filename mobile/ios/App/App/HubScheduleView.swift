@@ -176,7 +176,7 @@ struct HubScheduleView: View {
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .foregroundStyle(heartbeat.checklist.isEmpty ? HubWorkspacePalette.accent : Color.primary)
             if let last = heartbeat.last {
                 Text("Last check \(Self.ago(last.at)): \(last.text ?? last.status)")
@@ -404,7 +404,7 @@ private struct HubScheduleJobEditor: View {
                         .background(on ? HubWorkspacePalette.accent.opacity(0.25) : HubWorkspacePalette.border.opacity(0.06),
                                     in: RoundedRectangle(cornerRadius: 10))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .accessibilityLabel(Calendar.current.weekdaySymbols.indices.contains(day) ? Calendar.current.weekdaySymbols[day] : "\(day)")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }

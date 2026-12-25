@@ -90,7 +90,7 @@ struct HubThreadRow: View {
             .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("hub.chat.\(thread.sessionId)")
@@ -328,7 +328,7 @@ struct HubThreadNotices: View {
                     Text(notice).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button { model.notice = nil } label: { Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).accessibilityLabel("Close")
+                        .buttonStyle(.hub).accessibilityLabel("Close")
                 }
                 .padding(.leading, 16)
                 .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -340,7 +340,7 @@ struct HubThreadNotices: View {
                     Button("Undo") { model.takeUndo() }
                         .font(.subheadline.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
                         .frame(minWidth: 44, minHeight: 48)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .accessibilityIdentifier("hub.threads.undo")
                 }
                 .padding(.horizontal, 16)

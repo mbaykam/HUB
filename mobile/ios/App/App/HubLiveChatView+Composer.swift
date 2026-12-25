@@ -32,7 +32,7 @@ extension HubLiveChatView {
                         .padding(.horizontal, 12)
                         .background(HubWorkspacePalette.accent.opacity(0.12), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .foregroundStyle(HubWorkspacePalette.accent)
                 .accessibilityLabel("Show the question again: " + hidden.question)
                 .accessibilityIdentifier("hub.chat.choice.reopen")
@@ -211,7 +211,7 @@ extension HubLiveChatView {
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .padding(5)
             .hubGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
             }
@@ -271,7 +271,7 @@ extension HubLiveChatView {
             .background(panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.chat.sentFile.\(receipt.id)")
     }
     /// The earlier chat HUB offered to go back to since the user last wrote.

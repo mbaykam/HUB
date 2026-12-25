@@ -183,7 +183,7 @@ struct HubAppsView: View {
                         } label: { HubRoundIcon(systemName: "ellipsis") }
                             .accessibilityLabel("Apps options")
                         Button(action: build) { HubRoundIcon(systemName: "plus") }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.hub)
                             .accessibilityLabel("New app")
                             .accessibilityHint("Opens a chat where you say what to build.")
                             .accessibilityIdentifier("hub.apps.new")
@@ -283,7 +283,7 @@ struct HubAppsView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .disabled(busy != nil)
         .contextMenu {
             Button { Task { await run(app) } } label: { Label("Open", systemImage: "play.fill") }
@@ -315,7 +315,7 @@ struct HubAppsView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .disabled(busy != nil)
         .contextMenu {
             Button { Task { await runFile(asset) } } label: { Label("Open", systemImage: "play.fill") }

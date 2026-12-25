@@ -87,6 +87,7 @@ extension HubLiveChatView {
                             .foregroundColor(current == .unrestricted ? HubTint.warm : nil)
                             .frame(width: 40, height: 40)
                             .hubGlass(Circle(), interactive: true, tint: current == .unrestricted ? HubTint.warm.opacity(0.2) : nil)
+                            .contentShape(HubTouchArea())
                     }
                     .disabled(slotBusy || !modelSlots.canSelect || snapshot?.running == true)
                     .accessibilityLabel("Model: \(Self.modeTitle(current))")
@@ -158,7 +159,7 @@ extension HubLiveChatView {
                 }
                 .accessibilityLabel("Chat options")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .padding(.horizontal, 12)
             .padding(.bottom, 6)
             if let quotaResume, [.waiting, .waitingUnknown, .dispatching, .needsReview].contains(quotaResume.state) {
@@ -203,7 +204,7 @@ extension HubLiveChatView {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .padding(.bottom, 6)
                 .accessibilityIdentifier("hub.chat.helpers")
             }
@@ -301,7 +302,7 @@ extension HubLiveChatView {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(accent.opacity(0.18)))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityLabel("Open \(visual.title)")
         .accessibilityIdentifier("hub.chat.visual.reopen")
     }

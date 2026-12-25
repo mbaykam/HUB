@@ -31,7 +31,7 @@ struct HubHelperTransparencyCard: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .contextMenu {
             Button(action: open) { Label("Open", systemImage: "arrow.right.circle") }
             if work?.running ?? (helper.state == .running) {

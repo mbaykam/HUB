@@ -227,7 +227,7 @@ extension HubHomeView {
                         .background(card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .disabled(noteFileBusy != nil || model.connection != .connected)
                     .accessibilityIdentifier("hub.knowledge.file.\(file.fileName)")
                 }
@@ -370,7 +370,7 @@ extension HubHomeView {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .contextMenu {
                         Button { selectKnowledgeNode(node.id) } label: { Label("Open", systemImage: "arrow.up.forward") }
                         if graph.nodes.contains(where: { $0.id == node.id }) {

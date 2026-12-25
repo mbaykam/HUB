@@ -94,7 +94,7 @@ struct HubProjectsPanel: View {
             .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("hub.chat.main")
@@ -157,7 +157,7 @@ struct HubProjectsPanel: View {
         Button { actions.openProject(HubChannelRef(project)) } label: {
             HubProjectRow(project: project, shelf: shelf, namesParent: true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .modifier(HubProjectOptions(project: project, actions: actions,
                                     order: shelf.topProjects.count > 1 && shelf.parent(of: project) == nil ? { channels.ordering = true } : nil,
                                     addInside: { addInside(HubChannelRef(project)) }))

@@ -78,7 +78,7 @@ extension HubHomeView {
         }
     }
 
-    /// A project's page, Main's quiet timer and opening on Home.
+    /// A project's page, the order of projects and the place to come back to.
     func channelPages(_ content: AnyView) -> AnyView {
         AnyView(content
             .hubPage(item: $channels.info) { channel, pushed in channelInfo(channel, pushed: pushed) }
@@ -86,17 +86,9 @@ extension HubHomeView {
                 HubProjectOrderPage(channels: channels, pushed: pushed) { try await changeProjects($0) }
             }
             .onChange(of: model.mainThreadID) { id in if let id { channels.mainThreadID = id } }
-            .task(id: selectedChat?.request.choice.sessionId) { await waitForQuietMain() }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-                channels.backgroundedAt = Date()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-                // Coming back to the app always lands on Home. Unsent text
-                // stays in its channel's message box.
-                guard channels.backgroundedAt != nil, model.voiceCall == nil else { return }
-                channels.backgroundedAt = nil
-                returnToHome()
-            })
+            // Coming back shows what was open. iOS may end the app meanwhile,
+            // so the place is also written down.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in rememberPlace() })
     }
 
     func returnToHome() {
@@ -112,25 +104,5 @@ extension HubHomeView {
         noteOpen = nil
         selectedChat = nil
         tab = .home
-    }
-
-    /// After a chat in Main, Home opens up again once nothing has happened
-    /// for a while: no touch, no reply running and nothing left unsent.
-    func waitForQuietMain() async {
-        guard let id = selectedChat?.request.choice.sessionId, id == channels.mainID else { return }
-        channels.lastTouch = Date()
-        while !Task.isCancelled {
-            do { try await Task.sleep(nanoseconds: 10_000_000_000) } catch { return }
-            guard selectedChat?.request.choice.sessionId == id else { return }
-            if model.work?.byId[id]?.running == true || pageOpen || !HubChatDrafts.load(id).isEmpty {
-                channels.lastTouch = Date()
-                continue
-            }
-            if Date().timeIntervalSince(channels.lastTouch) >= HubChannelsModel.quietBeforeHome {
-                channels.drawerOpen = false
-                goHome()
-                return
-            }
-        }
     }
 }

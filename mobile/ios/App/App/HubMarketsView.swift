@@ -228,7 +228,7 @@ struct HubMarketsPanel: View {
             .frame(minHeight: 50)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
@@ -269,7 +269,7 @@ struct HubMarketsPanel: View {
                         .frame(minHeight: 50)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .accessibilityLabel("Follow \(match.name)")
                 }
             }

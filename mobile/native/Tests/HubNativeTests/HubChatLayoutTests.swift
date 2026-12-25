@@ -27,7 +27,11 @@ final class HubChatLayoutTests: XCTestCase {
     }
 
     func testTheEdgeSwipeLeavesScrollingAlone() {
-        XCTAssertTrue(HubEdgeSwipe.begins(at: 8, dx: 14, dy: 4))
+        XCTAssertTrue(HubEdgeSwipe.begins(at: 8, dx: 20, dy: 4))
+        XCTAssertFalse(HubEdgeSwipe.begins(at: 20, dx: 14, dy: 2), "A tap on Back that slides a little")
+        XCTAssertTrue(HubEdgeSwipe.wasBack(from: CGPoint(x: 24, y: 80), dx: 30, predicted: 40), "Slid on the Back button")
+        XCTAssertFalse(HubEdgeSwipe.wasBack(from: CGPoint(x: 24, y: 400), dx: 30, predicted: 40), "Elsewhere at the edge")
+        XCTAssertFalse(HubEdgeSwipe.wasBack(from: CGPoint(x: 24, y: 80), dx: 30, predicted: -20), "Pulled back")
         XCTAssertFalse(HubEdgeSwipe.begins(at: 8, dx: 14, dy: 30), "Scrolling")
         XCTAssertFalse(HubEdgeSwipe.begins(at: 90, dx: 40, dy: 0), "Not from the edge")
         XCTAssertFalse(HubEdgeSwipe.begins(at: 8, dx: -20, dy: 0), "To the left")

@@ -81,14 +81,14 @@ extension HubHomeView {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             if stop, item.running, let api = chatAPI() {
                 Button {
                     Task { try? await api.cancelChat(sessionID: id); refreshWork() }
                 } label: {
                     Image(systemName: "stop.circle").font(.title3).frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Stop \(item.title ?? "this work")")
             }
@@ -159,7 +159,7 @@ extension HubHomeView {
             .padding(12)
             .background(HubWorkspacePalette.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.knowledge.libraryPlan")
     }
 

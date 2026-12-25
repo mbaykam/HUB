@@ -37,7 +37,7 @@ extension View {
 
     /// A round glass control, like the system's toolbar buttons.
     func hubGlassCircle(interactive: Bool = true) -> some View {
-        hubGlass(Circle(), interactive: interactive)
+        hubGlass(Circle(), interactive: interactive).contentShape(HubTouchArea())
     }
 
     /// The system glass button styles, or a material capsule before iOS 26.

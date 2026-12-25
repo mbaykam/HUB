@@ -333,7 +333,7 @@ extension HubLiveChatView {
             Button { retryUnrestricted(after: message) } label: {
                 Label("Retry unrestricted", systemImage: "lock.open").frame(minHeight: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .font(.footnote)
             .foregroundStyle(HubTint.warm)
             .disabled(connectionLost || slotBusy || snapshot?.running == true)

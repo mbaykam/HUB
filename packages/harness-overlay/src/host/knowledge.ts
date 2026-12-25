@@ -33,7 +33,7 @@ import {ProfileMerger,alreadyInProfile,relatedFacts,type ProfileEntry} from "./k
 import {installKnowledgeSkills} from "./knowledge-skill-tools.ts";
 import {installMediaInspection} from "./media-inspection.ts";
 import {installKnowledgeToolPolicy} from "./knowledge-tool-policy.ts";
-import {createUploadsHandler} from "./uploads.ts";
+import {createUploadsHandler,registerUploads} from "./uploads.ts";
 import {installVoiceMediaContext} from "./voice-media.ts";
 
 // Native hooks/tool registries remain the permission boundary. Curator itself
@@ -119,7 +119,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
   if(archiveImages)attachmentStore.saveImages=archiveImages;
   ctx.effect(()=>{
     const handler=createUploadsHandler({assets:store.assets,reject:req=>ctx.connection.requestRejection(req),session:async id=>!!(await ctx.hubCharacters.host.sessionController.resolveAgent(id)).agent,saveImages:items=>attachmentStore.saveImages(items),prompt:request=>ctx.hubCharacters.host.sessionController.prompt(request,AbortSignal.timeout(30_000)),kept:async(sessionId,name,data)=>{const projects=(ctx.hubCharacters??ctx.get?.("hubCharacters"))?.projects;if(projects)await keepAttachment(projects,sessionId,name,data);}});
-    const off=[ctx.webServer.register({kind:"exact",path:"/api/hub/uploads",handler}),ctx.webServer.register({kind:"prefix",path:"/api/hub/uploads/",handler})];
+    const off=[registerUploads(ctx.webServer,handler)];
     return ()=>off.forEach(remove=>remove());
   },"HUB PWA attachment ingress");
   const message=(text:string)=>createUserMessage({source:{kind:"plugin",plugin:"hub-memory"},content:[{type:"text",text}]});

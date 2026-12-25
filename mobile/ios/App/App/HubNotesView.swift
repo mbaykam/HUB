@@ -163,7 +163,7 @@ struct HubNotesView: View {
                             .accessibilityLabel("Folders and view")
                             .accessibilityIdentifier("hub.notes.options")
                         Button(action: newNote) { HubRoundIcon(systemName: "square.and.pencil") }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.hub)
                             .accessibilityLabel("New note")
                             .accessibilityIdentifier("hub.notes.new")
                     }
@@ -240,7 +240,7 @@ struct HubNotesView: View {
         Button { open(HubOpenNote(id: note.id, isNew: false)) } label: {
             HubNotePreviewCard(summary: note, library: model.library, api: model.api, showFolder: folder == .all).equatable()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.notes.card.\(note.id)")
         .contextMenu {
             Button { Task { await model.setPinned(note, !note.pinned) } } label: { Label(note.pinned ? "Unpin Note" : "Pin Note", systemImage: "pin") }

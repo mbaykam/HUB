@@ -88,7 +88,7 @@ struct HubBuildPanels: View {
             VStack(spacing: 0) {
                 ForEach(report.parts) { part in
                     Button { selected = selected == part.name ? nil : part.name } label: { row(part) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .accessibilityHint("Picks this part, so a change is about it.")
                         .accessibilityAddTraits(selected == part.name ? .isSelected : [])
                 }
@@ -192,7 +192,7 @@ struct HubBuildVersions: View {
             HubList {
                 ForEach(Array((page.build?.versions ?? []).reversed())) { version in
                     Button { page.use(version.n); dismiss() } label: { row(version) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .disabled(page.busy || page.working)
                 }
             }

@@ -106,7 +106,7 @@ struct HubDrawer<Header: View, Content: View, Actions: View>: View {
                         .frame(maxWidth: .infinity, minHeight: 30)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("hub.drawer.close")
                 header()

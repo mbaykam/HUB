@@ -37,7 +37,8 @@ struct HubLiveControlView: View {
                               typingEnded: { typing = false })
                     .ignoresSafeArea()
                 VStack(spacing: 8) {
-                    if barsShown { topBar }
+                    // Always there: a tap that missed Close used to hide it.
+                    topBar
                     notes
                     Spacer(minLength: 0)
                     if barsShown { bottomBar }
@@ -107,7 +108,7 @@ struct HubLiveControlView: View {
                 Color.clear.frame(width: 44, height: 44)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .padding(.horizontal, 12)
         .padding(.top, 4)
     }
@@ -131,7 +132,7 @@ struct HubLiveControlView: View {
                 }
                 .padding(.horizontal, 20).frame(minHeight: 48)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .hubGlass(Capsule(), interactive: true, tint: HubWorkspacePalette.accent)
             .disabled(link.control == .starting || !link.connected || link.trouble != nil)
             .accessibilityHint("The assistant waits while you have control")
@@ -142,7 +143,7 @@ struct HubLiveControlView: View {
 
     private func round(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.headline).frame(width: 44, height: 44) }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .hubGlassCircle()
             .accessibilityLabel(label)
     }
@@ -238,7 +239,7 @@ enum HubLiveScreen {
     }
     private static func show(browserSession: String?, browser: Bool) {
         guard open == nil, let top else { return }
-        let page = HubLiveControlController(rootView: HubLiveControlView(browserSession: browserSession, startWithBrowser: browser) { open?.dismiss(animated: true) })
+        let page = HubLiveControlController(rootView: HubLiveControlView(browserSession: browserSession, startWithBrowser: browser) { open?.presentingViewController?.dismiss(animated: true) })
         page.modalPresentationStyle = .fullScreen
         page.view.backgroundColor = .black
         open = page

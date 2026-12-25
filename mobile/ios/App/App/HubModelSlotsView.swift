@@ -415,7 +415,7 @@ struct HubCatalogModelPicker: View {
                                     .padding(.horizontal, 12).frame(minHeight: 32)
                                     .background(filter == option ? HubWorkspacePalette.accent.opacity(0.2) : HubWorkspacePalette.border.opacity(0.06), in: Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.hub)
                             .accessibilityAddTraits(filter == option ? .isSelected : [])
                         }
                     }
@@ -443,7 +443,7 @@ struct HubCatalogModelPicker: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .disabled(searching || groups.count == 1)
                     .accessibilityLabel("\(group.name), \(group.models.count) models")
                     .accessibilityHint(expanded ? "Hides these models" : "Shows these models")
@@ -489,7 +489,7 @@ struct HubCatalogModelPicker: View {
             .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.model.\(model.id)")
     }
 

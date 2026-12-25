@@ -416,7 +416,7 @@ extension HubHomeView {
             }
             Spacer(minLength: 0)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .frame(maxWidth: .infinity, minHeight: 142, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
         .hubTile(HubTint.blue, padding: 0)

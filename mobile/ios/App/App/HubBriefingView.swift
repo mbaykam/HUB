@@ -146,13 +146,13 @@ struct HubBriefingCard: View {
                                 .padding(.horizontal, 10).frame(minHeight: 32)
                                 .background(HubWorkspacePalette.border.opacity(0.08), in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .disabled(model.busy)
                     }
                 }
             }
             Button(action: openTopics) { Label("Choose topics", systemImage: "slider.horizontal.3").font(.subheadline) }
-                .buttonStyle(.plain).foregroundStyle(HubWorkspacePalette.accent)
+                .buttonStyle(.hub).foregroundStyle(HubWorkspacePalette.accent)
         }
     }
 
@@ -174,7 +174,7 @@ struct HubBriefingCard: View {
                 .foregroundStyle(selected ? HubWorkspacePalette.onAccent : Color.primary)
                 .background(selected ? AnyShapeStyle(HubWorkspacePalette.accent) : AnyShapeStyle(HubWorkspacePalette.border.opacity(0.1)), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -201,7 +201,7 @@ struct HubBriefingCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(list, id: \.item.id) { row in
                     Button { if let link = row.item.link { openURL(link) } } label: { headline(row.item, topic: row.topic) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .disabled(row.item.link == nil)
                         .contextMenu { linkMenu(row.item.link) }
                 }
@@ -244,7 +244,7 @@ struct HubBriefingCard: View {
             }
             ForEach(rows) { row in
                 Button { if let link = row.story.link { openURL(link) } } label: { story(row.story, topic: row.topic) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .disabled(row.story.link == nil)
                     .contextMenu { linkMenu(row.story.link) }
             }
@@ -315,7 +315,7 @@ struct HubBriefingCard: View {
                 Button { Task { await model.write() } } label: {
                     Image(systemName: "sparkles").font(.footnote.weight(.semibold)).frame(width: 36, height: 32)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .foregroundStyle(HubWorkspacePalette.accent)
                 .accessibilityLabel("Have \(HubAssistantName.current) write a fresh briefing")
             }

@@ -58,7 +58,7 @@ extension HubHomeView {
                         channels.query = ""
                         channels.showsArchived = false
                     } label: { HubRoundIcon(systemName: "chevron.left") }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .accessibilityLabel("Back to projects")
                         .accessibilityIdentifier("hub.projects.back")
                 }
@@ -74,7 +74,7 @@ extension HubHomeView {
                         .accessibilityLabel("Show active or archived")
                         .accessibilityIdentifier("hub.projects.filter")
                     Button { naming = HubChannelNaming(parent: nil) } label: { HubRoundIcon(systemName: "plus") }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .disabled(model.connection != .connected)
                         .accessibilityLabel("New project")
                         .accessibilityIdentifier("hub.projects.new")
