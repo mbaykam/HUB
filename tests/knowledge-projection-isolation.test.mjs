@@ -74,9 +74,9 @@ test('a pass cut short by a lagging projection gets its librarian note back from
   assert.equal(curator.jobs.get('lost').reason,saved.plan.reason);
   assert.equal(await curator.recoverProjectionLosses(),0,'Recovered once');
   const {librarianContext}=await import('../packages/harness-overlay/src/host/knowledge-curator.ts');
-  const context=librarianContext({mainId:'m',characters:[{id:'m',name:'Vera'}]},'# About Mete\n- Lives in Adana\n'+'x'.repeat(900));
+  const context=librarianContext({mainId:'m',characters:[{id:'m',name:'Vera'}]},'# About Robin\n- Lives in Utrecht\n'+'x'.repeat(900));
   assert.match(context,/HUB, the user's personal assistant system; Vera is the assistant/);
-  assert.match(context,/About Mete · Lives in Adana/);
+  assert.match(context,/About Robin · Lives in Utrecht/);
   assert.ok(context.length<800,'A few lines, not the whole profile');
 });
 
