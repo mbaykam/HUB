@@ -198,7 +198,7 @@ struct HubEarlierChatCard: View {
 }
 
 /// The web pages behind a reply: which sites were read, how long it took and
-/// roughly what it cost. Tap to see every page with its link and the searches.
+/// nothing more. Tap to see every page with its link and the searches.
 struct HubWebSourcesView: View {
     let web: HubWebSources
     @State private var open = false
@@ -271,7 +271,6 @@ struct HubWebSourcesView: View {
     private var headline: String {
         var parts = [web.search == true ? "\(web.sources.count) results" : "\(sites.count) \(sites.count == 1 ? "site" : "sites")"]
         if web.elapsedMs > 0 { parts.append(HubWebSources.seconds(web.elapsedMs)) }
-        if web.tokens > 0 { parts.append("~\(HubWebSources.tokenCount(web.tokens)) tokens") }
         return parts.joined(separator: " · ")
     }
 }

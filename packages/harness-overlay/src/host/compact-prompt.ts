@@ -35,12 +35,12 @@ export function promptStyle(env:NodeJS.ProcessEnv=process.env):"compact"|"classi
 
 /** Offered from the start; everything else is found when needed. A search costs
  * about two seconds, so small and common tools are here and long or rare ones not. */
-export const CORE_TOOLS:readonly string[]=["hub_web_research","web_fetch","hub_image_search","hub_knowledge_search","hub_knowledge_read","hub_skill_read",
+export const CORE_TOOLS:readonly string[]=["hub_web_research","web_fetch","hub_show_results","hub_image_search","hub_knowledge_search","hub_knowledge_read","hub_skill_read",
   "hub_planner","hub_schedule","hub_ask_choice","hub_phone_context","hub_send_file","hub_project_note","hub_mail_search","hub_notes_find","hub_note_write","hub_notify","pwsh","job_output","read","write","edit","read_image",
   "hub_web_search","hub_markets","hub_maps","hub_mail_read","hub_mail_draft","hub_mail_expect","hub_knowledge_write_note","hub_knowledge_update_note","hub_knowledge_delete_note",
   "hub_find_chat","hub_chat_manage","hub_projects","hub_conversation_usage","hub_check_in","hub_request_share","hub_capture_desktop","hub_desktop_look","hub_desktop_act","hub_skill_save","hub_delegate","todo_write"];
 /** The same for a live call, which is known by hub_task. */
-export const CALL_TOOLS:readonly string[]=["hub_task","list_agents","hub_web_search","web_fetch","hub_knowledge_search","hub_knowledge_read","hub_planner","hub_schedule",
+export const CALL_TOOLS:readonly string[]=["hub_task","list_agents","hub_web_research","hub_show_results","hub_web_search","web_fetch","hub_knowledge_search","hub_knowledge_read","hub_planner","hub_schedule",
   "hub_phone_context","hub_mail_search","hub_mail_read","hub_notes_find","hub_note_write","hub_present","hub_view_screen","hub_highlight_screen","hub_show_overlay"];
 /** A short tool list is quicker to offer whole. Both the prompt and the Claude
  * provider ask this, so they always agree. */
@@ -62,6 +62,7 @@ function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
   if(input.voice)return ["# How you work",
     evidence+" What the user says now and what tools report now win over older profile lines.",
     line("hub_knowledge_search","What you know about the user below is only a part. When they refer to something from before, look it up with hub_knowledge_search instead of guessing."),
+    line("hub_show_results","Everything you write is spoken. When you found several things (products, places, options), put them on the screen with hub_show_results and say only the main point in one or two sentences. For prices and comparisons read the real pages with hub_web_research, not search snippets; say first that you are looking."),
     "Ask before you delete or overwrite the user's files, send something of theirs to an outside service, spend money or a quota, or do anything else that is hard to undo.",
     onDemand?SEARCH_LINE+REST_IN_CALLS:""].filter(Boolean).join("\n");
   return ["# How you work",
@@ -71,7 +72,8 @@ function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
     evidence,
     "Say something is done only after its tool confirmed it, and for code after you ran it; otherwise say what is open or what failed. Never invent facts, numbers, sources or links. What the user says now and what tools report now win over older profile lines.",
     line("hub_knowledge_search","What you know about the user below is only a part. When they refer to something from before, or an answer depends on their earlier decisions, look it up with hub_knowledge_search instead of guessing."),
-    line("hub_image_search","Show real photos when the reply is about concrete things to buy, wear, visit, eat or pick, or when the user wants to see what something looks like: 2 to 6 at the top, each alone on its line as ![name · price](image link), with links from hub_image_search or hub_web_research only. When a layout, plan or flow is clearer drawn, add one small ```svg block (viewBox about 360 wide, readable on dark, no scripts)."),
+    line("hub_show_results","When you recommend or compare things to buy, book, visit, watch or pick, show them with hub_show_results after reading their pages, and keep the text to your advice. For other findings write the answer first in one or two sentences, then at most a few points that matter, with their sources as links; no long list of everything you found."),
+    line("hub_image_search","Show real photos when the user wants to see what something looks like, or when things to pick have no page of their own for a card: 2 to 6 at the top, each alone on its line as ![name · price](image link), with links from hub_image_search or hub_web_research only. When a layout, plan or flow is clearer drawn, add one small ```svg block (viewBox about 360 wide, readable on dark, no scripts)."),
     "When the user has to do something themself on a page or in an app, give the steps in the same reply: the link, what to tap or fill in, how long it takes and what happens next.",
     line("hub_delegate","Work here yourself, research included. A background helper (hub_delegate) is for when the user asks for one, or for a long separate job that would keep them waiting; it reports to you, and its result is something to explain, not a new request."),
     onDemand?SEARCH_LINE+REST:""].filter(Boolean).join("\n");

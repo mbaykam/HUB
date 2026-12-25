@@ -1201,6 +1201,8 @@ public struct HubChatActivity: Identifiable, Codable {
     public let failed: Bool
     /// The pages a web search or research step found or read (HUB 1.10.49+).
     public var web: HubWebSources? = nil
+    /// Things the assistant put on cards.
+    public var results: [HubResultCard]? = nil
     /// Joins a tool's result to its call when several run at once.
     public var callID: String? = nil
     /// The picture the model got back, for example the PC screen after a step.
@@ -1257,16 +1259,11 @@ public struct HubWebSources: Codable, Equatable {
         if search == true { parts.append("Found \(sources.count) results") }
         else { parts.append("Read \(sources.count) \(sources.count == 1 ? "page" : "pages")" + (elapsedMs > 0 ? " in \(Self.seconds(elapsedMs))" : "")) }
         if failed > 0 { parts.append("\(failed) not readable" + (blocked?.first.map { " (refused by \($0))" } ?? "")) }
-        if tokens > 0 { parts.append("about \(Self.tokenCount(tokens)) tokens") }
         return parts.joined(separator: " · ")
     }
 
     public static func seconds(_ milliseconds: Int) -> String {
         milliseconds < 10_000 ? String(format: "%.1f s", Double(milliseconds) / 1_000) : "\(Int((Double(milliseconds) / 1_000).rounded())) s"
-    }
-
-    public static func tokenCount(_ tokens: Int) -> String {
-        tokens < 1_000 ? "\(tokens)" : String(format: "%.1fk", Double(tokens) / 1_000)
     }
 
     /// Everything one turn searched and read, newest last, pages read once.
@@ -1928,6 +1925,7 @@ struct HubChatStreamFrame: Decodable {
                     /// A web search or research result (HUB 1.10.49+). Read
                     /// leniently: a malformed one is dropped, never the event.
                     let research: HubWebSources?
+                    let results: [HubResultCard]?
                     private enum Keys: String, CodingKey { case kind, name, bytes, sha256 }
                     init(from decoder: Decoder) throws {
                         let container = try decoder.container(keyedBy: Keys.self)
@@ -1936,6 +1934,7 @@ struct HubChatStreamFrame: Decodable {
                         bytes = try? container.decodeIfPresent(Int.self, forKey: .bytes)
                         sha256 = try? container.decodeIfPresent(String.self, forKey: .sha256)
                         research = kind == "hub-research" ? (try? HubWebSources(from: decoder))?.validated : nil
+                        results = kind == "hub-results" ? (try? HubResultCard.List(from: decoder))?.cards : nil
                     }
                 }
                 struct Chunk: Decodable {
@@ -2101,6 +2100,7 @@ struct HubChatStreamFrame: Decodable {
                                                turn: payload?.turn, failed: failure != nil || payload?.error != nil ||
                                                 (type == "command/done" && payload?.kind == "error"),
                                                web: type == "tool/result" && payload?.error == nil ? payload?.meta?.research : nil,
+                                               results: type == "tool/result" && payload?.error == nil ? payload?.meta?.results : nil,
                                                callID: type == "tool/call" ? payload?.callId : type == "tool/result" ? payload?.message?.content?.first?.toolCallId : nil,
                                                photo: returned?.photo,
                                                controls: payload?.meta?.kind == "hub-desktop" ? returned?.text.flatMap(HubComputerWords.controls) : nil)

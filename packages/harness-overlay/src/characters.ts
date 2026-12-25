@@ -52,6 +52,7 @@ import {installMaps,MAPS_TOOLS} from "./host/maps.ts";
 import {installSiri} from "./host/siri.ts";
 import {installChatHistory} from "./host/chat-history.ts";
 import {CHOICE_TOOL,CHOICE_PARAMETERS,parseChoice,choiceResult} from "./host/chat-choices.ts";
+import {RESULTS_TOOL,RESULTS_DESCRIPTION,RESULTS_PARAMETERS,parseResults,resultsAnswer,resultsPresentation} from "./host/result-cards.ts";
 import {IMAGE_TO_3D_TOOL,IMAGE_TO_3D_GUIDE,parseImageTo3d,imageTo3d,installImageTo3dSettings} from "./host/image-to-3d.ts";
 import {MODEL_RENDER_TOOL,MODEL_RENDER_PARAMETERS,parseModelRender,renderModel,describeRender,installModelingGuide} from "./host/modeling.ts";
 import {installPhoneDiagnostics} from "./host/phone-diagnostics.ts";
@@ -310,6 +311,10 @@ export class HubCharacters extends Service {
         // The question waits for the user; in a call the model still has to say it.
         if(!voice)exec.concludeTurn?.();
         return choiceResult(voice);
+      }});
+      agent.ctx.tools.register({name:RESULTS_TOOL,description:RESULTS_DESCRIPTION,parameters:RESULTS_PARAMETERS,output:{schema:{type:"object"},render:(_a:any,v:any)=>[{type:"text",text:resultsAnswer(v,this.voiceCalls.has(agent.id))}],presentationMeta:(_a:any,v:any)=>resultsPresentation(v)} as any,execute:async(args:any,exec:ToolRunContext)=>{
+        if(exec.agent?.id!==agent.id)throw new Error("Show results from this conversation");
+        return parseResults(args);
       }});
       agent.ctx.tools.register({name:IMAGE_TO_3D_TOOL,description:IMAGE_TO_3D_GUIDE,parameters:{type:"object",properties:{image:{type:"string",description:"Absolute path of the photo on this PC (an attachment's saved path works)."},resolution:{type:"string",enum:["512","1024","1536"],description:"Detail level; 1024 by default. 1536 is slower and uses more quota."}},required:["image"],additionalProperties:false},output:{schema:{type:"string"},render:(_a:any,v:any)=>[{type:"text",text:String(v)}]},execute:async(args:any,exec:ToolRunContext)=>{
         if(exec.agent?.id!==agent.id)throw new Error("Use this conversation's 3D tool");
