@@ -1,4 +1,4 @@
-import {readFile,writeFile,mkdir,rename,lstat,readdir,unlink} from "node:fs/promises";
+import {readFile,writeFile,mkdir,rename,lstat,readdir,rmdir,unlink} from "node:fs/promises";
 import {join} from "node:path";
 import {randomUUID} from "node:crypto";
 import {atomicJson,digest,type KnowledgeStore} from "./knowledge-store.ts";
@@ -94,7 +94,35 @@ export class KnowledgeSkills {
       if(before){const history=join(this.store.root,"skills-history",id);await mkdir(history,{recursive:true});await writeFile(join(history,before.hash+".md"),previous!,{mode:0o600});}
       await atomicJson(join(this.store.root,"skills-pending.json"),{version:1,name:input.name,before:previous,after:raw,registryBefore:state,registryAfter:{...state,domainState:registry}});
       await this.recoverPending();
-      return (await this.read(input.name))!;
+      const saved=(await this.read(input.name))!,undo=await this.undoable();
+      undo[input.name]={id,hash:saved.hash,before:before?.hash??null};await atomicJson(this.undoFile,undo);
+      return saved;
     });
+  }
+  private get undoFile(){return join(this.store.root,"skills-undo.json");}
+  private async undoable():Promise<Record<string,{id:string;hash:string;before:string|null}>>{
+    return Object.assign(Object.create(null),JSON.parse(await readFile(this.undoFile,"utf8").catch(e=>{if(e.code!=="ENOENT")throw e;return "{}";})));
+  }
+  /** Take back the last save of a skill: its earlier version returns, or a new
+   * skill leaves the list. The version taken back stays in skills-history. */
+  async undo(name:string):Promise<{restored:boolean}>{
+    if(!validName(name))throw Error("Use a lowercase hyphen-separated skill name");
+    const last=await this.store.exclusive(async()=>{
+      await this.recoverPending();
+      const undo=await this.undoable(),last=undo[name],current=await this.read(name);
+      if(!last||!current||current.id!==last.id||current.hash!==last.hash)throw Error("Nothing to undo: this skill has no saved step back, or it changed since");
+      const path=await this.store.skillPath(name),history=join(this.store.root,"skills-history",last.id);
+      const earlier=last.before===null?null:await readFile(join(history,last.before+".md"),"utf8");
+      if(earlier!==null&&digest(earlier)!==last.before)throw Error("The earlier version of this skill was changed; it was not restored");
+      await mkdir(history,{recursive:true});await writeFile(join(history,current.hash+".md"),await readFile(path,"utf8"),{mode:0o600});
+      if(earlier===null){await unlink(path);await rmdir(join(this.store.vault,"Skills",name)).catch(()=>{});}
+      else{const temp=path+`.${randomUUID()}.tmp`;await writeFile(temp,earlier,{flag:"wx",mode:0o600});await rename(temp,path);}
+      delete undo[name];await atomicJson(this.undoFile,undo);
+      return last;
+    });
+    if(last.before!==null)return {restored:true};
+    const {domainState}=await this.store.organization.state(),operations:DomainOperation[]=domainState.memberships.filter(m=>m.nodeId===last.id).map(m=>({type:"unassign",nodeId:m.nodeId,domainId:m.domainId}));
+    if(operations.length)await this.store.organization.changeDomains(domainState.revision,operations);
+    return {restored:false};
   }
 }

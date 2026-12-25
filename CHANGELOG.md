@@ -9,6 +9,7 @@
 - Notes are found by meaning as well as by words. A chat that could not be read for memory is tried again.
 - Calls use the same tools as chats, and ask before they delete, share, send or buy.
 - The assistant's standing instructions are much shorter.
+- The assistant saves a skill by itself after work that is likely to come back, says so, and can take the last save back.
 - Files start sending when they are attached, large ones in parts, and a file that failed can be tried again.
 ## 1.10.60
 
