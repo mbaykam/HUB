@@ -38,7 +38,7 @@ export function promptStyle(env:NodeJS.ProcessEnv=process.env):"compact"|"classi
 export const CORE_TOOLS:readonly string[]=["hub_web_research","web_fetch","hub_show_results","hub_image_search","hub_knowledge_search","hub_knowledge_read","hub_skill_read",
   "hub_planner","hub_schedule","hub_ask_choice","hub_phone_context","hub_send_file","hub_project_note","hub_mail_search","hub_notes_find","hub_note_write","hub_notify","pwsh","job_output","read","write","edit","read_image",
   "hub_web_search","hub_markets","hub_maps","hub_mail_read","hub_mail_draft","hub_mail_expect","hub_knowledge_write_note","hub_knowledge_update_note","hub_knowledge_delete_note",
-  "hub_find_chat","hub_chat_manage","hub_projects","hub_conversation_usage","hub_check_in","hub_request_share","hub_capture_desktop","hub_desktop_look","hub_desktop_act","hub_skill_save","hub_delegate","todo_write"];
+  "hub_new_chat","hub_find_chat","hub_chat_manage","hub_projects","hub_conversation_usage","hub_check_in","hub_request_share","hub_capture_desktop","hub_desktop_look","hub_desktop_act","hub_skill_save","hub_delegate","todo_write"];
 /** The same for a live call, which is known by hub_task. */
 export const CALL_TOOLS:readonly string[]=["hub_task","list_agents","hub_web_research","hub_show_results","hub_web_search","web_fetch","hub_knowledge_search","hub_knowledge_read","hub_planner","hub_schedule",
   "hub_phone_context","hub_mail_search","hub_mail_read","hub_notes_find","hub_note_write","hub_present","hub_view_screen","hub_highlight_screen","hub_show_overlay"];
@@ -49,8 +49,8 @@ export function toolsOnDemand(tools:readonly {name:string}[]){
 }
 
 const SEARCH_LINE="More tools are loaded when needed. Search for one before you say that you cannot do something, and describe what you need in English. They cover: ";
-const REST="videos and links to them; charts and interactive visuals in the chat; the Apps page; Home tiles; starting a new chat; goals and research jobs; a real browser; objects to design or 3D print (Builds), 3D models (Blender, photo to 3D); file search; background commands and running helpers.";
-const REST_IN_CALLS="email drafts and waiting for a mail; saving, changing and deleting Knowledge notes; finding, renaming, archiving and starting chats; projects; asking to see their screen or camera; places and routes (maps); market prices; how often you write first; saving skills; token usage; this PC's screen, mouse and keyboard; "+REST;
+const REST="videos and links to them; charts and interactive visuals in the chat; the Apps page; Home tiles; goals and research jobs; a real browser; objects to design or 3D print (Builds), 3D models (Blender, photo to 3D); file search; background commands and running helpers.";
+const REST_IN_CALLS="email drafts and waiting for a mail; saving, changing and deleting Knowledge notes; finding, renaming, archiving and starting chats and work threads; projects; asking to see their screen or camera; places and routes (maps); market prices; how often you write first; saving skills; token usage; this PC's screen, mouse and keyboard; "+REST;
 
 function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
   const line=(name:string,text:string)=>onDemand||has(name)?text:"";
