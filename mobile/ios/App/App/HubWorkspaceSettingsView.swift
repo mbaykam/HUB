@@ -46,8 +46,8 @@ struct HubWorkspaceSettingsView: View {
                             }
                         }
                         .accessibilityIdentifier("hub.settings.assistant")
-                        NavigationLink(destination: HubModelSlotsView(api: api)) {
-                            Label("Models", systemImage: "square.stack.3d.up")
+                        NavigationLink(destination: HubModesView(api: api)) {
+                            Label("Modes", systemImage: "square.stack.3d.up")
                         }
                         .accessibilityIdentifier("hub.settings.models")
                         NavigationLink(destination: HubInstructionsView(api: api)) {
@@ -978,7 +978,7 @@ struct HubMailSettingsView: View {
                     } header: {
                         Text("Connected")
                     } footer: {
-                        Text("HUB can search and read these mailboxes. It never marks mail as read, moves or deletes it, and it cannot send: when it writes an email, you send it yourself from your mail app. Only the Smart model can read mail; helpers, Fast and Unrestricted cannot.").foregroundStyle(.secondary)
+                        Text("HUB can search and read these mailboxes. It never marks mail as read, moves or deletes it, and it cannot send: when it writes an email, you send it yourself from your mail app. Your first mode can read mail, and so can modes you make on the same service. Helpers and unrestricted modes cannot.").foregroundStyle(.secondary)
                     }
                 }
                 Section {

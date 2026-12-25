@@ -72,32 +72,11 @@ extension HubLiveChatView {
                 .accessibilityIdentifier("hub.chat.channelInfo")
                 // While you type, the limit steps aside for the keyboard button.
                 if !composerFocused { HubUsageGauge(api: api, provider: usageRoute.provider, model: usageRoute.model) }
-                // One tap: Smart, Fast or Unrestricted for this chat.
-                if let modelSlots, modelSlots.mainId != nil {
-                    let current = modelSlots.mode
-                    Menu {
-                        ForEach(HubChatCharacterPicker.Mode.allCases) { mode in
-                            if modelSlots.characterID(for: mode) != nil {
-                                Button {
-                                    composerFocused = false
-                                    Task { await setMode(mode) }
-                                } label: {
-                                    Label(Self.modeTitle(mode), systemImage: mode == current ? "checkmark" : Self.modeIcon(mode))
-                                }
-                            }
-                        }
-                    } label: {
-                        Image(systemName: Self.modeIcon(current))
-                            .font(.body.weight(.semibold))
-                            .foregroundColor(current == .unrestricted ? HubTint.warm : nil)
-                            .frame(width: 40, height: 40)
-                            .hubGlass(Circle(), interactive: true, tint: current == .unrestricted ? HubTint.warm.opacity(0.2) : nil)
-                            .contentShape(HubTouchArea())
-                    }
-                    .disabled(slotBusy || !modelSlots.canSelect || snapshot?.running == true)
-                    .accessibilityLabel("Model: \(Self.modeTitle(current))")
-                    .accessibilityHint("Choose Smart, Fast or Unrestricted for this chat.")
-                    .accessibilityIdentifier("hub.chat.mode")
+                if let modelSlots, !modelSlots.choices.isEmpty {
+                    HubChatModeButton(api: api, picker: modelSlots, disabled: slotBusy || !modelSlots.canSelect || snapshot?.running == true) { mode in
+                        composerFocused = false
+                        Task { await setMode(mode) }
+                    } reload: { Task { await loadModelSlots() } }
                 }
                 // Steps opens from the menu; this leads back.
                 if tab == .trajectory {

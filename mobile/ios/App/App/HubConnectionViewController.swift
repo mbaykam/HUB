@@ -1501,6 +1501,10 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respond(with: answer.data, mediaType: answer.type)
             return
         }
+        if let answer = HubModesFixture.shared.answer(for: request, body: requestJSON) {
+            respond(with: answer)
+            return
+        }
         if let answer = HubProjectsFixture.shared.answer(for: request, body: requestJSON) {
             respond(with: answer)
             return
@@ -1667,20 +1671,6 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             if url.query == nil {
                 return Data(#"{"providers":[{"id":"fixture","name":"Fixture Provider"}],"tools":[{"name":"hub_view_screen","description":"Read one consented frame"}],"speech":\#(HubSettingsFixture.speechCatalog)}"#.utf8)
             }
-        }
-        if request.httpMethod == "GET", url.path == "/api/hub/characters", url.query == nil,
-           request.value(forHTTPHeaderField: "x-hub-characters") == "1" {
-            return Data(#"""
-            {"revision":7,"mainId":"11111111-1111-4111-8111-111111111111","voiceId":"22222222-2222-4222-8222-222222222222",
-             "characters":[
-                {"id":"11111111-1111-4111-8111-111111111111","name":"Fixture Mira","avatar":"mint",
-                 "description":"Plans the day and keeps work moving","instructions":"Be concise.",
-                 "route":{"provider":"fixture","model":"fixture-model"},"tools":{"mode":"inherit"}},
-                {"id":"22222222-2222-4222-8222-222222222222","name":"Fixture voice","avatar":"mint",
-                 "description":"Voice companion","instructions":"Use short replies.",
-                 "tools":{"mode":"allow","names":["hub_view_screen"]},"delegateTo":"11111111-1111-4111-8111-111111111111"}],
-             "tools":[{"name":"hub_view_screen","description":"Read one consented frame"}]}
-            """#.utf8)
         }
         if request.httpMethod == "GET", url.path.hasPrefix("/api/hub/presentation"),
            request.value(forHTTPHeaderField: "x-hub-session") == "fixture-work",

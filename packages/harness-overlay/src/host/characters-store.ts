@@ -1,3 +1,4 @@
+import { changeModes, startingMode } from "./modes.ts";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -42,13 +43,14 @@ export class CharacterStore {
     catch(e){if((e as NodeJS.ErrnoException).code!=="EEXIST")throw e;}
   }
   snapshot(){return charactersStateSchema.parse(this.#state);}
-  selected(sessionId?:string,s=this.snapshot()){const id=sessionId&&Object.hasOwn(s.bindings,sessionId)?s.bindings[sessionId]:s.mainId;return s.characters.find(c=>c.id===id)!;}
+  selected(sessionId?:string,s=this.snapshot()){const id=sessionId&&Object.hasOwn(s.bindings,sessionId)?s.bindings[sessionId]:startingMode(s,sessionId);return s.characters.find(c=>c.id===id)!;}
   async #write(s:HubCharactersState){const temp=join(this.root,randomUUID()+".tmp");await writeFile(temp,JSON.stringify(s,null,2)+"\n",{mode:0o600});await rename(temp,join(this.root,"characters.json"));}
   async change(value:unknown,validate:(character:HubCharacter)=>Promise<void>){
     const command=characterCommandSchema.parse(value);
     const update=this.#queue.then(async()=>{
       const s=this.snapshot();if(s.revision!==command.revision)throw new CharacterConflict("Characters changed on another screen. Reload before saving.");
-      if(command.action==="name"){
+      if(command.action==="mode-save"||command.action==="mode-order"||command.action==="mode-delete"||command.action==="mode-default"||command.action==="mode-calls")await changeModes(s,command,validate);
+      else if(command.action==="name"){
         // The assistant's own name. Another (hidden) character with the same
         // name gives way, since names stay unique.
         const main=s.characters.find(c=>c.id===s.mainId)!,old=main.name,name=command.name;
@@ -71,6 +73,8 @@ export class CharacterStore {
         if(command.action==="delete"){
           if(command.id===s.mainId || command.id===s.voiceId)throw new Error("Choose another main/voice character before deleting this one");
           if(command.id===s.unrestrictedId)s.unrestrictedId=null;
+          if(command.id===s.defaultModeId)s.defaultModeId=null;
+          if(s.modes)s.modes=s.modes.filter(m=>m.id!==command.id);
           s.characters=s.characters.filter(c=>c.id!==command.id);
           for(const key of Object.keys(s.bindings))if(s.bindings[key]===command.id)delete s.bindings[key];
           for(const c of s.characters)if(c.delegateTo===command.id)c.delegateTo=null;

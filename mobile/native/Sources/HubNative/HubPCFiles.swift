@@ -41,6 +41,12 @@ public struct HubPCFolder: Decodable, Equatable {
 public struct HubPCClipboard: Decodable, Equatable {
     public let text: String
     public let cut: Bool
+
+    /// The start of a text on one line, to show what was copied.
+    public static func glimpse(_ text: String) -> String {
+        let line = text.split(whereSeparator: \.isWhitespace).prefix(12).joined(separator: " ")
+        return line.count > 40 ? String(line.prefix(39)) + "…" : line
+    }
 }
 
 /// Why the PC said no, in its own words.

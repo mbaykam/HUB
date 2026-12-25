@@ -104,9 +104,9 @@ extension HubLiveChatView {
                                                     Label("Copy message", systemImage: "doc.on.doc")
                                                 }
                                                 if ended { replyOptions(message, usage: message.turn.flatMap { usage[$0] }) }
-                                                if modelSlots?.unrestrictedId != nil, modelSlots?.unlocked == false, !snapshot.running {
+                                                if let retry = modelSlots?.retry, !snapshot.running {
                                                     Button { retryUnrestricted(after: message) } label: {
-                                                        Label("Retry unrestricted", systemImage: "lock.open")
+                                                        Label("Ask again in \(retry.title)", systemImage: retry.icon)
                                                     }
                                                 }
                                             }
@@ -339,11 +339,11 @@ extension HubLiveChatView {
 
     /// A refusal from the normal model: one tap asks the unrestricted one.
     @ViewBuilder func refusalAction(_ message: HubChatMessage) -> some View {
-        if let modelSlots, modelSlots.unrestrictedId != nil, !modelSlots.unlocked,
+        if let retry = modelSlots?.retry,
            message.id == snapshot?.messages.last(where: { $0.role == "assistant" })?.id,
            HubChatCharacterPicker.looksLikeRefusal(message.text) {
             Button { retryUnrestricted(after: message) } label: {
-                Label("Retry unrestricted", systemImage: "lock.open").frame(minHeight: 44)
+                Label("Ask again in \(retry.title)", systemImage: retry.icon).frame(minHeight: 44)
             }
             .buttonStyle(.hub)
             .font(.footnote)

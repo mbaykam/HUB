@@ -8,10 +8,17 @@ export const characterSchema = z.object({
   route: voiceRouteSchema.nullable(), tools: voiceToolPolicySchema,
   speech: localSpeechSchema.nullable(), delegateTo: z.string().uuid().nullable(),
 }).strict();
+const modeTitle=z.string().trim().min(1).max(40), modeIcon=z.string().regex(/^[a-z0-9.]{1,60}$/);
+/** One way a chat can answer; `id` is the configured model behind it. */
+export const modeSchema = z.object({id:z.string().uuid(),title:modeTitle,icon:modeIcon,unrestricted:z.boolean(),made:z.boolean()}).strict();
 export const charactersStateSchema = z.object({
   revision: z.number().int().nonnegative(), mainId: z.string().uuid(), voiceId: z.string().uuid(),
   /** The model a chat switches to when the user unlocks it or retries a refusal. */
   unrestrictedId: z.string().uuid().nullable().optional(),
+  /** The user's modes in their order; missing until they change one. See host/modes.ts. */
+  modes: z.array(modeSchema).max(21).optional(),
+  /** The mode of new chats, when it is not the main one. */
+  defaultModeId: z.string().uuid().nullable().optional(),
   characters: z.array(characterSchema).min(2).max(50),
   bindings: z.record(z.string().max(200), z.string().uuid()),
 }).strict().superRefine((s,c) => {
@@ -34,8 +41,14 @@ export const characterCommandSchema=z.discriminatedUnion("action",[
   z.object({action:z.literal("main"),revision,id}).strict(),
   z.object({action:z.literal("voice"),revision,id}).strict(),
   z.object({action:z.literal("unrestricted"),revision,id}).strict(),
+  z.object({action:z.literal("mode-save"),revision,id:id.nullable(),mode:z.object({title:modeTitle,icon:modeIcon,unrestricted:z.boolean(),route:voiceRouteSchema,instructions:z.string().max(12000)}).strict()}).strict(),
+  z.object({action:z.literal("mode-delete"),revision,id}).strict(),
+  z.object({action:z.literal("mode-order"),revision,ids:z.array(id).min(1).max(21)}).strict(),
+  z.object({action:z.literal("mode-default"),revision,id}).strict(),
+  z.object({action:z.literal("mode-calls"),revision,id}).strict(),
   z.object({action:z.literal("select"),revision,id,sessionId:z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)}).strict(),
 ]);
 export type HubCharacter=z.infer<typeof characterSchema>;
+export type HubMode=z.infer<typeof modeSchema>;
 export type HubCharactersState=z.infer<typeof charactersStateSchema>;
 export type HubCharacterCommand=z.infer<typeof characterCommandSchema>;

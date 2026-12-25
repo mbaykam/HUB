@@ -46,33 +46,15 @@ public struct HubChatCharacterPicker: Decodable {
     public let mainId: String?
     public let voiceId: String?
     public let unrestrictedId: String?
+    /// The user's own modes and the one new chats start in (HUB 1.10.62+).
+    public let modes: [HubMode]?
+    public let defaultId: String?
 
-    /// This chat is switched to the unrestricted model.
-    public var unlocked: Bool { unrestrictedId != nil && selectedId == unrestrictedId }
+    /// This chat is switched to an unrestricted model.
+    public var unlocked: Bool { choices.contains { $0.id == selectedId && $0.unrestricted } }
 
     /// Whether `id` is both chosen and actually answering.
     public func isAnswering(_ id: String) -> Bool { selectedId == id && (currentId ?? selectedId) == id }
-
-    /// The three ways a chat can answer, one tap apart.
-    public enum Mode: String, CaseIterable, Identifiable {
-        case smart, fast, unrestricted
-        public var id: String { rawValue }
-    }
-
-    public var mode: Mode {
-        if unlocked { return .unrestricted }
-        let answering = currentId ?? selectedId
-        if voiceId != nil && answering == voiceId && answering != mainId { return .fast }
-        return .smart
-    }
-
-    public func characterID(for mode: Mode) -> String? {
-        switch mode {
-        case .smart: return mainId
-        case .fast: return voiceId
-        case .unrestricted: return unrestrictedId
-        }
-    }
 
     /// A short, typical refusal at the start of a reply, in English or Turkish.
     public static func looksLikeRefusal(_ text: String) -> Bool {
@@ -2803,28 +2785,11 @@ public final class HubConversationAPI {
         return value
     }
 
-    public func saveCharacter(_ character: HubCharacterSettings.Character, revision: Int, creating: Bool) async throws -> HubCharacterSettings {
-        guard UUID(uuidString: character.id) != nil, revision >= 0 else { throw HubAttachmentError.invalidResponse }
-        let encoded = try JSONEncoder().encode(character)
-        guard var value = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
-            throw HubAttachmentError.invalidResponse
-        }
-        for key in ["route", "speech", "delegateTo"] where value[key] == nil { value[key] = NSNull() }
-        if creating { value.removeValue(forKey: "id") }
-        return try await characterCommand([
-            "action": creating ? "create" : "save", "revision": revision, "character": value,
-        ])
-    }
-
     /// Renames the assistant (the main character); it uses the new name everywhere it introduces itself.
     public func renameAssistant(_ name: String, revision: Int) async throws -> HubCharacterSettings {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 60, revision >= 0 else { throw HubAttachmentError.invalidResponse }
         return try await characterCommand(["action": "name", "revision": revision, "name": trimmed])
-    }
-    public func changeCharacterRole(_ action: HubCharacterRoleAction, id: String, revision: Int) async throws -> HubCharacterSettings {
-        guard UUID(uuidString: id) != nil, revision >= 0 else { throw HubAttachmentError.invalidResponse }
-        return try await characterCommand(["action": action.rawValue, "id": id, "revision": revision])
     }
 
     private func characterCommand(_ command: [String: Any]) async throws -> HubCharacterSettings {

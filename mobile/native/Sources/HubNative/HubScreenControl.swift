@@ -95,6 +95,15 @@ public struct HubScreenGestures {
     static let wheelPerPixel: CGFloat = 2.1
 
     public var mode: Mode { didSet { if mode != oldValue { state = fingersDown ? .waiting : .idle; lastTap = nil } } }
+    /// A mouse button beside the trackpad is down: fingers only move, they do not click.
+    public var pressed = false {
+        didSet {
+            guard pressed != oldValue, case .one(var one) = state, !one.moving else { return }
+            // This finger has had its part in the click; now it only moves.
+            one.moving = true
+            state = .one(one)
+        }
+    }
     /// Where the pointer is, as far as the phone knows.
     public private(set) var pointer: CGPoint = .zero
 
@@ -166,7 +175,7 @@ public struct HubScreenGestures {
     private mutating func began(_ touches: [Int: CGPoint], _ time: Double, _ map: HubScreenMap) -> [Output] {
         if touches.count >= 2 { return startTwo(touches, time) }
         guard let (id, point) = touches.first else { return [] }
-        let chained = mode == .trackpad && lastTap.map { time - $0.at < Self.doubleTime } == true
+        let chained = mode == .trackpad && !pressed && lastTap.map { time - $0.at < Self.doubleTime } == true
         state = .one(One(id: id, start: point, since: time, last: point, lastAt: time, afterTap: chained))
         return []
     }
@@ -193,7 +202,7 @@ public struct HubScreenGestures {
         if !one.moving {
             // A second finger often lands a moment later, so a drag waits for it.
             guard distance > Self.slop, mode != .touch || time - one.since >= Self.dragDelay else {
-                if mode != .watch, distance <= Self.slop, time - one.since >= Self.holdTime, !one.afterTap {
+                if mode != .watch, !pressed, distance <= Self.slop, time - one.since >= Self.holdTime, !one.afterTap {
                     state = .waiting; lastTap = nil
                     if mode == .touch { pointer = map.pixel(at: one.start) }
                     return [.input(.move(pointer)), .input(.down(.right)), .input(.up(.right)), .feel]
@@ -231,6 +240,7 @@ public struct HubScreenGestures {
     }
 
     private mutating func tap(_ one: One, _ time: Double, _ map: HubScreenMap) -> [Output] {
+        guard !pressed else { return [] }
         let click: [Output] = [.input(.down(.left)), .input(.up(.left))]
         switch mode {
         case .watch: return [.tapped]
@@ -259,7 +269,7 @@ public struct HubScreenGestures {
             state = .waiting
             defer { if touches.isEmpty { _ = update([:], at: time, map: map) } }
             switch two.kind {
-            case .undecided where touches.count < 2 && mode != .watch && time - two.since < Self.twoTapTime:
+            case .undecided where touches.count < 2 && !pressed && mode != .watch && time - two.since < Self.twoTapTime:
                 if mode == .touch { pointer = map.pixel(at: two.start) }
                 return [.input(.move(pointer)), .input(.down(.right)), .input(.up(.right))]
             case .scroll(let vertical) where touches.count < 2 && time - two.at < 0.08 && abs(two.speed) > 250:

@@ -198,6 +198,7 @@ const taskFiles = Object.freeze({
     "daily-use-ui.test.mjs",
     "chat-currency.test.mjs",
     "characters-store.test.mjs",
+    "modes.test.mjs",
     "camofox.test.mjs",
     "media-inspection.test.mjs",
     "agent-activity.test.mjs",

@@ -81,7 +81,7 @@ final class HubLiveScreenLink: ObservableObject {
 
     var controlling: Bool { if case .on = control { return true } else { return false } }
 
-    private var api: HubConversationAPI?
+    private(set) var api: HubConversationAPI?
     private var loop: Task<Void, Never>?
     private var socket: URLSessionWebSocketTask?
     private var key: String?

@@ -10,6 +10,8 @@ public struct HubSiriRoute: Decodable, Equatable, Sendable {
     public let depth: String
     /// "smart", "fast" or "unrestricted" when the user named one.
     public let mode: String?
+    /// The user's own mode, when one was named (HUB 1.10.62+).
+    public let modeId: String?
     /// "model" when the PC's model sorted it, "rules" when it fell back.
     public let by: String
 }

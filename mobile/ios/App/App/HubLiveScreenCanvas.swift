@@ -30,6 +30,8 @@ struct HubLiveCanvas: UIViewRepresentable {
     /// What the bars and the keyboard cover.
     let covered: UIEdgeInsets
     let typing: Bool
+    /// A mouse button beside the trackpad is held.
+    let pressed: Bool
     let tapped: () -> Void
     /// Adds the held Ctrl, Alt or Shift to a press.
     let touched: ([HubLiveInput]) -> [HubLiveInput]
@@ -41,6 +43,7 @@ struct HubLiveCanvas: UIViewRepresentable {
     func updateUIView(_ view: HubLiveCanvasView, context: Context) {
         view.tapped = tapped; view.touched = touched; view.typed = typed; view.deleted = deleted; view.typingEnded = typingEnded
         view.setMode(mode)
+        view.setPressed(pressed)
         view.covered = covered
         view.setTyping(typing)
     }
@@ -62,7 +65,7 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
     private var fingers: [ObjectIdentifier: (number: Int, point: CGPoint)] = [:]
     private var nextFinger = 0
     private var frames: CADisplayLink?
-    private var drawnPointer: HubLivePicture.Pointer?
+    private var drawnPointer: HubLivePicture.Pointer?, drawnCross = false
     /// After a move of ours the PC's own word on the pointer is briefly old.
     private var movedAt = 0.0
     private let feel = UIImpactFeedbackGenerator(style: .medium)
@@ -113,6 +116,8 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
         place()
     }
 
+    func setPressed(_ pressed: Bool) { gestures.pressed = pressed }
+
     // MARK: Picture
 
     private func pictureChanged() {
@@ -127,13 +132,28 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
         picture.contents = link.store.image
         picture.frame = map.frame
         let kind = link.store.pointer
-        if kind != drawnPointer { drawnPointer = kind; pointer.path = Self.path(kind) }
+        // In control it is a crosshair: its middle is the very pixel that is clicked.
+        let cross = gestures.mode != .watch
+        if kind != drawnPointer || cross != drawnCross {
+            drawnPointer = kind; drawnCross = cross
+            pointer.path = cross ? Self.crosshair : Self.path(kind)
+        }
         // In control the pointer follows the finger at once, not after the way to the PC and back.
         let at = gestures.mode == .watch ? link.store.pointerAt : gestures.pointer
         pointer.position = map.point(of: at)
         pointer.isHidden = link.store.image == nil || (kind == .none && gestures.mode != .trackpad)
         CATransaction.commit()
     }
+    private static let crosshair: CGPath = {
+        let path = UIBezierPath()
+        for turn in 0..<4 {
+            let arm = UIBezierPath(rect: CGRect(x: 4, y: -1, width: 9, height: 2))
+            arm.apply(CGAffineTransform(rotationAngle: CGFloat(turn) * .pi / 2))
+            path.append(arm)
+        }
+        path.append(UIBezierPath(ovalIn: CGRect(x: -1.25, y: -1.25, width: 2.5, height: 2.5)))
+        return path.cgPath
+    }()
     private static func path(_ kind: HubLivePicture.Pointer) -> CGPath {
         let path = UIBezierPath()
         let points: [(CGFloat, CGFloat)] = kind == .text

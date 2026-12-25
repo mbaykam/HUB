@@ -78,7 +78,7 @@ final class HubSiriInbox {
 @available(iOS 18.0, *)
 struct AskHUBIntent: AppIntent, ForegroundContinuableIntent {
     static var title: LocalizedStringResource = "Ask HUB"
-    static var description = IntentDescription("Ask or research something and get a notification with the answer, take a note, start a chat (Smart, Fast or Unrestricted) or talk, in your own words.")
+    static var description = IntentDescription("Ask or research something and get a notification with the answer, take a note, start a chat in one of your modes or talk, in your own words.")
     static var openAppWhenRun = false
     @Parameter(title: "Request", requestValueDialog: "What should I tell HUB?")
     var message: String
@@ -122,15 +122,15 @@ struct AskHUBIntent: AppIntent, ForegroundContinuableIntent {
     }
 }
 
-/// A chat started by Siri: its model (Smart, Fast or Unrestricted when named),
+/// A chat started by Siri: its mode (when one is named),
 /// the notification promise and the first message.
 @MainActor
 enum HubSiriChat {
     static func start(_ api: HubConversationAPI, route: HubSiriRoute, send: Bool, watch: Bool = false) async throws -> String {
         let id = try await api.createChat()
         if watch { try await api.watchSiriChat(sessionID: id, depth: route.depth) }
-        if let name = route.mode, let mode = HubChatCharacterPicker.Mode(rawValue: name),
-           let slots = try? await api.chatCharacters(sessionID: id), let target = slots.characterID(for: mode), !slots.isAnswering(target) {
+        if route.mode != nil || route.modeId != nil,
+           let slots = try? await api.chatCharacters(sessionID: id), let target = slots.mode(for: route)?.id, !slots.isAnswering(target) {
             _ = try? await api.selectChatCharacter(sessionID: id, id: target, revision: slots.revision)
         }
         let text = route.request.trimmingCharacters(in: .whitespacesAndNewlines)

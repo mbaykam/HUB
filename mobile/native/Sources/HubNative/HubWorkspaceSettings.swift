@@ -230,9 +230,15 @@ public struct HubCharacterSettings: Decodable {
     public let voiceId: String
     /// The model a chat switches to when unlocked (HUB 1.10.21+).
     public let unrestrictedId: String?
+    /// The user's modes and the one of new chats (HUB 1.10.62+).
+    public let modes: [HubMode]?
+    public let defaultId: String?
     public let characters: [Character]
     public let tools: [Tool]?
     public let warning: String?
+
+    /// The modes in the user's order, also from a HUB that had only three.
+    public var shownModes: [HubMode] { modes ?? HubMode.earlier(main: mainId, voice: voiceId, unrestricted: unrestrictedId) }
 }
 
 public struct HubSpeechSettings: Codable {
@@ -308,10 +314,6 @@ public struct HubSpeechCatalog: Decodable {
 public struct HubSpeechDownload: Decodable {
     public let model: String
     public let phase: String
-}
-
-public enum HubCharacterRoleAction: String {
-    case main, voice, unrestricted, delete
 }
 
 public struct HubKnowledgeSettings: Codable, Equatable {

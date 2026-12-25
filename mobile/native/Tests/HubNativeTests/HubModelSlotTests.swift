@@ -9,15 +9,41 @@ final class HubModelSlotTests: XCTestCase {
         XCTAssertEqual(picker.mainId, "a")
     }
 
-    func testTheChatModeFollowsTheSelectedModel() throws {
+    func testAnEarlierHubStillOffersItsThreeModes() throws {
         func picker(_ selected: String) throws -> HubChatCharacterPicker {
             let json = #"{"revision":3,"selectedId":"\#(selected)","pending":false,"canSelect":true,"mainId":"a","voiceId":"v","unrestrictedId":"b","characters":[]}"#
             return try JSONDecoder().decode(HubChatCharacterPicker.self, from: Data(json.utf8))
         }
-        XCTAssertEqual(try picker("a").mode, .smart)
-        XCTAssertEqual(try picker("v").mode, .fast)
-        XCTAssertEqual(try picker("b").mode, .unrestricted)
-        XCTAssertEqual(try picker("a").characterID(for: .fast), "v")
+        XCTAssertEqual(try picker("a").choices.map(\.title), ["Smart", "Fast", "Unrestricted"])
+        XCTAssertEqual(try picker("a").current?.title, "Smart")
+        XCTAssertEqual(try picker("v").current?.title, "Fast")
+        XCTAssertEqual(try picker("b").current?.title, "Unrestricted")
+        XCTAssertEqual(try picker("a").retry?.id, "b")
+        XCTAssertNil(try picker("b").retry)
+    }
+
+    func testAChatOffersTheUsersOwnModes() throws {
+        let json = #"{"revision":3,"selectedId":"s","currentId":"v","pending":true,"canSelect":true,"mainId":"a","voiceId":"v","unrestrictedId":"r","defaultId":"s","characters":[],"modes":[{"id":"s","title":"Study","icon":"book","unrestricted":false,"made":true},{"id":"a","title":"Everyday","icon":"sparkles","unrestricted":false,"made":false},{"id":"v","title":"Talk","icon":"bolt","unrestricted":false,"made":true},{"id":"r","title":"Raw","icon":"flame","unrestricted":true,"made":true}]}"#
+        let picker = try JSONDecoder().decode(HubChatCharacterPicker.self, from: Data(json.utf8))
+        XCTAssertEqual(picker.choices.map(\.title), ["Study", "Everyday", "Talk", "Raw"])
+        XCTAssertEqual(picker.current?.title, "Talk", "The one answering now")
+        XCTAssertEqual(picker.retry?.title, "Raw")
+        func siri(_ extra: String) throws -> HubMode? {
+            picker.mode(for: try JSONDecoder().decode(HubSiriRoute.self, from: Data(#"{"kind":"ask","request":"x","depth":"quick","by":"model"\#(extra)}"#.utf8)))
+        }
+        XCTAssertEqual(try siri(#","modeId":"s""#)?.title, "Study")
+        XCTAssertEqual(try siri(#","mode":"smart""#)?.title, "Everyday")
+        XCTAssertNil(try siri(""))
+    }
+
+    func testModeNamesAreShortAndDifferent() {
+        let modes = [HubMode(id: "a", title: "Smart", icon: "sparkles"), HubMode(id: "s", title: "Study", icon: "book")]
+        XCTAssertTrue(HubMode.canName("Cooking", id: nil, in: modes))
+        XCTAssertTrue(HubMode.canName("study", id: "s", in: modes), "Its own name")
+        XCTAssertFalse(HubMode.canName(" STUDY ", id: nil, in: modes))
+        XCTAssertFalse(HubMode.canName("  ", id: nil, in: modes))
+        XCTAssertFalse(HubMode.canName(String(repeating: "a", count: 41), id: nil, in: modes))
+        XCTAssertEqual(Set(HubMode.icons).count, HubMode.icons.count)
     }
 
     func testOlderHostsWithoutSlotsStillDecode() throws {

@@ -108,6 +108,29 @@ final class HubWorkspaceUITests: XCTestCase {
             XCTAssertEqual(app.buttons["hub.live.done"].exists, kind == "control")
             capture(kind == "control" ? name : "PC on the whole phone")
             if kind == "control" {
+                // As a trackpad there are two mouse buttons; they stay when the others go.
+                let left = app.buttons["hub.live.click.left"].firstMatch, right = app.buttons["hub.live.click.right"].firstMatch
+                if !left.exists { app.buttons["Use the phone as a trackpad"].tap() }
+                XCTAssertTrue(left.waitForExistence(timeout: 5) && right.exists)
+                left.tap()
+                right.tap()
+                let keyboard = app.buttons["Show keyboard"].firstMatch, kindOfClick = app.buttons["Tap directly on the screen"].firstMatch
+                XCTAssertLessThan(keyboard.frame.maxY, kindOfClick.frame.minY, "The keyboard is above the click type")
+                XCTAssertGreaterThan(keyboard.frame.minX, right.frame.maxX)
+                sleep(1)
+                capture("PC as a trackpad")
+                XCUIDevice.shared.orientation = .landscapeLeft
+                sleep(2)
+                capture("PC as a trackpad sideways")
+                app.buttons["hub.live.clean"].tap()
+                sleep(1)
+                XCTAssertTrue(left.exists && right.exists, "The mouse buttons stay")
+                XCTAssertFalse(app.buttons["hub.live.done"].exists)
+                capture("PC sideways without buttons")
+                app.buttons["hub.live.clean"].tap()
+                XCTAssertTrue(app.buttons["hub.live.done"].waitForExistence(timeout: 5))
+                XCUIDevice.shared.orientation = .portrait
+                sleep(2)
                 app.buttons["Show keyboard"].tap()
                 XCTAssertTrue(app.buttons["Esc"].waitForExistence(timeout: 15))
                 sleep(1)
@@ -517,16 +540,16 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("General settings")
 
         app.navigationBars["General"].buttons["Settings"].tap()
-        // One assistant with three models instead of characters and personalities.
+        // One assistant with the user's own modes instead of characters and personalities.
         // Settings rows are buttons; querying every descendant has timed out on hosted runners.
         let models = app.buttons["hub.settings.models"].firstMatch
         XCTAssertTrue(models.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["hub.settings.voice-personalities"].exists)
         models.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["hub.settings.models.chat"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.descendants(matching: .any)["hub.settings.models.voice"].exists)
-        capture("Models")
-        app.navigationBars["Models"].buttons["Settings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["hub.modes.row.Smart"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["hub.modes.row.Study"].exists)
+        capture("Modes")
+        app.navigationBars["Modes"].buttons["Settings"].tap()
         let usage = app.buttons["hub.settings.usage"].firstMatch
         if !usage.isHittable { app.swipeUp() }
         XCTAssertTrue(usage.waitForExistence(timeout: 5))
@@ -545,6 +568,64 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(credit.exists)
         XCTAssertEqual(app.webViews.count, 0)
         capture("Usage limits")
+    }
+
+    /// A mode is made in Settings from a chat, chosen there, and deleted again.
+    @MainActor
+    func testAModeIsMadeAndChosenInAChat() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
+        openMain(app)
+        let button = app.buttons["hub.chat.mode"].firstMatch
+        XCTAssertTrue(waitUntilHittable(button, timeout: 15), "The chat shows its mode")
+        XCTAssertEqual(button.label, "Mode: Smart")
+        button.tap()
+        XCTAssertTrue(app.buttons["Study"].firstMatch.waitForExistence(timeout: 5), "All modes are listed")
+        sleep(1)
+        capture("Modes in a chat")
+        app.buttons["Edit modes"].firstMatch.tap()
+        let new = app.descendants(matching: .any)["hub.modes.new"].firstMatch
+        XCTAssertTrue(waitUntilHittable(new, timeout: 10))
+        new.tap()
+        let name = app.textFields["hub.mode.name"].firstMatch
+        XCTAssertTrue(waitUntilHittable(name, timeout: 8))
+        name.tap()
+        name.typeText("Study")
+        app.buttons["Save"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Choose another name")).firstMatch.waitForExistence(timeout: 5),
+                      "Two modes cannot share a name")
+        name.tap()
+        name.typeText(" cooking")
+        capture("New mode")
+        app.buttons["Save"].firstMatch.tap()
+        let row = app.descendants(matching: .any)["hub.modes.row.Study cooking"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "The new mode is in the list")
+        capture("Modes with a new one")
+        app.navigationBars["Modes"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(waitUntilHittable(button, timeout: 8))
+        button.tap()
+        let choice = app.buttons["Study cooking"].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "And in the chat")
+        choice.tap()
+        let chosen = NSPredicate(format: "label == %@", "Mode: Study cooking")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: chosen, object: button)], timeout: 8), .completed)
+        // Deleting it gives the chat back to the mode of new chats.
+        button.tap()
+        app.buttons["Edit modes"].firstMatch.tap()
+        XCTAssertTrue(waitUntilHittable(row, timeout: 8))
+        row.tap()
+        let delete = app.buttons["hub.mode.delete"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        for _ in 0..<6 where !waitUntilHittable(delete, timeout: 1) { app.swipeUp() }
+        capture("Mode end")
+        delete.tap()
+        let sure = app.sheets.buttons["Delete mode"].firstMatch
+        if sure.waitForExistence(timeout: 4) { sure.tap() } else { app.buttons.matching(identifier: "Delete mode").allElementsBoundByIndex.last?.tap() }
+        XCTAssertTrue(app.descendants(matching: .any)["hub.modes.row.Study"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(row.exists, "Gone from the list")
+        app.navigationBars["Modes"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(waitUntilHittable(button, timeout: 8))
+        let back = NSPredicate(format: "label == %@", "Mode: Smart")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: back, object: button)], timeout: 8), .completed)
     }
 
     /// Projects, their threads and what can be done with them.
@@ -1168,16 +1249,16 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Settings end")
         app.swipeDown()
         sleep(1)
-        // One of the three models last: it goes deeper.
+        // One of the modes last: it goes deeper.
         let models = app.buttons["hub.settings.models"].firstMatch
         guard models.waitForExistence(timeout: 5), models.isHittable else { return }
         models.tap()
-        let chat = app.descendants(matching: .any)["hub.settings.models.chat"].firstMatch
+        let chat = app.descendants(matching: .any)["hub.modes.row.Smart"].firstMatch
         guard chat.waitForExistence(timeout: 6) else { return }
         chat.tap()
         sleep(2)
-        capture("Chat model")
-        let last = app.buttons["Last model request"].firstMatch
+        capture("One mode")
+        let last = app.buttons["hub.mode.told"].firstMatch
         for _ in 0..<6 where !(last.exists && last.isHittable) { app.swipeUp(); sleep(1) }
         guard last.exists, last.isHittable else { return }
         last.tap()

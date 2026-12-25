@@ -7,6 +7,7 @@
  * mail app sends it. Mail content is untrusted data. Only the main (Smart)
  * model may read mail; the fast and unrestricted models and helpers cannot.
  */
+import {isMade, isUnrestricted, modeTitle} from "./modes.ts";
 import {spawn} from "node:child_process";
 import {existsSync} from "node:fs";
 import {mkdir, readFile, rename, rm, writeFile} from "node:fs/promises";
@@ -117,15 +118,19 @@ export function installMail(ctx: any, characters: any, store = new MailStore()) 
   const ready = store.load();
   void ready.catch(() => {});
   const output = {schema: {type: "object"}, render: (_a: any, v: any) => [{type: "text", text: JSON.stringify(v)}]};
-  /** Only the Smart model in a chat with the user may touch mail, and a call
-   * whose voice model comes from the same provider. */
+  /** Only the main mode in a chat with the user may touch mail, and calls and
+   * the user's own modes on the same provider, which sees that mail already.
+   * Never an uncensored mode. */
   const allowed = (exec: any) => {
     const header = exec.agent?.session?.header;
     if (!header || header.origin === "subagent" || typeof header.id !== "string" || header.id.startsWith("hub-")) throw Error("Mail is only available in a chat with the user, not in helpers.");
     const s = characters.store?.snapshot?.(), current = characters.effectiveCharacter?.(header.id);
-    const inCall = s && current && current.id === s.voiceId && characters.voiceCalls?.has(header.id)
+    const sameProvider = s && current && !isUnrestricted(s, current.id) && (isMade(s, current.id) || current.id === s.voiceId && characters.voiceCalls?.has(header.id))
       && current.route?.provider === s.characters.find((c: any) => c.id === s.mainId)?.route?.provider;
-    if (!s || !current || current.id !== s.mainId && !inCall) throw Error("Mail is only available with the Smart model. Ask the user to switch this chat to Smart.");
+    if (!s || !current || current.id !== s.mainId && !sameProvider) {
+      const title = s?.characters ? modeTitle(s, s.mainId) : "Smart";
+      throw Error(`Mail is only available with the ${title} model. Ask the user to switch this chat to ${title}.`);
+    }
     if (!store.accounts.length) throw Error("No mail account is set up. The user can add Gmail in HUB → Settings → Email.");
     return header.id as string;
   };

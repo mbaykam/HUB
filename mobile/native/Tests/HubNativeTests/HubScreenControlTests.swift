@@ -187,6 +187,33 @@ final class HubScreenGesturesTests: XCTestCase {
         XCTAssertEqual(inputs(feed(&hand, [])), [.up(.left)])
     }
 
+    func testAHeldMouseButtonOnlyLetsFingersMoveThePointer() {
+        var hand = HubScreenGestures(mode: .trackpad)
+        hand.pointerSeen(at: CGPoint(x: 500, y: 250))
+        hand.pressed = true
+        // Resting, moving and leaving: no click of their own, however long it takes.
+        XCTAssertEqual(inputs(feed(&hand, [(10, 10)])), [])
+        XCTAssertEqual(inputs(feed(&hand, [(10, 10)], after: 2)), [])
+        let moved = inputs(feed(&hand, [(60, 10)]))
+        guard case .move? = moved.last else { return XCTFail("The pointer did not move") }
+        XCTAssertEqual(moved.count, 1)
+        XCTAssertEqual(inputs(feed(&hand, [])), [])
+        _ = feed(&hand, [(10, 10)]); XCTAssertEqual(inputs(feed(&hand, [])), [], "A tap neither")
+        _ = feed(&hand, [(10, 10), (80, 10)], after: 1); XCTAssertEqual(inputs(feed(&hand, [])), [])
+        // Let go while a finger still rests: it does not turn into a right click.
+        _ = feed(&hand, [(10, 10)], after: 1)
+        hand.pressed = false
+        XCTAssertEqual(inputs(feed(&hand, [(10, 10)], after: 2)), [])
+        XCTAssertEqual(inputs(feed(&hand, [])), [])
+        _ = feed(&hand, [(10, 10)], after: 1)
+        XCTAssertEqual(inputs(feed(&hand, [])).suffix(2), [.down(.left), .up(.left)], "Then a tap clicks again")
+    }
+
+    func testAGlimpseOfCopiedText() {
+        XCTAssertEqual(HubPCClipboard.glimpse("  one\n two "), "one two")
+        XCTAssertEqual(HubPCClipboard.glimpse(String(repeating: "a", count: 90)).count, 40)
+    }
+
     func testWatchingNeverTouchesThePC() {
         var hand = HubScreenGestures(mode: .watch)
         _ = feed(&hand, [(100, 50)])
