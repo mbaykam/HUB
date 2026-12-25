@@ -77,7 +77,7 @@ async function host(t, mode, choice = {}) {
     }}},
   });
   applyKnowledge(ctx, {vault: store.vault, knowledgeRoot: store.root, captureSince: 0});
-  const server = createServer((req, res) => void routes.get(req.url === "/api/hub/uploads" ? "exact/api/hub/uploads" : "prefix/api/hub/uploads/")(req, res));
+  const server = createServer((req, res) => void routes.get("prefix/api/hub/uploads")(req, res));
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   t.after(async () => {
     server.close();

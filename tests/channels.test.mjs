@@ -138,6 +138,7 @@ test("a thread that got more work while it was busy reports both pieces", async 
   delivery.track("session-bg", thread, "Draw a box."); delivery.track("session-bg", thread, "Make it red.");
   await delivery.finished("session-bg", said("The box is drawn.")); await delivery.finished("session-bg", said("It is red now."));
   assert.equal(await delivery.finished("session-bg", said("Later.")), false);
+  await delivery.settled();
   assert.equal(followups.length, 2);
   assert.match(followups[1], /It is red now/);
 });
