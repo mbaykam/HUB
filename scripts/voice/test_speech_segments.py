@@ -54,6 +54,36 @@ def test_every_clause_is_equally_loud_on_a_phone_and_never_clips():
     assert phone_loudness(silence, rate) == silence
 
 
+def test_the_rest_between_pieces_is_what_a_person_would_take():
+    import numpy as np
+    from bilingual_tts import natural_pause
+    rate = 44100
+    # Half a second of near silence on both sides, a word, and a soft ending.
+    word = np.sin(2 * np.pi * 200 * np.arange(rate) / rate) * np.linspace(1, .03, rate) * 12000
+    hiss = np.random.default_rng(1).normal(0, 6, rate // 2)
+    audio = np.concatenate([hiss, word, hiss]).astype('<i2').tobytes()
+    for text, rest in (('red, green,', .16), ('It is here.', .38), ('Is it "here?"', .38), ('and then', .05), ('as follows:', .25)):
+        out = np.frombuffer(natural_pause(audio, rate, text), '<i2')
+        assert abs(len(out) / rate - 1 - rest) < .06, (text, len(out) / rate)
+        # Nothing of the word is lost, its soft ending included.
+        assert np.abs(out).max() == np.abs(word.astype('<i2')).max()
+        assert (np.abs(out) > 200).sum() >= (np.abs(word) > 201).sum() - 2
+    assert natural_pause(bytes(9600), rate, 'x.') == bytes(9600)
+
+
+@pytest.mark.asyncio
+async def test_a_long_answer_is_not_chopped_at_every_comma():
+    text = ('I found a few good ones, and the best match is the wool jacket from the outlet shop, which is on sale this week. '
+            'It comes in two colours, red and green, and they still have your size. Do you want me to open it?')
+    aggregator = SpeechSegmentAggregator()
+    parts = [part.text async for part in aggregator.aggregate(text)]
+    tail = await aggregator.flush()
+    if tail: parts.append(tail.text)
+    assert ' '.join(parts) == text
+    assert parts == ['I found a few good ones,', 'and the best match is the wool jacket from the outlet shop,', 'which is on sale this week.',
+                     'It comes in two colours, red and green, and they still have your size.', 'Do you want me to open it?']
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize('text, expected', [
     # A long sentence starts at its first comma, and its last word is never said alone.

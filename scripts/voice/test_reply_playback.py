@@ -93,7 +93,7 @@ async def test_notifications_release_guard_after_playback_and_explicit_interrupt
         TTSSpeakFrame('Your research task has finished.'),
         SleepFrame(.04), TranscriptionFrame('speaker echo', '', ''), InterruptionFrame(),
         SleepFrame(.3), TTSSpeakFrame('You can keep talking.'),
-        SleepFrame(.7), TranscriptionFrame('Thank you.', '', ''),
+        SleepFrame(1.1), TranscriptionFrame('Thank you.', '', ''),
     ]), timeout=5)
     assert output.writes and capture.texts == ['Thank you.']
     assert not gate.pending_replies and not gate.blocked

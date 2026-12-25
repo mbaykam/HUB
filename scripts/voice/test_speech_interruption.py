@@ -5,7 +5,7 @@ import sys
 import threading
 import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'packages/harness-overlay/voice'))
-from bilingual_tts import BilingualTTSService, phone_loudness
+from bilingual_tts import BilingualTTSService, natural_pause, phone_loudness
 from speech_health import SpeechHealth
 
 
@@ -41,7 +41,7 @@ async def test_interrupted_synthesis_finishes_before_reuse_and_emits_no_old_pcm(
     assert order == []
     release.set()
     with pytest.raises(asyncio.CancelledError): await old
-    assert await new == [phone_loudness(b'\x01\x04' * 320, 16000)]
+    assert await new == [natural_pause(phone_loudness(b'\x01\x04' * 320, 16000), 16000, 'new')]
     assert order == ['old', 'new']
     assert health.synthesizing == 0
     await service.cleanup()
