@@ -56,7 +56,7 @@ test('actual upstream InputBar wrappers keep menu, primary and independent Stop 
     assert.equal(card.querySelector('[data-composer-placeholder]').textContent,'Chat…');
     dom.window.fixtureAttachSession();
     const until=Date.now()+15000;
-    while(card.querySelector('[data-hub-workspace-menu]')&&Date.now()<until)await new Promise(r=>setTimeout(r,20));
+    while((card.querySelector('[data-hub-workspace-menu]')||!card.querySelector('[aria-label="More actions"]'))&&Date.now()<until)await new Promise(r=>setTimeout(r,20));
     assert.equal(card.querySelector('[data-hub-workspace-menu]'),null,'real session actions replace recovery');
     assert.equal(card.querySelectorAll('[aria-label="More actions"]').length,1,'only one menu survives connection');
     continue;
