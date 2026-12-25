@@ -3,7 +3,7 @@ import UIKit
 import HubNative
 
 /// Invented work and an invented PC screen, for screenshots without a PC:
-/// `--hub-native-live-fixture research`, `pc` or `control`.
+/// `--hub-native-live-fixture pc` or `control`.
 @MainActor
 enum HubLiveScreenSample {
     private static var started = false
@@ -12,11 +12,11 @@ enum HubLiveScreenSample {
         let arguments = ProcessInfo.processInfo.arguments
         guard !started, let at = arguments.firstIndex(of: "--hub-native-live-fixture"), at + 1 < arguments.count else { return }
         started = true
-        let kind = arguments[at + 1], image = kind == "research" ? nil : picture()
+        let kind = arguments[at + 1], image = picture()
         Task {
             // Once Home is there; then as steadily as a real PC answers.
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            HubLiveScreenLink.shared.startSample(kind == "research" ? [research] : [
+            HubLiveScreenLink.shared.startSample([
                 HubLiveWork(id: "pc:sample", kind: .pc, text: "Clicking, typing"),
                 HubLiveWork(id: "browser:sample", kind: .browser, sessionId: "sample", text: "Opening example.com")
             ], control: kind == "control")
@@ -27,17 +27,16 @@ enum HubLiveScreenSample {
         }
     }
 
-    private static var research: HubLiveWork {
-        let json = """
-        {"id":"sample","sessionId":"sample","kind":"deep","question":"Which small heat pumps are quiet enough for a bedroom?",
+    /// The research of the chat with steps, as HUB reports it.
+    nonisolated static var research: Data {
+        Data("""
+        {"live":{"id":"sample","sessionId":"sample","kind":"deep","question":"Which small heat pumps are quiet enough for a bedroom?",
          "phase":"reading","text":"Reading, 6 pages so far","startedAt":\(Int(Date().timeIntervalSince1970 - 100) * 1_000),"seq":9,
          "counts":{"found":14,"read":6,"used":3,"skipped":1,"claimsChecked":0},
-         "pages":[{"title":"Noise levels compared","site":"example.com","url":"https://example.com/noise","state":"used"},
+         "pages":[{"title":"Noise levels compared","site":"example.net","url":"https://example.net/","state":"used"},
           {"title":"A page that needs an account to read","site":"example.org","url":"https://example.org/a","state":"skipped","reason":"needs an account"},
-          {"title":"Measured at night: nine small units","site":"example.net","url":"https://example.net/night","state":"reading"}]}
-        """
-        return HubLiveWork(id: "research:sample", kind: .research, sessionId: "sample", text: "Reading, 6 pages so far",
-                           research: try? JSONDecoder().decode(HubResearchProgress.self, from: Data(json.utf8)))
+          {"title":"Measured at night: nine small units","site":"example.com","url":"https://example.com/","state":"reading"}]}}
+        """.utf8)
     }
 
     // MARK: Steps on the PC, in a chat
@@ -73,7 +72,8 @@ enum HubLiveScreenSample {
             call(6, "c3", "hub_desktop_act", #"{"action":"click","control":"c1"}"#),
             event(7, "tool/result", ["turn": 1, "error": ["name": "Error", "code": "The page did not open"], "message": ["content": [failed]]]),
             done(8, "c3", #"Click button "File""#),
-            call(9, "c4", "hub_desktop_act", #"{"action":"click","control":"c2"}"#),
+            call(9, "c5", "hub_web_research", #"{"question":"Which small heat pumps are quiet enough for a bedroom?"}"#),
+            call(10, "c4", "hub_desktop_act", #"{"action":"click","control":"c2"}"#),
         ]
         return (try? JSONSerialization.data(withJSONObject: ["type": "snapshot", "records": records])) ?? Data()
     }

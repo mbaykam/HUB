@@ -1,18 +1,15 @@
 import {isKnowledgeEvaluation} from "./knowledge-evidence.ts";
-import {researchLive, waitForResearch, type ResearchLiveView} from "./research-live.ts";
 
 /** Something the assistant is doing right now that is worth watching. */
 export interface LiveWork {
   id: string;
-  kind: "pc" | "browser" | "research";
+  kind: "pc" | "browser";
   sessionId: string;
   /** The current step in plain words. */
   text: string;
   startedAt: number;
   updatedAt: number;
   endedAt?: number;
-  /** The same view as the research route gives, with only the latest pages. */
-  research?: ResearchLiveView;
 }
 
 /** How long finished work stays in the list, so a phone that was away for a moment still sees the end. */
@@ -54,20 +51,14 @@ export function describeWork(tool: unknown, input: unknown): {kind: "pc" | "brow
   return {kind: "browser", text: PAGES[step] ?? "Using the browser"};
 }
 
-/** Keeps the list of current work from session events and the research runs. */
+/** Keeps the list of current work on the PC from session events. */
 export class WorkFeed {
   readonly #work = new Map<string, LiveWork>();
   readonly #listeners = new Set<() => void>();
   readonly #now: () => number;
-  readonly #research: typeof waitForResearch;
-  readonly #latest: typeof researchLive;
   #timer?: ReturnType<typeof setTimeout>;
-  #following?: AbortController;
-  #run?: ResearchLiveView | null;
 
-  constructor(options: {now?: () => number; wait?: typeof waitForResearch; latest?: typeof researchLive} = {}) {
-    this.#now = options.now ?? Date.now; this.#research = options.wait ?? waitForResearch; this.#latest = options.latest ?? researchLive;
-  }
+  constructor(options: {now?: () => number} = {}) { this.#now = options.now ?? Date.now; }
 
   /** Session events from the whole host. */
   readonly event = (session: any, event: any): void => {
@@ -100,34 +91,13 @@ export class WorkFeed {
       if (work.endedAt === undefined && now - work.updatedAt > QUIET_MS) this.#end(work);
       if (work.endedAt !== undefined && now - work.endedAt > KEEP_MS) this.#work.delete(id);
     }
-    const all = [...this.#work.values()], run = this.#run;
-    if (run && (run.endedAt === undefined || now - run.endedAt <= KEEP_MS)) {
-      all.push({id: "research:" + run.id, kind: "research", sessionId: run.sessionId, text: run.text, startedAt: run.startedAt, updatedAt: run.updatedAt,
-        ...(run.endedAt === undefined ? {} : {endedAt: run.endedAt}), research: {...run, searches: run.searches.slice(-3), pages: run.pages.slice(-12)}});
-    }
+    const all = [...this.#work.values()];
     return all.sort((a, b) => Number(a.endedAt !== undefined) - Number(b.endedAt !== undefined) || b.startedAt - a.startedAt).slice(0, MAX_WORK);
   }
 
-  /** Research is only followed while a phone listens. */
   listen(listener: () => void): () => void {
     this.#listeners.add(listener);
-    if (!this.#following) { this.#following = new AbortController(); void this.#follow(this.#following.signal); }
-    return () => { this.#listeners.delete(listener); if (!this.#listeners.size) { this.#following?.abort(); this.#following = undefined; clearTimeout(this.#timer); } };
-  }
-  async #follow(signal: AbortSignal) {
-    this.#run = this.#latest();
-    this.#changed();
-    while (!signal.aborted) {
-      const before = this.#run?.seq ?? 0;
-      let next: ResearchLiveView | null;
-      try { next = await this.#research(undefined, before, signal); } catch { next = null; }
-      if (signal.aborted) return;
-      const news = next?.seq !== this.#run?.seq;
-      this.#run = next;
-      if (news) this.#changed();
-      // Pages arrive in bursts; a few updates a second is plenty to read.
-      await new Promise(resolve => { const timer = setTimeout(resolve, 200); timer.unref?.(); });
-    }
+    return () => { this.#listeners.delete(listener); if (!this.#listeners.size) clearTimeout(this.#timer); };
   }
   #changed() {
     for (const listener of this.#listeners) listener();

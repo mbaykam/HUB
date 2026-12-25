@@ -104,6 +104,7 @@ struct HubLiveChatView: View {
     var readingOffset: CGFloat { get { scrollAccess.offset } nonmutating set { scrollAccess.offset = newValue } }
     @State var bottomRequest = 0
     @State var researchMode: ResearchMode?
+    @State var watchedResearch: HubResearchWatch?
     @State var filePickerOpen = false
     @State var photoPickerOpen = false
     @State var fileDrafts: [HubAttachmentDraft] = []

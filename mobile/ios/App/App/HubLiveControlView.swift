@@ -230,11 +230,6 @@ enum HubLiveScreen {
         switch work.kind {
         case .pc: show(browserSession: nil, browser: false)
         case .browser: show(browserSession: work.sessionId, browser: true)
-        case .research:
-            guard open == nil, let top else { return }
-            let page = UIHostingController(rootView: HubLiveResearchView(work: work) { open?.dismiss(animated: true) })
-            open = page
-            top.present(page, animated: true)
         }
     }
     private static func show(browserSession: String?, browser: Bool) {

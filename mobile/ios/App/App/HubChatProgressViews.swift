@@ -18,6 +18,8 @@ enum HubLiveSteps {
         var callID: String? = nil
         /// A step on the PC, which says itself what it did.
         var onPC = false
+        /// A search or a page, to watch live.
+        var web: HubResearchWatch? = nil
     }
 
     static let shown = 8
@@ -39,7 +41,7 @@ enum HubLiveSteps {
                 if let index = named ?? result.lastIndex(where: { !$0.thought && ($0.callID == nil || entry.callID == nil) }) {
                     let last = result[index]
                     let reason = entry.detail.map { "Failed: " + $0 }
-                    result[index] = Step(id: last.id, title: last.title, detail: reason ?? last.detail, failed: true, callID: last.callID)
+                    result[index] = Step(id: last.id, title: last.title, detail: reason ?? last.detail, failed: true, callID: last.callID, web: last.web)
                 }
             case "Waiting to retry model request", "Retrying model request":
                 result.append(Step(id: entry.sequence, title: "Retrying the model", detail: short(entry.detail), failed: false))
@@ -52,10 +54,21 @@ enum HubLiveSteps {
             default:
                 let doing = HubComputerWords.doing(entry.title, arguments: entry.detail, controls: controls)
                 result.append(Step(id: entry.sequence, title: doing ?? describe(tool: entry.title),
-                                   detail: doing == nil ? subject(of: entry.detail) : nil, failed: entry.failed, callID: entry.callID, onPC: doing != nil))
+                                   detail: doing == nil ? subject(of: entry.detail) : nil, failed: entry.failed, callID: entry.callID, onPC: doing != nil,
+                                   web: watch(tool: entry.title, arguments: entry.detail)))
             }
         }
         return result
+    }
+
+    /// What a web step opens: its own page, or the research that is going on.
+    private static func watch(tool: String, arguments: String?) -> HubResearchWatch? {
+        let key = tool.lowercased()
+        guard ["web_search", "web_research", "web_fetch"].contains(where: { key.contains($0) }) else { return nil }
+        guard key.contains("web_fetch") else { return HubResearchWatch() }
+        let object = arguments.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
+        guard let url = (object?["url"] as? String).flatMap({ URL(string: $0) }), ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { return nil }
+        return HubResearchWatch(page: url)
     }
 
     /// The part of a tool call's arguments that says what it is about.
@@ -146,6 +159,7 @@ struct HubLiveStepsView: View {
     let steps: [HubLiveSteps.Step]
     /// What the model is thinking right now, when it shares it.
     var thinking: String = ""
+    var watch: (HubResearchWatch) -> Void = { _ in }
     @State private var showAll = false
     @State private var opened: Set<Int> = []
     @State private var thoughtOpen = false
@@ -205,9 +219,19 @@ struct HubLiveStepsView: View {
                 }
             }
             Spacer(minLength: 0)
+            if let web = step.web {
+                Button { watch(web) } label: {
+                    Label("Watch", systemImage: "globe").font(.footnote.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
+                        .padding(.horizontal, 10).frame(minHeight: 32)
+                        .background(HubWorkspacePalette.accent.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.hub)
+                .accessibilityIdentifier("hub.chat.step.watch")
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture {
+            if let web = step.web { watch(web); return }
             guard step.detail != nil else { return }
             withAnimation(.easeOut(duration: 0.15)) {
                 if open { opened.remove(step.id) } else { opened.insert(step.id) }

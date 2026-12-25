@@ -6,7 +6,7 @@ import { webResearch, researchReport, researchPresentation, checkClaims, claimRe
 import { coverage, isoDay, isResting, parseGoogleResults, parseNewsFeed, plainSearch, publisher, relevantHits, sourceKind, wakeSites } from "../packages/harness-overlay/src/host/research-search.ts";
 import { decodePage, htmlToText, readPage, servesPicture } from "../packages/harness-overlay/src/host/research-page.ts";
 import { sameText, splitPassages } from "../packages/harness-overlay/src/host/research-rank.ts";
-import { currentResearchRun, endResearchRuns, researchLive, startResearchRun, waitForResearch } from "../packages/harness-overlay/src/host/research-live.ts";
+import { currentResearchRun, endResearchRuns, noteResearchEvent, researchLive, startResearchRun, waitForResearch } from "../packages/harness-overlay/src/host/research-live.ts";
 import { createResearchTools } from "../packages/harness-overlay/src/host/research-browser.ts";
 import { externalWebUrl } from "../packages/harness-overlay/src/host/camofox.ts";
 
@@ -167,6 +167,34 @@ test("research in the browser shares one tab budget, closes what it opened and s
   await assert.rejects(tools.search("lighthouse keeper again", "any", soon()));
   assert.equal(calls.length, before, "Google is not opened again after the check");
   tools.dispose(); await new Promise(r => setTimeout(r, 20)); assert.equal(open.size, 0, "nothing stays open"); wakeSites();
+});
+
+test("a quick search can be watched too, with the pages opened after it", async () => {
+  wakeSites();
+  const runtime = { async request(path, method, body) {
+    if (path === "/tabs" && method === "POST") return { tabId: "t", url: body.url };
+    if (path.endsWith("/evaluate")) return { result: { ready: "complete", page: "", results: Array.from({ length: 3 }, (_, i) => ({ title: `Ferry timetable ${i}`, url: `https://s${i}.example/ferry`, cite: `https://s${i}.example`, text: "" })) } };
+    return {};
+  } };
+  const tools = createResearchTools(runtime, async () => new Response("", { status: 403 }), externalWebUrl, () => false);
+  const session = { header: { id: "chat-quick" } }, exec = { agent: { id: "chat-quick" }, callId: "q1" };
+  const answer = await tools.search("ferry timetable", "any", soon(), exec);
+  let live = researchLive("chat-quick");
+  assert.equal(live.question, "ferry timetable"); assert.equal(live.endedAt, undefined); assert.equal(live.text, "Choosing what to read");
+  assert.equal(live.pages.at(-1).url, answer.results[0].url, "the best result is the last one, which the phone shows first");
+  const url = answer.results[1].url, call = (callId, address) => noteResearchEvent(session, { type: "tool/call", data: { name: "web_fetch", callId, arguments: JSON.stringify({ url: address }) } });
+  const result = (toolCallId, isError) => noteResearchEvent(session, { type: "tool/result", data: { message: { content: [{ type: "tool-result", toolCallId, isError }] } } });
+  call("f1", url); call("f2", "https://closed.example/x"); call("f3", "javascript:alert(1)");
+  live = researchLive("chat-quick"); assert.equal(live.phase, "reading"); assert.equal(live.pages.find(p => p.url === url).state, "reading"); assert.equal(live.pages.length, 4);
+  result("f1", false); assert.equal(researchLive("chat-quick").phase, "reading", "one page is still being read");
+  result("f2", true); live = researchLive("chat-quick");
+  assert.equal(live.text, "Writing the answer from 1 page"); assert.equal(live.pages.find(p => p.site === "closed.example").state, "skipped");
+  noteResearchEvent(session, { type: "turn/end", data: { reason: { kind: "completed" } } });
+  assert.equal(researchLive("chat-quick").text, "Done, 1 page used");
+  const deep = startResearchRun({ id: "d1", sessionId: "chat-quick", kind: "deep", question: "ferries" });
+  await tools.search("ferry prices", "any", soon(), { ...exec, callId: "q2" });
+  assert.equal(currentResearchRun("chat-quick"), deep, "a quick search does not push out research that is going on");
+  endResearchRuns("chat-quick"); tools.dispose(); wakeSites();
 });
 
 test("a claim check uses the pages already read and does not search again", async () => {

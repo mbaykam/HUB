@@ -188,7 +188,7 @@ extension HubLiveChatView {
                                     return liveTurn != nil || (currentTurn != nil && entry.turn == currentTurn)
                                 })
                                 let thinking = snapshot.partial.isEmpty ? (snapshot.thinking ?? "") : ""
-                                if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking) }
+                                if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking) { composerFocused = false; watchedResearch = $0 } }
                                 if snapshot.partial.isEmpty && steps.isEmpty && thinking.isEmpty { HubThinkingIndicator() }
                             }
                             // Messages HUB has not taken in yet stay in the chat,
@@ -228,6 +228,7 @@ extension HubLiveChatView {
                     }
                 }
                 .coordinateSpace(name: "chatViewport")
+                .sheet(item: $watchedResearch) { HubResearchWatchView(api: api, sessionID: chat.sessionId, start: $0) }
                 .onPreferenceChange(ChatReadingRows.self) { rows in
                     if let pending = pendingReadingPosition, let frame = rows[pending.id], let nativeScroll = scrollAccess.view {
                         pendingReadingPosition = nil

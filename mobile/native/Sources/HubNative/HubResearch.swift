@@ -122,6 +122,13 @@ public struct HubResearchProgress: Decodable, Equatable {
 
     public var running: Bool { endedAt == nil }
 
+    /// The page to look at now: the one being read, else the last one that was
+    /// of use, else the last one found.
+    public var current: Page? {
+        let open = pages.filter { $0.link != nil }
+        return open.last { $0.state == "reading" } ?? open.last { $0.state == "used" } ?? open.last { $0.state != "skipped" }
+    }
+
     /// "12 pages read · 3 skipped · 5 claims checked · 2 min". What `text`
     /// already counts in this phase is left out.
     public func summary(now: Date) -> String {

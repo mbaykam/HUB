@@ -151,7 +151,20 @@ export function createResearchTools(runtime: Browser, fetcher: typeof fetch, all
   };
   return {
     /** One search with direct links, about two or three seconds when the browser is open. */
-    async search(query: string, freshness: Freshness, signal: AbortSignal) {
+    async search(query: string, freshness: Freshness, signal: AbortSignal, exec?: { agent?: any; callId?: string }) {
+      const chat = String(exec?.agent?.id ?? ""), header = exec?.agent?.session?.header, parent = header?.origin === "subagent" && typeof header.parentSession === "string" ? header.parentSession : undefined;
+      // Research already going on keeps its place on the phone.
+      const busy = chat && ["searching", "reading", "checking"].includes(currentResearchRun(parent ?? chat)?.view.phase ?? "");
+      const run = chat && !busy ? startResearchRun({ id: exec?.callId ?? "search-" + Date.now(), sessionId: parent ?? chat, also: [chat], kind: "quick", question: query }) : undefined;
+      run?.search(query, "searching");
+      try {
+        const answer = await this.links(query, freshness, signal);
+        for (const r of answer.results.slice().reverse()) run?.page(r.url, "searching", { title: r.title });
+        run?.search(query, "done", answer.results.length); run?.phase("writing");
+        return answer;
+      } catch (error) { run?.phase("stopped"); throw error; }
+    },
+    async links(query: string, freshness: Freshness, signal: AbortSignal) {
       const limit = AbortSignal.any([signal, AbortSignal.timeout(20_000)]), found = await untilAborted(search(query, freshness, limit), limit);
       const links = await Promise.all(found.results.slice(0, 7).map(r => browser.address(r.url, limit).catch(() => undefined)));
       const results = found.results.slice(0, 7).flatMap((r, i) => links[i] ? [{ title: r.title, url: links[i]!, snippet: r.snippet, ...(r.published ? { published: r.published } : {}) }] : []);

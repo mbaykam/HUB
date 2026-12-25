@@ -85,7 +85,7 @@ final class HubWorkspaceUITests: XCTestCase {
     /// The small window over the app, and the PC on the whole phone.
     @MainActor
     func testLiveScreenFloatsAndOpens() {
-        for (kind, name) in [("research", "Floating research"), ("pc", "Floating PC screen"), ("control", "Controlling the PC")] {
+        for (kind, name) in [("pc", "Floating PC screen"), ("control", "Controlling the PC")] {
             let app = readFixtureApp(extraArguments: ["--hub-native-live-fixture", kind])
             let float = app.descendants(matching: .any)["hub.live.float"].firstMatch
             XCTAssertTrue(float.waitForExistence(timeout: 30), kind)
@@ -104,21 +104,16 @@ final class HubWorkspaceUITests: XCTestCase {
                 XCTAssertEqual(float.frame.height, tall, accuracy: 2)
             }
             float.tap()
-            if kind == "research" {
-                XCTAssertTrue(app.navigationBars["Research"].waitForExistence(timeout: 15))
-                capture("Research pages")
-            } else {
-                XCTAssertTrue(app.buttons["hub.live.close"].waitForExistence(timeout: 15))
-                XCTAssertEqual(app.buttons["hub.live.done"].exists, kind == "control")
-                capture(kind == "control" ? name : "PC on the whole phone")
-                if kind == "control" {
-                    app.buttons["Show keyboard"].tap()
-                    XCTAssertTrue(app.buttons["Esc"].waitForExistence(timeout: 15))
-                    sleep(1)
-                    capture("Controlling the PC with the keyboard")
-                }
-                app.buttons["hub.live.close"].tap()
+            XCTAssertTrue(app.buttons["hub.live.close"].waitForExistence(timeout: 15))
+            XCTAssertEqual(app.buttons["hub.live.done"].exists, kind == "control")
+            capture(kind == "control" ? name : "PC on the whole phone")
+            if kind == "control" {
+                app.buttons["Show keyboard"].tap()
+                XCTAssertTrue(app.buttons["Esc"].waitForExistence(timeout: 15))
+                sleep(1)
+                capture("Controlling the PC with the keyboard")
             }
+            app.buttons["hub.live.close"].tap()
             app.terminate()
         }
     }
@@ -149,6 +144,29 @@ final class HubWorkspaceUITests: XCTestCase {
         app.buttons["hub.live.float.close"].tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["hub.live.float.close"])
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 8), .completed, "The cross sends it away")
+    }
+
+    /// A tapped search opens the page being read; a touch on it stays there,
+    /// and Follow goes along again.
+    @MainActor
+    func testWatchingResearchLive() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-pc-steps-fixture"])
+        openMain(app)
+        let watch = app.buttons.matching(identifier: "hub.chat.step.watch")
+        XCTAssertTrue(watch.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.descendants(matching: .any)["hub.live.float"].exists, "Nothing comes up by itself")
+        watch.element(boundBy: watch.count - 1).tap()
+        let follow = app.buttons["hub.research.watch.follow"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 15))
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.staticTexts["Example Domain"].waitForExistence(timeout: 30), "The real page")
+        capture("Watching research")
+        page.swipeUp()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "hub.research.watch.follow", "Follow")).firstMatch
+            .waitForExistence(timeout: 5), "A touch stays on the page")
+        follow.tap()
+        app.buttons["hub.research.watch.done"].tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.chat.home"], timeout: 8))
     }
 
     /// What the assistant did on the PC: plain words in the chat, and under

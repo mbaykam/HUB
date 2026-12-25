@@ -1610,6 +1610,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if url.path == "/api/hub/check-in", request.value(forHTTPHeaderField: "x-hub-check-in") == "1" {
             return Data(#"{"enabled":true,"perDay":2,"said":[],"lastCheckAt":null,"lastError":null}"#.utf8)
         }
+        if url.path == "/api/hub/research", url.query?.contains("live=1") == true { return HubLiveScreenSample.research }
         if request.httpMethod == "GET", url.path == "/api/hub/apps", request.value(forHTTPHeaderField: "x-hub-apps") == "1" {
             return Data(#"""
             {"sharing":{"accountKey":false},"apps":[
