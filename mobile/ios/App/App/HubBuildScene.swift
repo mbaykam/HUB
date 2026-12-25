@@ -16,6 +16,15 @@ struct HubBuildModel: Sendable {
     }
 }
 
+/// Part colours as the app shows them: the same hue, calmer.
+enum HubBuildLook {
+    static func soft(_ color: UIColor) -> UIColor {
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else { return color }
+        return UIColor(hue: hue, saturation: saturation * 0.6, brightness: brightness * 0.78, alpha: alpha)
+    }
+}
+
 /// The solid itself: one finger turns it with some swing, two fingers move it,
 /// a pinch zooms, a double tap shows all of it again, a tap picks a part.
 struct HubBuildScene: UIViewRepresentable {
@@ -124,7 +133,7 @@ struct HubBuildScene: UIViewRepresentable {
             let (low, high) = content.boundingBox
             let size = max(high.x - low.x, high.y - low.y, high.z - low.z)
             // A slider keeps the view where it is, unless the size changed a lot.
-            if first || size > span * 1.5 || size < span / 1.5 { fit() }
+            if first || size > span * 1.2 || size < span / 1.5 { fit() }
         }
 
         private func part(_ name: String?) -> SCNNode {
@@ -250,7 +259,7 @@ struct HubBuildScene: UIViewRepresentable {
             let material = SCNMaterial()
             // The file keeps linear colors, as glTF asks; the screen wants them back.
             let color = (mesh.color ?? [0.27, 0.45, 1, 1]).map { CGFloat(pow(max(0, $0), 1 / 2.2)) }
-            material.diffuse.contents = color.count == 4 ? UIColor(red: color[0], green: color[1], blue: color[2], alpha: 1) : UIColor.systemIndigo
+            material.diffuse.contents = HubBuildLook.soft(color.count == 4 ? UIColor(red: color[0], green: color[1], blue: color[2], alpha: 1) : .systemIndigo)
             material.lightingModel = .physicallyBased
             material.roughness.contents = 0.55
             material.isDoubleSided = true

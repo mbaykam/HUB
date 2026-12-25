@@ -56,7 +56,7 @@ struct HubBuildPanels: View {
                 ForEach(sizes) { size in slider(size) }
                 if !page.values.isEmpty {
                     HStack(spacing: 10) {
-                        Button("Keep these sizes") { page.keep() }.hubGlassButton(prominent: true)
+                        Button { page.keep() } label: { Text("Keep these sizes").foregroundStyle(HubWorkspacePalette.onAccent) }.hubGlassButton(prominent: true)
                             .disabled(page.trial == nil || page.rebuilding)
                         Button("Reset") { page.resetValues() }.hubGlassButton()
                     }
@@ -98,7 +98,7 @@ struct HubBuildPanels: View {
 
     private func row(_ part: HubBuildReport.Part) -> some View {
         HStack(spacing: 12) {
-            Circle().fill(Color(hex: part.color) ?? HubWorkspacePalette.accent).frame(width: 14, height: 14).accessibilityHidden(true)
+            Circle().fill(Color(hex: part.color).map { Color(uiColor: HubBuildLook.soft(UIColor($0))) } ?? HubWorkspacePalette.accent).frame(width: 14, height: 14).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(part.name)
                 Text(HubBuildText.size(part.size)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)

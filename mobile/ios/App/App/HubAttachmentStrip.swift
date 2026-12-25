@@ -114,9 +114,10 @@ struct HubAttachmentStrip: View {
                 .accessibilityIdentifier("hub.chat.addShared")
             }
             if !files.isEmpty || preparing {
+                ScrollViewReader { strip in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(files, id: \.id) { file in
+                        ForEach(shown, id: \.id) { file in
                             HubAttachmentChip(file: file, state: queue.states[file.id] ?? .sending(0), store: context?.store, locked: locked,
                                               retry: { if let context { queue.start(file, context: context) } }, remove: { remove(file) })
                         }
@@ -127,6 +128,10 @@ struct HubAttachmentStrip: View {
                         }
                     }
                     .padding(.top, 6)
+                }
+                .onChange(of: failures) { ids in
+                    if let first = ids.first { withAnimation { strip.scrollTo(first, anchor: .leading) } }
+                }
                 }
                 ForEach(files.filter { queue.unreadable[$0.id] != nil }, id: \.id) { file in
                     Text("\(file.name): \(queue.unreadable[file.id] ?? "")").font(.footnote).foregroundStyle(HubTint.warm)
@@ -139,8 +144,8 @@ struct HubAttachmentStrip: View {
         }
         .onAppear { lastDraft = draft; tools.loadShared() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in tools.loadShared() }
-        .onChange(of: files.map(\.id)) { _ in startAll() }
-        .task { startAll() }
+        // A change handler would still see the files from before the change.
+        .task(id: files.map(\.id)) { startAll() }
         .onChange(of: draft) { value in
             defer { lastDraft = draft }
             guard !dictating, !locked, files.count < 8, let parts = HubPastedText.split(old: lastDraft, new: value),
@@ -149,6 +154,13 @@ struct HubAttachmentStrip: View {
             add([.file(file)])
         }
     }
+
+    private func failed(_ file: HubAttachmentDraft) -> Bool {
+        if case .failed = queue.states[file.id] { return true } else { return false }
+    }
+    private var failures: [UUID] { files.filter(failed).map(\.id) }
+    /// What went wrong comes first, where it is seen without scrolling.
+    private var shown: [HubAttachmentDraft] { files.filter(failed) + files.filter { !failed($0) } }
 
     private func startAll() {
         guard let context else { return }

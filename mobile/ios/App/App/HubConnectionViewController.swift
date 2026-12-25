@@ -1490,7 +1490,8 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             perform(#selector(sendLater), with: nil, afterDelay: answer.after)
             return
         }
-        if let answer = HubBuildsFixture.answer(for: request, body: request.httpMethod == "POST" ? requestJSON() : nil) {
+        if request.url?.path.hasPrefix("/api/hub/builds") == true,
+           let answer = HubBuildsFixture.answer(for: request, body: request.httpMethod == "POST" ? requestJSON() : nil) {
             respond(with: answer.data, mediaType: answer.type)
             return
         }
