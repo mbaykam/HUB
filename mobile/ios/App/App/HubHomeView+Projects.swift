@@ -4,17 +4,22 @@ import HubNative
 // Projects with their threads, and quick chats: the drawer that rises from
 // the assistant in the bar.
 extension HubHomeView {
-    func openDrawer() {
+    /// A finger starts to pull the drawer up: it begins at the projects.
+    func prepareDrawer() {
         hideKeyboard()
         channels.query = ""
         channels.showsArchived = false
-        withAnimation(Self.channelSpring) { channels.drawerOpen = true }
+    }
+
+    func openDrawer() {
+        prepareDrawer()
+        channels.drawerOpen = true
         guard model.connection == .connected else { connect(); return }
         Task { await loadProjects() }
     }
 
     func closeDrawer() {
-        withAnimation(Self.channelSpring) { channels.drawerOpen = false }
+        channels.drawerOpen = false
     }
 
     /// What rows can do, for the drawer and a project's page.
@@ -30,7 +35,7 @@ extension HubHomeView {
     }
 
     var chatsDrawer: some View {
-        HubDrawer(isOpen: channels.drawerOpen, close: closeDrawer) {
+        HubDrawer(isOpen: channels.drawerOpen, motion: channels.drawer, close: closeDrawer) {
             drawerHeader
         } content: {
             HubProjectsPanel(api: chatAPI(), channels: channels, visible: channels.drawerOpen && uncovered, connected: model.connection == .connected,

@@ -94,8 +94,6 @@ struct HubHomeView: View {
     @State var projectToRemove: HubProject?
     /// The phone's copies from last time, shown until HUB answers.
     @State var saved = HubHomeSaved()
-    @State var briefingTopicsOpen = false
-    @StateObject var briefing = HubBriefingModel()
     /// The swipe from the left edge of a chat back to the tab under it.
     @State var chatSwipe = HubChatSwipe()
     @State var knowledgeOpen = false
@@ -217,7 +215,7 @@ struct HubHomeView: View {
     /// A page is open over Home or the chat.
     var pageOpen: Bool {
         channels.info != nil || channels.ordering || knowledgeOpen || tasksOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
-            planOpen || noteOpen != nil || libraryPlanOpen != nil || projectToEdit != nil || briefingTopicsOpen
+            planOpen || noteOpen != nil || libraryPlanOpen != nil || projectToEdit != nil
     }
 
     var callLayers: some View {
@@ -329,9 +327,6 @@ struct HubHomeView: View {
                 HubNoteEditorView(model: HubNotesModel.shared, noteID: note.id, isNew: note.isNew, folder: note.folder)
             }
         }
-        .hubPage(isPresented: $briefingTopicsOpen) { pushed in
-            HubBriefingTopicsView(model: briefing, pushed: pushed)
-        }
         .onChange(of: model.notesRequest) { request in
             guard let request else { return }
             model.notesRequest = nil
@@ -407,7 +402,6 @@ struct HubHomeView: View {
                 projectToEdit = nil
                 closePlan()
                 homeTiles.reset()
-                briefingTopicsOpen = false
                 homePanel = nil
                 markets.reset()
                 forgetSaved()

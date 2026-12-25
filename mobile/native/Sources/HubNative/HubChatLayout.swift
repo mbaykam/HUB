@@ -86,3 +86,12 @@ public struct HubLastPlace: Codable, Equatable, Sendable {
     }
     public func isFresh(at now: Date) -> Bool { (0..<Self.keptFor).contains(now.timeIntervalSince(leftAt)) }
 }
+
+/// Where the drawer goes when the finger lets go: the way it was moving, or
+/// else by how far it had come.
+public enum HubDrawerMove {
+    /// Pulled up from the bar. `predicted` is where the movement would end.
+    public static func opens(up: CGFloat, predicted: CGFloat) -> Bool { predicted > 130 && predicted > up - 60 }
+    /// Pulled down from its top edge.
+    public static func closes(down: CGFloat, predicted: CGFloat) -> Bool { predicted > 260 || down > 90 && predicted > down - 60 }
+}

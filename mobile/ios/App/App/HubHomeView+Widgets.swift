@@ -20,7 +20,7 @@ extension HubHomeView {
     /// that started them) and what finished recently.
     func workSummary(_ work: HubHomeWork) -> some View {
         let now = Date().timeIntervalSince1970 * 1_000
-        let all = work.byId.map { (id: $0.key, item: $0.value) }
+        let all = work.shown.map { (id: $0.key, item: $0.value) }
         let top = all.filter { $0.item.origin != "subagent" }
         let helpers = all.filter { $0.item.origin == "subagent" }
         let needsYou = top.filter { $0.item.failed && now - $0.item.updatedAt < 2 * 3_600_000 }.sorted { $0.item.updatedAt > $1.item.updatedAt }

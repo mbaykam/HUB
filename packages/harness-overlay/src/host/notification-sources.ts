@@ -105,9 +105,6 @@ export function installNotificationSources(ctx:any,characters:any,store:NativePu
     const parts=[events.length?events.slice(0,3).map((e:any)=>`${timeOf(e)} ${e.title}`).join(", ")+(events.length>3?` and ${events.length-3} more`:""):"No events today",
       due.length?`${due.length} to-do${due.length===1?"":"s"} due`:todos.length?`${todos.length} open to-do${todos.length===1?"":"s"}`:"",
       waiting?`${waiting} approval${waiting===1?"":"s"} waiting`:""].filter(Boolean);
-    // Today's news briefing, once the assistant has written it.
-    const news=(await characters.briefing?.view?.().catch(()=>undefined))?.written,headline=news&&now-news.at<12*3600000?news.sections[0]?.stories[0]?.title:undefined;
-    if(headline)parts.push("News: "+String(headline).slice(0,120));
     publish({id:"brief:"+day,sessionId:"hub-agenda",kind:"brief",status:"info",title:"Your day",body:parts.join(" · "),category:"open",level:"active"});
   };
   let running=false;

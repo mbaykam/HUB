@@ -4,7 +4,6 @@ import HubNative
 /// What Home and the drawer show from the phone's own copy until HUB answers.
 struct HubHomeSaved {
     var api: ObjectIdentifier?
-    var briefing: HubBriefing?
     var usage: HubUsageSnapshot?
 }
 
@@ -17,7 +16,7 @@ extension HubHomeView {
     /// planner, chats and knowledge graph are put back before Home appears.
     func restoreSaved() {
         guard let api = chatAPI(), saved.api != ObjectIdentifier(api) else { return }
-        saved = HubHomeSaved(api: ObjectIdentifier(api), briefing: api.saved(.briefing), usage: api.saved(.usage))
+        saved = HubHomeSaved(api: ObjectIdentifier(api), usage: api.saved(.usage))
         if let snapshot = api.saved(.projects, as: HubProjectsSnapshot.self) {
             projects = snapshot.projects
             channels.snapshot = snapshot

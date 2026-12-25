@@ -20,7 +20,12 @@ final class HubUsageMetersTests: XCTestCase {
                                                 .init(id: "openrouter", used: 25, seconds: nil)])
     }
 
-    func testARenewedLimitCountsAsUnused() throws {
+    func testAnOldReadingIsNotShownAsZero() throws {
+        let value = try usage(claude: #"{"state":"ready","windows":[{"id":"five_hour","usedPercent":97,"resetsAt":1797999999}]}"#)
+        XCTAssertEqual(value.meters(now: now), [.init(id: "claude", used: nil, seconds: nil)])
+    }
+
+    func testARenewedLimitIsLeftOut() throws {
         let value = try usage(claude: #"{"state":"ready","windows":[{"id":"five_hour","usedPercent":97,"resetsAt":1797999999},{"id":"seven_day","usedPercent":12,"resetsAt":1798100000}]}"#)
         XCTAssertEqual(value.meters(now: now), [.init(id: "claude", used: 12, seconds: 604_800)])
     }

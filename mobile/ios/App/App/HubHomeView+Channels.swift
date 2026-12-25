@@ -100,7 +100,6 @@ extension HubHomeView {
         settingsOpen = false
         knowledgeActivityOpen = false
         closePlan()
-        briefingTopicsOpen = false
         noteOpen = nil
         selectedChat = nil
         tab = .home

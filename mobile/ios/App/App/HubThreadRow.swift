@@ -35,7 +35,7 @@ enum HubThreadWords {
         case .idle: return nil
         case .working: return ("Working", .secondary)
         case .waiting: return ("Waiting for you", HubTint.warm)
-        case .failed: return ("Failed", HubTint.down)
+        case .failed: return ("Did not finish", HubTint.down)
         }
     }
 
@@ -222,7 +222,9 @@ struct HubProjectRow: View {
                     }
                     Text(project.name).font(.body.weight(.medium)).lineLimit(textSize.isAccessibilitySize ? 2 : 1).multilineTextAlignment(.leading)
                 }
-                if let state = HubThreadWords.state(summary.state) {
+                if summary.state == .failed, let title = summary.failed {
+                    Text("“\(title)” did not finish").font(.subheadline).foregroundStyle(HubTint.down).lineLimit(1)
+                } else if let state = HubThreadWords.state(summary.state) {
                     Text(state.text).font(.subheadline).foregroundStyle(state.color).lineLimit(1)
                 } else if !detail.isEmpty {
                     Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)

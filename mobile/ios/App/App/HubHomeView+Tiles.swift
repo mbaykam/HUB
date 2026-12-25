@@ -6,14 +6,13 @@ import UniformTypeIdentifiers
 /// The tiles the app draws itself. Their order, and tiles the assistant made,
 /// come from `HubHomeTilesModel`.
 enum HomeTile: String, CaseIterable, Hashable {
-    case stocks, news, coming, todo, usage, work, pc, steps, notes
+    case stocks, coming, todo, usage, work, pc, steps, notes
 
     var wide: Bool { self == .usage || self == .work || self == .notes }
 
     var name: String {
         switch self {
         case .stocks: return String(localized: "Stocks")
-        case .news: return String(localized: "News")
         case .usage: return String(localized: "Usage")
         case .work: return String(localized: "Work")
         case .coming: return String(localized: "Coming up")
@@ -172,9 +171,6 @@ extension HubHomeView {
         switch HomeTile(rawValue: id) {
         case .stocks:
             Button { homePanel = .stocks } label: { Label("Add or remove prices", systemImage: "plus") }
-        case .news:
-            Button { briefingTopicsOpen = true } label: { Label("Choose topics", systemImage: "slider.horizontal.3") }
-            Button { Task { await briefing.write() } } label: { Label("Write a new briefing", systemImage: "arrow.clockwise") }
         case .usage:
             Button { usageOpen = true } label: { Label("All limits and costs", systemImage: "list.bullet") }
         case .work:
@@ -206,7 +202,6 @@ extension HubHomeView {
     func homeTile(_ id: String) -> AnyView {
         switch HomeTile(rawValue: id) {
         case .stocks: return AnyView(stocksTile)
-        case .news: return AnyView(newsTile)
         case .usage: return AnyView(usageTile)
         case .work: return AnyView(workTile)
         case .coming: return AnyView(comingTile)
@@ -264,45 +259,6 @@ extension HubHomeView {
         }
     }
 
-    /// Headlines for the News tile: the written briefing's stories, or else the
-    /// top headline of each topic.
-    var newsLines: [(title: String, source: String)] {
-        let value = briefing.value ?? saved.briefing
-        if let written = value?.written {
-            return written.sections.flatMap(\.stories).prefix(8).map { ($0.title, $0.source) }
-        }
-        let sections = value?.briefing?.sections ?? []
-        return sections.compactMap(\.items.first).prefix(8).map { ($0.title, $0.source) }
-    }
-
-    var newsTile: some View {
-        tile(.news, height: 162, tint: HubTint.lilac, action: { homePanel = .news }) {
-            let lines = newsLines
-            if lines.isEmpty {
-                emptyTile("News", icon: "newspaper", tint: HubTint.lilac,
-                          text: briefing.value?.topics.isEmpty == true ? "Pick what you want to hear about"
-                              : briefing.failed ? "Could not load the news" : briefing.value == nil ? nil : "Gathering today's news")
-            } else {
-                // One headline at a time, changing every few seconds.
-                TimelineView(.periodic(from: Self.newsStart, by: 8)) { context in
-                    let line = lines[max(0, Int(context.date.timeIntervalSince(Self.newsStart) / 8)) % lines.count]
-                    VStack(alignment: .leading, spacing: 6) {
-                        HubTileLabel(title: "News", icon: "newspaper", tint: HubTint.lilac)
-                        Text(line.title).font(.callout.weight(.semibold)).lineLimit(4).minimumScaleFactor(0.9).multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                        Text(line.source).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id(line.title)
-                    .transition(.opacity)
-                    .animation(.easeInOut(duration: 0.4), value: line.title)
-                }
-            }
-        }
-    }
-
-    static let newsStart = Date()
-
     var usageTile: some View {
         tile(.usage, height: 112, tint: HubTint.blue, action: { usageOpen = true }) {
             HubUsageSummary(api: model.connection == .connected ? chatAPI() : nil, saved: saved.usage, visible: homeVisible)
@@ -315,7 +271,7 @@ extension HubHomeView {
             return (nil, String(localized: "Work"), model.workUnavailable ? String(localized: "Could not load it") : "", nil)
         }
         let now = Date().timeIntervalSince1970 * 1_000
-        let items = work.byId.filter { $0.value.origin != "subagent" }.sorted { $0.value.updatedAt > $1.value.updatedAt }
+        let items = work.shown.filter { $0.value.origin != "subagent" }.sorted { $0.value.updatedAt > $1.value.updatedAt }
         func name(_ item: HubHomeWork.Item) -> String { item.title?.isEmpty == false ? item.title! : String(localized: "Conversation") }
         let running = items.filter { $0.value.running }
         if let first = running.first {

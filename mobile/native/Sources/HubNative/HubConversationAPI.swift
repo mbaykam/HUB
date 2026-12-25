@@ -143,6 +143,9 @@ public struct HubHomeWork: Decodable, Equatable {
     }
     public let byId: [String: Item]
 
+    /// Without the chats HUB keeps for itself, such as checking in or tidying up.
+    public var shown: [String: Item] { byId.filter { !$0.key.hasPrefix("hub-") } }
+
     /// A helper started from a chat, for its card.
     public struct Helper: Identifiable, Equatable {
         public enum State: Equatable { case running, done, failed, stopped }

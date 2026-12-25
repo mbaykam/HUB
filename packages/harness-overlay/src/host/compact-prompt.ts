@@ -49,7 +49,7 @@ export function toolsOnDemand(tools:readonly {name:string}[]){
 }
 
 const SEARCH_LINE="More tools are loaded when needed. Search for one before you say that you cannot do something, and describe what you need in English. They cover: ";
-const REST="videos and links to them; charts and interactive visuals in the chat; the Apps page; Home tiles and briefing topics; starting a new chat; goals and research jobs; a real browser; objects to design or 3D print (Builds), 3D models (Blender, photo to 3D); file search; background commands and running helpers.";
+const REST="videos and links to them; charts and interactive visuals in the chat; the Apps page; Home tiles; starting a new chat; goals and research jobs; a real browser; objects to design or 3D print (Builds), 3D models (Blender, photo to 3D); file search; background commands and running helpers.";
 const REST_IN_CALLS="email drafts and waiting for a mail; saving, changing and deleting Knowledge notes; finding, renaming, archiving and starting chats; projects; asking to see their screen or camera; places and routes (maps); market prices; how often you write first; saving skills; token usage; this PC's screen, mouse and keyboard; "+REST;
 
 function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){

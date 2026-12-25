@@ -1610,18 +1610,6 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if url.path == "/api/hub/check-in", request.value(forHTTPHeaderField: "x-hub-check-in") == "1" {
             return Data(#"{"enabled":true,"perDay":2,"said":[],"lastCheckAt":null,"lastError":null}"#.utf8)
         }
-        if request.httpMethod == "GET", url.path == "/api/hub/briefing", request.value(forHTTPHeaderField: "x-hub-briefing") == "1" {
-            let now = Int(Date().timeIntervalSince1970 * 1_000)
-            return Data("""
-            {"topics":[{"id":"t1","title":"Technology","by":"user","at":1},{"id":"t2","title":"Science","by":"assistant","at":2}],
-             "refreshing":false,"stale":false,"writing":false,"briefing":null,
-             "written":{"at":\(now - 7_200_000),"by":"Fixture","intro":"Two quiet stories today.","sections":[
-              {"topicId":"t1","title":"Technology","stories":[{"title":"Small models now run well on ordinary phones",
-               "summary":"A sample story for the screenshots.","source":"Fixture Daily","url":"https://hub-workspace-fixture.invalid/a"}]},
-              {"topicId":"t2","title":"Science","stories":[{"title":"A telescope finds water vapour around a distant world",
-               "summary":"Another sample story.","source":"Fixture Science","url":"https://hub-workspace-fixture.invalid/b"}]}]}}
-            """.utf8)
-        }
         if request.httpMethod == "GET", url.path == "/api/hub/apps", request.value(forHTTPHeaderField: "x-hub-apps") == "1" {
             return Data(#"""
             {"sharing":{"accountKey":false},"apps":[

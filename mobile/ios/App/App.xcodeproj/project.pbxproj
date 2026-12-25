@@ -99,7 +99,6 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A13000000000000000000009 = {isa = PBXBuildFile; fileRef = A13000000000000000000008; };
 		A1300000000000000000000A = {isa = PBXBuildFile; fileRef = A1300000000000000000000B; };
 		A20000000000000000000001 /* HubNotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* HubNotesView.swift */; };
-		A20000000000000000000010 /* HubBriefingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* HubBriefingView.swift */; };
 		A22000000000000000000001 /* HubTiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A22000000000000000000002 /* HubTiles.swift */; };
 		A23000000000000000000001 /* HubHomeTilesModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23000000000000000000002 /* HubHomeTilesModel.swift */; };
 		A23000000000000000000003 /* HubCustomTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23000000000000000000004 /* HubCustomTile.swift */; };
@@ -226,7 +225,6 @@ A17000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.xml
 		A13000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../Shared/HubVoiceActivityAttributes.swift; sourceTree = "<group>"; };
 		A1300000000000000000000B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubVoiceWidget/HubVoiceWidget.swift; sourceTree = SOURCE_ROOT; };
 		A20000000000000000000002 /* HubNotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubNotesView.swift; sourceTree = "<group>"; };
-		A20000000000000000000011 /* HubBriefingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubBriefingView.swift; sourceTree = "<group>"; };
 		A22000000000000000000002 /* HubTiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubTiles.swift; sourceTree = "<group>"; };
 		A23000000000000000000002 /* HubHomeTilesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubHomeTilesModel.swift; sourceTree = "<group>"; };
 		A23000000000000000000004 /* HubCustomTile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubCustomTile.swift; sourceTree = "<group>"; };
@@ -386,7 +384,6 @@ A17000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A3E100000000000000000003 /* HubWorkspaceComponents.swift */,
 				A3E100000000000000000001 /* HubVoiceCallBar.swift */,
 				A20000000000000000000002 /* HubNotesView.swift */,
-				A20000000000000000000011 /* HubBriefingView.swift */,
 				A22000000000000000000002 /* HubTiles.swift */,
 				A22000000000000000000004 /* HubTabBar.swift */,
 				A22000000000000000000903 /* HubUsageTile.swift */,
@@ -594,7 +591,6 @@ A17000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 				A3E100000000000000000010 /* HubChatPickers.swift in Sources */,
 				A21000000000000000000001 /* HubHelperTransparencyView.swift in Sources */,
 				A20000000000000000000001 /* HubNotesView.swift in Sources */,
-				A20000000000000000000010 /* HubBriefingView.swift in Sources */,
 				A22000000000000000000001 /* HubTiles.swift in Sources */,
 				A22000000000000000000003 /* HubTabBar.swift in Sources */,
 				A22000000000000000000902 /* HubUsageTile.swift in Sources */,

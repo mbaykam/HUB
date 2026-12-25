@@ -29,7 +29,9 @@ struct HubTabBar: View {
     @Binding var tab: HubTab
     let assistant: String
     let opening: Bool
+    let motion: HubDrawerMotion
     let openAssistant: () -> Void
+    let liftDrawer: () -> Void
     let openDrawer: () -> Void
     @Namespace private var selection
 
@@ -37,7 +39,7 @@ struct HubTabBar: View {
         HStack(spacing: 0) {
             item(.home)
             item(.notes)
-            HubAssistantButton(name: assistant, opening: opening, open: openAssistant, openDrawer: openDrawer)
+            HubAssistantButton(name: assistant, opening: opening, motion: motion, open: openAssistant, liftDrawer: liftDrawer, openDrawer: openDrawer)
             item(.apps)
             item(.brain)
         }

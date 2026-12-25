@@ -17,7 +17,7 @@ final class HubWorkspaceUITests: XCTestCase {
         let stocks = app.buttons["hub.tile.stocks"]
         XCTAssertTrue(stocks.waitForExistence(timeout: 20))
         XCTAssertEqual(app.webViews.count, 0)
-        for tile in ["news", "coming", "usage", "work"] { XCTAssertTrue(app.buttons["hub.tile.\(tile)"].waitForExistence(timeout: 5), tile) }
+        for tile in ["coming", "usage", "work"] { XCTAssertTrue(app.buttons["hub.tile.\(tile)"].waitForExistence(timeout: 5), tile) }
         for tile in ["pc", "steps", "notes"] { XCTAssertFalse(app.buttons["hub.tile.\(tile)"].exists, "\(tile) waits in the menu") }
         for tab in ["home", "notes", "assistant", "apps", "brain"] { XCTAssertTrue(app.buttons["hub.tab.\(tab)"].exists, tab) }
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "hub.tile.usage", "86 percent")).firstMatch
@@ -47,13 +47,6 @@ final class HubWorkspaceUITests: XCTestCase {
         sleep(1)
         capture("Work panel")
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.news"], timeout: 5))
-        app.buttons["hub.tile.news"].tap()
-        XCTAssertTrue(app.navigationBars["News"].waitForExistence(timeout: 5))
-        sleep(1)
-        capture("News panel")
-        app.buttons["Done"].firstMatch.tap()
-
         XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.usage"], timeout: 5))
         app.buttons["hub.tile.usage"].tap()
         XCTAssertTrue(app.navigationBars["Usage limits"].waitForExistence(timeout: 8))
@@ -783,6 +776,28 @@ final class HubWorkspaceUITests: XCTestCase {
             XCTAssertTrue(close.waitForNonExistence(timeout: 5), "Close at \(x), \(y)")
             viewer.terminate()
         }
+    }
+
+    /// Pulled up a little and let go, the drawer goes back; pulled up it stays,
+    /// and pulled down by its top it closes.
+    @MainActor
+    func testTheDrawerFollowsTheFinger() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
+        let assistant = app.buttons["hub.tab.assistant"], close = app.buttons["hub.drawer.close"]
+        XCTAssertTrue(waitUntilOnScreen(assistant, timeout: 20))
+        let start = assistant.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -45)), withVelocity: 60, thenHoldForDuration: 0.3)
+        sleep(1)
+        XCTAssertFalse(close.exists, "Let go after a little way: down again, and no chat opened")
+        XCTAssertFalse(app.buttons["hub.chat.home"].exists)
+        openDrawer(app)
+        XCTAssertTrue(waitUntilOnScreen(close, timeout: 8))
+        sleep(1)
+        capture("Drawer pulled up")
+        let top = close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 320)))
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "Pulled down again")
+        XCTAssertTrue(waitUntilHittable(assistant, timeout: 5))
     }
 
     /// Another app for a moment, or iOS ending HUB: the chat and its unsent words stay.

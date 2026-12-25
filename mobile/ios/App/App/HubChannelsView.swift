@@ -28,6 +28,7 @@ final class HubChannelsModel: ObservableObject {
     @Published var info: HubChannelRef?
     /// Projects and earlier chats, up over the tabs.
     @Published var drawerOpen = false
+    let drawer = HubDrawerMotion()
     @Published var query = ""
     @Published var showsArchived = false
     @Published var opening: String?
