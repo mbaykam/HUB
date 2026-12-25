@@ -61,6 +61,16 @@ public struct HubScreenMap: Equatable {
         if abs(move.width) > 0.5 || abs(move.height) > 0.5 { pan(by: move) }
     }
 
+    /// Puts a pixel in the middle at a given size: `points` on the phone for one pixel.
+    public mutating func focus(on pixel: CGPoint, points: CGFloat) {
+        guard points.isFinite, points > 0 else { return }
+        zoom = points / (scale / zoom)
+        center = pixel
+        settle()
+    }
+    /// Smallest size at which the PC's letters can be read while typing.
+    public static let readable: CGFloat = 0.75
+
     /// No empty space next to the picture, and the middle when it is smaller.
     private mutating func settle() {
         zoom = min(max(zoom, 1), largestZoom)

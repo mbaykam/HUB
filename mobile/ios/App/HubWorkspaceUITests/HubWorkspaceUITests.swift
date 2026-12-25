@@ -129,6 +129,15 @@ final class HubWorkspaceUITests: XCTestCase {
                 capture("PC sideways without buttons")
                 app.buttons["hub.live.clean"].tap()
                 XCTAssertTrue(app.buttons["hub.live.done"].waitForExistence(timeout: 5))
+                // Typing zooms to the text; closing the keyboard shows everything again.
+                app.buttons["Show keyboard"].tap()
+                XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
+                sleep(2)
+                capture("Typing on the PC sideways")
+                app.buttons["Hide keyboard"].tap()
+                XCTAssertTrue(app.buttons["Show keyboard"].waitForExistence(timeout: 10))
+                sleep(1)
+                capture("PC after typing sideways")
                 XCUIDevice.shared.orientation = .portrait
                 sleep(2)
                 app.buttons["Show keyboard"].tap()

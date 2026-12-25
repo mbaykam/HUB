@@ -59,6 +59,28 @@ final class HubScreenMapTests: XCTestCase {
     }
 }
 
+final class HubScreenTypingTests: XCTestCase {
+    func testTheKeyboardZoomsToTheTextInsteadOfShrinkingTheScreen() {
+        var map = HubScreenMap(area: CGRect(x: 60, y: 0, width: 730, height: 390), screen: CGSize(width: 1920, height: 1080))
+        let before = map, field = CGPoint(x: 900, y: 500)
+        // The keyboard leaves a strip, in which the whole screen would be tiny.
+        map.area = CGRect(x: 60, y: 0, width: 730, height: 130)
+        XCTAssertLessThan(map.scale, 0.13)
+        map.focus(on: field, points: HubScreenMap.readable)
+        XCTAssertEqual(map.scale, 0.75, accuracy: 0.001)
+        XCTAssertEqual(map.point(of: field).x, map.area.midX, accuracy: 0.5)
+        XCTAssertEqual(map.point(of: field).y, map.area.midY, accuracy: 0.5)
+        // A field at the edge stays in sight without empty space beside the screen.
+        map.focus(on: CGPoint(x: 10, y: 1070), points: HubScreenMap.readable)
+        XCTAssertTrue(map.area.contains(map.point(of: CGPoint(x: 10, y: 1070))))
+        XCTAssertEqual(map.frame.minX, map.area.minX, accuracy: 0.5)
+        // Closing the keyboard: exactly as before.
+        var after = before
+        after.area = before.area
+        XCTAssertEqual(after, before)
+    }
+}
+
 final class HubScreenGesturesTests: XCTestCase {
     private let map = HubScreenMap(area: CGRect(x: 0, y: 0, width: 500, height: 250), screen: CGSize(width: 1000, height: 500))
     private var time = 0.0

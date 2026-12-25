@@ -29,6 +29,8 @@ struct HubLiveControlView: View {
     }
 
     private var mode: HubScreenGestures.Mode { !link.controlling ? .watch : trackpad ? .trackpad : .touch }
+    /// Sideways the keyboard leaves only a strip; nothing lies over the text there.
+    private var strip: Bool { typing && link.controlling && UIScreen.main.bounds.width > UIScreen.main.bounds.height }
     private var barsShown: Bool { bars || link.controlling || link.control == .starting }
 
     var body: some View {
@@ -44,7 +46,7 @@ struct HubLiveControlView: View {
                     .ignoresSafeArea()
                 VStack(spacing: 8) {
                     // Always there: a tap that missed Close used to hide it.
-                    topBar
+                    topBar.modifier(HubLiveAway(away: strip))
                     notes
                     Spacer(minLength: 0)
                     if barsShown { bottomBar }
@@ -153,7 +155,7 @@ struct HubLiveControlView: View {
         if link.controlling {
             VStack(spacing: 8) {
                 HStack(alignment: .bottom, spacing: 8) {
-                    if trackpad { HubLiveClickButtons(press: click).padding(.bottom, typing ? 0 : 28) }
+                    if trackpad, !strip { HubLiveClickButtons(press: click).padding(.bottom, typing ? 0 : 28) }
                     Spacer(minLength: 0)
                     if !typing {
                         VStack(spacing: 8) {

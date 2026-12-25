@@ -44,6 +44,7 @@ struct HubLiveCanvas: UIViewRepresentable {
         view.tapped = tapped; view.touched = touched; view.typed = typed; view.deleted = deleted; view.typingEnded = typingEnded
         view.setMode(mode)
         view.setPressed(pressed)
+        view.zoomForTyping(typing)
         view.covered = covered
         view.setTyping(typing)
     }
@@ -66,6 +67,8 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
     private var nextFinger = 0
     private var frames: CADisplayLink?
     private var drawnPointer: HubLivePicture.Pointer?, drawnCross = false
+    /// How the picture lay before the keyboard came, and the size to type at.
+    private var beforeTyping: HubScreenMap?, typingSize: CGFloat = 0
     /// After a move of ours the PC's own word on the pointer is briefly old.
     private var movedAt = 0.0
     private let feel = UIImpactFeedbackGenerator(style: .medium)
@@ -103,9 +106,26 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        map.area = bounds.inset(by: covered)
-        if gestures.mode != .watch, isFirstResponder { map.keepInSight(gestures.pointer) }
-        place()
+        let area = bounds.inset(by: covered)
+        guard area != map.area else { place(); return }
+        map.area = area
+        if beforeTyping != nil { map.focus(on: gestures.pointer, points: typingSize) }
+        place(gently: beforeTyping != nil)
+    }
+
+    /// The keyboard takes much of the phone. Instead of shrinking the whole
+    /// screen into the rest, show the text that was clicked, large enough to read.
+    func zoomForTyping(_ typing: Bool) {
+        guard typing != (beforeTyping != nil), link.store.image != nil else { return }
+        if typing {
+            beforeTyping = map
+            typingSize = max(map.scale, HubScreenMap.readable)
+            map.focus(on: gestures.pointer, points: typingSize)
+        } else if var old = beforeTyping {
+            beforeTyping = nil
+            if old.screen == map.screen { old.area = map.area; map = old }
+        }
+        place(gently: true)
     }
 
     func setMode(_ mode: HubScreenGestures.Mode) {
@@ -126,9 +146,10 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
         if CACurrentMediaTime() - movedAt > 0.4 { gestures.pointerSeen(at: store.pointerAt) }
         place()
     }
-    private func place() {
+    private func place(gently: Bool = false) {
         CATransaction.begin()
-        CATransaction.setDisableActions(true)
+        CATransaction.setDisableActions(!gently)
+        CATransaction.setAnimationDuration(0.25)
         picture.contents = link.store.image
         picture.frame = map.frame
         let kind = link.store.pointer
@@ -207,7 +228,10 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
             case .input(let input):
                 inputs.append(input)
                 if case .move = input { movedAt = CACurrentMediaTime() }
-            case .zoom(let factor, let point): map.zoom(by: factor, around: point)
+            case .zoom(let factor, let point):
+                map.zoom(by: factor, around: point)
+                // Another size chosen by hand while typing stays.
+                if beforeTyping != nil { typingSize = map.scale }
             case .pan(let distance): map.pan(by: distance)
             case .feel: feel.impactOccurred()
             case .tapped: tapped()
