@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.10.62
+
+- Modes: make your own, each with a name, a symbol, a model and its own instructions, and choose one in a chat. The earlier three become the first modes.
+- iPhone: a project opens its main chat. Bigger tasks get their own threads, and the results come back to the main chat. Tasks, results and sources are behind the project's name.
+- iPhone: a PC tab with files in both directions, and a Data tab for notes, apps, 3D objects and files.
+- iPhone: the PC screen fills the phone, with left and right mouse buttons, a crosshair, copy and paste, buttons that can be hidden, and a zoom to the text while typing.
+- iPhone: a search in a chat can be opened to see the page being read, live.
+- iPhone: chats stay where they were left, pictures reach every chat, buttons react to the whole touch, and the plus menu is new.
+- Calls: speech recognition uses Soniox v6 and also gets the words the assistant says aloud. The voice no longer pauses at every comma; its speed and pauses can be set.
+- Newer models get a short prompt and older ones clear steps. A chat starts with the remembered facts that matter to it.
+- The news feed is gone.
+
 ## 1.10.61
 
 - iPhone: tap the assistant for a quick chat; hold it and swipe up for projects. A project holds many threads, which can be renamed, pinned, marked as unread, copied, moved, stopped and archived. One search covers all chats.
