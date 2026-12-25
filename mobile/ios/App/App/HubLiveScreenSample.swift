@@ -27,6 +27,25 @@ enum HubLiveScreenSample {
         }
     }
 
+    /// The first page of the PC, or one folder of it.
+    nonisolated static func files(_ url: URL) -> Data {
+        let now = Int(Date().timeIntervalSince1970 * 1_000)
+        func entry(_ name: String, _ bytes: Int, hours: Int, folder: Bool = false) -> [String: Any] {
+            ["name": name, "path": "C:/Sample/" + name, "folder": folder, "bytes": bytes, "modified": now - hours * 3_600_000]
+        }
+        let answer: [String: Any]
+        if url.query?.contains("path=") == true {
+            let entries = [entry("Invoices", 0, hours: 40, folder: true), entry("Trip photos", 0, hours: 70, folder: true),
+                           entry("Shopping list.txt", 20, hours: 2), entry("Shelf plan.pdf", 482_000, hours: 26), entry("Garden.jpg", 3_120_000, hours: 50)]
+            answer = ["path": "C:/Sample", "name": "Documents", "entries": entries, "total": entries.count]
+        } else {
+            answer = ["home": "C:/Sample", "places": ["Desktop", "Documents", "Downloads", "Pictures"].map { ["name": $0, "path": "C:/Sample/" + $0] },
+                      "recent": [entry("Shopping list.txt", 20, hours: 2), entry("Shelf plan.pdf", 482_000, hours: 26)],
+                      "status": ["diskFree": 412_000_000_000, "diskTotal": 953_000_000_000]]
+        }
+        return (try? JSONSerialization.data(withJSONObject: answer)) ?? Data()
+    }
+
     /// The research of the chat with steps, as HUB reports it.
     nonisolated static var research: Data {
         Data("""

@@ -2412,6 +2412,7 @@ public final class HubConversationAPI {
             throw HubConversationFileError.versionUnavailable
         case 404 where path == "api/hub/threads": throw HubThreadsMissing()
         case 409 where path == "api/hub/threads": throw HubThreadFailure(answer: data)
+        case 400...499 where path.hasPrefix("api/hub/pc"), 507 where path.hasPrefix("api/hub/pc"): throw HubPCFailure(answer: data)
         case 400...599 where path == "api/hub/builds": throw HubBuildFailure(answer: data)
         case let status where path == "api/hub/uploads/send" && [400, 404, 409, 413, 422, 501].contains(status): throw HubSendFailure(answer: data)
         default: throw HubAttachmentError.unavailable

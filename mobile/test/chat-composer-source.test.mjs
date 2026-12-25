@@ -12,7 +12,9 @@ test('the message field spans the composer, with its controls on a row below', (
   assert.ok(field > 0 && controls > field, 'field first, controls after it');
   assert.match(composer, /VStack\(alignment: \.leading, spacing: 2\) \{\s*HubComposerField/);
   assert.match(composer, /\.frame\(maxWidth: \.infinity, alignment: \.leading\)/);
-  for (const id of ['hub.chat.more', 'hub.chat.dictate', 'hub.chat.voice', 'hub.chat.send', 'hub.chat.stop']) assert.ok(composer.includes(`"${id}"`), id);
+  assert.ok(composer.includes('addButton'), 'the plus');
+  assert.ok(between(view, 'var addButton: some View', 'private func run(_ choice').includes('"hub.chat.more"'));
+  for (const id of ['hub.chat.dictate', 'hub.chat.voice', 'hub.chat.send', 'hub.chat.stop']) assert.ok(composer.includes(`"${id}"`), id);
 });
 
 test('several photos or videos can be picked at once and are added in order', () => {

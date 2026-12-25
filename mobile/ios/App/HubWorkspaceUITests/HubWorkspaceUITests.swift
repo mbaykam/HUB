@@ -19,7 +19,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertEqual(app.webViews.count, 0)
         for tile in ["coming", "usage", "work"] { XCTAssertTrue(app.buttons["hub.tile.\(tile)"].waitForExistence(timeout: 5), tile) }
         for tile in ["pc", "steps", "notes"] { XCTAssertFalse(app.buttons["hub.tile.\(tile)"].exists, "\(tile) waits in the menu") }
-        for tab in ["home", "notes", "assistant", "apps", "brain"] { XCTAssertTrue(app.buttons["hub.tab.\(tab)"].exists, tab) }
+        for tab in ["home", "pc", "assistant", "data", "brain"] { XCTAssertTrue(app.buttons["hub.tab.\(tab)"].exists, tab) }
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "hub.tile.usage", "86 percent")).firstMatch
             .waitForExistence(timeout: 8), "The usage tile shows Claude's fullest limit")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "BIST 100")).firstMatch.waitForExistence(timeout: 8))
@@ -232,10 +232,7 @@ final class HubWorkspaceUITests: XCTestCase {
     @MainActor
     func testBuildsOpenTurnChangeAndExport() {
         let app = readFixtureApp()
-        openTab("apps", app)
-        let entry = app.buttons["hub.apps.builds"]
-        XCTAssertTrue(waitUntilHittable(entry, timeout: 8))
-        entry.tap()
+        openData("models", app)
         func build(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
         XCTAssertTrue(build("Radio box").waitForExistence(timeout: 10))
         sleep(1)
@@ -317,10 +314,7 @@ final class HubWorkspaceUITests: XCTestCase {
     @MainActor
     func testNewBuildPage() {
         let app = readFixtureApp()
-        openTab("apps", app)
-        let entry = app.buttons["hub.apps.builds"]
-        XCTAssertTrue(waitUntilHittable(entry, timeout: 8))
-        entry.tap()
+        openData("models", app)
         let new = app.buttons["hub.builds.new"]
         XCTAssertTrue(waitUntilHittable(new, timeout: 10))
         // Off until HUB has said that it can build.
@@ -376,7 +370,7 @@ final class HubWorkspaceUITests: XCTestCase {
     @MainActor
     func testAppsTab() {
         let app = readFixtureApp()
-        openTab("apps", app)
+        openData("apps", app)
         let tracker = app.buttons["hub.apps.app.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01"]
         XCTAssertTrue(tracker.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["hub.apps.new"].exists)
@@ -709,7 +703,7 @@ final class HubWorkspaceUITests: XCTestCase {
     @MainActor
     func testNotesTab() {
         let app = readFixtureApp()
-        openTab("notes", app)
+        openData("notes", app)
         let new = app.buttons["hub.notes.new"]
         XCTAssertTrue(waitUntilHittable(new, timeout: 8))
         new.tap()
@@ -764,6 +758,52 @@ final class HubWorkspaceUITests: XCTestCase {
         let tab = app.buttons["hub.tab.\(name)"]
         XCTAssertTrue(tab.waitForExistence(timeout: 20))
         tab.tap()
+    }
+
+    @MainActor
+    private func openData(_ section: String, _ app: XCUIApplication) {
+        openTab("data", app)
+        let part = app.buttons["hub.data.\(section)"]
+        XCTAssertTrue(waitUntilHittable(part, timeout: 8))
+        part.tap()
+    }
+
+    /// The PC tab: its screen, folders, and a file that opens on the phone.
+    @MainActor
+    func testPCTabShowsItsScreenAndFiles() {
+        let app = readFixtureApp()
+        openTab("pc", app)
+        for id in ["photos", "files", "paste", "copy"] { XCTAssertTrue(app.buttons["hub.pc.\(id)"].waitForExistence(timeout: 8), id) }
+        XCTAssertTrue(app.buttons["hub.work.screen"].exists)
+        let documents = app.buttons["hub.pc.folder.Documents"]
+        XCTAssertTrue(documents.waitForExistence(timeout: 10))
+        sleep(1)
+        capture("PC")
+        if !waitUntilHittable(documents, timeout: 3) { app.swipeUp() }
+        documents.tap()
+        let list = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Shopping list.txt")).firstMatch
+        XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 8))
+        XCTAssertTrue(waitUntilHittable(list, timeout: 8))
+        sleep(1)
+        capture("PC folder")
+        list.tap()
+        XCTAssertTrue(app.navigationBars["Shopping list.txt"].waitForExistence(timeout: 20), "The file opens on the phone")
+        sleep(1)
+        capture("PC file on the phone")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 8))
+    }
+
+    /// Data keeps notes, apps, 3D models and files apart.
+    @MainActor
+    func testDataKeepsItsPartsApart() {
+        let app = readFixtureApp()
+        for section in ["notes", "apps", "models", "files"] {
+            openData(section, app)
+            XCTAssertTrue(app.buttons["hub.data.\(section)"].isSelected, section)
+        }
+        sleep(1)
+        capture("Files in Data")
     }
 
     /// A real finger lands beside the symbol and slides a little. Every such
@@ -915,6 +955,10 @@ final class HubWorkspaceUITests: XCTestCase {
         app.buttons["Back to chat"].tap()
 
         more.tap()
+        XCTAssertTrue(app.buttons["hub.chat.photos"].waitForExistence(timeout: 5) && app.buttons["hub.chat.files"].exists)
+        for title in ["Paste", "Commands & skills", "Research…", "Research tasks", "Instructions", "Conversation outputs"] { XCTAssertTrue(app.buttons[title].exists, title) }
+        sleep(1)
+        capture("Plus menu")
         app.buttons["Conversation outputs"].tap()
         let file = app.buttons["hub.chat.output.\(String(repeating: "d", count: 64))"]
         XCTAssertTrue(file.waitForExistence(timeout: 5))

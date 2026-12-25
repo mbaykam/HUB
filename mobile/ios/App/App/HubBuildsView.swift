@@ -1,40 +1,14 @@
 import SwiftUI
 import HubNative
 
-/// The way into 3D builds from the Apps tab.
-struct HubBuildsEntry: View {
-    let api: HubConversationAPI?
-    @State private var open = false
-
-    var body: some View {
-        Button { open = true } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "cube.transparent").font(.title2.weight(.medium)).foregroundStyle(HubWorkspacePalette.accent)
-                    .frame(width: 44, height: 44).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("3D builds").font(.headline)
-                    Text("Describe an object, then turn it, change it and print it.")
-                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
-            }
-            .hubTile()
-        }
-        .buttonStyle(HubTilePress())
-        .disabled(api == nil)
-        .accessibilityIdentifier("hub.apps.builds")
-        .hubPage(isPresented: $open) { pushed in
-            if let api { HubBuildsView(api: api, pushed: pushed) }
-        }
-    }
-}
-
 /// All builds, newest first.
 @MainActor
 struct HubBuildsView: View {
     let api: HubConversationAPI
     var pushed = false
+    /// A part of the Data tab, with its own title instead of a bar.
+    var embedded = false
+    var visible = true
     @Environment(\.dismiss) private var dismiss
     @State private var list: HubBuildList?
     @State private var problem: String?
@@ -47,18 +21,20 @@ struct HubBuildsView: View {
     struct Opened: Identifiable, Equatable { let id: String; let title: String }
 
     var body: some View {
-        HubNavigation(pushed: pushed) {
+        HubNavigation(pushed: pushed || embedded) {
             content
-                .navigationTitle("3D builds")
+                .navigationTitle("3D models")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
-                        Button { creating = true } label: { Image(systemName: "plus") }
-                            .accessibilityLabel("New build")
-                            .accessibilityIdentifier("hub.builds.new")
-                            .disabled(list?.installed != true)
+                        if !embedded {
+                            Button { creating = true } label: { Image(systemName: "plus") }
+                                .accessibilityLabel("New 3D model")
+                                .accessibilityIdentifier("hub.builds.new")
+                                .disabled(list?.installed != true)
+                        }
                     }
-                    ToolbarItem(placement: .cancellationAction) { if !pushed { Button("Done") { dismiss() } } }
+                    ToolbarItem(placement: .cancellationAction) { if !pushed && !embedded { Button("Done") { dismiss() } } }
                 }
                 .hubPage(item: $opened) { build, pushed in HubBuildView(api: api, id: build.id, title: build.title, pushed: pushed) }
         }
@@ -82,6 +58,15 @@ struct HubBuildsView: View {
     private var content: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
+                if embedded {
+                    HubTabTitle(title: Text("3D models")) {
+                        Button { creating = true } label: { HubRoundIcon(systemName: "plus") }
+                            .buttonStyle(.hub)
+                            .accessibilityLabel("New 3D model")
+                            .accessibilityIdentifier("hub.builds.new")
+                            .disabled(list?.installed != true)
+                    }
+                }
                 if let problem {
                     Label(problem, systemImage: "exclamationmark.triangle").font(.subheadline)
                         .frame(maxWidth: .infinity, alignment: .leading).hubTile()
@@ -98,11 +83,13 @@ struct HubBuildsView: View {
                     ProgressView().accessibilityLabel("Loading builds").frame(maxWidth: .infinity).padding(.vertical, 60)
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, embedded ? 0 : 16)
         }
-        .hubBackdrop()
+        .background { if !embedded { HubBackdrop().ignoresSafeArea() } }
         .refreshable { await load() }
-        .task {
+        .task(id: visible) {
+            guard visible else { return }
             // Rows of builds in work follow along while the page is open.
             while !Task.isCancelled {
                 if opened == nil, !creating { await load() }
@@ -115,7 +102,7 @@ struct HubBuildsView: View {
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("No builds yet").font(.headline)
+            Text("No 3D models yet").font(.headline)
             Text("Say what you need, with the sizes that matter. A photo or a sketch with one known size works too.")
                 .foregroundStyle(.secondary)
             Button("Build something") { creating = true }.hubGlassButton(prominent: true).padding(.top, 8)

@@ -72,10 +72,10 @@ extension HubHomeView {
         }
     }
 
-    /// The Notes tab, with nothing over it.
+    /// The notes, with nothing over them.
     func showNotes() {
         returnToHome()
-        tab = .notes
+        openNotes()
     }
 
     func closePlan() {

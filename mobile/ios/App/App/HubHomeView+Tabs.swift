@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import HubNative
 
-// The main tabs (Home, Notes, Apps, Brain), the bar under them and the
+// The main tabs (Home, PC, Data, Brain), the bar under them and the
 // panels that open from Home's tiles.
 extension HubHomeView {
     /// Nothing covers the main tabs.
@@ -70,8 +70,8 @@ extension HubHomeView {
     func tabContent(_ value: HubTab) -> AnyView {
         switch value {
         case .home: return AnyView(homeTab)
-        case .notes: return AnyView(HubNotesView(model: notesModel, visible: tab == .notes && uncovered, searching: $todoFocused) { noteOpen = $0 })
-        case .apps: return AnyView(appsTab)
+        case .pc: return AnyView(pcTab)
+        case .data: return AnyView(dataTab)
         case .brain: return AnyView(brainTab)
         }
     }
@@ -107,13 +107,12 @@ extension HubHomeView {
 
     /// What opens over Home from a tile.
     enum HomePanel: String, Identifiable {
-        case stocks, work, pc
+        case stocks, work
         var id: String { rawValue }
         var title: LocalizedStringKey {
             switch self {
             case .stocks: return "Stocks"
             case .work: return "Work"
-            case .pc: return "Mini PC"
             }
         }
     }
@@ -141,14 +140,6 @@ extension HubHomeView {
         case .work:
             if let work = model.work { workSummary(work) }
             else { Text("Could not load the work on your PC.").foregroundStyle(.secondary) }
-        case .pc:
-            if let api = chatAPI(), model.connection == .connected {
-                HubScreenLiveCard(api: api, open: $screenLiveOpen, visible: homePanel == .pc)
-                    .onAppear { screenLiveOpen = true }
-                    .onDisappear { screenLiveOpen = false }
-            } else {
-                Text("Your PC is not connected.").foregroundStyle(.secondary)
-            }
         }
     }
 }

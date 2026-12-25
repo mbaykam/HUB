@@ -1544,6 +1544,10 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respond(with: Data(page.utf8), mediaType: "text/html")
             return
         }
+        if request.url?.path == "/api/hub/pc/file", request.httpMethod == "GET" {
+            respond(with: Data("Milk, bread, oranges".utf8), mediaType: "application/octet-stream")
+            return
+        }
         respond(with: HubSettingsFixture.data(for: request) ?? request.url.flatMap(responseData))
     }
 
@@ -1610,6 +1614,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if url.path == "/api/hub/check-in", request.value(forHTTPHeaderField: "x-hub-check-in") == "1" {
             return Data(#"{"enabled":true,"perDay":2,"said":[],"lastCheckAt":null,"lastError":null}"#.utf8)
         }
+        if url.path == "/api/hub/pc", request.httpMethod == "GET" { return HubLiveScreenSample.files(url) }
         if url.path == "/api/hub/research", url.query?.contains("live=1") == true { return HubLiveScreenSample.research }
         if request.httpMethod == "GET", url.path == "/api/hub/apps", request.value(forHTTPHeaderField: "x-hub-apps") == "1" {
             return Data(#"""

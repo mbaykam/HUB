@@ -47,7 +47,7 @@ import {PinnedTexts,compactIdentity,compactPrompt,promptStyle} from "./host/comp
 import {installChatQuotaResume} from "./host/chat-quota-resume.ts";
 import {installOpenRouterSpeed} from "./host/openrouter-speed.ts";
 import {installNotes,NOTE_TOOLS} from "./host/notes-web.ts";
-import {installMarkets,MarketsService,MARKET_TOOLS} from "./host/markets.ts";import {installHomeTiles,HOME_TILES_TOOLS} from "./host/home-tiles.ts";import {installCheckIn,CHECK_IN_TOOLS} from "./host/check-in.ts";
+import {installMarkets,MarketsService,MARKET_TOOLS} from "./host/markets.ts";import {installHomeTiles,HOME_TILES_TOOLS} from "./host/home-tiles.ts";import {installPCFiles} from "./host/pc-files.ts";import {installCheckIn,CHECK_IN_TOOLS} from "./host/check-in.ts";
 import {installMaps,MAPS_TOOLS} from "./host/maps.ts";
 import {installSiri} from "./host/siri.ts";
 import {installChatHistory} from "./host/chat-history.ts";
@@ -372,7 +372,7 @@ export class HubCharacters extends Service {
     ctx.effect(()=>installConversationUsage(ctx as unknown as Parameters<typeof installConversationUsage>[0]),"HUB conversation usage receipts");
     ctx.effect(()=>installDailyUseWeb(ctx),"HUB durable activity and generated applications");
     ctx.effect(()=>installNotes(ctx),"HUB Notes");
-    const markets=new MarketsService();ctx.effect(()=>installMarkets(ctx,markets),"HUB market prices");ctx.effect(()=>installHomeTiles(ctx),"HUB home tiles");
+    const markets=new MarketsService();ctx.effect(()=>installMarkets(ctx,markets),"HUB market prices");ctx.effect(()=>installHomeTiles(ctx),"HUB home tiles");ctx.effect(()=>installPCFiles(ctx),"HUB files and clipboard for the phone");
     ctx.effect(()=>installCheckIn(ctx,this,()=>markets,agendaContext),"HUB assistant check-ins");
     ctx.effect(()=>installMaps(ctx),"HUB maps");
     ctx.effect(()=>installSiri(ctx,this),"HUB Siri requests");

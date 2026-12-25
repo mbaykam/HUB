@@ -133,7 +133,7 @@ struct HubShareFileButton: View {
     }
 }
 
-private struct HubShareSheet: UIViewControllerRepresentable {
+struct HubShareSheet: UIViewControllerRepresentable {
     let file: URL
     @Environment(\.dismiss) private var dismiss
 

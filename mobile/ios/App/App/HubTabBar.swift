@@ -2,13 +2,13 @@ import SwiftUI
 
 /// HUB's four places. The assistant sits in the middle of the bar.
 enum HubTab: String, CaseIterable, Hashable {
-    case home, notes, apps, brain
+    case home, pc, data, brain
 
     var title: LocalizedStringKey {
         switch self {
         case .home: return "Home"
-        case .notes: return "Notes"
-        case .apps: return "Apps"
+        case .pc: return "PC"
+        case .data: return "Data"
         case .brain: return "Brain"
         }
     }
@@ -16,8 +16,8 @@ enum HubTab: String, CaseIterable, Hashable {
     var icon: String {
         switch self {
         case .home: return "house"
-        case .notes: return "note.text"
-        case .apps: return "square.grid.2x2"
+        case .pc: return "display"
+        case .data: return "square.stack.3d.up"
         case .brain: return "brain"
         }
     }
@@ -38,9 +38,9 @@ struct HubTabBar: View {
     var body: some View {
         HStack(spacing: 0) {
             item(.home)
-            item(.notes)
+            item(.pc)
             HubAssistantButton(name: assistant, opening: opening, motion: motion, open: openAssistant, liftDrawer: liftDrawer, openDrawer: openDrawer)
-            item(.apps)
+            item(.data)
             item(.brain)
         }
         .padding(5)

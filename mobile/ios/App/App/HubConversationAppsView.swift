@@ -648,7 +648,7 @@ struct HubQuickLookFileView: View {
     }
 }
 
-private struct HubQuickLookPreview: UIViewControllerRepresentable {
+struct HubQuickLookPreview: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> QLPreviewController {

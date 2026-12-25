@@ -80,7 +80,6 @@ extension HubHomeView {
                     Button { homePanel = .work } label: { Label("Work", systemImage: "bolt") }
                     Button { knowledgeActivityOpen = true } label: { Label("Activity", systemImage: "clock.arrow.circlepath") }
                     Button { usageOpen = true } label: { Label("Usage", systemImage: "chart.bar.xaxis") }
-                    Button { homePanel = .pc } label: { Label("Mini PC", systemImage: "display") }
                     Menu { tilesMenu } label: { Label("Tiles on Home", systemImage: "rectangle.grid.2x2") }
                     Divider()
                     Button { settingsOpen = true } label: { Label("Settings", systemImage: "gearshape") }
@@ -180,7 +179,7 @@ extension HubHomeView {
         case .todo:
             Button { plannerEditor = PlannerEdit(item: nil, kind: .todo) } label: { Label("Add a to-do", systemImage: "plus") }
         case .pc:
-            Button { homePanel = .pc } label: { Label("Watch the screen", systemImage: "display") }
+            Button { HubLiveScreen.watchPC() } label: { Label("Watch the screen", systemImage: "display") }
         case .steps:
             Button { steps.load() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
         case .notes:
@@ -399,7 +398,7 @@ extension HubHomeView {
 
     var pcTile: some View {
         let connected = model.connection == .connected
-        return tile(.pc, height: 104, tint: HubTint.teal, action: { if connected { homePanel = .pc } else { connect() } }) {
+        return tile(.pc, height: 104, tint: HubTint.teal, action: { if connected { tab = .pc } else { connect() } }) {
             VStack(alignment: .leading, spacing: 4) {
                 HubTileLabel(title: "Mini PC", icon: "display", tint: HubTint.teal)
                 Spacer(minLength: 0)

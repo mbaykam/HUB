@@ -105,6 +105,8 @@ struct HubLiveChatView: View {
     @State var bottomRequest = 0
     @State var researchMode: ResearchMode?
     @State var watchedResearch: HubResearchWatch?
+    @State var addMenuOpen = false
+    @State var addChoice: HubAddChoice?
     @State var filePickerOpen = false
     @State var photoPickerOpen = false
     @State var fileDrafts: [HubAttachmentDraft] = []

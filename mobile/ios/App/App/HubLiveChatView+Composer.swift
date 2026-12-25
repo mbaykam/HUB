@@ -67,58 +67,7 @@ extension HubLiveChatView {
                 HStack(spacing: 6) {
                     // While voice typing only the microphone (to stop) and Send stay.
                     if !dictation.isActive {
-                        Menu {
-                            Button {
-                                composerFocused = false
-                                commandsOpen = true
-                            } label: { Label("Commands & skills", systemImage: "terminal") }
-                            .disabled(connectionLost)
-                            Button {
-                                composerFocused = false
-                                filePickerOpen = true
-                            } label: { Label("Files", systemImage: "paperclip") }
-                            .disabled(sending || attachmentBusy || deliveryUncertain)
-                            Button {
-                                composerFocused = false
-                                photoPickerOpen = true
-                            } label: { Label("Photos", systemImage: "photo") }
-                            .disabled(sending || attachmentBusy || deliveryUncertain)
-                            if HubCameraPicker.available {
-                                Button {
-                                    composerFocused = false
-                                    HubAttachmentTools.shared.cameraOpen = true
-                                } label: { Label("Take photo or video", systemImage: "camera") }
-                                .disabled(sending || attachmentBusy || deliveryUncertain)
-                                .accessibilityIdentifier("hub.chat.camera")
-                            }
-                            Button { HubAttachmentTools.shared.paste() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
-                            .disabled(sending || attachmentBusy || deliveryUncertain)
-                            .accessibilityIdentifier("hub.chat.paste")
-                            Button {
-                                composerFocused = false
-                                researchMode = .new
-                            } label: { Label("Research…", systemImage: "magnifyingglass") }
-                            .disabled(!fileDrafts.isEmpty)
-                            Button {
-                                composerFocused = false
-                                researchMode = .jobs
-                            } label: { Label("Research tasks", systemImage: "list.bullet.rectangle") }
-                            Button {
-                                composerFocused = false
-                                instructionsOpen = true
-                            } label: { Label("Instructions", systemImage: "doc.text") }
-                            Button {
-                                composerFocused = false
-                                appsOpen = true
-                            } label: { Label("Conversation outputs", systemImage: "doc.richtext") }
-                        } label: {
-                            Image(systemName: "plus")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityElement(children: .ignore)
-                        }
-                        .accessibilityLabel("More actions")
-                        .accessibilityIdentifier("hub.chat.more")
+                        addButton
                     }
                     Spacer(minLength: 0)
                     HubDictationButton(dictation: dictation, identifier: "hub.chat.dictate") {

@@ -118,7 +118,7 @@ extension HubHomeView {
         case "calendar":
             if let days = tile.days() { agendaDate = Calendar.current.date(byAdding: .day, value: days, to: Date()) ?? Date() }
             planOpen = true
-        case "notes": tab = .notes
+        case "notes": openNotes()
         case "link":
             if let link = tile.link { UIApplication.shared.open(link) }
         case "project":

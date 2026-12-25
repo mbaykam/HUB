@@ -36,8 +36,8 @@ struct HubAurora: View {
         let teal = Color(red: 0.11, green: 0.50, blue: 0.56), copper = Color(red: 0.70, green: 0.42, blue: 0.29)
         switch tab {
         case .home: return [violet, blue, teal, copper]
-        case .notes: return [blue, teal, violet, violet]
-        case .apps: return [copper, violet, blue, teal]
+        case .pc: return [blue, teal, violet, violet]
+        case .data: return [copper, violet, blue, teal]
         case .brain: return [violet, teal, blue, violet]
         }
     }

@@ -138,7 +138,6 @@ struct HubHomeView: View {
     @State var libraryDeciding = false
     @State var libraryError: String?
     @State var tasksOpen = false
-    @State var screenLiveOpen = false
     @State var doneOpen = false
     @State var usageOpen = false
     @State var settingsOpen = false
