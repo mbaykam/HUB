@@ -22,7 +22,7 @@ test('actual upstream InputBar wrappers keep menu, primary and independent Stop 
   try{
    dom.window.eval(script);
    const ready=Date.now()+20000;
-   while(!dom.window.fixtureReady&&Date.now()<ready)await new Promise(r=>setTimeout(r,20));
+   while(!(dom.window.fixtureReady&&dom.window.document.querySelector('[data-hub-composer-send]'))&&Date.now()<ready)await new Promise(r=>setTimeout(r,20));
    assert.equal(dom.window.fixtureReady,true,'actual React component mounted');
    const d=dom.window.document,card=d.querySelector('[data-composer-card]'),more=card.querySelector('[aria-label="More actions"]'),send=card.querySelector('[aria-label="Send"]')??card.querySelector('[aria-label="Stop"]');
    if(search==='?before'){
