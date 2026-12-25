@@ -88,7 +88,7 @@ final class HubDictationStream: @unchecked Sendable {
         let settings = URLSessionConfiguration.ephemeral
         settings.timeoutIntervalForRequest = 15
         let session = URLSession(configuration: settings)
-        let socket = session.webSocketTask(with: info.url)
+        let socket = session.webSocketTask(with: info.request)
         socket.maximumMessageSize = 262_144
         lock.lock()
         guard !closed else {

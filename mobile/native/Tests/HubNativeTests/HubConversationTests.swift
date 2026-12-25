@@ -1304,6 +1304,8 @@ final class HubConversationTests: XCTestCase {
         XCTAssertEqual(session.url.absoluteString, "wss://stt-rt.soniox.com/transcribe-websocket")
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(session.configuration.utf8)) as? [String: Any])
         XCTAssertEqual(sent["api_key"] as? String, "temp:fixture-short-lived")
+        XCTAssertEqual(session.request.value(forHTTPHeaderField: "Authorization"), "Bearer temp:fixture-short-lived")
+        XCTAssertEqual(session.request.url, session.url)
         XCTAssertEqual(sent["language_hints"] as? [String], ["en", "tr"])
         let request = try XCTUnwrap(CatalogFixture.request)
         XCTAssertEqual(request.url?.absoluteString, "https://hub.example.com/api/hub/voice/dictation")

@@ -120,7 +120,7 @@ def speech_catalog():
             wake_path()
             wake_available = True
         except ValueError: pass
-    stt.append({'engine':'soniox','model':'stt-rt-v5','available':wake_available,
+    stt.append({'engine':'soniox','model':'stt-rt-v6','available':wake_available,
         'downloadable':not wake_available and importlib.util.find_spec('faster_whisper') is not None,
         'reason':None if wake_available else 'Install the local wake listener before using Soniox.'})
     runtime_stt = importlib.util.find_spec("faster_whisper") is not None
@@ -198,7 +198,7 @@ def resolve_speech(value):
     if (not isinstance(stt, dict) or set(stt) - {"engine", "model", "language"}
             or not (stt.get('engine')=='whisper' and stt.get('model') in WHISPER_MODELS
                     or stt.get('engine')=='nemotron' and stt.get('model')==NEMOTRON_MODEL
-                    or stt.get('engine')=='soniox' and stt.get('model')=='stt-rt-v5')):
+                    or stt.get('engine')=='soniox' and stt.get('model') in ('stt-rt-v6','stt-rt-v5'))):
         raise ValueError("Unsupported local STT settings")
     if stt.get("language", "auto") not in ("auto", "en-tr", "en", "tr"):
         raise ValueError("Invalid speech language")

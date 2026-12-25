@@ -20,12 +20,16 @@ from voice_attention import normalized_words, sleep_request
 SONIOX_URL = 'wss://stt-rt.soniox.com/transcribe-websocket'
 
 
-def soniox_config(language):
-    config = {'model':'stt-rt-v5', 'audio_format':'pcm_s16le', 'sample_rate':16000,
+def soniox_config(language, names=()):
+    config = {'model':'stt-rt-v6', 'audio_format':'pcm_s16le', 'sample_rate':16000,
               'num_channels':1, 'enable_language_identification':True,
               'enable_endpoint_detection':True, 'endpoint_latency_adjustment_level':0,
               'endpoint_sensitivity':-0.3,
               'max_endpoint_delay_ms':2000}
+    # Names it should spell as written, such as the assistant's own.
+    context = {'general':[{'key':'setting','value':'Spoken conversation with a personal assistant'}]}
+    if names: context['terms'] = list(names)
+    config['context'] = context
     if language != 'auto':
         config['language_hints'] = ['en','tr'] if language == 'en-tr' else [language]
         config['language_hints_strict'] = True
@@ -47,7 +51,7 @@ class SonioxWakeSTTService(STTService):
                  connector=None, wake=None, endpoint_settle_seconds=.35, **kwargs):
         if not isinstance(api_key,str) or not 16 <= len(api_key) <= 512 or any(c.isspace() for c in api_key):
             raise ValueError('Connect Soniox in Settings → Speech before starting a call')
-        super().__init__(settings=STTSettings(model='stt-rt-v5',language=None),
+        super().__init__(settings=STTSettings(model='stt-rt-v6',language=None),
                          sample_rate=16000, ttfs_p99_latency=1.5, **kwargs)
         self._api_key, self.speech = api_key, speech
         self.attention, self.health, self.gate = attention, health, playback_gate
@@ -182,7 +186,7 @@ class SonioxWakeSTTService(STTService):
             additional_headers={'Authorization':'Bearer '+self._api_key},
             open_timeout=5, close_timeout=2, max_size=128000, max_queue=8,
             proxy=None, ping_interval=10, ping_timeout=10)
-        try: await socket.send(json.dumps(soniox_config(self.speech.get('language','auto'))))
+        try: await socket.send(json.dumps(soniox_config(self.speech.get('language','auto'), self.attention.settings['wakePhrases'])))
         except BaseException:
             await socket.close()
             raise

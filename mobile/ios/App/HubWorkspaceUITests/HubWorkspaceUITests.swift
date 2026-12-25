@@ -820,7 +820,8 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("PC folder")
         list.tap()
         XCTAssertTrue(app.navigationBars["Shopping list.txt"].waitForExistence(timeout: 20), "The file opens on the phone")
-        sleep(1)
+        // The system draws the text itself, in its own process and a little later.
+        sleep(6)
         capture("PC file on the phone")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 8))

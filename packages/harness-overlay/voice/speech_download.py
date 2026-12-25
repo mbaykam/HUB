@@ -23,7 +23,7 @@ def install(engine, model):
             or (engine == "piper" and model in PIPER_MODELS)
             or (engine == 'supertonic' and model == 'supertonic-3')
             or (engine == 'nemotron' and model == NEMOTRON_MODEL)
-            or (engine == 'soniox' and model == 'stt-rt-v5')):
+            or (engine == 'soniox' and model in ('stt-rt-v6','stt-rt-v5'))):
         raise ValueError("Unsupported speech model")
     if engine == "piper" and importlib.util.find_spec("piper") is None:
         raise ValueError("Install the optional Piper runtime on the host PC first")
