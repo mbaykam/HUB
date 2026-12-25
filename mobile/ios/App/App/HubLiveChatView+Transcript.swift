@@ -320,7 +320,7 @@ extension HubLiveChatView {
                         historyAnchor = nil
                     }
                 }
-                .overlay(alignment: .bottomTrailing) {
+                .overlay(alignment: .bottom) {
                     if !readingLatest && !latestVisible {
                         Button {
                             readingLatest = true

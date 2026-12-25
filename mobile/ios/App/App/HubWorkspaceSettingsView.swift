@@ -132,13 +132,18 @@ private struct HubGeneralSettingsView: View {
                         Text("Wait their turn").tag(HubChatPreferences.Delivery.queue)
                         Text("Go in right away").tag(HubChatPreferences.Delivery.steer)
                     }
+                } header: { Text("Chat") } footer: {
+                    Text("What a message does while the assistant is still working on the last one.").foregroundStyle(.secondary)
+                }
+                .disabled(busy || !settings.writable)
+                Section {
                     Picker("Steps in chat", selection: Binding(
                         get: { settings.transcript }, set: { update(.transcript($0)) })) {
                         Text("Shown").tag(HubChatPreferences.Transcript.normal)
                         Text("Short").tag(HubChatPreferences.Transcript.compact)
                     }
-                } header: { Text("Chat") } footer: {
-                    Text("What a message does while the assistant is still working on the last one.").foregroundStyle(.secondary)
+                } footer: {
+                    Text("Short keeps the steps of older replies on one line you can open.").foregroundStyle(.secondary)
                 }
                 .disabled(busy || !settings.writable)
                 if !settings.writable { Text("These preferences are read-only on this HUB.").font(.footnote) }

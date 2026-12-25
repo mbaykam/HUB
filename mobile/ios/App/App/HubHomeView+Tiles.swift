@@ -303,7 +303,7 @@ extension HubHomeView {
                 .frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(line.title).font(.headline).lineLimit(1)
-                    Text(line.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    if !line.detail.isEmpty { Text(line.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
             }

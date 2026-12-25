@@ -365,6 +365,8 @@ struct HubThreadNotices: View {
                 }
                 .padding(.horizontal, 16)
                 .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(HubWorkspacePalette.border.opacity(0.18)))
+                .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
                 .transition(.opacity)
             }
         }

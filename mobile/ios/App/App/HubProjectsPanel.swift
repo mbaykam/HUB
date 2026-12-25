@@ -67,7 +67,7 @@ struct HubProjectsPanel: View {
                 projectRow(top, shelf)
                 ForEach(shelf.below(top.id)) { projectRow($0.project, shelf, depth: $0.depth) }
             }
-        } header: { heading("Projects") }
+        }
         Section {
             let chats = shelf.quickChats()
             if model.threads == nil {

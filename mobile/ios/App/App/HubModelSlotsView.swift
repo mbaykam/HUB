@@ -43,11 +43,11 @@ struct HubModelSlotsView: View {
             Label {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(kind.title)
-                    Text(character.map(model) ?? "Not set up").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(kind.use + (character.map(model) ?? String(localized: "Not set up"))).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             } icon: { Image(systemName: kind.icon) }
         }
-        .accessibilityIdentifier("hub.settings.models.\(kind.title.lowercased())")
+        .accessibilityIdentifier("hub.settings.models.\(kind.id)")
     }
 
     private func model(_ character: HubCharacterSettings.Character) -> String {
@@ -79,11 +79,27 @@ struct HubModelSlotsView: View {
 struct HubModelSlotEditor: View {
     enum Slot {
         case chat, voice, unrestricted
+        var id: String {
+            switch self {
+            case .chat: return "chat"
+            case .voice: return "voice"
+            case .unrestricted: return "unrestricted"
+            }
+        }
+        /// The same names as in the chat's model button.
         var title: String {
             switch self {
-            case .chat: return "Chat"
-            case .voice: return "Voice"
+            case .chat: return "Smart"
+            case .voice: return "Fast"
             case .unrestricted: return "Unrestricted"
+            }
+        }
+        /// What it answers, before the model's own name.
+        var use: String {
+            switch self {
+            case .chat: return String(localized: "Chats: ")
+            case .voice: return String(localized: "Calls: ")
+            case .unrestricted: return ""
             }
         }
         var icon: String {
@@ -130,7 +146,7 @@ struct HubModelSlotEditor: View {
         self.slot = slot
         self.didChange = didChange
         var value = existing ?? HubCharacterSettings.Character(delegateTo: settings.mainId)
-        if existing == nil { value.name = slot.title }
+        if existing == nil { value.name = slot.id.capitalized }
         _settings = State(initialValue: settings)
         _character = State(initialValue: value)
         _creating = State(initialValue: existing == nil)
@@ -240,7 +256,13 @@ struct HubModelSlotEditor: View {
                 }
             }
         } footer: {
-            Text("The longest reply is counted in tokens; 1000 is about 750 words. Creativity goes from 0, exact, to 2, free.").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("The longest reply is counted in tokens; 1000 is about 750 words.")
+                if model.editableParameters?.contains("temperature") == true || !temperature.isEmpty {
+                    Text("Creativity goes from 0, exact, to 2, free.")
+                }
+            }
+            .foregroundStyle(.secondary)
         }
     }
 
@@ -300,26 +322,30 @@ private struct HubCharacterRequestView: View {
                     Text("Couldn’t load the request. Refresh to retry.").foregroundStyle(.secondary)
                 } else if let request {
                     if let record = request.record, record.json != nil {
-                        Text("Actual request · \(Date(timeIntervalSince1970: record.at / 1000).formatted(date: .abbreviated, time: .shortened))")
+                        Text("Sent \(Date(timeIntervalSince1970: record.at / 1000).formatted(date: .abbreviated, time: .shortened))")
                             .font(.subheadline.weight(.semibold))
                         if let told { HubModelToldView(told: told) }
-                        Text("Raw request").font(.headline).padding(.top, 8)
-                        Text(record.sessionId).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                        if truncated {
-                            Text("Showing the beginning. Share the file to read the complete request.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                        DisclosureGroup("Show the raw text") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if truncated {
+                                    Text("Showing the beginning. Share the file to read the complete request.")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Text(preview)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(.top, 8)
                         }
-                        Text(preview)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 12))
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 14).padding(.vertical, 4)
+                        .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     } else {
                         Text(request.record?.unavailable ?? "Nothing was sent to this model yet. Send a message, then refresh.")
                             .foregroundStyle(.secondary)
                     }
-                    Text(request.boundary + " " + request.retention).font(.footnote).foregroundStyle(.secondary)
+                    Text("This is exactly what HUB sent last. It is kept only until HUB on your PC restarts.").font(.footnote).foregroundStyle(.secondary)
                 } else {
                     ProgressView().accessibilityLabel("Loading the last model request")
                 }

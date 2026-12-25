@@ -155,8 +155,19 @@ struct HubProjectPage: View {
             Section {
                 HubMadeStrip(api: api, projectID: channel.id, made: made)
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
-                all(.made, made.count, over: 2)
-            } header: { Text("Made here") }
+            } header: {
+                HStack {
+                    Text("Made here")
+                    Spacer()
+                    if made.count > 2 {
+                        NavigationLink { HubProjectAllPage(api: api, projectID: channel.id, kind: .made) } label: {
+                            Text("See all \(made.count)").font(.subheadline.weight(.medium)).foregroundStyle(HubWorkspacePalette.accent)
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("hub.project.made.all")
+                    }
+                }
+            }
         }
         if let found = known?.found, !found.isEmpty {
             Section {

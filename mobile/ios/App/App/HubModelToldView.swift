@@ -19,8 +19,7 @@ struct HubModelToldView: View {
                         Text(part.title.isEmpty ? String(localized: "Start") : part.title).font(.subheadline.weight(.medium))
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 8)
-                        Text("\(HubModelTold.tokens(part.text.count).formatted())").font(.footnote).foregroundStyle(.secondary).monospacedDigit()
-                            .accessibilityLabel("\(HubModelTold.tokens(part.text.count)) tokens")
+                        Text("\(HubModelTold.tokens(part.text.count).formatted()) tokens").font(.footnote).foregroundStyle(.secondary).monospacedDigit()
                     }
                     .frame(minHeight: 36)
                 }

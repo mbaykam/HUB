@@ -1150,9 +1150,15 @@ final class HubWorkspaceUITests: XCTestCase {
             sleep(3)
             capture(title)
             if title == "Speech" {
-                let pauses = app.sliders["hub.speech.pauses"].firstMatch
-                for _ in 0..<5 where !(pauses.exists && pauses.isHittable) { app.swipeUp(); sleep(1) }
+                app.swipeUp()
+                sleep(1)
                 capture("How it talks")
+                app.swipeUp()
+                sleep(1)
+                capture("Speech end")
+                app.swipeDown()
+                app.swipeDown()
+                sleep(1)
             }
             let back = app.navigationBars.buttons["Settings"].firstMatch
             guard back.exists, back.isHittable else { return }

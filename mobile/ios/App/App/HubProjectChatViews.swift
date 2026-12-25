@@ -31,7 +31,7 @@ struct HubProjectIcon: View {
         let tint = Self.tint(id)
         Image(systemName: "folder").font(.system(size: size * 0.44, weight: .medium)).foregroundStyle(tint.opacity(0.85))
             .frame(width: size, height: size)
-            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: size * (size > 60 ? 0.5 : 0.28), style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -99,7 +99,7 @@ struct HubLeadTitle: View {
                 Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Group {
                     if answering { Text("Thinking it through") }
-                    else if waiting { Text("Needs your answer").foregroundColor(HubTint.warm) }
+                    else if waiting { Text("Waiting for you").foregroundColor(HubTint.warm) }
                     else if working > 0 { Text(working == 1 ? "1 thread working" : "\(working) threads working") }
                     else { Text("Tasks and files") }
                 }

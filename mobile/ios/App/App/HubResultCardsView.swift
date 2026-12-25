@@ -12,7 +12,10 @@ struct HubResultCardsView: View {
                 ForEach(cards) { HubResultCardView(card: $0).frame(width: min(width, 290)) }
             }
             .padding(.vertical, 2)
+            .padding(.horizontal, 16)
         }
+        // To the edges of the screen, past the margins of the chat.
+        .padding(.horizontal, -16)
         .accessibilityIdentifier("hub.chat.results")
     }
 }
