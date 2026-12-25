@@ -32,10 +32,11 @@ def create_runtime(bridge_url, bridge_token, control_token, initial_speech=None,
         from voice_attention import attention_settings
         try:attention_settings(speech.get('attention'))
         except (ValueError, TypeError):raise HTTPException(400, 'Invalid listening settings') from None
-        encoded = json.dumps(speech, sort_keys=True, separators=(',', ':'))
-        if len(encoded) > 4000:
+        if len(json.dumps(speech)) > 4000:
             raise HTTPException(400, "Invalid speech configuration")
-        return encoded
+        # The wake phrase needs no model of its own: a new name must not make
+        # the next call wait for the voices to be prepared again.
+        return json.dumps({k: speech[k] for k in ('stt','tts')}, sort_keys=True, separators=(',', ':'))
 
     async def warm(speech):
         nonlocal prepared_key, prepare_ms

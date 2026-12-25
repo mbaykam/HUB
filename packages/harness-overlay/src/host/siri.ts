@@ -14,10 +14,11 @@ const MODES=["smart","fast","unrestricted"] as const;
 
 /** Without a model: a few clear words, otherwise a quick question. */
 export function ruleRoute(text:string):SiriRoute{
-  const t=text.toLocaleLowerCase("tr").trim();
-  const mode=/(sansürsüz|kısıtlamasız|unrestricted|uncensored)/.test(t)?"unrestricted":/(hızlı mod|fast mode|\bfast\b)/.test(t)?"fast":/(akıllı mod|smart mode|\bsmart\b)/.test(t)?"smart":undefined;
-  if(/^(not\b|not al|not et|note\b|take a note|remember that|şunu not)/.test(t))return {kind:"note",request:text.replace(/^\s*(not al(?:ır mısın)?|not et|not|note|take a note|şunu not al)[:,\s-]*/i,"").trim()||text,depth:"quick",by:"rules"};
-  if(/(sesli (konuş|görüş|sohbet)|arayalım|beni ara|konuşalım|talk to me|call me|voice (call|chat))/.test(t))return {kind:"call",request:text,depth:"quick",...(mode?{mode}:{}),by:"rules"};
+  // Turkish lower case turns an English "In depth" into "ın depth"; keep both.
+  const t=text.toLocaleLowerCase("tr").trim()+" \n "+text.toLowerCase().trim();
+  const mode=/(sansürsüz|kısıtlamasız|unrestricted|uncensored)/.test(t)?"unrestricted":/(hızlı mod|fast mode|\bfast model|\b(?:in|with|use) fast\b)/.test(t)?"fast":/(akıllı mod|smart mode|\bsmart model|\b(?:in|with|use) smart\b)/.test(t)?"smart":undefined;
+  if(/^(not ?:|not al|not et|note\b|take a note|remember that|şunu not)/.test(t))return {kind:"note",request:text.replace(/^\s*(not al(?:ır mısın)?|not et|note|not|take a note|şunu not al)[:,\s-]*/i,"").trim()||text,depth:"quick",by:"rules"};
+  if(/(sesli (konuş|görüş|sohbet)|arayalım|beni ara|konuşalım|talk to me|call me(?! an? )|voice (call|chat))/.test(t))return {kind:"call",request:text,depth:"quick",...(mode?{mode}:{}),by:"rules"};
   if(/(yeni (bir )?sohbet|sohbet başlat|chat başlat|new chat|start a chat)/.test(t))return {kind:"chat",request:text,depth:"quick",...(mode?{mode}:{}),by:"rules"};
   const deep=/(detaylı|derin(lemesine)?|kapsamlı|ayrıntılı|rapor|karşılaştır|deep|thorough|in depth|report|compare)/.test(t);
   return {kind:"ask",request:text,depth:deep?"deep":"quick",...(mode?{mode}:{}),by:"rules"};

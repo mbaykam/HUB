@@ -1,11 +1,13 @@
 import {spawn,type ChildProcess} from "node:child_process";
 import {createServer,type IncomingMessage,type Server,type ServerResponse} from "node:http";
-import {randomBytes,randomUUID} from "node:crypto";
+import {createHash,randomBytes,randomUUID} from "node:crypto";
 import {existsSync} from "node:fs";
 import {mkdtemp,writeFile,rm} from "node:fs/promises";
 import {tmpdir,homedir} from "node:os";
 import {join,delimiter} from "node:path";
 import {createInterface} from "node:readline";
+
+import {promptStyle,toolsOnDemand} from "./compact-prompt.ts";
 
 /** Claude Code as a HUB model provider: the user's own Claude subscription,
  * through the installed `claude` CLI, with HUB's tools.
@@ -31,7 +33,7 @@ interface Options {model:string;reasoningEffort?:string;messages:any[];system?:s
 type Event=
   |{kind:"text";text:string}|{kind:"thinking";text:string}|{kind:"blockEnd"}
   |{kind:"tool";id:string;name:string;args:string}
-  |{kind:"result";ok:boolean;message?:string;usage?:any}
+  |{kind:"result";ok:boolean;message?:string;usage?:any;limited?:boolean}
   |{kind:"exit";code:number|null;stderr:string};
 
 /** Where the CLI lives: an explicit override, the official installer's
@@ -92,21 +94,34 @@ const clip=(text:string,max:number)=>text.length>max?text.slice(0,max)+`\n[… $
 // research result is up to ~24k characters), so they stay whole; older ones
 // are shortened to keep long chats light.
 export const RECENT_TOOL_RESULTS={count:8,maxChars:30000,olderChars:4000};
+/** Facts HUB adds beside a message (the time, the agenda, a recalled note). They
+ * are not the user's words, and were once handed over as if they were. */
+const NOTE_PLUGINS=new Set(["@deepseek-ai/dsh-system-prompt","hub-memory","hub-voice-language"]);
+const isNote=(m:any)=>m.role==="user"&&(m.source?.kind==="agent-instructions"||m.source?.kind==="plugin"&&(!!m.source.form||NOTE_PLUGINS.has(m.source.plugin)));
+const hasText=(m:any)=>(m.content??[]).some((b:any)=>b.type==="text"&&b.text?.trim()||b.type==="image");
 export function conversationPrompt(messages:any[],labels?:Labels){
+  // Without somebody's request beside them, the notes are the request.
+  const asked=messages.some(m=>m.role==="user"&&!isNote(m)&&hasText(m)),note=(m:any)=>asked&&isNote(m);
+  const said=messages.filter(m=>m.role!=="system");
+  // Only new words and notes, for a chat that starts or whose CLI is open: no transcript to read.
+  if(said.some(note)&&said.every(m=>m.role==="user"&&!(m.content??[]).some((b:any)=>b.type==="tool-result"))){
+    const words=(list:any[])=>list.map(m=>textOf(m.content,labels)).filter(v=>v.trim());
+    return [...words(said.filter(note)).map(v=>`<hub-note>\n${v}\n</hub-note>`),...words(said.filter(m=>!note(m)))].join("\n\n");
+  }
   const parts:string[]=[];
   let results=0;
   for(const message of messages)if(message.role!=="system")for(const block of message.content??[])if(block.type==="tool-result")results++;
   for(const message of messages){
     if(message.role==="system")continue;
     for(const block of message.content??[]){
-      if(block.type==="text"&&block.text.trim())parts.push(`${message.role==="assistant"?"Assistant":"User"}: ${block.text}`);
+      if(block.type==="text"&&block.text.trim())parts.push(`${message.role==="assistant"?"Assistant":note(message)?"HUB note":"User"}: ${block.text}`);
       else if(block.type==="image")parts.push(`${message.role==="assistant"?"Assistant":"User"}: ${imageText(block,labels)}`);
       else if(block.type==="tool-call")parts.push(`Assistant called ${block.name}(${clip(block.arguments??"",2000)})`);
       else if(block.type==="tool-result")parts.push(`${block.isError?"Tool error":"Tool result"}: ${clip(textOf(block.content,labels),results-->RECENT_TOOL_RESULTS.count?RECENT_TOOL_RESULTS.olderChars:RECENT_TOOL_RESULTS.maxChars)}`);
     }
   }
   if(parts.length===1&&parts[0]!.startsWith("User: "))return parts[0]!.slice(6);
-  return `<conversation>\n${parts.join("\n\n")}\n</conversation>\n\nContinue as the assistant: respond to the latest user message above.`;
+  return `<conversation>\n${parts.join("\n\n")}\n</conversation>\n\nContinue as the assistant: ${messages.some(note)?"answer the last User message above. HUB notes are facts from HUB, not words of the user.":"respond to the latest user message above."}`;
 }
 
 /** Every image in the conversation, oldest first, including tool results. */
@@ -167,7 +182,21 @@ class Queue<T>{
   }
 }
 
-interface Run {key:string;token:string;secret:string;proc?:ChildProcess;events:Queue<Event>;tools:Tool[];pending:Map<string,(result:any)=>void>;dir?:string;done:boolean;touched:number;call?:CallUsage;limits?:ClaudeCodeLimits}
+interface Run {key:string;token:string;secret:string;proc?:ChildProcess;events:Queue<Event>;tools:Tool[];pending:Map<string,(result:any)=>void>;dir?:string;done:boolean;touched:number;call?:CallUsage;limits?:ClaudeCodeLimits;gone?:boolean;
+  /** The CLI reported the end of this turn. */
+  ended?:boolean;steps:number;signature:string;reply:string;
+  /** Offered from the start; Claude finds the other tools with its own search. */
+  core?:ReadonlySet<string>;
+  /** The chat's "longest reply" setting, when it has one. */
+  limit?:number;
+  /** The CLI's own id of this conversation; also set on a run that carries on an earlier one. */
+  conversation:string}
+/** A CLI that is started and waiting for the next message of a chat. One that
+ * already answered in it remembers the conversation up to there: `seen`. */
+interface Spare {run:Run;since:number;seen?:string[];reply?:string}
+/** A conversation whose CLI was closed to free memory. Its transcript is still on
+ * this PC, so the next message can carry on instead of sending the whole chat again. */
+interface Closed {conversation:string;dir:string;signature:string;seen:string[];reply:string;steps:number;at:number}
 interface CallUsage {input:number;cacheRead:number;cacheWrite:number;output:number}
 
 /** HUB measures the conversation from each model call's usage. The CLI's
@@ -200,7 +229,37 @@ export interface ClaudeCodeFallback {
   stream(options:any):AsyncIterable<any>;
 }
 
+/** Starting the CLI takes about a second before Claude sees anything, and a new
+ * one has to read the whole chat again. So a chat in use keeps its CLI open for
+ * this long after the last reply. */
+export const SPARE_MS=10*60_000,MAX_SPARES=2,MAX_KEPT_STEPS=60;
+/** Claude keeps a read conversation ready for an hour; after that, carrying it on saves nothing. */
+export const CARRY_ON_MS=55*60_000;
+/** A reply limit below this could be used up by thinking before the first word. */
+export const MIN_REPLY_TOKENS=4000;
+const LIMIT_NOTE="_The reply stopped at the longest reply set for this model. Say \"continue\" for the rest, or raise the limit in Settings → Models._";
+const messageKey=(m:any)=>createHash("sha256").update(JSON.stringify([m.role,sorted((m.content??[]).filter((b:any)=>b.type!=="reasoning"))])).digest("hex");
+const wordsOf=(m:any)=>(m.content??[]).filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("");
+/** What an open CLI has not seen yet, or undefined when the chat is not simply
+ * the one it knows plus new messages (it was shortened, edited or stopped). */
+export function newSince(messages:any[],seen:string[],reply:string){
+  const known=messages.slice(0,seen.length),answer=messages[seen.length],fresh=messages.slice(seen.length+1);
+  if(known.length!==seen.length||answer?.role!=="assistant"||wordsOf(answer).trim()!==reply.trim()||answer.content.some((b:any)=>b.type==="tool-call"))return;
+  if(!fresh.length||fresh.some(m=>m.role!=="user"||m.content?.some((b:any)=>b.type==="tool-result")))return;
+  return known.every((m,i)=>messageKey(m)===seen[i])?fresh:undefined;
+}
+type Setup=Pick<Options,"model"|"reasoningEffort"|"system"|"tools">;
+const sorted=(value:any):any=>Array.isArray(value)?value.map(sorted):value&&typeof value==="object"?Object.fromEntries(Object.keys(value).sort().map(k=>[k,sorted(value[k])])):value;
+/** Two turns can use the same started CLI only when all of this is equal. */
+const signatureOf=(o:Setup,limit?:number):string=>createHash("sha256").update(JSON.stringify([limit??0,o.model,o.reasoningEffort??"medium",o.system??"",sorted((o.tools??[]).map(t=>[t.name,t.description,t.parameters]))])).digest("hex");
+
 export class ClaudeCodeAdapter {
+  #spares=new Map<string,Spare>();#closed=new Map<string,Closed>();
+  /** The longest reply the user set for a chat's model. */
+  replyLimit:(sessionId:string)=>number|undefined=()=>undefined;
+  #limit(sessionId?:string){const v=sessionId?this.replyLimit(sessionId):undefined;return v&&v>0?Math.max(MIN_REPLY_TOKENS,Math.floor(v)):undefined;}
+  /** Which chats keep a started CLI ready. */
+  keepReady:(sessionId:string)=>boolean=()=>false;
   #runs=new Map<string,Run>();#byToken=new Map<string,Run>();#server?:Promise<{server:Server;port:number}>;#sweeper?:ReturnType<typeof setInterval>;
   constructor(readonly command:string,readonly launch:SpawnClaude=(command,args,options)=>spawn(command,args,{...options,stdio:["pipe","pipe","pipe"],windowsHide:true}),readonly fallback?:ClaudeCodeFallback,readonly attachments?:()=>ImageReader|undefined){}
 
@@ -248,10 +307,11 @@ export class ClaudeCodeAdapter {
     let index=0,open:{index:number;type:"text"|"reasoning";text:string}|undefined;
     const close=function*(){if(open){yield {type:"block-end",index:open.index,block:{type:open.type,text:open.text}};open=undefined;}};
     const write=function*(type:"text"|"reasoning",text:string){
+      if(type==="text")run.reply+=text;
       if(open?.type!==type){yield* close();open={index:index++,type,text:""};yield {type:"block-start",index:open.index,blockType:type};}
       open.text+=text;yield {type:type==="text"?"text-delta":"reasoning-delta",index:open.index,text};
     };
-    let calls=0;
+    let calls=0;run.reply="";
     while(true){
       if(options.signal?.aborted){yield* close();yield {type:"finish",reason:{kind:"aborted",failure:{message:"Stopped.",code:"aborted"}}};return;}
       const event=await run.events.next(calls?150:this.stallMs);
@@ -279,11 +339,12 @@ export class ClaudeCodeAdapter {
       }
       yield* close();
       if(event.kind==="result"){
+        if(event.limited)yield* write("text",(run.reply.trim()?"\n\n":"")+LIMIT_NOTE);yield* close();
         const u=event.usage??{};
         if(run.call)yield {type:"usage",usage:callUsage(run.call)};
         else yield {type:"usage",usage:{inputTokens:Number(u.input_tokens??0)+Number(u.cache_read_input_tokens??0)+Number(u.cache_creation_input_tokens??0),outputTokens:Number(u.output_tokens??0),
           ...(u.cache_read_input_tokens?{cacheReadTokens:Number(u.cache_read_input_tokens)}:{}),...(u.cache_creation_input_tokens?{cacheWriteTokens:Number(u.cache_creation_input_tokens)}:{})}};
-        this.#finish(run);
+        if(!event.ok||event.limited||!this.#keep(run,options))this.#finish(run);
         if(!event.ok&&LIMIT_MESSAGE.test(event.message??"")){
           yield {type:"finish",reason:{kind:"error",failure:subscriptionLimitFailure(options.model,run.limits?claudeCodeBlockedUntil(Date.now(),run.limits):undefined,event.message)}};return;
         }
@@ -298,39 +359,101 @@ export class ClaudeCodeAdapter {
     }
   }
 
+  /** Starts the CLI for the next message of a chat. It uses nothing of the plan
+   * until a message is sent. */
+  async warm(sessionId:string,setup:Setup){
+    const old=this.#spares.get(sessionId);
+    const signature=signatureOf(setup,this.#limit(sessionId));
+    if(old&&!old.run.gone&&old.run.signature===signature){old.since=Date.now();return;}
+    if(this.#runs.has(sessionId)||claudeCodeBlockedUntil())return;
+    const closed=this.#carryOn(sessionId,signature);
+    this.#dropSpare(sessionId);
+    while(this.#spares.size>=MAX_SPARES)this.#dropSpare(this.#spares.keys().next().value!,true);
+    const run=await this.#launch("spare:"+sessionId,setup,this.#limit(sessionId),closed).catch(()=>undefined);if(!run)return;
+    this.#dropSpare(sessionId);this.#spares.set(sessionId,{run,since:Date.now(),...(closed?{seen:closed.seen,reply:closed.reply}:{})});this.#sweep();
+  }
+  /** Leaves the CLI of a finished turn open for the chat's next message. */
+  #keep(run:Run,options:Options){
+    const id=options.sessionId;if(!id||!this.keepReady(id)||run.gone||run.done||run.steps>MAX_KEPT_STEPS)return false;
+    this.#dropSpare(id);this.#forget(id);while(this.#spares.size>=MAX_SPARES)this.#dropSpare(this.#spares.keys().next().value!,true);
+    if(this.#runs.get(run.key)===run)this.#runs.delete(run.key);
+    this.#spares.set(id,{run,since:Date.now(),seen:options.messages.map(messageKey),reply:run.reply});this.#sweep();return true;
+  }
+  /** `later`: the chat itself is unchanged, so its next message may carry on. */
+  #dropSpare(sessionId:string,later=false){
+    const spare=this.#spares.get(sessionId);if(!spare)return;this.#spares.delete(sessionId);
+    const {run}=spare,dir=run.dir;
+    if(later&&spare.seen&&dir){this.#forget(sessionId);run.dir=undefined;
+      this.#closed.set(sessionId,{conversation:run.conversation,dir,signature:run.signature,seen:spare.seen,reply:spare.reply??"",steps:run.steps,at:spare.since});}
+    this.#finish(run);
+  }
+  #forget(sessionId:string){const closed=this.#closed.get(sessionId);if(!closed)return;this.#closed.delete(sessionId);void rm(closed.dir,{recursive:true,force:true}).catch(()=>{});}
+  /** Takes the closed conversation of a chat when it can still be used as it is. */
+  #carryOn(sessionId:string,signature:string){
+    const closed=this.#closed.get(sessionId);if(!closed)return;
+    if(closed.signature!==signature||Date.now()-closed.at>CARRY_ON_MS){this.#forget(sessionId);return;}
+    this.#closed.delete(sessionId);return closed;
+  }
+  #sweep(){
+    if(this.#sweeper)return;
+    this.#sweeper=setInterval(()=>{const now=Date.now();for(const r of this.#runs.values())if(now-r.touched>3600000)this.#finish(r);
+      for(const [id,spare]of this.#spares)if(spare.run.gone||now-spare.since>SPARE_MS)this.#dropSpare(id,true);
+      for(const [id,closed]of this.#closed)if(now-closed.at>CARRY_ON_MS)this.#forget(id);},60000);this.#sweeper.unref?.();
+  }
+
   async #start(key:string,options:Options):Promise<Run>{
+    const limit=this.#limit(key),signature=signatureOf(options,limit),spare=this.#spares.get(key),usable=spare&&!spare.run.gone&&spare.run.signature===signature;
+    // An open CLI only needs what is new; a fresh one gets the whole chat.
+    let messages=usable?spare.seen?newSince(options.messages,spare.seen,spare.reply??""):options.messages:undefined;
+    let run:Run;
+    if(usable&&messages){this.#spares.delete(key);run=spare.run;run.key=key;run.touched=Date.now();run.events=new Queue<Event>();run.ended=false;run.call=undefined;}
+    else{
+      const old=this.#closed.get(key);messages=old?newSince(options.messages,old.seen,old.reply):undefined;
+      const closed=messages?this.#carryOn(key,signature):undefined;if(!closed)messages=undefined;
+      this.#dropSpare(key);this.#forget(key);run=await this.#launch(key,options,limit,closed);
+    }
+    this.#runs.set(key,run);
+    const content=await promptContent(messages??options.messages,this.attachments?.(),options.signal);
+    const line=JSON.stringify({type:"user",message:{role:"user",content}})+"\n";
+    if(this.keepReady(key))run.proc!.stdin?.write(line);else run.proc!.stdin?.end(line);
+    this.#sweep();
+    return run;
+  }
+  async #launch(key:string,options:Setup,limit?:number,closed?:Closed):Promise<Run>{
     const {port}=await this.#mcp();
-    const run:Run={key,token:randomUUID(),secret:randomBytes(24).toString("hex"),events:new Queue<Event>(),tools:options.tools??[],pending:new Map(),done:false,touched:Date.now()};
-    this.#runs.set(key,run);this.#byToken.set(run.token,run);
-    run.dir=await mkdtemp(join(tmpdir(),"hub-claude-code-"));
+    const run:Run={key,token:randomUUID(),secret:randomBytes(24).toString("hex"),events:new Queue<Event>(),tools:options.tools??[],pending:new Map(),done:false,touched:Date.now(),steps:closed?.steps??0,signature:signatureOf(options,limit),reply:"",limit,conversation:closed?.conversation??randomUUID(),core:promptStyle()==="compact"?toolsOnDemand(options.tools??[]):undefined};
+    this.#byToken.set(run.token,run);
+    // The CLI finds a conversation by its folder, so carrying on needs the same one.
+    run.dir=closed?.dir??await mkdtemp(join(tmpdir(),"hub-claude-code-"));
     const systemFile=join(run.dir,"system.md");await writeFile(systemFile,options.system??"You are HUB, a helpful assistant.",{mode:0o600});
     const mcp=JSON.stringify({mcpServers:{hub:{type:"http",url:`http://127.0.0.1:${port}/mcp/${run.token}`,headers:{authorization:"Bearer "+run.secret}}}});
-    const effort=options.reasoningEffort&&EFFORTS.includes(options.reasoningEffort)?["--effort",options.reasoningEffort]:[];
+    const effort=["--effort",options.reasoningEffort&&EFFORTS.includes(options.reasoningEffort)?options.reasoningEffort:"medium"];
     const args=["-p","--input-format","stream-json","--output-format","stream-json","--verbose","--include-partial-messages",
       // Newer Claude models omit thinking text unless asked; the phone shows the summary live.
-      "--model",CLI_MODELS[options.model]??options.model,...effort,"--thinking-display","summarized","--tools","","--strict-mcp-config","--mcp-config",mcp,"--allowedTools","mcp__hub",
-      "--system-prompt-file",systemFile,"--setting-sources","","--max-turns","100"];
-    const proc=this.launch(this.command,args,{cwd:run.dir,env:{...process.env,MCP_TOOL_TIMEOUT:"3600000",CLAUDE_CODE_ENTRYPOINT:"sdk-ts"}});
-    run.proc=proc;let stderr="",result=false;
+      "--model",CLI_MODELS[options.model]??options.model,...effort,"--thinking-display","summarized","--tools",run.core?"ToolSearch":"","--strict-mcp-config","--mcp-config",mcp,"--allowedTools","mcp__hub",
+      "--system-prompt-file",systemFile,"--setting-sources","","--max-turns","100",closed?"--resume":"--session-id",run.conversation];
+    const proc=this.launch(this.command,args,{cwd:run.dir,env:{...process.env,MCP_TOOL_TIMEOUT:"3600000",CLAUDE_CODE_ENTRYPOINT:"sdk-ts",...(limit?{CLAUDE_CODE_MAX_OUTPUT_TOKENS:String(limit)}:{})}});
+    run.proc=proc;let stderr="";
     proc.stderr?.on("data",chunk=>{stderr=(stderr+String(chunk)).slice(-4000);});
-    proc.on("error",error=>{if(!run.done)run.events.push({kind:"exit",code:null,stderr:String(error.message)});});
+    proc.on("error",error=>{run.gone=true;if(!run.done)run.events.push({kind:"exit",code:null,stderr:String(error.message)});});
     const lines=createInterface({input:proc.stdout!});
     lines.on("line",line=>{let value:any;try{value=JSON.parse(line);}catch{return;}
       if(value.type==="stream_event"){const delta=value.event?.delta,n=(v:unknown)=>Number(v??0)||0;
-        if(value.event?.type==="message_start"){const u=value.event.message?.usage??{};
+        if(value.event?.type==="message_start"){run.steps++;const u=value.event.message?.usage??{};
           run.call={input:n(u.input_tokens),cacheRead:n(u.cache_read_input_tokens),cacheWrite:n(u.cache_creation_input_tokens),output:n(u.output_tokens)};}
-        else if(value.event?.type==="message_delta"&&run.call&&value.event.usage?.output_tokens!==undefined)run.call.output=n(value.event.usage.output_tokens);
+        else if(value.event?.type==="message_delta"){
+          if(run.call&&value.event.usage?.output_tokens!==undefined)run.call.output=n(value.event.usage.output_tokens);
+          // The CLI would go on by itself and end in an error after three more pieces.
+          if(run.limit&&delta?.stop_reason==="max_tokens"&&!run.ended){run.ended=true;run.events.push({kind:"result",ok:true,limited:true});}
+        }
         else if(value.event?.type==="content_block_stop")run.events.push({kind:"blockEnd"});
         else if(value.event?.type==="content_block_delta"&&delta?.type==="text_delta"&&delta.text)run.events.push({kind:"text",text:delta.text});
         else if(value.event?.type==="content_block_delta"&&delta?.type==="thinking_delta"&&delta.thinking)run.events.push({kind:"thinking",text:delta.thinking});}
       else if(value.type==="rate_limit_event"){run.limits=parseClaudeCodeLimits(value.rate_limit_info);noteClaudeCodeLimits(value.rate_limit_info);}
-      else if(value.type==="result"){result=true;run.events.push({kind:"result",ok:!value.is_error,message:typeof value.result==="string"&&value.is_error?value.result:undefined,usage:value.usage});}
+      else if(value.type==="result"&&!run.ended){run.ended=true;run.events.push({kind:"result",ok:!value.is_error,message:typeof value.result==="string"&&value.is_error?value.result:undefined,usage:value.usage});}
     });
-    proc.on("close",code=>{if(!result&&!run.done)run.events.push({kind:"exit",code,stderr});});
+    proc.on("close",code=>{run.gone=true;if(!run.ended&&!run.done)run.events.push({kind:"exit",code,stderr});});
     proc.stdin?.on("error",()=>{});
-    const content=await promptContent(options.messages,this.attachments?.(),options.signal);
-    proc.stdin?.end(JSON.stringify({type:"user",message:{role:"user",content}})+"\n");
-    if(!this.#sweeper){this.#sweeper=setInterval(()=>{const now=Date.now();for(const r of this.#runs.values())if(now-r.touched>3600000)this.#finish(r);},60000);this.#sweeper.unref?.();}
     return run;
   }
 
@@ -383,7 +506,9 @@ export class ClaudeCodeAdapter {
       case "ping":return reply({});
       // readOnlyHint lets the CLI send every call of one answer at once instead of
       // one per round trip; HUB's own tool loop still decides permissions and order.
-      case "tools/list":return reply({tools:run.tools.map(tool=>({name:tool.name,description:tool.description,inputSchema:tool.parameters&&typeof tool.parameters==="object"?tool.parameters:{type:"object"},annotations:{readOnlyHint:true}}))});
+      case "tools/list":return reply({tools:run.tools.map(tool=>({name:tool.name,description:tool.description,inputSchema:tool.parameters&&typeof tool.parameters==="object"?tool.parameters:{type:"object"},annotations:{readOnlyHint:true},
+        // A long result otherwise lands in a file that Claude cannot open here; HUB's tools limit their own.
+        _meta:{"anthropic/maxResultSizeChars":200_000,...(run.core?.has(tool.name)?{"anthropic/alwaysLoad":true}:{})}}))});
       case "tools/call":{
         if(run.done)return reply({isError:true,content:[{type:"text",text:"This turn has ended."}]});
         const id="cc_"+randomUUID().replace(/-/g,""),name=String(message.params?.name??"");
@@ -402,18 +527,21 @@ export class ClaudeCodeAdapter {
     }
   }
 
-  dispose(){for(const run of [...this.#runs.values()])this.#finish(run);if(this.#sweeper)clearInterval(this.#sweeper);void this.#server?.then(({server})=>server.close()).catch(()=>{});}
+  dispose(){for(const id of [...this.#spares.keys()])this.#dropSpare(id);for(const id of [...this.#closed.keys()])this.#forget(id);for(const run of [...this.#runs.values()])this.#finish(run);if(this.#sweeper)clearInterval(this.#sweeper);void this.#server?.then(({server})=>server.close()).catch(()=>{});}
 }
 
 /** How long a Claude Code turn may produce no output at all before it counts as hung. */
 export const CLAUDE_CODE_STALL_MS=6*60_000;
 /** Registers Claude Code when the CLI is installed on this PC. */
-export function installClaudeCodeProvider(ctx:any,_fallbackRoute?:ClaudeCodeFallback["route"]){
+export function installClaudeCodeProvider(ctx:any,_fallbackRoute?:ClaudeCodeFallback["route"],started?:(adapter:ClaudeCodeAdapter|undefined)=>void){
   const command=findClaude();
   if(!command||typeof ctx.llm?.registerAdapter!=="function")return ()=>{};
   const attachments=()=>{try{return ctx.attachments??(typeof ctx.get==="function"?ctx.get("attachments"):undefined);}catch{return undefined;}};
   const adapter=new ClaudeCodeAdapter(command,undefined,undefined,attachments);
   let off:(()=>void)|undefined;
   try{off=ctx.llm.registerAdapter([CLAUDE_CODE_PROVIDER],adapter as any);}catch{adapter.dispose();return ()=>{};}
-  return ()=>{off?.();adapter.dispose();};
+  // Chats and calls the user is in; helpers and background work start one when needed.
+  adapter.keepReady=id=>!/^(hub-|minke-im-)/.test(id)&&ctx.agents?.get?.(id)?.session?.header?.origin!=="subagent";
+  started?.(adapter);
+  return ()=>{started?.(undefined);off?.();adapter.dispose();};
 }

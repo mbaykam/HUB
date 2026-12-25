@@ -4,10 +4,12 @@ import {isAbsolute,resolve} from "node:path";
 import {isKnowledgeEvaluation} from "./knowledge-evidence.ts";
 import {createHash} from "node:crypto";
 import {helperWork} from "./helper-work.ts";
+import {installLiveScreen} from "./live-screen.ts";
 /** Read-only native state, available before any chat has been opened in the
  * new PWA process. No task is resumed, repeated or cancelled by these reads. */
 export function installDailyUseWeb(ctx:any){
   const offScreenshot=installScreenshotDelivery(ctx);
+  const offLive=installLiveScreen(ctx);
   // Files HUB makes on this PC reach the phone through the chat's outputs.
   const offSend=ctx.tools?.register?.({name:"hub_send_file",description:"Send a file you made to the user's phone: a 3D model (STL, OBJ, PLY, USDZ), PDF, image, spreadsheet, archive and so on. It appears in this chat's outputs, where the phone previews what it can (3D models open in a 3D viewer) and can save or share it. Up to 20 MB. path is absolute or relative to the working directory. Send what the user asked for; never secrets or credentials.",
     parameters:{type:"object",properties:{path:{type:"string",maxLength:1024}},required:["path"],additionalProperties:false},
@@ -133,7 +135,7 @@ export function installDailyUseWeb(ctx:any){
         send(200,{document:artifactDocument(app,files),name:app.name,at:app.at});
       }finally{observation[Symbol.dispose]();}
     }catch{send(503,{error:"native-state-unavailable"});}
-  }}));return()=>{offSend?.();offScreenshot();offEvents?.();ended.clear();off.forEach((f:any)=>f());};
+  }}));return()=>{offSend?.();offLive();offScreenshot();offEvents?.();ended.clear();off.forEach((f:any)=>f());};
 }
 
 const SCREENSHOT_TOOLS=new Set(["hub_capture_desktop","hub_show_screenshot"]);

@@ -48,6 +48,18 @@ test('delayed upload read and decoding cannot extend the frame lifetime or survi
   }finally{gate.resolve();frames.clear();}
 });
 
+test('a screen that does not change stays visible without new uploads, and goes stale when the phone falls silent',async()=>{
+  let now=0;const frames=new VoiceScreenFrames(validate,()=>now),id=randomUUID();
+  try{
+    frames.start(owner,id);await frames.receive(owner,id,0,0,async()=>jpeg);
+    for(let i=0;i<20;i++){now+=3000;frames.start(owner,id);assert.equal(frames.status(owner).hasFrame,true,`after ${now} ms`);}
+    assert.equal(frames.frame(owner.sessionId).sequence,0);
+    now+=5000;assert.equal(frames.status(owner).hasFrame,false);
+    frames.start(owner,id);assert.equal(frames.status(owner).hasFrame,false);
+    now+=15000;assert.throws(()=>frames.start(owner,id),status(410));
+  }finally{frames.clear();}
+});
+
 test('a killed client cannot hold sharing forever and its expired consent cannot revive',async()=>{
   let now=0;const frames=new VoiceScreenFrames(validate,()=>now),id=randomUUID();
   try{

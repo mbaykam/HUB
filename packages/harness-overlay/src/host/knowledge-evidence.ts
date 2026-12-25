@@ -32,6 +32,12 @@ export function cleanKnowledgeSource(source:KnowledgeSource):KnowledgeSource {
   return {...source,evidenceVersion:2,content:prefix+KNOWLEDGE_MESSAGE_LABEL+JSON.stringify(clean)};
 }
 
+/** What was already recalled into this chat and is still in front of the
+ * model: recalled notes stay in the history, so repeating them only costs. */
+export function shownKnowledge(events:readonly any[]):string{
+  let from=0;for(let i=events.length-1;i>=0;i--)if(events[i].type==="compaction/summary"){from=i+1;break;}
+  return events.slice(from).filter(e=>e.type==="user/message"&&e.data?.source?.plugin==="hub-memory").flatMap(e=>(e.data.content??[]).filter((b:any)=>b.type==="text").map((b:any)=>String(b.text))).join("\n");
+}
 /** A recent topic helps resolve 'that project' without a separate classifier. */
 export function knowledgeRecallContext(events:readonly any[]):string {
   return events.filter(e=>e.type==="user/message"&&e.data?.source?.kind==="user").slice(-3).flatMap(e=>e.data.content?.filter((b:any)=>b.type==="text").map((b:any)=>String(b.text).slice(-650))??[]).join("\n").slice(-1600);

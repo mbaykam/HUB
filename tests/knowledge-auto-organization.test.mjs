@@ -48,20 +48,20 @@ test('empty legacy memory files are not unassigned brain records or automatic mo
  const c=new KnowledgeCurator(store,async()=>skip);await c.initialize();await c.tick();assert.equal(c.jobs.size,1);assert.equal((await c.snapshot()).organization.unassigned,1);await c.dispose();
 });
 
-test('a focused retry uses only domain IDs, preserves notes, and cannot write links or profile suggestions',async t=>{
- const {store,note}=await fixture(t),original=await note('brain-one','I am building HUB.');let unsafe=true;
+test('a domain pass files the note, preserves it, and cannot write links or profile suggestions',async t=>{
+ const {store,note}=await fixture(t),original=await note('brain-one','I am building HUB.');
  const c=new KnowledgeCurator(store,async prompt=>{
   assert.match(prompt,/DOMAIN ASSIGNMENT pass only/);assert.match(prompt,/current record ID and related note IDs are NEVER domain IDs/);assert.match(prompt,/create BEFORE assign/);
-  return JSON.stringify({version:2,expectedRegistryRevision:0,decision:'organize',reason:'Project classification',tags:[],domainOps:[{type:'create',ref:'new-projects',title:'Projects',evidence:'building HUB.'},{type:'assign',domainId:'new-projects',evidence:'building HUB.'}],relations:[],reflections:unsafe?[{scope:'user',observation:'Unrequested profile inference',evidence:'building HUB.'}]:[],profileSuggestions:[]});
- });await c.initialize();const pass=await c.reorganize(['brain-one'],[],'domains');await c.tick(true);assert.equal(c.jobs.get(pass.jobIds[0]).status,'failed');assert.equal((await store.organization.domains()).domains.length,0);
- unsafe=false;await c.retry(pass.jobIds[0]);await c.tick(true);assert.equal(c.jobs.get(pass.jobIds[0]).outcome,'organized');assert.equal((await store.organization.domains()).memberships[0].nodeId,'brain-one');assert.equal(await readFile(original.path,'utf8'),original.raw);await c.dispose();
+  return JSON.stringify({version:2,expectedRegistryRevision:0,decision:'organize',reason:'Project classification',tags:[],domainOps:[{type:'create',ref:'new-projects',title:'Projects',evidence:'building HUB.'},{type:'assign',domainId:'new-projects',evidence:'building HUB.'}],relations:[],reflections:[{scope:'user',observation:'Unrequested profile inference',evidence:'building HUB.'}],profileSuggestions:[{target:'USER.md',text:'Unrequested fact',evidence:'building HUB.'}]});
+ });await c.initialize();const pass=await c.reorganize(['brain-one'],[],'domains');await c.tick(true);const written=await store.organization.snapshot();assert.equal(written.reflections.length,0);assert.equal(written.suggestions.length,0);
+ assert.equal(c.jobs.get(pass.jobIds[0]).outcome,'organized');assert.equal((await store.organization.domains()).memberships[0].nodeId,'brain-one');assert.equal(await readFile(original.path,'utf8'),original.raw);await c.dispose();
 });
 
 test('model-declared local slugs resolve a new hierarchy, while note IDs and dangling targets remain invalid',async t=>{
  const {store,note}=await fixture(t),original=await note('brain-one','I am building HUB.');let variant='local';
  const c=new KnowledgeCurator(store,async()=>JSON.stringify({version:2,expectedRegistryRevision:0,decision:'organize',reason:'Source classification',tags:[],domainOps:variant==='local'?[{type:'create',ref:'personal-knowledge-system',title:'Projects',evidence:'building HUB.'},{type:'create',ref:'agent-file-settings',title:'HUB',parentId:'personal-knowledge-system',evidence:'building HUB.'},{type:'assign',domainId:'agent-file-settings',evidence:'building HUB.'}]:[{type:'create',ref:variant==='note'?'brain-one':'new-valid',title:'Do not commit',evidence:'building HUB.'},{type:'assign',domainId:variant==='note'?'brain-one':'undeclared-domain',evidence:'building HUB.'}],relations:[],reflections:[],profileSuggestions:[]}));
  await c.initialize();await c.configure({...c.settings,mode:'manual'});
- for(const mode of ['note','missing']){variant=mode;const failed=await c.reorganize(['brain-one'],[],'domains');await c.tick(true);assert.equal(c.jobs.get(failed.jobIds[0]).status,'failed');assert.equal((await store.organization.domains()).domains.length,0);}
+ for(const mode of ['note','missing']){variant=mode;const failed=await c.reorganize(['brain-one'],[],'domains');await c.tick(true);await c.tick(true);assert.equal(c.jobs.get(failed.jobIds[0]).status,'failed');assert.equal((await store.organization.domains()).domains.length,0);}
  variant='local';const pass=await c.reorganize(['brain-one'],[],'domains');await c.tick(true);assert.equal(c.jobs.get(pass.jobIds[0]).outcome,'organized');const registry=await store.organization.domains(),parent=registry.domains.find(d=>d.title==='Projects'),child=registry.domains.find(d=>d.title==='HUB');assert.equal(child.parentId,parent.id);assert.equal(registry.memberships[0].domainId,child.id);assert.equal(registry.memberships[0].nodeId,'brain-one');assert.equal(await readFile(original.path,'utf8'),original.raw);await c.dispose();
 });
 
@@ -94,14 +94,14 @@ test('failed quota probes back off across restarts rather than spending on every
 
 test('changing the curator route requeues old credit waits without a call, preserves other failures and respects budgets',async t=>{
  const {store,root}=await fixture(t),gate=new ProviderGate(join(root,'availability'));let calls=0;
- const c=new KnowledgeCurator(store,async(_prompt,settings)=>{calls++;if(settings.provider==='openai-codex'){if(calls===1)return 'not JSON';throw quota();}return skip;},gate);
+ const c=new KnowledgeCurator(store,async(_prompt,settings)=>{calls++;if(settings.provider==='openai-codex'){if(calls<=2)return 'not JSON';throw quota();}return skip;},gate);
  await c.initialize();await c.configure({...c.settings,provider:'openai-codex',model:'old-fixture'});
- await c.enqueue({id:'bad-output',channel:'pwa',completedAt:Date.now(),content:'Keep this original malformed-response source.'});await c.tick(true);
+ await c.enqueue({id:'bad-output',channel:'pwa',completedAt:Date.now(),content:'Keep this original malformed-response source.'});await c.tick(true);await c.tick(true);
  await c.enqueue({id:'credit-wait',channel:'pwa',completedAt:Date.now(),content:'Keep this original quota source.'});await c.tick(true);
- assert.equal(c.jobs.get('bad-output').status,'failed');assert.equal(c.jobs.get('credit-wait').status,'waiting-credit');assert.equal(calls,2);
- await c.configure({...c.settings,instructions:'An unrelated instruction edit.'});assert.equal(c.jobs.get('credit-wait').status,'waiting-credit');assert.equal(calls,2);
- await c.configure({...c.settings,provider:'openrouter',model:'glm-fixture',dailyBudget:.00000001});assert.equal(c.jobs.get('credit-wait').status,'queued');assert.equal(c.jobs.get('bad-output').status,'failed');assert.equal(calls,2);
+ assert.equal(c.jobs.get('bad-output').status,'failed');assert.equal(c.jobs.get('credit-wait').status,'waiting-credit');assert.equal(calls,3);
+ await c.configure({...c.settings,instructions:'An unrelated instruction edit.'});assert.equal(c.jobs.get('credit-wait').status,'waiting-credit');assert.equal(calls,3);
+ await c.configure({...c.settings,provider:'openrouter',model:'glm-fixture',dailyBudget:.00000001});assert.equal(c.jobs.get('credit-wait').status,'queued');assert.equal(c.jobs.get('bad-output').status,'failed');assert.equal(calls,3);
  assert.ok(await gate.reason('openai-codex'));assert.equal(await gate.reason('openrouter'),undefined);
- await c.tick(true);assert.equal(calls,2);assert.equal(c.status,'budget-paused');
- await c.configure({...c.settings,dailyBudget:1});await c.tick(true);assert.equal(calls,3);assert.equal(c.jobs.get('credit-wait').status,'done');assert.equal(c.jobs.get('credit-wait').source.content,'Keep this original quota source.');assert.equal((await store.scan()).length,0);await c.dispose();
+ await c.tick(true);assert.equal(calls,3);assert.equal(c.status,'budget-paused');
+ await c.configure({...c.settings,dailyBudget:1});await c.tick(true);assert.equal(calls,4);assert.equal(c.jobs.get('credit-wait').status,'done');assert.equal(c.jobs.get('credit-wait').source.content,'Keep this original quota source.');assert.equal((await store.scan()).length,0);await c.dispose();
 });

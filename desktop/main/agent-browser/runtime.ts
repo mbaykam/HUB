@@ -1,4 +1,5 @@
 import type {
+  DownloadItem,
   Event as ElectronEvent,
   FromPartitionOptions,
   IpcMain,
@@ -88,6 +89,12 @@ import {
 } from "./process-channel.ts";
 
 const MAX_AGENT_BROWSER_SESSIONS = 32;
+/** At the limit, a page nobody has used for this long makes room for a new one. */
+const IDLE_SESSION_MS = 60_000;
+/** A new window counts as wanted when it opens this soon after a click. */
+const POPUP_AFTER_ACTION_MS = 3_000;
+/** A message box or download shows up this soon after the click behind it. */
+const ACTION_NOTICE_MS = 120;
 const DEFAULT_GUEST_ATTACH_TIMEOUT_MS = 15_000;
 const AGENT_PARTITION_PREFIX = "minke-agent-";
 const INITIAL_GUEST_URL = "about:blank";
@@ -148,7 +155,13 @@ interface AgentBrowserSessionState {
   readonly partition: string;
   readonly session: Session;
   readonly attachment: AttachmentDeferred;
-  readonly handleDownload: (event: ElectronEvent) => void;
+  readonly handleDownload: (event: ElectronEvent, item?: DownloadItem) => void;
+  /** Last use by the agent or a person, for choosing which page to close. */
+  usedAt: number;
+  /** Last click or key press by the agent. */
+  actedAt: number;
+  /** What the page did that the agent cannot see, told with its next step. */
+  notice?: { readonly code: string; readonly message: string };
   owner: AgentBrowserOwner;
   status: AgentBrowserSessionStatus;
   generation: number;
@@ -815,6 +828,9 @@ export class AgentBrowserRuntime {
     webPreferences.webviewTag = false;
     webPreferences.devTools = false;
     webPreferences.navigateOnDragDrop = false;
+    // Without this Electron drops every new window before the handler in
+    // #protectGuest sees it. That handler never lets one open either.
+    Object.assign(webPreferences, { disablePopups: false });
     webPreferences.spellcheck = false;
     return "secured";
   }
@@ -911,6 +927,7 @@ export class AgentBrowserRuntime {
       sessionId,
       parsed.ownerSessionId,
     );
+    state.usedAt = Date.now();
     if (parsed.operation === "close") {
       return await this.#enqueue(state, signal, async () => {
         await this.closeSession(state.sessionId);
@@ -923,6 +940,7 @@ export class AgentBrowserRuntime {
 
     return await this.#enqueue(state, signal, async () => {
       const cdp = this.#activeCdp(state);
+      this.#tellNotice(state);
       switch (parsed.operation) {
         case "navigate": {
           const url = requiredString(parsed.payload, "url");
@@ -1070,12 +1088,14 @@ export class AgentBrowserRuntime {
             "click",
             signal,
           );
+          state.actedAt = Date.now();
           await this.#clickRef(
             state,
             cdp,
             ref,
             signal,
           );
+          await this.#settleAction(state, signal);
           return this.#sessionResult(state);
         }
         case "fill": {
@@ -1141,11 +1161,14 @@ export class AgentBrowserRuntime {
               );
             }
           }
+          await this.#focusGuest(state);
+          state.actedAt = Date.now();
           await cdp.press(
             requiredString(parsed.payload, "key"),
             ref,
             signal,
           );
+          await this.#settleAction(state, signal);
           return this.#sessionResult(state);
         }
         case "scroll": {
@@ -1827,10 +1850,22 @@ export class AgentBrowserRuntime {
     signal: AbortSignal,
   ): Promise<AgentBrowserSessionResult> {
     if (this.#states.size >= MAX_AGENT_BROWSER_SESSIONS) {
-      throw new AgentBrowserError(
-        "session_limit",
-        "Agent Browser session limit reached",
-      );
+      // Chats leave their pages open. The one that was unused longest goes;
+      // its chat simply opens the address again.
+      const oldest = [...this.#states.values()]
+        .filter((state) =>
+          state.owner === "agent" &&
+          !state.humanTakeoverPending &&
+          Date.now() - state.usedAt >= IDLE_SESSION_MS
+        )
+        .sort((left, right) => left.usedAt - right.usedAt)[0];
+      if (oldest === undefined) {
+        throw new AgentBrowserError(
+          "session_limit",
+          "All browser pages are in use right now. Close one that is no longer needed, or try again in a minute.",
+        );
+      }
+      await this.closeSession(oldest.sessionId);
     }
     const token = this.#uniqueToken();
     const sessionId = `agent-${token}`;
@@ -1854,8 +1889,17 @@ export class AgentBrowserRuntime {
       );
     }
 
-    const handleDownload = (event: ElectronEvent): void => {
+    const handleDownload = (
+      event: ElectronEvent,
+      item?: DownloadItem,
+    ): void => {
+      const name = item?.getFilename().slice(0, 120), url = item?.getURL();
       event.preventDefault();
+      state.notice = {
+        code: "download_blocked",
+        message: `The page started a download${name ? ` of "${name}"` : ""}. This browser does not save files, so nothing was stored. `
+          + (url !== undefined && /^https?:/u.test(url) ? `The file's address is ${url.slice(0, 1_000)}` : "The file has no web address of its own."),
+      };
     };
     browserSession.setPermissionCheckHandler(() => false);
     browserSession.setPermissionRequestHandler(
@@ -1871,6 +1915,8 @@ export class AgentBrowserRuntime {
       session: browserSession,
       attachment: attachmentDeferred(),
       handleDownload,
+      usedAt: Date.now(),
+      actedAt: 0,
       owner: "agent",
       status: "pending",
       generation: 1,
@@ -2156,6 +2202,7 @@ export class AgentBrowserRuntime {
       onDetach: (reason) => {
         this.#crash(state, `Debugger detached: ${reason}`);
       },
+      onDialog: (dialog) => this.#answerDialog(state, dialog),
     });
     state.cdp = cdp;
     try {
@@ -2190,7 +2237,28 @@ export class AgentBrowserRuntime {
     state: AgentBrowserSessionState,
     guest: WebContents,
   ): void {
-    guest.setWindowOpenHandler(() => ({ action: "deny" }));
+    // One task has one page. A link or button that wants a new window opens in
+    // this one, but only right after a click; pop-ups by themselves stay shut.
+    guest.setWindowOpenHandler((details) => {
+      const wanted = state.owner === "human" ||
+        Date.now() - state.actedAt < POPUP_AFTER_ACTION_MS;
+      if (
+        wanted &&
+        details.postBody === undefined &&
+        typeof details.url === "string" &&
+        !isInitialGuestUrl(details.url) &&
+        isSafeGuestUrl(details.url)
+      ) {
+        state.actedAt = 0;
+        setImmediate(() => {
+          if (state.closing || guest.isDestroyed()) return;
+          guest.loadURL(details.url, {
+            httpReferrer: details.referrer,
+          }).catch(() => {});
+        });
+      }
+      return { action: "deny" };
+    });
 
     const handleWillNavigate = (
       details: ElectronEvent<WebContentsWillNavigateEventParams>,
@@ -2659,6 +2727,50 @@ export class AgentBrowserRuntime {
     return resolved.ref;
   }
 
+  /** Keys only reach a page whose tab has the focus inside HUB's own window.
+   * That window itself stays where it is, hidden or behind others. */
+  async #focusGuest(state: AgentBrowserSessionState): Promise<void> {
+    const embedder = this.#windowBinding?.embedder;
+    if (embedder === undefined || embedder.isDestroyed()) return;
+    await embedder.executeJavaScript(
+      `[...document.querySelectorAll("webview")].find((tab) => tab.getAttribute("partition") === ${JSON.stringify(state.partition)})?.focus({ preventScroll: true }), undefined`,
+    ).catch(() => {});
+  }
+
+  /** Waits just long enough for the page to answer a click or key press. */
+  async #settleAction(
+    state: AgentBrowserSessionState,
+    signal: AbortSignal,
+  ): Promise<void> {
+    state.usedAt = state.actedAt = Date.now();
+    await waitForCursorTravel(ACTION_NOTICE_MS, signal);
+    this.#tellNotice(state);
+  }
+
+  #tellNotice(state: AgentBrowserSessionState): void {
+    const notice = state.notice;
+    if (notice === undefined) return;
+    delete state.notice;
+    throw new AgentBrowserError(notice.code, notice.message);
+  }
+
+  /** Notices are closed. A question gets Cancel, the answer that changes nothing. */
+  #answerDialog(
+    state: AgentBrowserSessionState,
+    dialog: { readonly type: string; readonly message: string },
+  ): boolean | undefined {
+    if (state.owner !== "agent" || state.humanTakeoverPending) return undefined;
+    if (dialog.type === "beforeunload") return true;
+    const accepted = dialog.type === "alert";
+    state.notice = {
+      code: accepted ? "page_message" : "page_question",
+      message: accepted
+        ? `The click worked. The page showed this message, which is closed now: "${dialog.message}"`
+        : `The page asked "${dialog.message}" and was answered with Cancel, so nothing was confirmed. Tell the user what it asked.`,
+    };
+    return accepted;
+  }
+
   #requireFreshSnapshot(state: AgentBrowserSessionState): void {
     if (!state.snapshotRequired) return;
     throw new AgentBrowserError(
@@ -2774,6 +2886,7 @@ export class AgentBrowserRuntime {
         );
       }
     }
+    await this.#focusGuest(state);
     await cdp.fill(ref, value, signal);
   }
 

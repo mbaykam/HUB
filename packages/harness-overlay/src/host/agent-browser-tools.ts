@@ -25,6 +25,8 @@ import {
   type AgentBrowserPolicyCall,
   type AgentBrowserPolicyStop,
 } from "./agent-browser-progress-policy.ts";
+import { desktopLock, OWNER_IN_CONTROL } from "./desktop-lock.ts";
+import { APPROVED_PARAMETER, DesktopApprovals, pageRisk } from "./desktop-safety.ts";
 import {
   isDeepStrictEqual,
 } from "node:util";
@@ -905,6 +907,7 @@ const TOOL_SPECS = [
       properties: {
         session_id: SESSION_ID_PARAMETER,
         target: TARGET_PARAMETER,
+        approved: APPROVED_PARAMETER,
       },
       required: ["target"],
       additionalProperties: false,
@@ -918,7 +921,7 @@ const TOOL_SPECS = [
     name: "browser_fill",
     operation: "fill",
     description:
-      "Replace the value of one editable element. target may be an exact current ref or semantic constraints resolved atomically against a fresh observation.",
+      "Replace the value of one editable element; in a dropdown this picks the choice with that text, and a date is written as 2027-01-31. target may be an exact current ref or semantic constraints resolved atomically against a fresh observation.",
     parameters: {
       type: "object",
       properties: {
@@ -953,6 +956,7 @@ const TOOL_SPECS = [
             "Supported key: Enter, Tab, Escape, Backspace, Delete, ArrowLeft, ArrowUp, ArrowRight, ArrowDown, Home, End, PageUp, PageDown, or Space.",
         },
         target: TARGET_PARAMETER,
+        approved: APPROVED_PARAMETER,
       },
       required: ["key"],
       additionalProperties: false,
@@ -2436,6 +2440,9 @@ export function apply(
     failedSnapshotId?: string;
     readonly failedMutationSignatures: Set<string>;
     readonly observedRefs: Set<string>;
+  /** What each ref is called, to tell which clicks need the user's yes. */
+  readonly namesByRef: Map<string, { role: string; name: string }>;
+  title?: string;
     readonly authorizedActionsByRef: Map<
       string,
       ReadonlySet<AgentBrowserNodeAction>
@@ -2458,6 +2465,7 @@ export function apply(
       resolutionState: "none",
       failedMutationSignatures: new Set<string>(),
       observedRefs: new Set<string>(),
+      namesByRef: new Map(),
       authorizedActionsByRef: new Map<
         string,
         ReadonlySet<AgentBrowserNodeAction>
@@ -2478,6 +2486,7 @@ export function apply(
     state.observationRequired = true;
     state.actionReady = false;
     state.observedRefs.clear();
+    state.namesByRef.clear();
     state.authorizedActionsByRef.clear();
   };
   const revokeLocateEvidence = (
@@ -2511,6 +2520,7 @@ export function apply(
       !sameSnapshot
     ) {
       state.observedRefs.clear();
+      state.namesByRef.clear();
       state.authorizedActionsByRef.clear();
     }
     if (operation === "snapshot" && !sameSnapshot) {
@@ -2580,6 +2590,7 @@ export function apply(
   ): void => {
     const state = observationState(ownerId, browserSessionId);
     state.authorizedActionsByRef.clear();
+    state.title = observation.title;
     const observedNodes = operation === "locate"
       ? [(observation as AgentBrowserLocateResult).node]
       : (
@@ -2589,6 +2600,7 @@ export function apply(
         ).nodes;
     for (const node of observedNodes) {
       state.observedRefs.add(node.ref);
+      state.namesByRef.set(node.ref, { role: node.role, name: node.name });
     }
     if (!actionReady) return;
     for (const node of observedNodes) {
@@ -2630,6 +2642,26 @@ export function apply(
       state.focusedSessionId = undefined;
       state.actionUnlockPending = false;
     }
+  };
+  const approvals = new DesktopApprovals();
+  /** Sending, buying, deleting and signing in wait for the user's yes. */
+  const requireApproval = (
+    exec: { readonly agent?: any },
+    operation: string,
+    payload: Record<string, unknown>,
+    observation: { readonly namesByRef: ReadonlyMap<string, { role: string; name: string }>; readonly title?: string } | undefined,
+    approved: boolean,
+  ): void => {
+    const presses = operation === "click" ||
+      (operation === "press" && (payload.key === "Enter" || payload.key === "Space"));
+    const target = safeRecord(payload.target);
+    if (!presses || target === undefined || exec.agent === undefined) return;
+    const control = typeof target.ref === "string"
+      ? observation?.namesByRef.get(target.ref)
+      : { role: String(target.role ?? "button"), name: String(target.name ?? "") };
+    if (control === undefined) return;
+    const risk = pageRisk(control, observation?.title);
+    if (risk !== undefined) approvals.require(exec.agent, risk, approved);
   };
   const stopControlListener = client.onControlChanged((event) => {
     const state = liveAgents.get(event.ownerSessionId);
@@ -2740,11 +2772,12 @@ export function apply(
             exec.rootCallId ??
             exec,
         );
+        const { approved, ...plainArgs } = safeRecord(args) ?? {};
         let payload: Record<string, unknown>;
         try {
           payload = toolPayload(
             spec,
-            args,
+            approved === undefined ? args : plainArgs,
             resolved.waitTimeoutMs,
             liveState?.focusedSessionId,
           );
@@ -3072,6 +3105,24 @@ export function apply(
           // touched the page and therefore must not poison recovery state.
           revokeLocateEvidence(ownerId, browserSessionId);
         }
+        if (
+          desktopLock.held &&
+          spec.kind !== "read"
+        ) {
+          // The owner has the PC: nothing moves until they are done, and what
+          // was planned from an older page is looked at again first.
+          return desktopLock.free(exec.signal).then((state) => {
+            if (state === "held") throw new Error(OWNER_IN_CONTROL);
+            if (browserSessionId === undefined) return definition.execute(args, exec);
+            requireObservation(ownerId, browserSessionId);
+            throw new AgentBrowserProcessError(
+              "snapshot_required",
+              "The user used the PC in between, so this step was not done. Take a fresh browser_snapshot and decide again from there.",
+              "known",
+            );
+          });
+        }
+        requireApproval(exec, spec.operation, payload, currentObservation, approved === true);
         setCatalog(liveState, "active", browserSessionId);
         return client.request(
           ownerId,

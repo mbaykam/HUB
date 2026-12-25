@@ -102,6 +102,9 @@ test("a channel lists its own and its sub-channels' files, and opens none outsid
   await store.change({action: "add", id: client.id, sessionId: "session-client"});
   await keepAttachment(store, "session-client", "photo.png", Buffer.from("a"));
   await keepAttachment(store, "session-client", "photo.png", Buffer.from("b"));
+  // The same file sent again is not stored twice, whichever copy it matches.
+  assert.equal(await keepAttachment(store, "session-client", "photo.png", Buffer.from("a")), join(client.folder, "Attachments", "photo.png"));
+  assert.equal(await keepAttachment(store, "session-client", "photo.png", Buffer.from("b")), join(client.folder, "Attachments", "photo (2).png"));
   await keepAttachment(store, "session-loose", "note.txt", Buffer.from("c"));
   assert.equal(await readFile(join(client.folder, "Attachments", "photo (2).png"), "utf8"), "b");
   assert.equal(await readFile(join(store.mainFolder(), "Attachments", "note.txt"), "utf8"), "c");
@@ -120,10 +123,32 @@ test("work started from a thread reports back into that thread once, as a result
   assert.equal(await delivery.finished("session-other", events), false);
   assert.equal(await delivery.finished("session-bg", events), true);
   assert.equal(await delivery.finished("session-bg", events), false, "only once");
+  await delivery.settled();
   assert.equal(followups.length, 1);
   assert.match(followups[0].text, /not a new request/);
   assert.match(followups[0].text, /TAP at 9:10 is cheapest/);
   assert.match(followups[0].text, /Compare three flights/);
+});
+
+test("background work that failed, or broke off in a restart, is still reported to its thread", async t => {
+  const {store} = await fresh(t);
+  const thread = await createThreadOpener(store, () => ({async create({sessionId}) { return {sessionId}; }}))(MAIN_CHANNEL);
+  const followups = [], past = {
+    "session-failed": [{type: "turn/start"}, {type: "turn/end", data: {reason: {kind: "error", error: {code: "subscription-limit", message: "limit"}}}}],
+    "session-broken": [{type: "turn/start"}, {type: "assistant/message", data: {message: {content: [{type: "text", text: "Halfway: two flights found."}]}}}],
+  };
+  const ports = {async agent() { return {followup(m) { followups.push(m.text); }}; }, message: text => ({text}), async past(id) { return {events: past[id], running: false}; }};
+  const before = createBackgroundDelivery(store, ports);
+  before.track("session-failed", thread, "Compare flights."); before.track("session-broken", thread, "Find a hotel.");
+  await before.settled();
+  const after = createBackgroundDelivery(store, ports);
+  await after.recover(); await after.settled();
+  assert.equal(followups.length, 2);
+  assert.match(followups[0], /stopped before it was finished: The plan of this model is used up/);
+  assert.match(followups[1], /HUB restarted while it was working/);
+  const again = createBackgroundDelivery(store, ports);
+  await again.recover();
+  assert.equal(followups.length, 2, "reported once");
 });
 
 test("hub_new_chat from a thread starts background work that is tracked back to the thread", async t => {
@@ -139,6 +164,7 @@ test("hub_new_chat from a thread starts background work that is tracked back to 
   const exec = {agent: {session: {header: {id: thread}, snapshotEvents: () => [{type: "user/message", data: {source: {kind: "user"}}}]}}};
   const result = await tools.hub_new_chat.execute({message: "Research standing desks under 400 EUR."}, exec);
   assert.equal(result.background, true);
+  await new Promise(resolve => setTimeout(resolve, 100));
   assert.match(prompts[0].content[0].text, /Background work/);
 });
 

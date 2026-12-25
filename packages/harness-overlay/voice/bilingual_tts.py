@@ -31,6 +31,23 @@ def piper_runtime(voice):
     model, _ = piper_paths(voice)
     return PiperVoice.load(str(model))
 
+def phone_loudness(audio, rate, target=-14.):
+    """One loudness for every clause, high enough for a phone loudspeaker.
+
+    The voices come out about 6 dB lower and differ by up to 8 dB between
+    voices, languages and even clauses. Only peaks above .7 are rounded off.
+    """
+    samples = np.frombuffer(audio, dtype='<i2').astype(np.float32) / 32768
+    window = max(1, rate // 50)
+    if len(samples) < window: return audio
+    energy = (samples[:len(samples) // window * window].reshape(-1, window) ** 2).mean(axis=1)
+    if energy.max() < 1e-6: return audio
+    level = 10 * np.log10(energy[energy > energy.max() * .003].mean())
+    samples = samples * 10 ** (min(12., target - level) / 20)
+    over = np.abs(samples) > .7
+    samples[over] = np.sign(samples[over]) * (.7 + .28 * np.tanh((np.abs(samples[over]) - .7) / .28))
+    return np.rint(samples * 32767).astype('<i2').tobytes()
+
 class LocalSpeechSynthesizer:
     def __init__(self, settings):
         self.settings = settings
@@ -78,6 +95,7 @@ class BilingualTTSService(TTSService):
     async def run_tts(self, text, context_id):
         def synthesize_call_audio():
             audio, rate = self.synthesizer.synthesize(text)
+            audio = phone_loudness(audio, rate)
             # Pipecat keeps one streaming resampler for this TTS service. Piper
             # returns 22050 Hz, Kokoro 24000 Hz: changing its input rate on a
             # language switch makes later sentences fail silently. Normalize
@@ -106,6 +124,8 @@ class BilingualTTSService(TTSService):
                 self.health.tts_ms = round((time.perf_counter() - began) * 1000)
                 if audio and self.health.first_pcm_at is None:
                     self.health.first_pcm_at = time.perf_counter()
+                if self.health.playback_gate:
+                    self.health.playback_gate.note_segment(text, len(audio)/2/rate)
             async def chunks():
                 for start in range(0, len(audio), rate // 5 * 2):
                     yield audio[start:start + rate // 5 * 2]

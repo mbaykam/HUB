@@ -5,6 +5,7 @@ no keepalive, capture or handshake runs while waiting for the local keyword.
 """
 import asyncio
 import json
+import re
 import time
 from pipecat.frames.frames import (TranscriptionFrame, InterimTranscriptionFrame, ErrorFrame, STTMuteFrame,
     ProposedUserStartedSpeakingFrame, ProposedUserStoppedSpeakingFrame, TTSSpeakFrame,
@@ -31,7 +32,17 @@ def soniox_config(language):
     return config
 
 
+def spoken_pieces(text):
+    """Whole sentences, so a continued reply starts speaking at once."""
+    return [piece.strip() for piece in re.split(r'(?<=[.!?…])\s+', text) if re.search(r'\w', piece)]
+
+
 class SonioxWakeSTTService(STTService):
+    # Sound that stopped a reply but brought no words in this time was no caller.
+    false_alarm_seconds = 2.5
+    # A network dip: try again this often before giving up on listening.
+    max_dips = 6
+
     def __init__(self, speech, *, api_key, attention, health, playback_gate,
                  connector=None, wake=None, endpoint_settle_seconds=.35, **kwargs):
         if not isinstance(api_key,str) or not 16 <= len(api_key) <= 512 or any(c.isspace() for c in api_key):
@@ -61,8 +72,14 @@ class SonioxWakeSTTService(STTService):
         self.vad_speaking = False
         self.vad_stopped_at = 0.0
         self.endpoint_settle_seconds = endpoint_settle_seconds
+        # Words that end without a full stop are often a pause to think.
+        self.unfinished_settle_seconds = endpoint_settle_seconds*2.6
         self.endpoint_task = None
         self.endpoint_pending = False
+        self.cut_reply = False
+        self.heard_at = 0.0
+        self.dips = 0
+        self.retry_at = 0.0
         health.recognition_source = 'soniox'
         health.preview_ready = True
 
@@ -72,12 +89,30 @@ class SonioxWakeSTTService(STTService):
     async def _turn_started(self):
         if not self.turn_open:
             self.turn_open=True
+            self.cut_reply=self.gate.blocked
             await self.broadcast_frame(ProposedUserStartedSpeakingFrame)
 
     async def _turn_stopped(self):
         if self.turn_open:
             self.turn_open=False
             await self.broadcast_frame(ProposedUserStoppedSpeakingFrame)
+
+    async def _false_alarm(self):
+        """Nobody spoke after all: go on with the reply from the clause it was in."""
+        await self._turn_stopped()
+        cut, self.cut_reply = self.cut_reply, False
+        text = self.gate.take_unspoken() if cut and self.attention.mode == 'active' else ''
+        if not text: return
+        self.gate.begin_spoken()
+        self.health.resumed_replies += 1
+        for piece in spoken_pieces(text):
+            await self.push_frame(TTSSpeakFrame(piece))
+
+    async def _check_false_alarm(self):
+        if (self.turn_open and self.cut_reply and not self.tokens and not self.endpoint_pending
+                and not self.vad_speaking and time.perf_counter()-self.heard_at >= self.false_alarm_seconds):
+            self.health.partial_text = ''
+            await self._false_alarm()
 
     async def start(self, frame):
         await super().start(frame)
@@ -88,6 +123,7 @@ class SonioxWakeSTTService(STTService):
             await asyncio.sleep(.2)
             async with self.lock:
                 await self._sync_mode()
+                await self._check_false_alarm()
 
     async def _sync_mode(self):
         h = self.health
@@ -158,6 +194,12 @@ class SonioxWakeSTTService(STTService):
 
     async def _failed(self, code='connection'):
         await self._disconnect()
+        if code == 'connection' and self.attention.mode == 'active' and not self.closed and self.dips < self.max_dips:
+            # Keep listening: sound waits here and is sent once it is back.
+            self.dips += 1
+            self.retry_at = time.monotonic()+min(4,.25*2**self.dips)
+            return
+        self.dips = 0
         self.attention.set_mode('background')
         self.mode = 'background'
         self.preroll.clear()
@@ -186,6 +228,7 @@ class SonioxWakeSTTService(STTService):
                         self.health.partial_text = ''
                         await self._turn_stopped()
                         continue
+                    self.dips = 0
                     await self._receive_tokens(value)
                     if value.get('finished'): raise ConnectionError('Recognition stream ended')
             await self._remote_failed(socket,generation)
@@ -230,6 +273,7 @@ class SonioxWakeSTTService(STTService):
             self.endpoint_task = asyncio.create_task(self._settle_endpoint(self.generation))
         draft = ' '.join(''.join(self.tokens+partial).split())
         if draft:
+            self.heard_at = time.perf_counter()
             if not self.gate.accepts_transcript(draft):
                 self.health.partial_text = ''
                 return
@@ -249,8 +293,9 @@ class SonioxWakeSTTService(STTService):
     async def _settle_endpoint(self, generation):
         try:
             # Let a just-arriving VAD start or next Soniox segment veto an early
-            # semantic split. This adds only a bounded 350 ms in normal silence.
-            await asyncio.sleep(self.endpoint_settle_seconds)
+            # semantic split: 350 ms after a whole sentence, 900 ms after a pause.
+            finished = ''.join(self.tokens).rstrip()[-1:] in tuple('.?!…')
+            await asyncio.sleep(self.endpoint_settle_seconds if finished else self.unfinished_settle_seconds)
             while True:
                 async with self.lock:
                     if (generation != self.generation or not self.endpoint_pending or
@@ -273,7 +318,7 @@ class SonioxWakeSTTService(STTService):
         if self.health.stage == 'transcribing': self.health.stage = 'listening'
         if not text or not self.gate.accepts_transcript(text, final=True):
             self.language_counts.clear()
-            await self._turn_stopped()
+            await self._false_alarm()
             return
         self.language_code=max(self.language_counts,key=self.language_counts.get) if self.language_counts else None
         language = Language.TR if self.language_code=='tr' else Language.EN if self.language_code=='en' else None
@@ -295,6 +340,8 @@ class SonioxWakeSTTService(STTService):
                                                 else f'Okay. Say {phrase} when you need me.'))
         else:
             await self._turn_started()
+            self.cut_reply = False
+            self.gate.unspoken = ''
             await self.push_frame(TranscriptionFrame(text,self._user_id,time_now_iso8601(),language,finalized=True))
             await self._turn_stopped()
 
@@ -344,6 +391,14 @@ class SonioxWakeSTTService(STTService):
                     # the provider's five-hour cap. The native call/context stays.
                     if self.cloud_started is not None and time.monotonic()-self.cloud_started>=17400 and not self.turn_open:
                         await self._disconnect()
+                    if self.dips:
+                        self.preroll.extend(audio)
+                        del self.preroll[:-320000]  # At most 10 seconds, RAM only.
+                        if time.monotonic() < self.retry_at: return
+                        await self._connect()
+                        await self.socket.send(bytes(self.preroll))
+                        self.preroll.clear()
+                        return
                     await self._connect()
                     await self.socket.send(audio)
             except Exception: await self._failed()

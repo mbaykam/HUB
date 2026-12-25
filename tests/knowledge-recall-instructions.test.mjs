@@ -35,11 +35,12 @@ test('native worker capture excludes injected recall and distinguishes work from
  assert.equal(knowledgeRecallContext(events),'Research a topic.\nYour parent agent id is internal.');
 });
 
-test('implicit topic recall includes human preferences and meaningful linked neighbors without empty notes',async t=>{
+test('implicit topic recall includes meaningful linked neighbors, and preferences only when they matter',async t=>{
  const {store}=await fixture(t);
  await store.apply(plan([change('pref-one','Diet preference','The user has a peanut allergy.','preferences'),change('project-hub','HUB project','HUB research uses Navigation for the next step.','projects',[{targetId:'navigation-note',phrase:'Navigation'}]),change('navigation-note','Navigation','Keep task details visible in a compact view.')]),source);
  const recalled=await store.recall('What about that next step?','We were working on the HUB project.');
- assert.ok(recalled.some(n=>n.note.id==='pref-one'&&n.reason==='personal-preference'));
+ assert.ok(!recalled.some(n=>n.note.id==='pref-one'),'an allergy has nothing to do with a project');
+ assert.ok((await store.recall('Does this snack have peanut in it?')).some(n=>n.note.id==='pref-one'&&n.reason==='personal-preference'));
  assert.ok(recalled.some(n=>n.note.id==='project-hub'));
  assert.ok(recalled.some(n=>n.note.id==='navigation-note'));
  assert.ok(recalled.length<=7);assert.ok(recalled.every(n=>n.note.body.trim()));

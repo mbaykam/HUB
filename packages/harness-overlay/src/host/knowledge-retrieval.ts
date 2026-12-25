@@ -1,11 +1,13 @@
 import type {KnowledgeSemanticHit} from "../knowledge-contract.ts";
 import type {KnowledgeDomainState} from "../knowledge-domain-contract.ts";
 import {knowledgeTextForms} from "./knowledge-recall.ts";
+import {knowledgeQueryWords,knowledgeWords,rankWords} from "./knowledge-words.ts";
 import type {KnowledgeLexicalIndex} from "./knowledge-lexical-index.ts";
-const stop=new Set("the and for with this that what which about have has how your you are was were ben bir bu ile ve için ne hangi şey gibi daha bana bunu şunu mı mi mu mü".split(" "));
-export const terms=(query:string)=>[...new Set(knowledgeTextForms(query).flatMap(q=>q.match(/[\p{L}\p{N}]{2,40}/gu)??[]))].filter(t=>!stop.has(t)).slice(0,80);
+/** The question's own spelling of its subject words, for finding a passage. */
+export const terms=(query:string)=>[...new Set(knowledgeTextForms(query).flatMap(q=>q.match(/[\p{L}\p{N}]{2,40}/gu)??[]))].filter(t=>knowledgeQueryWords(t).length).slice(0,80);
 const words=(text:string)=>" "+text.replace(/[^\p{L}\p{N}]+/gu," ").trim()+" ";
-export interface RankedKnowledge {kind:"lexical"|"semantic"|"domain-navigation"|"linked";score:number;chunk?:KnowledgeSemanticHit["chunk"];via?:string}
+/** share: how much of the question its words cover; similarity: closeness in meaning. Both 0 to 1. */
+export interface RankedKnowledge {kind:"lexical"|"semantic"|"domain-navigation"|"linked";score:number;share?:number;similarity?:number;chunk?:KnowledgeSemanticHit["chunk"];via?:string}
 
 /** Adds the notes the top three hits are linked to (one hop, at most three),
  * scored at half their parent's score, then keeps the best `limit`. */
@@ -23,13 +25,27 @@ export function expandKnowledgeLinks<T extends {id:string;modifiedAt:number;retr
   return [...ranked,...added].sort((a,b)=>b.retrieval.score-a.retrieval.score||b.modifiedAt-a.modifiedAt||a.id.localeCompare(b.id)).slice(0,limit);
 }
 export function fuseKnowledgeRanks<T extends {id:string;title:string;body:string;modifiedAt:number}>(notes:T[],query:string,registry:KnowledgeDomainState,semantic:KnowledgeSemanticHit[],limit:number,index?:KnowledgeLexicalIndex){
-  const tokens=terms(query),queries=knowledgeTextForms(query).map(words),requested=new Set(registry.domains.filter(d=>[d.title,...d.aliases].some(alias=>knowledgeTextForms(alias).some(a=>a.length>=2&&queries.some(q=>q.includes(words(a)))))).map(d=>d.id));
+  const asked=knowledgeQueryWords(query),queries=knowledgeTextForms(query).map(words),requested=new Set(registry.domains.filter(d=>[d.title,...d.aliases].some(alias=>knowledgeTextForms(alias).some(a=>a.length>=2&&queries.some(q=>q.includes(words(a)))))).map(d=>d.id));
   const domains=new Map(registry.domains.map(d=>[d.id,d])),memberships=new Map<string,Set<string>>();
   for(const m of registry.memberships){if(!memberships.has(m.nodeId))memberships.set(m.nodeId,new Set());const seen=new Set<string>();let d=domains.get(m.domainId);while(d&&!seen.has(d.id)){seen.add(d.id);memberships.get(m.nodeId)!.add(d.id);d=domains.get(d.parentId??d.mergedInto??"");}}
-  const lexical=index?index.rank(notes,tokens):notes.map(n=>{const titles=knowledgeTextForms(n.title),bodies=knowledgeTextForms(n.body),count=tokens.reduce((s,t)=>s+(titles.some(v=>v.includes(t))?7:0)+(bodies.some(v=>v.includes(t))?1:0),0);return {id:n.id,score:count/(1+Math.log1p(n.body.length/2000)*.12)};}).filter(n=>n.score>0).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
-  const lex=new Map(lexical.map((n,i)=>[n.id,i+1])),known=new Set(notes.map(n=>n.id)),sem=new Map(semantic.filter(h=>known.has(h.id)&&Number.isFinite(h.score)&&h.score>=.4).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id)).map((n,i)=>[n.id,{...n,rank:i+1}]));
-  return notes.map(note=>{const ids=memberships.get(note.id)??new Set<string>(),l=lex.get(note.id),s=sem.get(note.id),navigation=[...ids].some(id=>requested.has(id));let score=(l?1/(60+l):0)+(s?1.1/(60+s.rank):0);if(navigation)score+=.16/61;if(score>0&&[...ids].some(id=>domains.get(id)?.status==="active"))score+=.0001;const chunk=s?.chunk&&s.chunk.kind==="body"&&Number.isInteger(s.chunk.start)&&s.chunk.start>=0&&s.chunk.end>s.chunk.start&&s.chunk.end<=note.body.length?s.chunk:undefined;return {...note,retrieval:{kind:s?"semantic":l?"lexical":"domain-navigation",score,...(chunk?{chunk}:{})} as RankedKnowledge};}).filter(n=>n.retrieval.score>0).sort((a,b)=>b.retrieval.score-a.retrieval.score||b.modifiedAt-a.modifiedAt||a.id.localeCompare(b.id)).slice(0,limit);
+  const lexical=index?index.rank(notes,asked):rankWords(asked,notes.map(n=>({id:n.id,title:knowledgeWords(n.title),body:knowledgeWords(n.body),length:n.body.length})),notes.length).map(({text,share,score})=>({id:text.id,share,score}));
+  const known=new Set(notes.map(n=>n.id)),lex=new Map(lexical.filter(n=>n.score>0).map(n=>[n.id,n])),sem=new Map(semantic.filter(h=>known.has(h.id)&&Number.isFinite(h.score)&&h.score>=SIMILAR.shown).map(h=>[h.id,h]));
+  // Close in meaning counts for more when a note stands out from the rest.
+  const usual=semantic.filter(h=>known.has(h.id)).map(h=>h.score).sort((a,b)=>b-a)[3]??1;
+  return notes.map(note=>{
+    const ids=memberships.get(note.id)??new Set<string>(),l=lex.get(note.id),s=sem.get(note.id),share=l?.share??0,similarity=s?s.score+Math.min(.1,Math.max(0,s.score-usual)/2):0;
+    let score=(l?Math.min(1,l.score)*.5:0)+(s?(s.score-SIMILAR.shown)/(1-SIMILAR.shown)+.05:0);
+    if([...ids].some(id=>requested.has(id)))score+=.05;
+    if(score>0&&[...ids].some(id=>domains.get(id)?.status==="active"))score+=.001;
+    const chunk=s?.chunk&&s.chunk.kind==="body"&&Number.isInteger(s.chunk.start)&&s.chunk.start>=0&&s.chunk.end>s.chunk.start&&s.chunk.end<=note.body.length?s.chunk:undefined;
+    return {...note,retrieval:{kind:s?"semantic":l?"lexical":"domain-navigation",score,share,similarity,...(chunk?{chunk}:{})} as RankedKnowledge};
+  }).filter(n=>n.retrieval.score>0).sort((a,b)=>b.retrieval.score-a.retrieval.score||b.modifiedAt-a.modifiedAt||a.id.localeCompare(b.id)).slice(0,limit);
 }
+/** Below this, two texts are close only by chance. */
+const SIMILAR={shown:.35};
+/** Whether a hit is about what was asked, or only the nearest thing there is:
+ * enough of the subject words, or close in meaning, or some of both. */
+export const isRelevant=(hit:Pick<RankedKnowledge,"share"|"similarity">,needed=1)=>(hit.share??0)/.34+Math.max(0,(hit.similarity??0)-.25)/.25>=needed;
 export function knowledgeExcerptSpans(body:string,query:string,budget=1200,chunk?:KnowledgeSemanticHit["chunk"]){
   if(body.length<=budget)return [{start:0,end:body.length,text:body}];
   const positions=chunk?.kind==="body"&&chunk.start>=0&&chunk.end<=body.length?[chunk.start]:terms(query).map(t=>body.toLocaleLowerCase("tr").lastIndexOf(t)).filter(p=>p>=0).sort((a,b)=>b-a);

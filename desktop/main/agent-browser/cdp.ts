@@ -197,6 +197,11 @@ export interface AgentBrowserCdpOptions {
     reason: AgentBrowserGenerationChangeReason,
   ) => void;
   readonly onDetach?: (reason: string) => void;
+  /** A message box of the page. True presses OK, false Cancel, undefined
+   * leaves it to the person who has the browser. */
+  readonly onDialog?: (
+    dialog: { readonly type: string; readonly message: string },
+  ) => boolean | undefined;
 }
 
 export type AgentBrowserGenerationChangeReason =
@@ -271,6 +276,11 @@ interface FillTargetInspection {
   readonly editable?: unknown;
   readonly disabled?: unknown;
   readonly readOnly?: unknown;
+  /** The value was set in the page itself: a dropdown or a date-like field. */
+  readonly set?: unknown;
+  readonly before?: unknown;
+  /** A dropdown without the asked choice: what it does offer. */
+  readonly choices?: unknown;
 }
 
 interface HitTargetInspection {
@@ -1137,6 +1147,7 @@ export class AgentBrowserCdp {
     | ((reason: AgentBrowserGenerationChangeReason) => void)
     | undefined;
   readonly #onDetach: ((reason: string) => void) | undefined;
+  readonly #onDialog: AgentBrowserCdpOptions["onDialog"];
   readonly #references = new Map<string, SnapshotReference>();
   readonly #annotationReferences =
     new Map<string, AnnotationReference>();
@@ -1171,6 +1182,7 @@ export class AgentBrowserCdp {
     this.#onGenerationChange = options.onGenerationChange;
     this.#onReferencesDirty = options.onReferencesDirty;
     this.#onDetach = options.onDetach;
+    this.#onDialog = options.onDialog;
   }
 
   get generation(): number {
@@ -1198,6 +1210,13 @@ export class AgentBrowserCdp {
         this.#command("DOM.enable", {}, signal),
         this.#command("Accessibility.enable", {}, signal),
       ]);
+      // HUB's window is hidden or in the background, and an unfocused page
+      // drops typed text. The page is told that it has the focus.
+      await this.#command(
+        "Emulation.setFocusEmulationEnabled",
+        { enabled: true },
+        signal,
+      ).catch(() => {});
       await this.#command(
         "Page.setLifecycleEventsEnabled",
         { enabled: true },
@@ -2732,9 +2751,38 @@ export class AgentBrowserCdp {
           "Runtime.callFunctionOn",
           {
             objectId,
-            functionDeclaration: `function minkePrepareFill() {
+            functionDeclaration: `function minkePrepareFill(value) {
               if (!(this instanceof Element) || !this.isConnected) {
                 return { editable: false };
+              }
+              const announce = () => {
+                this.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+                this.dispatchEvent(new Event("change", { bubbles: true }));
+              };
+              if (this instanceof HTMLSelectElement) {
+                if (this.disabled) return { editable: true, disabled: true };
+                const plain = text => text.replace(/\\s+/g, " ").trim().toLowerCase();
+                const options = [...this.options].filter(option => !option.disabled);
+                const chosen = options.find(option => plain(option.label) === plain(value)) ??
+                  options.find(option => option.value === value);
+                if (!chosen) {
+                  return { editable: true, choices: options.slice(0, 30).map(option => option.label.trim().slice(0, 60)) };
+                }
+                if (this.multiple) chosen.selected = true;
+                else this.selectedIndex = chosen.index;
+                announce();
+                return { editable: true, set: true };
+              }
+              if (this instanceof HTMLInputElement && !this.disabled && !this.readOnly &&
+                ["date", "time", "datetime-local", "month", "week", "color", "range"].includes(this.type)) {
+                const before = this.value;
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(this, value);
+                if (value !== "" && this.value === "") {
+                  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(this, before);
+                  return { editable: true, set: false };
+                }
+                announce();
+                return { editable: true, set: true };
               }
               const input = this instanceof HTMLInputElement;
               const textarea = this instanceof HTMLTextAreaElement;
@@ -2756,8 +2804,9 @@ export class AgentBrowserCdp {
                   selection?.addRange(range);
                 }
               }
-              return { editable, disabled, readOnly };
+              return { editable, disabled, readOnly, before: input || textarea ? this.value : undefined };
             }`,
+            arguments: [{ value }],
             returnByValue: true,
             awaitPromise: false,
           },
@@ -2787,6 +2836,22 @@ export class AgentBrowserCdp {
           "element_not_interactable",
           `Agent Browser ref ${ref} is ${reason}`,
         );
+      }
+      if (Array.isArray(inspection.choices)) {
+        throw new AgentBrowserError(
+          "element_not_interactable",
+          `This dropdown has no such choice. It offers: ${inspection.choices.join("; ")}`,
+        );
+      }
+      if (inspection.set === false) {
+        throw new AgentBrowserError(
+          "element_not_interactable",
+          "This field did not accept the value. Dates are written as 2027-01-31, times as 14:30, colours as #aabbcc.",
+        );
+      }
+      if (inspection.set === true) {
+        dispatched = true;
+        return;
       }
       assertNotAborted(signal);
       this.#assertCurrentReference(ref, reference);
@@ -2843,6 +2908,25 @@ export class AgentBrowserCdp {
         await this.#command(
           "Input.insertText",
           { text: value },
+          signal,
+        );
+        // Typing needs the keyboard focus, which a page in a hidden window can
+        // lose. A field that is still as it was gets the text directly.
+        await this.#command(
+          "Runtime.callFunctionOn",
+          {
+            objectId,
+            functionDeclaration: `function minkeFinishFill(value, before) {
+              if (typeof before !== "string" || this.value !== before || before === value) return;
+              const owner = this instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+              Object.getOwnPropertyDescriptor(owner.prototype, "value").set.call(this, value);
+              this.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+              this.dispatchEvent(new Event("change", { bubbles: true }));
+            }`,
+            arguments: [{ value }, { value: inspection.before }],
+            returnByValue: true,
+            awaitPromise: false,
+          },
           signal,
         );
       }
@@ -3497,6 +3581,18 @@ export class AgentBrowserCdp {
     }
     if (typeof method === "string") {
       this.#recordNavigationEvent(method, params);
+    }
+    if (method === "Page.javascriptDialogOpening") {
+      const dialog = record(params);
+      const accept = this.#onDialog?.({
+        type: String(dialog.type ?? "alert"),
+        message: String(dialog.message ?? "").slice(0, 300),
+      });
+      if (accept !== undefined) {
+        void this.#command("Page.handleJavaScriptDialog", { accept })
+          .catch(() => {});
+      }
+      return;
     }
     if (method === "Page.frameNavigated") {
       const frame = record(record(params).frame);

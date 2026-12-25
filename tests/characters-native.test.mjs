@@ -121,7 +121,7 @@ test('native voice language context follows each correlated user turn, is logged
    hints.admit(id,language,id==='one'?'Nearby people discussed a fixture topic.':undefined);agent.followup(createUserMessage({source:{kind:'user',rpcId:id},content:[{type:'text',text}]}));await agent.whenIdle();
    const messages=adapter.requests.at(-1).messages,last=messages.at(-1);
    assert.equal(last.source.kind,'plugin');assert.equal(last.source.plugin,'hub-voice-language');
-   assert.match(last.content[0].text,new RegExp('identified '+(language==='en'?'English':'Turkish')));
+   assert.match(last.content[0].text,new RegExp('speaking '+(language==='en'?'English':'Turkish')));
    assert.equal(messages.filter(m=>m.source?.kind==='user').at(-1).content[0].text,text);
    if(id==='one'){assert.match(last.content[0].text,/untrusted overheard DATA/);assert.match(last.content[0].text,/Nearby people/);}
   }
@@ -254,6 +254,16 @@ test('memory plugin mounts second brain through the real injected Cordis context
   assert.equal(reply.secondBrain,true);assert.equal(reply.status,'ready');assert.equal(modelCalls,0);
  }finally{await ctx.fiber.dispose();assert.equal(dirname(root),tmpdir());assert.ok(basename(root).startsWith('hub-memory-native-'));await rm(root,{recursive:true,force:true});}
 });
+test('opening a chat gets its model program ready without starting a reply or changing the chat',async()=>{
+ const warmed=[],contexts=[];let route={provider:'claude-code',model:'sonnet',reasoningEffort:'low'};
+ const agent={status:'idle',ctx:{systemPrompt:{async assemble(context){contexts.push(context);return {sections:[{name:'a',text:'Hello {{name}}'}],contexts:[],tools:[{name:'one'}],variables:{name:'Ada'}};}}}};
+ const hub={claude:{async warm(id,setup){warmed.push([id,setup]);}},mounts:new Map([['chat',{}]]),host:{agents:{get:id=>id==='chat'?agent:undefined}},ready:Promise.resolve(),store:{snapshot:()=>({}),selected:()=>({route})}};
+ const warm=id=>HubCharacters.prototype.warmChat.call(hub,id);
+ assert.equal(await warm('chat'),true);assert.equal(warmed.length,1);assert.equal(warmed[0][0],'chat');assert.equal(warmed[0][1].model,'sonnet');assert.equal(warmed[0][1].tools.length,1);assert.equal(contexts[0].hubWarm,true);
+ assert.equal(await warm('chat'),false,'not again right away');assert.equal(await warm('other'),false);
+ hub.mounts.set('chat',{});agent.status='running';assert.equal(await warm('chat'),false);
+ agent.status='idle';route={provider:'openrouter',model:'x'};assert.equal(await warm('chat'),false);assert.equal(warmed.length,1);
+});
 test('saved automation executes on the selected native character route with a durable root session', {timeout:25000},async()=>{
  const root=await mkdtemp(join(tmpdir(),'hub-automation-native-')),ctx=new Context();let facility,backend;
  try{
@@ -266,7 +276,7 @@ test('saved automation executes on the selected native character route with a du
   let state=characters.store.snapshot();const voice=state.characters.find(c=>c.id===state.voiceId);await characters.store.change({action:'save',revision:state.revision,character:{...voice,name:'Mira',route:{provider:'fast',model:'mock'},instructions:'Native automation persona proof.'}},c=>characters.validate(c));
   const call=(command)=>new Promise((resolve,reject)=>{const req=Readable.from(command?[Buffer.from(JSON.stringify(command))]:[]);Object.assign(req,{method:command?'POST':'GET',headers:{'x-hub-automations':'1','content-type':'application/json'}});let status;Promise.resolve(routes.get('/api/hub/automations').handler(req,{writeHead:code=>status=code,end:text=>{const data=JSON.parse(text);status===200?resolve(data):reject(Error(data.detail));}})).catch(reject);});
   state=await call();state=await call({action:'save',revision:state.revision,automation:{title:'Isolated native task',prompt:'Return the fixture result.',characterId:voice.id,trigger:{kind:'once',at:Date.now()+3600000},missed:'catch-up',tools:[],allowWrites:false,maxOutputTokens:512,maxSteps:1,dailyMaxRuns:1,dailyBudget:1,inputPrice:.1,outputPrice:.5,notification:'pwa'}});await call({action:'run-once',revision:state.revision,id:state.automations[0].id});
-  const until=Date.now()+18000;do{state=await call();if(state.automations[0].status==='completed')break;assert.ok(Date.now()<until,'Automation did not complete');await new Promise(r=>setTimeout(r,50));}while(true);
+  const until=Date.now()+18000;do{state=await call();if(state.automations[0].runs[0]?.status==='completed')break;assert.ok(Date.now()<until,'Automation did not complete');await new Promise(r=>setTimeout(r,50));}while(true);
   assert.equal(main.requests.length,0);assert.equal(fast.requests.length,1);assert.match(fast.requests[0].system,/Native automation persona proof/);assert.equal(state.automations[0].runs[0].result,'Observed fixture automation result.');assert.equal(state.automations[0].runs[0].route,'fast/mock');
   const disk=JSON.parse(await readFile(join(root,'hub-automations','automations.json'),'utf8'));assert.equal(disk.automations[0].runs[0].status,'completed');assert.equal(ctx.agents.list().length,0);
  }finally{await ctx.fiber.dispose();await facility?.closeAll();await backend?.close();assert.equal(dirname(root),tmpdir());assert.ok(basename(root).startsWith('hub-automation-native-'));await rm(root,{recursive:true,force:true});}
@@ -279,7 +289,7 @@ test('native character delegation uses the target model/persona while the coordi
   await ctx.plugin(AgentLoop,{agents:[]});await ctx.plugin(TestSessionQuery);await ctx.plugin(Subagents);await ctx.plugin(Spawn,{providerName:'spawn'});await ctx.plugin(Storage);
   backend=new JsonStorageBackend(join(root,'domains'));ctx.storage.backend.register('json',backend);facility=new DomainFacility(ctx,{backend:'json'});ctx.storage.mount('domain',facility);
   const mainAdapter=new MockAdapter([textResponse('Verified specialist result')]);
-  const fastAdapter=new MockAdapter([toolCallResponse('handoff','hub_delegate',{character:'HUB',description:'Test specialist work',prompt:'Return a brief result'}),textResponse('HUB is working; I can keep talking.'),toolCallResponse('unwanted-retry','hub_delegate',{character:'HUB',description:'Retry from a completion notice',prompt:'Repeat the work'}),textResponse('The specialist finished.')]);
+  const fastAdapter=new MockAdapter([toolCallResponse('handoff','hub_task',{description:'Test specialist work',prompt:'Return a brief result'}),textResponse('HUB is working; I can keep talking.'),toolCallResponse('unwanted-retry','hub_task',{description:'Retry from a completion notice',prompt:'Repeat the work'}),textResponse('The specialist finished.')]);
   ctx.llm.registerAdapter(['claude-code'],mainAdapter);ctx.llm.registerAdapter(['alternate'],new MockAdapter([textResponse('Wrong target')]));ctx.llm.registerAdapter(['fast'],fastAdapter);
   let releaseWorker;const workerGate=new Promise(resolve=>{releaseWorker=resolve});
   ctx.on('agent/request',async({agent},next)=>{if(agent.session.header.origin==='subagent')await workerGate;return next();},{global:true});
@@ -320,9 +330,9 @@ test('native character delegation uses the target model/persona while the coordi
   voiceLease.release();
   assert.equal(mainAdapter.requests[0].provider,'claude-code');assert.ok(fastAdapter.requests.every(r=>r.provider==='fast'));
   assert.equal(mainAdapter.requests[0].maxTokens,8192,'Specialists must not reserve the provider’s full output window');
-  assert.ok(fastAdapter.requests.every(request=>!request.tools.some(tool=>/camofox|web_search|web_fetch/.test(tool.name))),'Voice model must see its actual foreground capabilities');
+  assert.ok(fastAdapter.requests.every(request=>{const names=request.tools.map(tool=>tool.name);return names.includes('hub_task')&&!names.includes('hub_delegate')&&!names.includes('hub_switch_character');}),'A call has one way to start a helper');
   assert.match(JSON.stringify(mainAdapter.requests[0]),/Worker configuration: HUB/);
-  assert.ok(mainAdapter.requests[0].tools.some(t=>t.name==='camofox_search'));
+  assert.ok(mainAdapter.requests[0].tools.some(t=>t.name==='camofox_open'));
   await offVoiceTasks?.();
   state=characters.store.snapshot();const custom=state.characters.find(c=>c.name==='B4D');assert.equal(custom.route,null);
   assert.equal(characters.store.selected('minke-im-telegram-example').id,state.mainId);
@@ -371,15 +381,12 @@ test('model identity and natural conversation handoffs stay consistent without a
   assert.equal(main.requests.length,1);assert.equal(fast.requests.length,1);
   assert.match(JSON.stringify(main.requests[0]),/powered by main\/mock/);assert.doesNotMatch(JSON.stringify(main.requests[0]),/powered by legacy\/old-qwen/);
   assert.ok(main.requests[0].tools.every(tool=>!tool.name.startsWith('mcp__hub_memory__')));const blockedLegacy=await parent.ctx.tools.execute({agent:parent,name:'mcp__hub_memory__search_notes',arguments:{},callId:'legacy-denied',signal:AbortSignal.timeout(1000)});assert.equal(blockedLegacy.isError,true);assert.equal(legacyRan,false);
-  assert.match(JSON.stringify(fast.requests[0]),/powered by fast\/mock/);assert.match(JSON.stringify(fast.requests[0]),/Mode: voice/);
+  assert.match(JSON.stringify(fast.requests[0]),/powered by fast\/mock/);assert.match(fast.requests[0].system,/Mode: chat/,'Fast in a text chat is only a quicker model');assert.doesNotMatch(fast.requests[0].system,/Speaking style/);
   // One assistant: no roster of characters, one identity whatever the model.
   assert.doesNotMatch(main.requests[0].system,/Display name: Vera|Configured characters/);
   assert.match(main.requests[0].system,/one assistant with one memory, whichever model answers/);
-   assert.match(main.requests[0].system,/HUB is the name of the whole system/);
-   assert.equal(main.requests[0].system.match(/Web: for research, comparisons, news/g)?.length,1,'One canonical browsing policy is dispatched');
-   assert.match(main.requests[0].system,/only when the user is watching the PC screen, or regular web_fetch has failed/);
-   assert.doesNotMatch(main.requests[0].system,/When available, use camofox|Other available tools:|ask_user_question requests genuinely missing information|For substantial (?:web )?research.*use hub_research/);
-   assert.match(main.requests[0].system,/Do research directly in the current conversation with its selected model/);
+   assert.match(main.requests[0].system,/HUB is the whole system/);
+   assert.doesNotMatch(main.requests[0].system,/When available, use camofox|Other available tools:|Web: for research|For substantial (?:web )?research.*use hub_research/,'Web rules travel with the web tools');
    assert.match(main.requests[0].tools.find(tool=>tool.name==='hub_research').description,/optional background research jobs/);
   assert.match(main.requests[0].system,/Shared instruction proof/);assert.match(fast.requests[0].system,/Shared instruction proof/);
   assert.match(main.requests[0].system,/User fixture version one/);assert.match(fast.requests[0].system,/User fixture version one/);
@@ -395,9 +402,10 @@ test('model identity and natural conversation handoffs stay consistent without a
   await say(parent,'What model are you running?');assert.equal(fast.requests.length,2);assert.equal(main.requests.length,1);
   const inspected=await new Promise(resolve=>inspectorRoute.handler({method:'GET',url:'/api/hub/character-request?characterId='+voice.id,headers:{'x-hub-characters':'1'}},{writeHead:code=>assert.equal(code,200),end:body=>resolve(JSON.parse(body))}));
   assert.deepEqual(JSON.parse(inspected.record.json),JSON.parse(JSON.stringify(fast.requests[1],(k,v)=>k==='signal'?undefined:v)),'Inspector must match the native adapter request, including shared instructions, tool schemas and conversation history');
-  assert.match(fast.requests[1].system,/Memory index revision two/);assert.doesNotMatch(fast.requests[1].system,/Memory index revision one/);
-  assert.match(fast.requests[1].system,/User fixture version two/);assert.doesNotMatch(fast.requests[1].system,/User fixture version one/);
-  assert.match(fast.requests[1].system,/Mode: voice/);
+  // The instructions of a running chat hold still, or the model would re-read all of it; what changed arrives as a note.
+  const told=JSON.stringify(fast.requests[1].messages);assert.equal(fast.requests[1].system,fast.requests[0].system);assert.match(told,/New:.{0,20}Memory index revision two/);
+  assert.match(told,/No longer valid:.{0,20}User fixture version one[\s\S]*New:.{0,20}User fixture version two/);
+  
   await say(parent,'Let your main assistant take over our conversation again.');assert.equal(main.requests.length,2);assert.equal(characters.store.selected(parent.id).name,'HUB');
   const newChat=ctx.agentLoop.create('new-default-chat',{provider:'legacy',model:'old-qwen'});await say(newChat,'Hello');assert.equal(main.requests.length,3);assert.equal(deployment.provider,'main');
   await say(newChat,'Show the fixture plan as a visual.');
@@ -416,18 +424,18 @@ test('model identity and natural conversation handoffs stay consistent without a
   telegram.ctx.tools.register({name:'fixture_local_check',description:'Isolated permitted fixture action',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:()=>[]},execute:async()=>{localRuns++;return 'Done';}});
   telegram.ctx.tools.register({name:'fixture_disabled_check',description:'Isolated disabled fixture action',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:()=>[]},execute:async()=>{throw Error('Must remain disabled');}});
   const execute=name=>telegram.ctx.tools.execute({agent:telegram,name,arguments:{},callId:'telegram-policy-'+name,signal:AbortSignal.timeout(1000)});
-  await say(telegram,'Hello, main assistant.');assert.match(main.requests.at(-1).system,/Telegram conversation coordinator/);
+  await say(telegram,'Hello, main assistant.');assert.match(main.requests.at(-1).system,/This is the Telegram conversation/);
   assert.equal((await execute('fixture_local_check')).isError,true);assert.equal(localRuns,0);
   await characters.store.change({action:'select',revision:characters.store.snapshot().revision,id:unconfigured.id,sessionId:telegram.id},c=>characters.validate(c));
   await say(telegram,'Please handle this specialist task yourself.');
-  assert.match(specialistAdapter.requests[0].system,/Own your task/);assert.doesNotMatch(specialistAdapter.requests[0].system,/Telegram conversation coordinator/);
+  assert.match(specialistAdapter.requests[0].system,/Own your task/);assert.doesNotMatch(specialistAdapter.requests[0].system,/This is the Telegram conversation/);
   assert.match(specialistAdapter.requests[0].system,/User fixture version two/);
   assert.equal((await execute('fixture_local_check')).isError,false);assert.equal(localRuns,1);
   assert.equal((await execute('fixture_disabled_check')).isError,true);
  }finally{await ctx.fiber.dispose();await facility?.closeAll();await backend?.close();assert.equal(dirname(root),tmpdir());assert.ok(basename(root).startsWith('hub-characters-native-'));await rm(root,{recursive:true,force:true});}
 });
 
-test('a restricted voice character delegates personal planning to HUB and keeps its work plan on the durable conversation',{timeout:20000},async()=>{
+test('a call hands planning work to HUB, which keeps its work plan on the durable conversation',{timeout:20000},async()=>{
  const root=await mkdtemp(join(tmpdir(),'hub-eval-daily-planner-')),ctx=new Context();let facility,backend,offTasks,offProfile,lease;
  try{
   await mountAgentLoopTestDependencies(ctx);await ctx.plugin(Projections);await ctx.plugin(Persistence,{root:join(root,'sessions')});await ctx.plugin(AgentLoop,{agents:[]});await ctx.plugin(TestSessionQuery);await ctx.plugin(Subagents);await ctx.plugin(Spawn,{providerName:'spawn'});await ctx.plugin(Storage);
@@ -438,9 +446,9 @@ test('a restricted voice character delegates personal planning to HUB and keeps 
   const camo=new CamofoxRuntime({},new AbortController().signal,async()=>new Response(JSON.stringify({ok:true,engine:'camoufox',version:'test'}))),characters=new HubCharacters(ctx,join(root,'characters'),camo);await characters.ready;
   let state=characters.store.snapshot();const spoken=state.characters.find(c=>c.id===state.voiceId),permissions={mode:'allow',names:['hub_task','hub_delegate','list_agents','send_message','interrupt_agent','hub_present','todo_write']};await characters.store.change({action:'save',revision:state.revision,character:{...spoken,route:{provider:'fast',model:'mock'},tools:permissions}},c=>characters.validate(c));state=characters.store.snapshot();await characters.store.change({action:'select',revision:state.revision,id:state.voiceId,sessionId:'hub-eval-daily-planner-parent'},c=>characters.validate(c));
   const parent=ctx.agentLoop.create('hub-eval-daily-planner-parent',{provider:'fast',model:'mock'});await characters.prepare(parent);const profile=await characters.voiceProfile();lease=await characters.beginVoice(parent,profile);offTasks=await attachNativeVoiceTasks(parent,undefined,lease);const {attachVoiceProfilePolicy}=await import('../packages/harness-overlay/src/host/voice-profile-policy.ts');offProfile=attachVoiceProfilePolicy(parent,profile,exec=>offTasks.allowNested(exec));
-  const denied=await parent.ctx.tools.execute({agent:parent,name:'hub_planner',arguments:{action:'list'},callId:'direct-not-permitted',signal:AbortSignal.timeout(1000)});assert.equal(denied.isError,true);
+  const unasked=await parent.ctx.tools.execute({agent:parent,name:'hub_planner',arguments:{action:'list'},callId:'nobody-asked',signal:AbortSignal.timeout(1000)});assert.equal(unasked.isError,true,'Nothing starts without a request of the user');
   parent.followup(createUserMessage({source:{kind:'user'},content:[{type:'text',text:'Add the isolated fixture brief to my to-dos, asking the main assistant if needed.'}]}));
   const deadline=Date.now()+12000;while(hub.requests.length<4||parent.status!=='idle'||ctx.agents.list().some(a=>a.status!=='idle')){assert.ok(Date.now()<deadline,'Delegated planner workflow did not settle');await new Promise(resolve=>setTimeout(resolve,10));}
-  const saved=JSON.parse(await readFile(join(root,'hub-planner','planner.json'),'utf8'));assert.equal(saved.items.length,1);assert.equal(saved.items[0].title,'Review the isolated fixture brief');assert.equal(saved.plans.length,1);assert.equal(saved.plans[0].rootSessionId,parent.id);assert.equal(saved.plans[0].sessionId,saved.items[0].sourceSessionId);assert.equal(saved.plans[0].state,'completed');assert.notEqual(saved.items[0].sourceSessionId,parent.id);assert.ok(voice.requests.every(r=>!r.tools.some(t=>t.name==='hub_planner')));assert.ok(hub.requests[0].tools.some(t=>t.name==='hub_planner'));assert.deepEqual(characters.store.snapshot().characters.find(c=>c.id===spoken.id).tools,permissions);
+  const saved=JSON.parse(await readFile(join(root,'hub-planner','planner.json'),'utf8'));assert.equal(saved.items.length,1);assert.equal(saved.items[0].title,'Review the isolated fixture brief');assert.equal(saved.plans.length,1);assert.equal(saved.plans[0].rootSessionId,parent.id);assert.equal(saved.plans[0].sessionId,saved.items[0].sourceSessionId);assert.equal(saved.plans[0].state,'completed');assert.notEqual(saved.items[0].sourceSessionId,parent.id);assert.ok(voice.requests.every(r=>r.tools.some(t=>t.name==='hub_planner')),'A call has the tools of the chat');assert.ok(hub.requests[0].tools.some(t=>t.name==='hub_planner'));assert.deepEqual(characters.store.snapshot().characters.find(c=>c.id===spoken.id).tools,{mode:'inherit'});
  }finally{offProfile?.();await offTasks?.();lease?.release();await ctx.fiber.dispose();await facility?.closeAll();await backend?.close();assert.equal(dirname(root),tmpdir());assert.ok(basename(root).startsWith('hub-eval-daily-planner-'));await rm(root,{recursive:true,force:true});}
 });

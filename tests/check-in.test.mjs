@@ -98,3 +98,21 @@ test("only the expected answer is used", () => {
   assert.equal(parseCheckIn('{"say":""}'), "");
   assert.throws(() => parseCheckIn("I would say hello"), /expected form/);
 });
+
+test("a busy PC or a used-up plan only postpones the look", async t => {
+  const f = await fixture(t);
+  f.ports.blocked = async () => "usage limit";
+  assert.equal(await f.service.tick(), "waiting");
+  assert.equal((await f.service.view()).lastCheckAt, null);
+  f.ports.blocked = async () => undefined;
+  assert.match(await f.service.tick(), /^said/);
+});
+
+test("news the user follows can be worth a word, each story once", async t => {
+  const f = await fixture(t, {items: [], answer: '{"say":""}'});
+  f.ports.news = async () => [{topic: "Trains", title: "Night line returns", summary: "From March.", url: "https://news.example/a"}];
+  assert.equal(await f.service.tick(), "stayed quiet");
+  assert.match(f.prompts[0], /News on "Trains".*Night line returns\. From March\./);
+  f.now += 4 * HOUR;
+  assert.equal(await f.service.tick(), "nothing new");
+});

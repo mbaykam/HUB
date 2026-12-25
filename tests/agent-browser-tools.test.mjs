@@ -23,6 +23,7 @@ import {
   AGENT_BROWSER_INTENT_PROMPT,
   apply as applyAgentBrowserTools,
 } from "@minke/harness-overlay/host/agent-browser-tools.ts";
+import { desktopLock } from "../packages/harness-overlay/src/host/desktop-lock.ts";
 
 class FakeProcessPort extends EventEmitter {
   connected = true;
@@ -5837,4 +5838,55 @@ test("an ordinary missing-session response clears the focused browser session", 
     /session_id.*no focused Agent Browser session/iu,
   );
   target.cleanup();
+});
+
+function pageWithButton(name) {
+  const port = new FakeProcessPort(), definitions = [], cleanups = [], events = [];
+  applyAgentBrowserTools({
+    effect(callback) { const cleanup = callback(); if (typeof cleanup === "function") cleanups.push(cleanup); },
+    tools: { register(definition) { definitions.push(definition); } },
+  }, {}, port);
+  const tool = wanted => definitions.find(definition => definition.name === wanted);
+  const says = text => events.push({ type: "user/message", seq: events.length + 1, data: { source: { kind: "user" }, content: [{ type: "text", text }] } });
+  says("Tidy up my old account");
+  const exec = { signal: new AbortController().signal, rootCallId: "careful", agent: { id: "agent-careful", session: { id: "conversation-careful", snapshotEvents: () => events } } };
+  return {
+    says,
+    async look() {
+      const seen = tool("browser_snapshot").execute({ session_id: "browser-1" }, exec);
+      port.emit("message", agentBrowserSuccessResponse(port.sent.at(-1).requestId, "snapshot", {
+        ...sessionResult(), snapshotId: "s1",
+        nodes: [{ ref: "s1:e1", role: "button", name, actionable: true, disabled: false, actions: ["click", "press"] }],
+      }));
+      await seen;
+    },
+    click: async (more = {}) => tool("browser_click").execute({ session_id: "browser-1", target: { ref: "s1:e1" }, ...more }, exec),
+    clicks: () => port.sent.filter(message => message.operation === "click").length,
+    cleanup() { for (const cleanup of cleanups) cleanup(); },
+  };
+}
+test("a click that deletes waits for the user's yes, and the yes counts once", async () => {
+  const page = pageWithButton("Delete account");
+  await page.look();
+  await assert.rejects(page.click(), /the user has to agree first/);
+  await assert.rejects(page.click({ approved: true }), /the user has to agree first/, "the model cannot agree for the user");
+  assert.equal(page.clicks(), 0);
+  page.says("Yes, delete it");
+  void page.click({ approved: true }).catch(() => {});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.clicks(), 1);
+  page.cleanup();
+});
+
+test("browser steps wait while the owner uses the PC, then ask for a fresh look", async () => {
+  const page = pageWithButton("Next page");
+  await page.look();
+  desktopLock.take(5_000);
+  const waiting = page.click();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(page.clicks(), 0);
+  desktopLock.giveBack();
+  await assert.rejects(waiting, /fresh browser_snapshot/);
+  assert.equal(page.clicks(), 0);
+  page.cleanup();
 });

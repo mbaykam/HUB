@@ -42,6 +42,7 @@ export function installNotificationSources(ctx:any,characters:any,store:NativePu
   // A reply that took a while: the user has likely put the phone down.
   cleanups.push(ctx.on("session/event",(record:any,event:any)=>{
     const header=record.header;
+    if(event.type==="user/message"&&event.data?.source?.kind==="user"&&header.origin!=="subagent"){store.noteUser?.();return;}
     if(event.type!=="turn/end"||header.origin==="subagent"||QUIET.test(header.id)||isKnowledgeEvaluation(header.id)||checkInSessions.has(header.id))return;
     const failure=operationFailure(event.data?.reason);if(failure&&["user","cancelled","canceled"].includes(failure.kind))return;
     const events=record.snapshotEvents?.()??[],took=turnMilliseconds(events);
@@ -73,10 +74,8 @@ export function installNotificationSources(ctx:any,characters:any,store:NativePu
       recent.push(now);sent.set(root,recent);if(sent.size>500)sent.delete(sent.keys().next().value!);
       const queued=await store.publish({id:"assistant:"+createHash("sha256").update(root+":"+now+":"+title).digest("hex").slice(0,24),sessionId:root,kind:"assistant",status:"info",
         title,body,level:args?.urgency==="passive"||args?.urgency==="time-sensitive"?args.urgency:"active",category:args?.expects_reply?"reply":"open"});
-      return queued?{sent:true,delivery:"Queued for the user's iPhone; quiet hours may hold it until morning."}:{sent:false,reason:"The user turned these notifications off, or no iPhone is registered."};
+      return queued?{sent:true,delivery:"Queued for the user's iPhone; at night it waits until morning unless it is time-sensitive."}:{sent:false,reason:"The user turned these notifications off, or no iPhone is registered."};
     }}));
-  const offPrompt=ctx.systemPrompt?.section?.({name:"hub:notify",order:93,text:(context:any)=>context.scope?.id?.startsWith?.("hub-memory-")?"":NOTIFY_GUIDE});
-  if(offPrompt)cleanups.push(offPrompt);
 
   // The calendar watcher: reminders before events, and one morning brief.
   const watch=async()=>{
@@ -94,7 +93,8 @@ export function installNotificationSources(ctx:any,characters:any,store:NativePu
     }
     const day=new Intl.DateTimeFormat("en-CA",{timeZone:prefs.timeZone,year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
     const minute=localMinutes(now,prefs.timeZone),brief=Number(prefs.briefTime.slice(0,2))*60+Number(prefs.briefTime.slice(3));
-    if(minute<brief||minute>brief+90||store.remembered("brief:"+day))return;
+    // Up to four hours late, so a PC that slept or restarted still sends it.
+    if(minute<brief||minute>brief+240||store.remembered("brief:"+day))return;
     await store.remember("brief:"+day);
     const today=(item:any)=>plannerOccursOn({...item,timeZone:item.timeZone||prefs.timeZone},day);
     const events=items.filter((i:any)=>i.kind==="event"&&today(i)).sort((a:any,b:any)=>String(a.start??"").localeCompare(String(b.start??"")));
@@ -105,6 +105,9 @@ export function installNotificationSources(ctx:any,characters:any,store:NativePu
     const parts=[events.length?events.slice(0,3).map((e:any)=>`${timeOf(e)} ${e.title}`).join(", ")+(events.length>3?` and ${events.length-3} more`:""):"No events today",
       due.length?`${due.length} to-do${due.length===1?"":"s"} due`:todos.length?`${todos.length} open to-do${todos.length===1?"":"s"}`:"",
       waiting?`${waiting} approval${waiting===1?"":"s"} waiting`:""].filter(Boolean);
+    // Today's news briefing, once the assistant has written it.
+    const news=(await characters.briefing?.view?.().catch(()=>undefined))?.written,headline=news&&now-news.at<12*3600000?news.sections[0]?.stories[0]?.title:undefined;
+    if(headline)parts.push("News: "+String(headline).slice(0,120));
     publish({id:"brief:"+day,sessionId:"hub-agenda",kind:"brief",status:"info",title:"Your day",body:parts.join(" · "),category:"open",level:"active"});
   };
   let running=false;

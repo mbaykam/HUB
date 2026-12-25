@@ -10,7 +10,7 @@ test('real originals are deduplicated in vault, readable after restart, and do n
  const store=await fixture(t),asset=await store.assets.save(png,'Photo (English & Türkçe).png'),same=await store.assets.save(png,'Duplicate.png');assert.equal(asset.id,same.id);
  assert.deepEqual((await store.assets.read(asset.path)).bytes,png);assert.equal((await store.scan()).length,0);
  const cold=new KnowledgeAssets(store.vault,store.root);assert.deepEqual(await cold.get(asset.id),asset);
- await assert.rejects(cold.read('../private.env'));await assert.rejects(cold.read('Attachments/../../private.env'));await assert.rejects(cold.save(Buffer.alloc(25000001),'Huge.bin'));
+ await assert.rejects(cold.read('../private.env'));await assert.rejects(cold.read('Attachments/../../private.env'));await assert.rejects(cold.save(Buffer.alloc(200000001),'Huge.bin'));
 });
 test('host inserts only a source-owned real attachment into a useful note and preserves human Markdown',async t=>{
  const store=await fixture(t),asset=await store.assets.save(png,'Diagram.png');const source={id:'media-source',channel:'pwa',completedAt:Date.now(),content:'Use this diagram for the project.',assets:[asset]};

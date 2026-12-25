@@ -15,6 +15,7 @@ import {join} from "node:path";
 import {randomUUID,createHash} from "node:crypto";
 import type {IncomingMessage,ServerResponse} from "node:http";
 import {createUserMessage} from "@deepseek-ai/dsh-llm";
+import {unarchiveSession} from "./archive-web.ts";
 import {createBackgroundDelivery,createThreadOpener,channelFilesHandler,threadPrompt,readThreadState,writeThreadState,isBackgroundResultTurn,BACKGROUND_RESULT_PLUGIN,MAX_THREAD_STATE} from "./channels.ts";
 
 export interface HubProject {
@@ -259,7 +260,13 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
   const delivery = createBackgroundDelivery(store, {
     async agent(sessionId) { const found = await controller()?.resolveAgent?.(sessionId); return found?.agent ?? ctx.agents?.get?.(sessionId); },
     message: text => createUserMessage({source: {kind: "plugin", plugin: BACKGROUND_RESULT_PLUGIN}, content: [{type: "text", text}]}),
+    async past(sessionId) {
+      const query = ctx.get?.("sessionQuery") ?? ctx.sessionQuery; if (!query?.observeSession) return;
+      const observation = await query.observeSession(sessionId, {signal: AbortSignal.timeout(15_000), projectionMode: "none"});
+      try { const live = ctx.agents?.get?.(sessionId); return {events: [...observation.events], running: !!live && live.status !== "idle"}; } finally { observation[Symbol.dispose](); }
+    },
   });
+  const recovery = setTimeout(() => { void ready.then(() => delivery.recover()).catch(() => {}); }, 20_000); recovery.unref?.();
   // A thread answering a background result explains it; it starts no tools.
   const offGuard = ctx.tools.guard?.((exec: any) => isBackgroundResultTurn(exec.agent) ? "This is a background result. Explain it to the user; do not start tools or new work." : undefined) ?? (() => {});
   const offFinished = ctx.on?.("session/event", (session: any, event: any) => {
@@ -311,7 +318,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
       send(200, {revision: snapshot.revision, main: snapshot.main ?? {}, projects: await Promise.all(snapshot.projects.map(async p => ({...p, note: await store.readNote(p).catch(() => "")})))});
     } catch (error) { send(409, {error: "project-operation-failed", detail: (error as Error).message.slice(0, 300)}); }
   }});
-  return async () => { offRoute(); offFiles(); offTool(); offThreadState(); offGuard(); offFinished(); chatTools(); offPrompt(); await ready.catch(() => {}); };
+  return async () => { clearTimeout(recovery); offRoute(); offFiles(); offTool(); offThreadState(); offGuard(); offFinished(); chatTools(); offPrompt(); await ready.catch(() => {}); };
 }
 
 /** True when the newest message in this chat came from the user, not a tool or automation. */
@@ -421,7 +428,31 @@ function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready
           archiveId: "conversation-" + createHash("sha256").update("hub:" + c.sessionId).digest("hex").slice(0, 32)}));
       return {matches, notice: matches.length ? "Open the one the user means with open and title." : "No earlier chat matched; ask the user for another detail."};
     },
-  });  const offProjects = ctx.tools.register({
+  });
+  const offManage = ctx.tools.register({
+    name: "hub_chat_manage",
+    description: "Rename, archive or restore a chat when the user asks. sessionId comes from hub_find_chat; leave it out for this chat. archive hides the chat from the lists and keeps everything; restore brings it back. HUB has no permanent delete: when the user says delete, ask once whether archiving is fine, then archive it and say it can be restored.",
+    parameters: {type: "object", properties: {action: {enum: ["rename", "archive", "restore"]}, sessionId: {type: "string"}, title: {type: "string", description: "The new name, for rename."}}, required: ["action"], additionalProperties: false},
+    output,
+    async execute(args: any, exec: any) {
+      const header = topLevel(exec), id = typeof args.sessionId === "string" && args.sessionId.trim() ? args.sessionId.trim() : header.id;
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(id) || id.startsWith("hub-")) throw Error("Use a sessionId from hub_find_chat.");
+      const registry = ctx.get?.("workspaceRegistry") ?? ctx.workspaceRegistry, sessions = controller();
+      if (args.action === "restore") { await unarchiveSession(registry, id); return {restored: true, sessionId: id}; }
+      const {items} = await sessions.list({}, AbortSignal.timeout(15_000)), chat = items.find((s: any) => s.sessionId === id && s.origin !== "subagent");
+      if (!chat) throw Error("No such chat; find it with hub_find_chat first.");
+      const title = String(chat.projections?.values?.title ?? "Untitled conversation");
+      if (args.action === "rename") {
+        const next = cleanText(args.title, 200, "The title").replace(/\s+/g, " ").trim(); if (!next) throw Error("Give the new title.");
+        await sessions.rename({sessionId: id, title: next}); return {renamed: true, sessionId: id, from: title, to: next};
+      }
+      if (args.action !== "archive") throw Error("Unknown action");
+      if (store.threadOf(id) !== undefined) throw Error("This is a project's or the main ongoing chat; it cannot be archived.");
+      if (!registry?.archiveSession) throw Error("This HUB cannot archive chats.");
+      await registry.archiveSession(id); return {archived: true, sessionId: id, title, notice: "Everything is kept; restore brings it back."};
+    },
+  });
+  const offProjects = ctx.tools.register({
     name: "hub_projects",
     description: "Organise the user's projects (named groups of chats with shared instructions and a note), when the user asks. Actions: list; create (name, optional instructions; add_this_chat to put this chat in it); add (project, optional sessionId — default this chat — moves the chat into the project); detach (optional sessionId, default this chat — takes it out of its project); rename (project, name); instructions (project, instructions — replaces them). project is a name or id. Removing a whole project is left to the user in the app.",
     parameters: {type: "object", properties: {action: {enum: ["list", "create", "add", "detach", "rename", "instructions"]}, project: {type: "string"}, name: {type: "string"}, instructions: {type: "string"}, sessionId: {type: "string"}, add_this_chat: {type: "boolean"}}, required: ["action"], additionalProperties: false},
@@ -448,5 +479,5 @@ function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready
       }
     },
   });
-  return () => { offNew(); offFind(); offProjects(); };
+  return () => { offNew(); offFind(); offManage(); offProjects(); };
 }

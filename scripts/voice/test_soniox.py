@@ -175,6 +175,28 @@ class HybridTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(isinstance(f,ErrorFrame) for f in self.frames))
         self.assertNotIn('private provider details',str(self.frames))
 
+    async def test_a_network_dip_keeps_listening_and_loses_no_sound(self):
+        await self.feed()
+        self.sockets[0].queue.put_nowait(None);await self.settle()   # the stream drops
+        self.assertEqual(self.attention.mode,'active')
+        before=b'\x05\x00'*1600
+        await self.feed(before)                                       # said during the gap
+        self.assertEqual(len(self.sockets),1)
+        self.stt.retry_at=0;await self.feed()
+        self.assertEqual(len(self.sockets),2)
+        self.assertEqual(self.sockets[1].sent[1],before+self.audio)
+        await self.emit([{'text':'Still here','is_final':True,'language':'en'},{'text':'<end>','is_final':True}])
+        self.assertEqual([f.text for f in self.finals()],['Still here'])
+        self.assertFalse(any(isinstance(f,ErrorFrame) for f in self.frames))
+
+    async def test_listening_gives_up_after_repeated_failures_and_says_so(self):
+        async def down(url,**kwargs): raise OSError('no network')
+        self.stt.connector=down
+        for _ in range(self.stt.max_dips+1):
+            self.stt.retry_at=0;await self.feed()
+        self.assertEqual(self.attention.mode,'background')
+        self.assertEqual(sum(isinstance(f,ErrorFrame) for f in self.frames),1)
+
     async def test_echo_cannot_trigger_keyword_or_cloud_transcript(self):
         await self.stt.set_attention('background');self.gate.speaking=True;self.wake.hit=True
         await self.feed();self.assertEqual(self.wake.feeds,0);self.assertEqual(self.sockets,[])
@@ -214,6 +236,33 @@ class HybridTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.sockets[0].closed)
         before=self.wake.feeds;await self.feed();self.assertEqual(self.wake.feeds,before,'Playback still cannot wake the assistant in Background')
 
+    async def interrupted_reply(self):
+        self.gate.barge_in=True;self.stt.false_alarm_seconds=.05
+        self.gate.remember_spoken('First point is ready. Second point is longer. Third point ends it.')
+        for text in ('First point is ready.','Second point is longer.'):self.gate.note_segment(text,2.0)
+        self.gate.speaking=True;self.gate.played_seconds=2.6
+        self.gate.unspoken=self.gate.remaining_text()   # what SpokenReplyProbe keeps on an interruption
+        await self.feed()
+
+    async def test_a_false_alarm_continues_the_reply_from_the_clause_it_cut(self):
+        await self.interrupted_reply()
+        await self.emit([{'text':'uh hum','is_final':False}])
+        self.assertTrue(self.stt.turn_open)
+        await self.emit([])                              # the recogniser takes its guess back
+        await asyncio.sleep(.06);await self.stt._check_false_alarm()
+        self.assertFalse(self.stt.turn_open);self.assertEqual(self.finals(),[])
+        self.assertEqual([f.text for f in self.frames if isinstance(f,TTSSpeakFrame)],
+                         ['Second point is longer.','Third point ends it.'])
+        await self.stt._check_false_alarm()
+        self.assertEqual(self.health.resumed_replies,1)
+
+    async def test_a_real_interruption_is_never_talked_over_by_the_old_reply(self):
+        await self.interrupted_reply()
+        await self.emit([{'text':'wait, something else','is_final':True,'language':'en'},{'text':'<end>','is_final':True}])
+        self.assertEqual([f.text for f in self.finals()],['wait, something else'])
+        await asyncio.sleep(.06);await self.stt._check_false_alarm()
+        self.assertFalse([f for f in self.frames if isinstance(f,TTSSpeakFrame)])
+
     async def test_final_suffix_survives_multiple_batches_and_playback_generation_change(self):
         self.gate.barge_in=True
         await self.feed()
@@ -244,7 +293,7 @@ class HybridTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.health.endpoint_continuations,1)
 
     async def test_last_word_draft_after_endpoint_cancels_submission_until_it_is_final(self):
-        self.stt.endpoint_settle_seconds=.08
+        self.stt.endpoint_settle_seconds=self.stt.unfinished_settle_seconds=.08
         await self.feed()
         await self.emit([{'text':'Son kelimeyi de','is_final':True,'language':'tr'},
                          {'text':'<end>','is_final':True}],wait_endpoint=False)
@@ -257,8 +306,21 @@ class HybridTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.finals()[0].language.value,'tr')
         self.assertFalse(self.health.endpoint_pending)
 
+    async def test_a_pause_inside_a_sentence_waits_longer_than_a_finished_one(self):
+        for text, finished in (('Remind me to call', False), ('Remind me to call Deniz.', True)):
+            self.frames.clear()
+            self.stt.endpoint_settle_seconds=.1;self.stt.unfinished_settle_seconds=.6
+            await self.feed()
+            await self.emit([{'text':text,'is_final':True,'language':'en'},{'text':'<end>','is_final':True}],wait_endpoint=False)
+            await asyncio.sleep(.35)
+            self.assertEqual([f.text for f in self.finals()],[text] if finished else [])
+            if not finished:
+                # The speaker goes on after the pause: one message, no lost words.
+                await self.emit([{'text':' Deniz tomorrow.','is_final':True,'language':'en'},{'text':'<end>','is_final':True}])
+                self.assertEqual([f.text for f in self.finals()],['Remind me to call Deniz tomorrow.'])
+
     async def test_background_mute_or_close_cancels_pending_tail_without_a_late_command(self):
-        self.stt.endpoint_settle_seconds=.08
+        self.stt.endpoint_settle_seconds=self.stt.unfinished_settle_seconds=.08
         for action in ('background','mute','close'):
             await self.feed()
             await self.emit([{'text':'Do not send this abandoned prefix','is_final':True},

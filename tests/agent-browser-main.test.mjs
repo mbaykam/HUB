@@ -417,9 +417,17 @@ class FakeEmbedder extends EventEmitter {
   send(channel, value) {
     this.messages.push({ channel, value });
   }
+
+  async executeJavaScript() {}
 }
 
 class FakeGuest extends EventEmitter {
+  loaded = [];
+
+  async loadURL(url) {
+    this.loaded.push(url);
+  }
+
   debugger = new FakeDebugger();
   destroyed = false;
   closed = false;
@@ -5198,6 +5206,61 @@ test("cancelled open settles after guest revocation even when Chromium cleanup n
   await settleAsyncWork();
   assert.equal(target.runtime.projections().length, 0, "removed guest is published before housekeeping finishes");
   await rejection;
+  target.binding.dispose();
+  target.runtime.dispose();
+});
+
+test("a new window opens in the same page after a click, and never by itself", async () => {
+  const target = runtimeFixture(), opened = await openAgentBrowser(target), signal = new AbortController().signal;
+  const call = (id, operation, payload) => target.runtime.handleProcessRequest(
+    createAgentBrowserRequest(id, "conversation-1", operation, { sessionId: opened.result.sessionId, ...payload }), signal);
+  const popup = url => { assert.deepEqual(opened.guest.windowOpenHandler({ url, referrer: { url: "", policy: "default" } }), { action: "deny" }); };
+  popup("https://example.com/advert");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(opened.guest.loaded, [], "nobody clicked");
+  const snapshot = await call(2, "snapshot", {});
+  await call(3, "click", { target: { ref: snapshot.nodes[0].ref } });
+  popup("file:///C:/secret.txt");
+  popup("https://example.com/details");
+  popup("https://example.com/second-window");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(opened.guest.loaded, ["https://example.com/details"], "one safe address per click");
+  target.binding.dispose();
+  target.runtime.dispose();
+});
+
+test("message boxes are answered and downloads are told, instead of a page that stands still", async () => {
+  const target = runtimeFixture(), opened = await openAgentBrowser(target), signal = new AbortController().signal;
+  const snapshot = () => target.runtime.handleProcessRequest(
+    createAgentBrowserRequest(2, "conversation-1", "snapshot", { sessionId: opened.result.sessionId }), signal);
+  const dialog = (type, message) => opened.guest.debugger.emit("message", {}, "Page.javascriptDialogOpening", { type, message });
+  const answers = () => opened.guest.debugger.commands.filter(({ method }) => method === "Page.handleJavaScriptDialog").map(({ params }) => params.accept);
+  dialog("alert", "Saved");
+  await assert.rejects(snapshot(), /Saved/);
+  dialog("confirm", "Delete all orders?");
+  await assert.rejects(snapshot(), error => error.code === "page_question" && /Delete all orders\?/.test(error.message));
+  dialog("beforeunload", "");
+  await snapshot();
+  assert.deepEqual(answers(), [true, false, true], "a question is never confirmed");
+  target.sessions.get(target.runtime.projections()[0].partition).emit("will-download", { preventDefault() {} },
+    { getFilename: () => "prices.xlsx", getURL: () => "https://example.com/prices.xlsx" });
+  await assert.rejects(snapshot(), error => error.code === "download_blocked" && error.message.includes("https://example.com/prices.xlsx"));
+  await snapshot();
+  target.binding.dispose();
+  target.runtime.dispose();
+});
+
+test("at the limit a page unused for a while makes room, and pages in use stay", async context => {
+  const target = runtimeFixture(), first = await openAgentBrowser(target);
+  for (let i = 2; i <= 32; i++) await openAgentBrowser(target, i);
+  const open = () => target.runtime.handleProcessRequest(
+    createAgentBrowserRequest(40, "conversation-2", "open", { url: "https://example.com/more" }), AbortSignal.timeout(100));
+  await assert.rejects(open(), error => error.code === "session_limit");
+  const now = Date.now();
+  context.mock.method(Date, "now", () => now + 120_000);
+  await assert.rejects(open(), error => error.code !== "session_limit");
+  assert.equal(first.guest.closed, true, "the page unused longest was closed");
+  assert.equal(target.runtime.projections().length, 31);
   target.binding.dispose();
   target.runtime.dispose();
 });

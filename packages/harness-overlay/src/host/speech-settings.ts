@@ -2,8 +2,16 @@ import {mkdir,readFile,writeFile,rename,rm} from "node:fs/promises";
 import {join} from "node:path";
 import {randomUUID} from "node:crypto";
 import {speechSettingsSchema,type SpeechSettings} from "../speech-settings-contract.ts";
-import {localSpeechSchema,type LocalSpeechConfig} from "../voice-profile-contract.ts";
+import {defaultVoiceAttention,localSpeechSchema,voiceAttentionSchema,type LocalSpeechConfig} from "../voice-profile-contract.ts";
 
+/** A call waits for the assistant's name as it is now, also after the user
+ * renamed it. Phrases they added themselves keep working next to it. */
+export function speechForAssistant(speech:LocalSpeechConfig,name:string):LocalSpeechConfig{
+  const saved=speech.attention??defaultVoiceAttention,said=name.replace(/[^\p{L} '-]+/gu," ").replace(/\s+/g," ").trim();
+  const others=saved.wakePhrases.filter(p=>p.toLocaleLowerCase()!==said.toLocaleLowerCase()&&!defaultVoiceAttention.wakePhrases.includes(p));
+  const attention=voiceAttentionSchema.safeParse({...saved,wakePhrases:[said,...others].slice(0,3)});
+  return attention.success?{...speech,attention:attention.data}:speech;
+}
 export class SpeechSettingsConflict extends Error{}
 export class SharedSpeechSettings {
   #state!:SpeechSettings; #queue:Promise<unknown>=Promise.resolve();

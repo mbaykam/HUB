@@ -51,7 +51,7 @@ connections to inspect that evidence and the retained attachment.
 | Supported audio/video | Original retained; explicit `hub_media_inspect` can inspect a bounded clip/transcript and sampled frames. This is not automatic understanding of the whole recording. |
 | Other, corrupt or unavailable formats | Original retained when upload succeeds; no claim of interpretation or fabricated extracted facts. |
 
-Uploads are limited to 25 MB each. Previews and curation context are bounded;
+Uploads are limited to 200 MB each from the iPhone app and 25 MB from the PWA. Previews and curation context are bounded;
 the retained original is the authority when information lies outside a preview.
 Imported history must be explicitly admitted through the archive workflow. Retired
 or withdrawn evidence cannot silently reappear in recall. Existing source text,

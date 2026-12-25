@@ -38,10 +38,16 @@ export function parsePushPreferences(value:any):PushPreferences{
 /** Minutes since midnight in a timezone. */
 export function localMinutes(at:number,timeZone:string){const parts=new Intl.DateTimeFormat("en-GB",{timeZone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(at));const hour=Number(parts.find(p=>p.type==="hour")?.value),minute=Number(parts.find(p=>p.type==="minute")?.value);return hour*60+minute;}
 const toMinutes=(value:string)=>Number(value.slice(0,2))*60+Number(value.slice(3));
-/** When a notification may go out: now, or the end of quiet hours. */
-export function quietRelease(at:number,prefs:PushPreferences,level:NativePushEvent["level"]){
-  if(!prefs.quiet.enabled||level==="time-sensitive")return at;
-  const now=localMinutes(at,prefs.timeZone),start=toMinutes(prefs.quiet.start),end=toMinutes(prefs.quiet.end);
+/** The night that stays quiet when the user has not chosen quiet hours. */
+export const NIGHT={start:"23:00",end:"07:30"},AWAKE_MS=30*60000;
+/** When a notification may go out: now, or the end of quiet hours. A reminder
+ * the user set for a time always goes out at that time. Without quiet hours of
+ * the user's own, the night is still quiet for what can wait, unless they are
+ * using HUB. */
+export function quietRelease(at:number,prefs:PushPreferences,level:NativePushEvent["level"],kind?:PushKind,awake=false){
+  if(level==="time-sensitive"||kind==="reminder"||!prefs.quiet.enabled&&awake)return at;
+  const quiet=prefs.quiet.enabled?prefs.quiet:NIGHT;
+  const now=localMinutes(at,prefs.timeZone),start=toMinutes(quiet.start),end=toMinutes(quiet.end);
   const inside=start===end?false:start<end?now>=start&&now<end:now>=start||now<end;
   if(!inside)return at;
   const wait=(end-now+1440)%1440;return at+wait*60000;
@@ -101,8 +107,8 @@ export function createApplePushSender(config:()=>Promise<ApplePushConfig|undefin
 /** Private bounded durable queue. Reserve attempts before network I/O; retries
  * keep the same APNs ID/collapse key across a lost response or host restart. */
 export class NativePushStore {
-  #state:PushState={devices:[],deliveries:[]};#writes:Promise<unknown>=Promise.resolve();#active=new Set<string>();
-  constructor(readonly root:string,readonly send:(device:Device,delivery:Delivery)=>Promise<PushOutcome>,readonly now=()=>Date.now()){}
+  #state:PushState={devices:[],deliveries:[]};#writes:Promise<unknown>=Promise.resolve();#active=new Set<string>();#userAt=-Infinity;
+  constructor(readonly root:string,readonly send:(device:Device,delivery:Delivery)=>Promise<PushOutcome>,readonly now=()=>Date.now(),readonly localZone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"){}
   async initialize(){await mkdir(this.root,{recursive:true,mode:0o700});if((await lstat(this.root)).isSymbolicLink())throw Error("Invalid notification storage");
     try{const file=join(this.root,"native-push.json");if((await lstat(file)).isSymbolicLink())throw Error("Invalid notification file");const value=JSON.parse(await readFile(file,"utf8"));
       if(!Array.isArray(value.devices)||value.devices.length>64||value.devices.some((d:Device)=>!validDevice(d))||!Array.isArray(value.deliveries)||value.deliveries.length>512||value.deliveries.some((d:Delivery)=>!id(d.id)||!validEvent(d.event)||!id(d.deviceId)||!Number.isSafeInteger(d.attempts)||d.attempts<0||!Number.isFinite(d.nextAt)||!Number.isFinite(d.createdAt)||!["pending","sent","failed"].includes(d.state)))throw Error("Saved notifications need repair; data preserved");
@@ -112,7 +118,11 @@ export class NativePushStore {
       this.#state=value;
     }catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
   }
-  preferences():PushPreferences{return structuredClone(this.#state.preferences??DEFAULT_PUSH_PREFERENCES);}
+  /** Until the phone has saved its own choices, the clock is this PC's: "UTC"
+   * sent the morning summary three hours late. */
+  preferences():PushPreferences{return structuredClone(this.#state.preferences??{...DEFAULT_PUSH_PREFERENCES,timeZone:this.localZone});}
+  /** The user just wrote or spoke to HUB, so they are awake. */
+  noteUser(){this.#userAt=this.now();}
   async setPreferences(value:unknown){const next=parsePushPreferences(value);await this.#change(state=>{state.preferences=next;});return next;}
   /** Small durable markers, like "today's brief was sent", kept for 3 days. */
   remembered(key:string){return this.#state.memory?.[key];}
@@ -133,12 +143,16 @@ export class NativePushStore {
   /** Queues an event for every enabled device, unless the user turned its kind
    * off. Quiet hours delay it (nothing is dropped); the expiry clock starts
    * when it is released. Returns whether it was queued. */
-  async publish(event:NativePushEvent){if(!validEvent(event))throw Error("Invalid notification");const prefs=this.preferences();if(!prefs.kinds[event.kind])return false;
+  async publish(event:NativePushEvent){return await this.deliver(event)==="queued";}
+  /** The same, and says why nothing was queued. */
+  async deliver(event:NativePushEvent):Promise<"queued"|"already"|"off"|"no-device">{if(!validEvent(event))throw Error("Invalid notification");const prefs=this.preferences();if(!prefs.kinds[event.kind])return "off";
+    if(!this.#state.devices.some(d=>d.enabled))return "no-device";
+    const awake=event.id.startsWith("test:")||this.now()-this.#userAt<AWAKE_MS;
     const queued=await this.#change(state=>{
-    const now=this.now(),release=quietRelease(now,prefs,pushAlert(event).level);state.deliveries=state.deliveries.filter(d=>now-d.createdAt<21600000);let added=false;
+    const now=this.now(),release=quietRelease(now,prefs,pushAlert(event).level,event.kind,awake);state.deliveries=state.deliveries.filter(d=>now-d.createdAt<21600000);let added=false;
     for(const device of state.devices.filter(d=>d.enabled)){if(state.deliveries.some(d=>d.deviceId===device.id&&d.event.id===event.id))continue;if(state.deliveries.length>=512)break;state.deliveries.push({id:randomUUID(),event:structuredClone(event),deviceId:device.id,attempts:0,nextAt:release,createdAt:release,state:"pending"});added=true;}
     return added;
-  });await this.tick();return queued;}
+  });await this.tick();return queued?"queued":"already";}
   async tick(){const ready=this.#state.deliveries.filter(d=>d.state==="pending"&&d.nextAt<=this.now()&&!this.#active.has(d.id));
     for(const delivery of ready){if(this.#active.has(delivery.id))continue;this.#active.add(delivery.id);try{
       const device=this.#state.devices.find(d=>d.id===delivery.deviceId&&d.enabled);if(!device)continue;
@@ -146,7 +160,7 @@ export class NativePushStore {
       if(!reserved)continue;
       if(this.now()-delivery.createdAt>21600000)continue;
       let outcome:PushOutcome;try{outcome=await this.send(device,delivery);}catch{outcome="retry";}
-      await this.#change(state=>{const current=state.deliveries.find(d=>d.id===delivery.id);if(!current)return;if(outcome==="sent")current.state="sent";else if(outcome==="invalid-device"){current.state="failed";const saved=state.devices.find(d=>d.id===device.id);if(saved){saved.enabled=false;saved.token="";}}else if(outcome==="credentials")current.nextAt=this.now()+600000;else if(current.attempts>=5)current.state="failed";});
+      await this.#change(state=>{const current=state.deliveries.find(d=>d.id===delivery.id);if(!current)return;if(outcome==="sent")current.state="sent";else if(outcome==="invalid-device"){current.state="failed";const saved=state.devices.find(d=>d.id===device.id);if(saved){saved.enabled=false;saved.token="";}}else if(outcome==="credentials")current.nextAt=this.now()+600000;});
     }finally{this.#active.delete(delivery.id);}}
   }
 }

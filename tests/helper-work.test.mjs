@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {helperWork} from "../packages/harness-overlay/src/host/helper-work.ts";
+import {helperWork, plainFailure, plainStep} from "../packages/harness-overlay/src/host/helper-work.ts";
+import {retryHelper} from "../packages/harness-overlay/src/host/helper-retry.ts";
 
 const msg = text => ({content: [{type: "text", text}]});
 
@@ -72,4 +73,39 @@ test("retry waiting and attempt statuses come from real events and clear after r
   assert.equal(work.blocker, undefined);
   assert.equal(work.result, "Finished");
   assert.equal("percent" in work, false);
+});
+
+test("a helper says since when it works, what it does now and why it failed in plain words", () => {
+  const start = [{type: "turn/start", time: 1000}, {type: "tool/call", time: 2000, data: {name: "web_fetch", callId: "a", arguments: {url: "https://www.example.com/x"}}}];
+  const live = helperWork(start, true);
+  assert.deepEqual([live.startedAt, live.endedAt, live.doing], [1000, undefined, "Reading example.com"]);
+  const failed = helperWork([...start, {type: "turn/end", time: 5000, data: {reason: {kind: "error", error: {code: "subscription-limit", message: "limit"}}}}]);
+  assert.deepEqual([failed.outcome, failed.endedAt], ["failed", 5000]);
+  assert.equal(failed.reason, plainFailure("subscription-limit", ""));
+  const broken = helperWork(start, false);
+  assert.equal(broken.outcome, "failed");
+  assert.equal(broken.reason, plainFailure("", "restart"));
+  assert.equal(plainStep("some_new_tool"), "Working");
+  assert.notEqual(plainFailure("", "fetch failed"), plainFailure("", "restart"));
+});
+
+test("Try again continues the same helper under its own chat, and only when it stopped early", async () => {
+  const sent = [], parent = {id: "chat"};
+  let events = [{type: "turn/start"}, {type: "turn/end", data: {reason: {kind: "error"}}}], live;
+  const ctx = {
+    sessionController: {async resolveAgent(id) { return id === "chat" ? {agent: parent} : {error: "gone"}; }},
+    sessionQuery: {async observeSession(id) { return {header: id === "child" ? {id, origin: "subagent", parentSession: "chat"} : {id}, events, [Symbol.dispose]() {}}; }},
+    agents: {get: () => live},
+    subagents: {async sendMessage(from, to, content) { sent.push([from.id, to, content[0].text]); }},
+  };
+  const retry = id => retryHelper(ctx, id, AbortSignal.timeout(1000));
+  await retry("child");
+  assert.deepEqual(sent.map(s => s.slice(0, 2)), [["chat", "child"]]);
+  await assert.rejects(retry("chat"), /Only a helper/);
+  live = {status: "running"};
+  await assert.rejects(retry("child"), /already working/);
+  live = undefined;
+  events = [{type: "turn/start"}, {type: "turn/end", data: {reason: {kind: "completed"}}}];
+  await assert.rejects(retry("child"), /already finished/);
+  assert.equal(sent.length, 1);
 });

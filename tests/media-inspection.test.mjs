@@ -38,3 +38,11 @@ test('media images survive JSON result normalization, respect final filters and 
  const value=await tool.execute(args,exec),clone=structuredClone(value),blocks=tool.finalizeContent(exec,{value:clone,content:tool.output.render(args,clone),isError:false});assert.equal(blocks.filter(b=>b.type==='image').length,1);assert.equal(saved,1);const filtered=await tool.execute(args,exec);assert.equal(tool.finalizeContent(exec,{value:filtered,content:[{type:'text',text:'Filtered'}],isError:false}),undefined);
  vision=false;const textOnly=await tool.execute(args,exec);assert.equal(textOnly.framesDelivered,0);assert.match(textOnly.visualLimitation,/NOT provided/);assert.equal(saved,2,'Text-only mode must not attach another image');
 });
+
+test('two inspections wait for each other, and the words of a saved video are recognized once',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'hub-media-queue-'));t.after(()=>rm(root,{recursive:true,force:true}));const store=new KnowledgeStore(join(root,'vault'),join(root,'state'));await store.initialize();const asset=await store.assets.save(Buffer.from('synthetic video'),'trip.mp4');
+ let running=0,most=0,heard=0;const jobs=[];store.assets.runReader=async()=>{heard++;return '[0:00] We reached the lake.';};
+ const process={resolveExecutable:async p=>p,spawn(spec){const job=JSON.parse(spec.argv.at(-1));jobs.push(job);most=Math.max(most,++running);const ready=new Promise(r=>setTimeout(r,30)).then(()=>{running--;});return {stdout:Readable.from((async function*(){await ready;yield JSON.stringify({ok:true,sheets:[],transcript:'',coverage:'0 moments'});})()),done:ready.then(()=>({exitCode:0})),terminate(){},waitForExit:async()=>true};}};
+ const inspector=new MediaInspection(store,process),results=await Promise.all([1,2].map(()=>inspector.inspect({assetId:asset.id},AbortSignal.timeout(5000))));
+ assert.equal(most,1);assert.equal(heard,1);for(const {report} of results)assert.match(report.transcript,/reached the lake/);assert.equal(jobs[0].transcribe,false);
+});

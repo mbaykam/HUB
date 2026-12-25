@@ -34,17 +34,22 @@ export async function distillMemories(store:KnowledgeStore,plan:KnowledgeCuratio
   await store.admission.assert(source);
   if((await store.retiredEvidence()).some(t=>t.recordId===source.conversationId&&source.completedAt<=t.at))throw Error("Retired conversation evidence cannot create new memories");
   const notes=(await store.scan()).filter(n=>n.kind!=="conversation"),titles=new Set(notes.map(n=>normalized(n.title))),quotes=notes.map(n=>normalized(n.body));
+  const dates=await store.noteDates();
   const changes=[],replaced:{oldId:string;newId:string}[]=[],known=new Set(notes.map(n=>n.id));
   for(const m of plan.memories){
     if(!settings.categories.includes(m.category))throw Error("Memory category is disabled");
     const body=m.evidence.trim(),quote=normalized(body),title=normalized(m.title);
-    if(titles.has(title)||quotes.some(q=>q.includes(quote)))continue;
-    titles.add(title);quotes.push(quote);
+    if(quotes.some(q=>q.includes(quote)))continue;
+    // The same subject with new words is news ("Kira" went up), not a copy;
+    // skipping it by title lost every changed fact. The date tells them apart.
+    let name=m.title.trim();
+    if(titles.has(title)){name=`${name.slice(0,100)} (${new Date(source.completedAt).toISOString().slice(0,10)})`;if(titles.has(normalized(name)))continue;}
+    titles.add(normalized(name));quotes.push(quote);
     const id="memory-"+digest(passId+"\0"+quote).slice(0,32);
     // A newer statement of the same fact (moved, changed job, new preference):
     // the older memory stays, marked outdated from today, never rewritten.
-    if(m.supersedes&&known.has(m.supersedes)&&m.supersedes!==id)replaced.push({oldId:m.supersedes,newId:id});
-    changes.push({id,title:m.title.trim(),body,expectedHash:null,category:m.category,links:[],...(m.assetId?{media:[{id:m.assetId,caption:source.assets!.find(a=>a.id===m.assetId)!.name}]}:{})});
+    if(m.supersedes&&known.has(m.supersedes)&&m.supersedes!==id&&(dates[m.supersedes]??0)<=source.completedAt)replaced.push({oldId:m.supersedes,newId:id});
+    changes.push({id,title:name,body,expectedHash:null,category:m.category,links:[],...(m.assetId?{media:[{id:m.assetId,caption:source.assets!.find(a=>a.id===m.assetId)!.name}]}:{})});
   }
   const derived={...source,id:"distill-"+digest(passId)};
   // Recovery checks the durable receipt before deduplication, including undo;

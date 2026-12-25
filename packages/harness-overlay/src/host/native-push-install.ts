@@ -25,7 +25,7 @@ export function installNativePush(ctx:any,characters:any){
   };
   const store=new NativePushStore(join(characters.store.root,"..","hub-native-push"),createApplePushSender(readConfig));
   const ready=store.initialize();void ready.catch(()=>{});
-  const publisher={publish(event:NativePushEvent){void ready.then(()=>store.publish(event)).catch(()=>{});},preferences:()=>store.preferences()};
+  const publisher={publish(event:NativePushEvent){void ready.then(()=>store.publish(event)).catch(()=>{});},preferences:()=>store.preferences(),async deliver(event:NativePushEvent){await ready;return store.deliver(event);}};
   characters.nativePush=publisher;
   const handler=createNativePushHandler({store,ready,configured:async()=>!!await readConfig(),reject:req=>ctx.connection.requestRejection(req)});
   const offRoute=ctx.webServer.register({kind:"exact",path:"/api/hub/notifications",handler});

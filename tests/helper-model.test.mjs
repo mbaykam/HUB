@@ -31,11 +31,14 @@ test("no automatic paid route, unknown billing, unrestricted or permission expan
   assert.throws(() => route({model: "fast"}, restricted), /expand/);
   const subset = {...codex, tools: {mode: "allow", names: ["read"]}};
   assert.equal(route({taskKind: "code"}, restricted, {...state, characters: [voice, subset, free]}).character.id, codex.id);
+  // A quick job goes to a lighter subscription model, never to a paid one.
+  const light = {...main, id: "light", route: {provider: "claude-code", model: "haiku"}};
+  assert.equal(route({taskKind: "brief"}, codex, {...state, characters: [codex, main, voice, light]}).character.id, "light");
   assert.throws(() => route({}, voice, {...state, characters: [voice, free]}), /No subscription helper/);
   assert.throws(() => route({model: "made-up"}), /Choose auto/);
   assert.equal(billingBasis({provider: "openrouter", model: "claude-subscription"}), "api");
   assert.equal(billingBasis({provider: "custom-claude", model: "gpt-5"}), "unknown");
   assert.equal(helperDispatchBlockReason({billingBasis: "subscription"}), undefined);
   assert.match(helperDispatchBlockReason({billingBasis: "api"}), /No helper started/);
-  assert.match(helperDispatchBlockReason({billingBasis: "unknown"}), /approval alone is not a budget/);
+  assert.match(helperDispatchBlockReason({billingBasis: "unknown"}), /stays blocked even if the user agrees/);
 });

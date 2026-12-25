@@ -185,7 +185,7 @@ test("a confirmed handoff gets a spoken acknowledgement even when the model emit
   f.emit('tool/result',{turn:1,message:{content:[{type:'tool-result',toolCallId:'task',isError:false}]}});
   f.emit('turn/end',{turn:1,reason:{kind:'completed'}});await done;
   assert.equal(f.output.filter(e=>e.type==='text').length,1);
-  assert.match(f.output.find(e=>e.type==='text').text,/HUB’a devrettim/);
+  assert.match(f.output.find(e=>e.type==='text').text,/hazır olunca söylerim/);
   await f.voice.close();
 });
 

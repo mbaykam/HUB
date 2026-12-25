@@ -140,8 +140,9 @@ influence from HUB memory without deleting original uploads or shared media.
 Applied profile changes must be explicitly undone first. Later human domain edits
 are preserved and may need manual review. An interrupted admission remains hidden
 until you review and resume it; a later human edit is never overwritten to repair
-an import. The current upload limit remains 80 MB; larger streaming/resumable
-archives are a separate extension. Keep your original export.
+an import. An archive can be up to 4 GB; an interrupted upload starts again from
+the beginning. Adding all conversations uses no model unless you also ask for
+notes. Keep your original export.
 
 Images and files can be preserved without being fully understood by AI. Selected document formats support local text extraction; general image OCR or audio/video interpretation is not promised. Optional dependencies are listed in scripts/tests/requirements-media.txt. Voice conversations retain public transcripts, not raw call recordings.
 

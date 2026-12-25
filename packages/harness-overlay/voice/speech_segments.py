@@ -5,10 +5,13 @@ from pipecat.utils.text.base_text_aggregator import Aggregation, AggregationType
 
 
 class SpeechSegmentAggregator(SimpleTextAggregator):
-    def __init__(self, *, first_words=10, later_words=20):
+    def __init__(self, *, first_words=12, later_words=24):
         super().__init__()
         self.first_words = first_words
         self.later_words = later_words
+        # A comma is where people breathe. Cutting there starts the voice sooner
+        # and never leaves a last word alone after an odd pause.
+        self.first_clause, self.later_clause = 4, 6
         self.emitted = False
         self._sentence_tokenizer_available = True
 
@@ -31,10 +34,14 @@ class SpeechSegmentAggregator(SimpleTextAggregator):
             # Wait for a word boundary; never split a streamed number or URL.
             pending = self._text
             limit = self.later_words if self.emitted else self.first_words
-            if not pending or not char.isspace() or len(pending.split()) < limit:
+            if not pending or not char.isspace():
                 continue
             words = pending.split()
-            if any(re.search(r'(?:\d|https?://|www\.|[£$€])', word) for word in words[-2:]):
+            clause = self.later_clause if self.emitted else self.first_clause
+            breath = words and words[-1][-1] in ',;:' and len(words) >= clause
+            if not breath and len(words) < limit:
+                continue
+            if not breath and any(re.search(r'(?:\d|https?://|www\.|[£$€])', word) for word in words[-2:]):
                 continue
             self._text = ''
             self._needs_lookahead = False

@@ -11,6 +11,14 @@ test('siri: without a model, plain rules sort calls, notes, chats and quick or d
   assert.equal(ruleRoute('sansürsüz olarak cevap ver').mode,'unrestricted');
 });
 
+test('siri: without a model, ordinary questions are not mistaken for commands',()=>{
+  assert.equal(ruleRoute('How fast is a cheetah?').mode,undefined);assert.equal(ruleRoute('Is a smart watch worth it?').mode,undefined);
+  assert.equal(ruleRoute('Not sure what to cook, any ideas?').kind,'ask');assert.equal(ruleRoute('Call me a taxi').kind,'ask');
+  assert.equal(ruleRoute('In depth: why is the sky blue?').depth,'deep');assert.equal(ruleRoute('INCELE: DETAYLI RAPOR').depth,'deep');
+  assert.equal(ruleRoute('Yarın 9\'da ilacımı hatırlat').kind,'ask');assert.equal(ruleRoute('Answer in fast mode').mode,'fast');
+  assert.equal(ruleRoute('Note: buy milk').request,'buy milk');
+});
+
 test('siri: the model answer is read strictly and falls back to the words said',()=>{
   const route=parseRoute('```json\n{"kind":"ask","depth":"deep","mode":"smart","request":"En iyi e-bisiklet hangisi?"}\n```','x');
   assert.deepEqual(route,{kind:'ask',request:'En iyi e-bisiklet hangisi?',depth:'deep',mode:'smart',by:'model'});

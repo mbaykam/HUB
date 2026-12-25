@@ -68,3 +68,68 @@ test('a new task needs no exact revision; a stale edit says the current revision
  assert.throws(()=>validateAutomation(input({trigger:{kind:'tomorrow'}})),/trigger\.kind to one of: once/);
  assert.throws(()=>validateAutomation(input({trigger:{kind:'once',at:'in 3 days'}})),/epoch milliseconds/);
 });
+const birthday=(extra={})=>({kind:'reminder',title:'Birthday: Ada',prompt:'Tomorrow is the birthday of Ada (4 March).',...extra});
+
+test('a reminder goes out on time while a long task runs, a chat is busy and the plan is used up',async t=>{
+ const sent=[];let release;
+ const f=await fixture(t,{admit:()=>undefined,route:async()=>{throw Error('no model');},run:async job=>{sent.push(job.title);return 'sent';}});
+ f.store.ports.route=async()=>'provider/x';await f.save(birthday());f.store.ports.route=async()=>{throw Error('no model');};
+ f.advance(1000);await f.store.tick();assert.deepEqual(sent,['Birthday: Ada']);
+ const g=await fixture(t,{run:async job=>{if(job.kind==='reminder'){sent.push('second');return 'sent';}return new Promise(done=>release=done);}});
+ await g.save();g.advance(1000);const long=g.store.tick();while(!release)await new Promise(r=>setTimeout(r,5));
+ await g.save(birthday());g.advance(1000);const next=g.store.tick();while(sent.length<2)await new Promise(r=>setTimeout(r,5));
+ assert.equal(sent.at(-1),'second');release('done');await Promise.all([long,next]);
+});
+
+test('a reminder that could not be sent tries again under one receipt; a restart in the middle does not lose it',async t=>{
+ let fail=true;const ids=[];const f=await fixture(t,{run:async(_j,run)=>{ids.push(run.id);if(fail)throw Error('No iPhone is signed in.');return 'sent';}});
+ await f.save(birthday());f.advance(1000);await f.store.tick();
+ let job=f.store.snapshot().automations[0];assert.equal(job.state,'active');assert.equal(job.lastError?.includes('No iPhone'),true);
+ await f.store.tick();assert.equal(ids.length,1,'not in a tight loop');
+ // The host stops while the next try is on its way.
+ let entered;const started=new Promise(r=>entered=r);f.store.ports.run=async(_j,run)=>{ids.push(run.id);entered();return new Promise(()=>{});};
+ f.advance(300000);void f.store.tick();await started;fail=false;
+ const again=new AutomationsStore(f.root,{...f.store.ports,run:async(_j,run)=>{ids.push(run.id);return 'sent';}});await again.initialize();await again.tick();
+ job=again.snapshot().automations[0];assert.equal(job.state,'completed');assert.equal(new Set(ids).size,1);assert.equal(ids.length,3);assert.equal(job.runs.length,1);await again.dispose();
+ f.store.dispose=async()=>{};
+});
+
+test('one bad run does not end a daily check; six in a row pause it and say so',async t=>{
+ const told=[];const f=await fixture(t,{run:async()=>{throw Error('Site is down');},failed:(_job,message,paused)=>told.push([message,paused])});
+ await f.save({trigger:{kind:'interval',seconds:86400},dailyMaxRuns:48,dailyBudget:50});
+ const job=()=>f.store.snapshot().automations[0];const next=async()=>{f.advance(86400000);await f.store.tick();};
+ await next();assert.equal(job().state,'active');assert.ok(job().nextAt-job().runs[0].at<=600000,'tries again soon');
+ for(let i=0;i<4;i++)await next();assert.equal(job().state,'active');assert.deepEqual(told,[['Site is down',false]]);
+ await next();assert.equal(job().state,'paused');assert.deepEqual(told.at(-1),['Site is down',true]);
+ // Resuming starts the count again.
+ await f.store.change({action:'resume',id:job().id,revision:f.store.snapshot().revision});await next();assert.equal(job().state,'active');
+});
+
+test('a used-up plan is waited out until it resets, in the words the Claude plan uses',async t=>{
+ let limited=true,runs=0;const f=await fixture(t,{run:async()=>{runs++;if(limited)throw Object.assign(Error("You've hit your 5-hour limit"),{code:'subscription-limit',subscriptionLimit:{resetsAt:start+7200000}});return 'done';}});
+ await f.save();f.advance(1000);await f.store.tick();assert.equal(f.store.snapshot().automations[0].status,'waiting-credit');limited=false;
+ f.advance(3600000);await f.store.tick();assert.equal(runs,1);
+ f.advance(3700000);await f.store.tick();assert.equal(runs,2);assert.equal(f.store.snapshot().automations[0].status,'completed');
+});
+
+test('trying a one-time job by hand does not use it up',async t=>{
+ const f=await fixture(t);for(const kind of ['reminder','task']){const job=await f.save({kind,trigger:{kind:'once',at:start+86400000}});
+  await f.store.change({action:'run-once',id:job.id,revision:f.store.snapshot().revision});await f.store.tick();
+  const after=f.store.snapshot().automations.find(j=>j.id===job.id);assert.equal(after.runs.length,1);assert.equal(after.state,'active');assert.equal(after.nextAt,start+86400000);}
+});
+
+test('birthdays saved once become yearly, with a copy of the old list; other reminders stay as they are',async t=>{
+ const sent=[];const f=await fixture(t,{run:async job=>{sent.push(job.title);return 'sent';}});const at=Date.parse('2027-03-03T06:00:00Z');
+ await f.save(birthday({trigger:{kind:'once',at}}));await f.save(birthday({title:'Doğum günü: Can',prompt:'Bugün doğum günü: Can',trigger:{kind:'once',at:start+1000}}));
+ await f.save({kind:'reminder',title:'Passport',prompt:'Collect it.',trigger:{kind:'once',at}});await f.save(birthday({title:'Birthday party 2027',trigger:{kind:'once',at}}));
+ f.advance(1000);await f.store.tick();assert.equal(f.store.snapshot().automations[1].state,'completed');
+ assert.equal(await f.store.repeatBirthdays('Europe/Istanbul'),2);
+ const [ada,can,passport,party]=f.store.snapshot().automations;
+ assert.deepEqual(ada.trigger,{kind:'date',month:3,day:3,hour:9,minute:0,timezone:'Europe/Istanbul'});assert.equal(ada.nextAt,at);
+ assert.equal(can.state,'active','one that already went out this year returns next year');assert.equal(new Date(can.nextAt).getUTCFullYear(),2027);
+ assert.equal(passport.trigger.kind,'once');assert.equal(party.trigger.kind,'once');
+ const backup=JSON.parse(await readFile(join(f.root,'automations.before-yearly.json'),'utf8'));assert.equal(backup.automations[0].trigger.kind,'once');
+ // Only once: a one-time reminder made later is the user's choice.
+ await f.save(birthday({trigger:{kind:'once',at}}));assert.equal(await f.store.repeatBirthdays('Europe/Istanbul'),0);
+ await f.store.tick();assert.equal(sent.length,1,'nothing is sent twice');
+});

@@ -190,6 +190,81 @@ test('subscription limits come from the CLI rate-limit event and fit the usage c
  assert.deepEqual(parseClaudeCodeUsage({state:"waiting"}),{state:"waiting"});
 });
 
+// Like the real CLI with its input left open: one answer per line, until closed.
+const OPEN_FAKE=`
+import {createInterface} from 'node:readline';
+const out=v=>process.stdout.write(JSON.stringify(v)+'\\n');let n=0;
+createInterface({input:process.stdin}).on('line',line=>{n++;
+ const prompt=JSON.parse(line).message.content[0].text;
+ out({type:'stream_event',event:{type:'message_start',message:{usage:{input_tokens:5}}}});
+ out({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:process.pid+'/'+n+' '+prompt}}});
+ out({type:'result',subtype:'success',is_error:false,result:'done',usage:{}});
+}).on('close',()=>process.exit(0));`;
+
+test('a chat keeps its CLI open and sends it only what is new; any other change starts over with the whole chat',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'hub-fake-claude-')),script=join(dir,'claude.mjs');await writeFile(script,OPEN_FAKE);const procs=[];
+ const adapter=new ClaudeCodeAdapter(process.execPath,(command,args,options)=>{const p=globalThis.__spawn.spawn(command,[script,...args],{...options,stdio:['pipe','pipe','pipe']});procs.push(p);return p;});
+ adapter.keepReady=id=>id!=='helper';
+ const chats=new Map(),ask=async(sessionId,words,setup={})=>{
+  const chat=chats.get(sessionId)??[];chats.set(sessionId,chat);chat.push(user(words));
+  const said=text(await collect(adapter.stream({model:'opus',system:'S',sessionId,messages:chat,...setup})));
+  chat.push({role:'assistant',source:{kind:'model'},content:[{type:'reasoning',text:'hm'},{type:'text',text:said}]});
+  const [,pid,n,prompt]=/^(\d+)\/(\d+) ([\s\S]*)$/.exec(said);return {pid,n:Number(n),prompt};};
+ try{
+  const one=await ask('chat','first'),two=await ask('chat','second',{reasoningEffort:'medium'}),three=await ask('chat','third');
+  assert.deepEqual([one.n,two.n,three.n],[1,2,3]);assert.equal(three.pid,one.pid);assert.equal(three.prompt,'third');assert.equal(procs.length,1);
+  // The instructions changed: a new CLI, and it is told the whole chat.
+  const four=await ask('chat','fourth',{system:'Changed'});assert.notEqual(four.pid,one.pid);assert.match(four.prompt,/first[\s\S]*third[\s\S]*fourth/);
+  // HUB shortened the chat.
+  chats.get('chat').splice(0,4);const five=await ask('chat','fifth',{system:'Changed'});assert.notEqual(five.pid,four.pid);assert.match(five.prompt,/^<conversation>\nUser: third[\s\S]*User: fifth/);
+  // One that died while waiting is not used.
+  const open=procs.at(-1),closed=new Promise(r=>open.on('close',r));open.kill();await closed;
+  assert.match((await ask('chat','sixth',{system:'Changed'})).prompt,/fifth[\s\S]*sixth/);
+  // Started ahead, when a chat is opened.
+  const before=procs.length;await adapter.warm('new',{model:'opus',system:'S'});assert.equal(procs.length,before+1);
+  assert.deepEqual(await ask('new','hello'),{pid:String(procs.at(-1).pid),n:1,prompt:'hello'});assert.equal(procs.length,before+1);
+  // Helpers close theirs.
+  await ask('helper','x');const last=procs.at(-1);if(last.exitCode===null&&last.signalCode===null)await new Promise(r=>last.on('close',r));
+  // At most two stay open.
+  await adapter.warm('third',{model:'opus',system:'S'});await new Promise(r=>setTimeout(r,300));
+  assert.equal(procs.filter(p=>p.exitCode===null&&p.signalCode===null).length,2);
+ }finally{adapter.dispose();await rm(dir,{recursive:true,force:true}).catch(()=>{});}
+});
+
+test('a chat whose CLI was closed for others carries on its saved conversation, and starts over when something else changed',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'hub-fake-claude-')),script=join(dir,'claude.mjs');await writeFile(script,OPEN_FAKE);const runs=[];
+ const adapter=new ClaudeCodeAdapter(process.execPath,(command,args,options)=>{const at=args.findIndex(a=>a==='--resume'||a==='--session-id');runs.push({how:args[at],id:args[at+1],cwd:options.cwd});return globalThis.__spawn.spawn(command,[script,...args],{...options,stdio:['pipe','pipe','pipe']});});
+ adapter.keepReady=()=>true;
+ const chats=new Map(),ask=async(sessionId,words,system='S')=>{const chat=chats.get(sessionId)??[];chats.set(sessionId,chat);chat.push(user(words));
+  const said=text(await collect(adapter.stream({model:'opus',system,sessionId,messages:chat})));chat.push({role:'assistant',source:{kind:'model'},content:[{type:'text',text:said}]});return said.replace(/^\d+\/\d+ /,'');};
+ try{
+  for(const id of ['a','b','c','d'])await ask(id,'first '+id);
+  assert.equal(await ask('a','second a'),'second a');const back=runs.at(-1);
+  assert.equal(back.how,'--resume');assert.equal(back.id,runs[0].id);assert.equal(back.cwd,runs[0].cwd,'the CLI finds a conversation by its folder');
+  // New instructions: the saved conversation belongs to the old ones.
+  assert.match(await ask('b','second b','Changed'),/first b[\s\S]*second b/);assert.equal(runs.at(-1).how,'--session-id');
+  // HUB shortened this chat in the meantime.
+  chats.get('c').splice(0,1,user('summary'));assert.match(await ask('c','second c'),/summary[\s\S]*second c/);assert.equal(runs.at(-1).how,'--session-id');
+ }finally{adapter.dispose();await rm(dir,{recursive:true,force:true}).catch(()=>{});}
+});
+
+test('the longest reply the user set ends a reply with its text and a note, not with an error',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'hub-fake-claude-')),script=join(dir,'claude.mjs');
+ // As Claude Code 2.1.327 does: it reports the stop, then goes on by itself and fails in the end.
+ await writeFile(script,`const out=v=>process.stdout.write(JSON.stringify(v)+'\\n'),max=process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS;
+process.stdin.on('data',()=>{out({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Part one, limit '+max+'.'}}});
+ out({type:'stream_event',event:{type:'message_delta',delta:{stop_reason:'max_tokens'},usage:{output_tokens:9}}});
+ setTimeout(()=>{out({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:' Part two.'}}});out({type:'result',is_error:true,result:'API Error: exceeded the output token maximum'});},50);});`);
+ const adapter=new ClaudeCodeAdapter(process.execPath,(command,args,options)=>globalThis.__spawn.spawn(command,[script,...args],{...options,stdio:['pipe','pipe','pipe']}));
+ try{
+  for(const [set,used]of [[6000,6000],[50,4000]]){
+   adapter.replyLimit=()=>set;const chunks=await collect(adapter.stream({model:'opus',sessionId:'l'+set,messages:[user('go')]}));
+   assert.equal(chunks.at(-1).reason.kind,'stop');assert.match(text(chunks),new RegExp('^Part one, limit '+used+'\\.\\n\\n_The reply stopped'));assert.doesNotMatch(text(chunks),/Part two/);
+  }
+  adapter.replyLimit=()=>undefined;assert.match(text(await collect(adapter.stream({model:'opus',sessionId:'free',maxTokens:8192,messages:[user('go')]}))),/limit undefined\. Part two/);
+ }finally{adapter.dispose();await rm(dir,{recursive:true,force:true}).catch(()=>{});}
+});
+
 test('subscription limit emits typed reset metadata, never invokes configured fallback, and blocks early model probes',async()=>{
  const home=await mkdtemp(join(tmpdir(),'hub-cc-limit-'));const saved=process.env.DSH_HOME;process.env.DSH_HOME=home;
  const dir=await mkdtemp(join(tmpdir(),'hub-fake-claude-')),script=join(dir,'claude.mjs');await writeFile(script,FAKE);
