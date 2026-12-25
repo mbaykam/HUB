@@ -43,7 +43,7 @@ import {effectiveKnowledgeCharacter} from "./host/knowledge-identity.ts";
 import {installCraftGuide} from "./host/craft-guide.ts";
 import {installChatQuestions} from "./host/chat-questions.ts";
 import {installClaudeCodeProvider,CLAUDE_CODE_PROVIDER,type ClaudeCodeAdapter} from "./host/claude-code-provider.ts";
-import {PinnedTexts,compactIdentity,compactPrompt,promptStyle} from "./host/compact-prompt.ts";
+import {PinnedTexts,compactIdentity,compactPrompt,needsDetail,promptStyle} from "./host/compact-prompt.ts";
 import {installChatQuotaResume} from "./host/chat-quota-resume.ts";
 import {installOpenRouterSpeed} from "./host/openrouter-speed.ts";
 import {installNotes,NOTE_TOOLS} from "./host/notes-web.ts";
@@ -167,6 +167,8 @@ export class HubCharacters extends Service {
   readonly store:CharacterStore; readonly ready:Promise<void>;
   readonly speechSettings:SharedSpeechSettings;
   readonly instructions:InstructionFiles;
+  /** The profile a chat starts with; Knowledge adds the other facts when they fit. */
+  shortProfile?:(text:string)=>string;
   readonly quota:ProviderGate;
   readonly background:BackgroundAdmission;
   goals?:GoalsStore;
@@ -263,7 +265,8 @@ export class HubCharacters extends Service {
           sections:assembly.sections.map((section:any)=>section.name==="hub:character"?{...section,text:characterPrompt(s,selected!)}
             :typeof section.text==="string"&&!section.name.startsWith("hub:")?{...section,text:tidyPrompt(section.text,hidden)}:section)};
         if(!compact)return filled;
-        const short=compactPrompt({...filled,voice:!!mount.voiceCharacter,searchable:selected.route!.provider===CLAUDE_CODE_PROVIDER});
+        const short=compactPrompt({...filled,voice:!!mount.voiceCharacter,searchable:selected.route!.provider===CLAUDE_CODE_PROVIDER,
+          detailed:needsDetail(selected.route!,selected.id===s.unrestrictedId),profile:this.shortProfile});
         // A call builds its own instructions around this; only a text chat runs for hours.
         if(mount.voiceCharacter)return {...filled,...short};
         const held=(mount.pinned??=new PinnedTexts()).apply(short.sections,selected.route!.provider+"/"+selected.route!.model);

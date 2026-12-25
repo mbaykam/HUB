@@ -284,6 +284,7 @@ private struct HubCharacterRequestView: View {
     let characterID: String
     @State private var request: HubCharacterRequest?
     @State private var preview = ""
+    @State private var told: HubModelTold?
     @State private var truncated = false
     @State private var file: Data?
     @State private var loading = false
@@ -301,6 +302,8 @@ private struct HubCharacterRequestView: View {
                     if let record = request.record, record.json != nil {
                         Text("Actual request · \(Date(timeIntervalSince1970: record.at / 1000).formatted(date: .abbreviated, time: .shortened))")
                             .font(.subheadline.weight(.semibold))
+                        if let told { HubModelToldView(told: told) }
+                        Text("Raw request").font(.headline).padding(.top, 8)
                         Text(record.sessionId).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         if truncated {
                             Text("Showing the beginning. Share the file to read the complete request.")
@@ -351,6 +354,7 @@ private struct HubCharacterRequestView: View {
             preview = beginning
             truncated = beginning.utf8.count < json.utf8.count
             file = json.isEmpty ? nil : Data(json.utf8)
+            told = await Task.detached(priority: .userInitiated) { HubModelTold(json: json) }.value
             request = value
             failed = false
         } catch {

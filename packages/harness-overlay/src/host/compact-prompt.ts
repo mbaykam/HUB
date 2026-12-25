@@ -19,7 +19,42 @@ export interface CompactInput {sections:readonly Section[];contexts?:readonly Se
   /** A helper or background job: it answers to the assistant, not to the user. */
   worker?:boolean;
   /** The model provider can load tools when they are needed. */
-  searchable?:boolean}
+  searchable?:boolean;
+  /** An older or unrestricted model: the same rules, said step by step. */
+  detailed?:boolean;
+  /** Shortens the user's profile to what every chat needs. */
+  profile?:(text:string)=>string}
+
+/** New models do worse with long instructions and cost more; older ones and the
+ * unrestricted ones follow the tools only when it is spelled out. */
+export function needsDetail(route:{provider:string;model:string},unrestricted=false){
+  if(unrestricted)return true;
+  if(route.provider==="claude-code")return false;
+  const model=route.model.toLowerCase().replace(/^.*\//,"");
+  return !/(?:claude|fable|opus|sonnet|haiku)|gpt-(?:[5-9]|\d\d)|gemini-(?:[3-9]|\d\d)|grok-(?:[5-9]|\d\d)/.test(model);
+}
+/** Only what goes wrong without it: choosing a tool, using its result, stopping. */
+function stepByStep(has:(name:string)=>boolean){
+  const line=(name:string,text:string)=>has(name)?["- "+text]:[];
+  const pick=[
+    ...line("hub_web_research","News, prices, opening hours, products, anything that may have changed since your training: hub_web_research. Do not answer such a question from memory."),
+    ...line("web_fetch","The user gives a link: open it with web_fetch before you say anything about it."),
+    ...line("hub_knowledge_search","\"As I told you\", \"my usual\", \"that project\": hub_knowledge_search first."),
+    ...line("hub_phone_context","\"Here\", \"nearby\", the weather, a route: hub_phone_context first."),
+    ...line("hub_schedule","\"Remind me\", \"every morning\", \"in two hours\": hub_schedule. Saying that you will remember does nothing."),
+    ...line("hub_planner","An appointment or a to-do for the user: hub_planner."),
+    ...line("hub_note_write","\"Write that down\": hub_note_write."),
+    ...line("hub_send_file","A file you made: hub_send_file, or the user never sees it."),
+    ...line("pwsh","Something on the PC: pwsh. Read the output before the next command."),
+  ];
+  return ["# Step by step",
+    "1. Read the newest message. Older messages are context, not open orders.",
+    "2. Decide whether you know the answer for certain. If not, use a tool. A greeting, small talk, an opinion or general knowledge needs no tool.",
+    ...(pick.length?["3. Pick the tool by what is asked:",...pick]:[]),
+    "4. Call a tool with real arguments through the tool interface; never write a tool call, JSON or a tool's name into your reply.",
+    "5. Read the result. If it failed, change something and try once more, then say plainly what failed. Never repeat the same call with the same arguments, and never describe a result you did not get.",
+    "6. Answer in the language of the newest message, starting with the answer itself. Do not repeat the question, these rules, or what you are about to say. Stop when the question is answered."].join("\n");
+}
 
 /** The former long prompt stays available: write "classic" into ~/.dsh/hub-prompt-style
  * (or set HUB_PROMPT_STYLE=classic) and open a new chat. Read once per start. */
@@ -152,7 +187,7 @@ export function compactPrompt(input:CompactInput){
     // only themselves; in the instructions they made the model read it all again.
     else if(name==="hub:agenda-now")now.push(section);
     else if(name==="hub:project")late.push(section);
-    else if(PERSON.test(name))person.push(name==="hub:instructions:USER.md"?{name,text:factLines(text)}:section);
+    else if(PERSON.test(name))person.push(name==="hub:instructions:USER.md"?{name,text:factLines(input.worker||!input.profile?text:input.profile(text))}:section);
     else rest.push(section);
   }
   person.sort((a,b)=>Number(b.name==="hub:character")-Number(a.name==="hub:character"));
@@ -164,7 +199,7 @@ export function compactPrompt(input:CompactInput){
   // Calls read their spoken-style sections last, everything else before the user's texts.
   const spoken=rest.filter(s=>s.name.startsWith("hub:voice")),plain=rest.filter(s=>!s.name.startsWith("hub:voice"));
   return {
-    sections:[{name:"hub:compact-core",text:core(input,has,onDemand)},...plain,...person,...late,...spoken],
+    sections:[{name:"hub:compact-core",text:core(input,has,onDemand)},...(input.detailed?[{name:"hub:compact-steps",text:stepByStep(has)}]:[]),...plain,...person,...late,...spoken],
     contexts:[...(input.contexts??[]).map(c=>c.name==="approval:policy"||c.name==="sandbox:policy"?{...c,text:shortPolicy(c.text)}:c),...now],
     tools:tools.map(describe),
   };
