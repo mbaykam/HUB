@@ -989,8 +989,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             _ = homeState.begin(hasServer: server != nil)
         }
         showingHome = false
-        overrideUserInterfaceStyle = .unspecified
-        view.window?.overrideUserInterfaceStyle = .unspecified
+        overrideUserInterfaceStyle = .dark
+        view.window?.overrideUserInterfaceStyle = .dark
         view.backgroundColor = .systemBackground
         navigationController?.setNeedsStatusBarAppearanceUpdate()
         homeController.view.isHidden = true

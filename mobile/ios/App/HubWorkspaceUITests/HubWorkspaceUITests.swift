@@ -197,9 +197,13 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(file("Workshop tour.mov", "Sending").waitForExistence(timeout: 5), "A long one shows how far it is")
         capture("File on its way")
         // This finger starts at the edge of the screen: it moves the files, not the chat.
-        failed.swipeRight()
-        XCTAssertTrue(waitUntilHittable(failed, timeout: 5))
-        failed.tap()
+        // The failed one is out of sight now, so the finger goes where the row is.
+        let row = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 6, dy: file("Workshop tour.mov", "Sending").frame.midY))
+        row.press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: app.frame.width * 0.85, dy: 0)))
+        XCTAssertTrue(app.descendants(matching: .any)["hub.chat.draft"].firstMatch.exists, "The chat stays open")
+        XCTAssertTrue(waitUntilOnScreen(failed, timeout: 8))
+        touch(failed, app)
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: failed)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed, "The second try works")
         sleep(1)
@@ -917,9 +921,11 @@ final class HubWorkspaceUITests: XCTestCase {
         // This chat was opened from the projects, so that is where back leads.
         swipe(from: 0.005, to: 0.8)
         let closeProjects = app.buttons["hub.drawer.close"]
-        XCTAssertTrue(waitUntilHittable(closeProjects, timeout: 8))
-        closeProjects.tap()
-        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tab.home"], timeout: 8))
+        XCTAssertTrue(waitUntilOnScreen(closeProjects, timeout: 8))
+        touch(closeProjects, app)
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: closeProjects)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 10), .completed, "The projects close, also during a call")
+        XCTAssertTrue(waitUntilOnScreen(app.buttons["hub.tab.home"], timeout: 8))
         sleep(1)
         capture("Home during a call")
     }
