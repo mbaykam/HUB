@@ -20,7 +20,7 @@ from voice_attention import normalized_words, sleep_request
 SONIOX_URL = 'wss://stt-rt.soniox.com/transcribe-websocket'
 
 
-def soniox_config(language, names=()):
+def soniox_config(language, names=(), *, agent_text=False):
     config = {'model':'stt-rt-v6', 'audio_format':'pcm_s16le', 'sample_rate':16000,
               'num_channels':1, 'enable_language_identification':True,
               'enable_endpoint_detection':True, 'endpoint_latency_adjustment_level':0,
@@ -30,6 +30,7 @@ def soniox_config(language, names=()):
     context = {'general':[{'key':'setting','value':'Spoken conversation with a personal assistant'}]}
     if names: context['terms'] = list(names)
     config['context'] = context
+    if agent_text: config['enable_agent_text_input'] = True
     if language != 'auto':
         config['language_hints'] = ['en','tr'] if language == 'en-tr' else [language]
         config['language_hints_strict'] = True
@@ -67,6 +68,10 @@ class SonioxWakeSTTService(STTService):
         self.wake_pending = False
         self.preroll = bytearray()
         self.closed = False
+        # The user agreed that the words HUB says aloud in a call go along, so
+        # that short answers and names from them are heard correctly.
+        self.agent_text = True
+        self.telling = False
         self.cloud_started = None
         self.cloud_seconds = 0.0
         self.mode = attention.mode
@@ -150,7 +155,8 @@ class SonioxWakeSTTService(STTService):
     def _meter(self):
         elapsed = time.monotonic()-self.cloud_started if self.cloud_started is not None else 0
         self.health.cloud_recognition = {'connected':self.socket is not None,
-            'seconds':round(self.cloud_seconds+elapsed,1), 'backgroundEngine':'local-keyword'}
+            'seconds':round(self.cloud_seconds+elapsed,1), 'backgroundEngine':'local-keyword',
+            'spokenWords':self.agent_text}
 
     async def _disconnect(self):
         self.generation += 1
@@ -186,15 +192,29 @@ class SonioxWakeSTTService(STTService):
             additional_headers={'Authorization':'Bearer '+self._api_key},
             open_timeout=5, close_timeout=2, max_size=128000, max_queue=8,
             proxy=None, ping_interval=10, ping_timeout=10)
-        try: await socket.send(json.dumps(soniox_config(self.speech.get('language','auto'), self.attention.settings['wakePhrases'])))
+        try: await socket.send(json.dumps(soniox_config(self.speech.get('language','auto'), self.attention.settings['wakePhrases'],
+                                                       agent_text=self.agent_text)))
         except BaseException:
             await socket.close()
             raise
         self.socket = socket
+        self.telling = False
         self.cloud_started = time.monotonic()
         self.generation += 1
         self.receiver = asyncio.create_task(self._receive(socket,self.generation))
         self._meter()
+
+    async def _tell(self):
+        """Words that are about to be heard, and where the reply ended."""
+        if not self.agent_text or self.socket is None: return
+        for text in self.gate.about_to_say():
+            for start in range(0,len(text),400):
+                piece = text[start:start+400]
+                await self.socket.send(json.dumps({'type':'agent_text','text':piece+(' ' if start+400>=len(text) else '')}))
+            self.telling = True
+        if self.telling and self.gate.reply_over:
+            self.telling = False
+            await self.socket.send(json.dumps({'type':'agent_text','text':'','end_of_segment':True}))
 
     async def _failed(self, code='connection'):
         await self._disconnect()
@@ -224,6 +244,10 @@ class SonioxWakeSTTService(STTService):
                 # barrier returns, an older reader cannot publish another word.
                 async with self.lock:
                     if generation != self.generation or self.attention.mode != 'active': return
+                    if self.agent_text and str(value.get('error_code'))=='400':
+                        # Listening matters more than the extra words: go on without them.
+                        self.agent_text = False
+                        raise ConnectionError('Spoken words were not accepted')
                     if value.get('error_code') or value.get('error_type'):
                         raise PermissionError('Speech service unavailable')
                     if self.gate.input_blocked:
@@ -404,6 +428,7 @@ class SonioxWakeSTTService(STTService):
                         self.preroll.clear()
                         return
                     await self._connect()
+                    await self._tell()
                     await self.socket.send(audio)
             except Exception: await self._failed()
         if False: yield None  # STTService consumes an async generator.

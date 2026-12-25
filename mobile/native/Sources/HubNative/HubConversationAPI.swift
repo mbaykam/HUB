@@ -2120,7 +2120,9 @@ struct HubChatStreamFrame: Decodable {
                 }
                 if type == "user/message", payload?.source?.kind == "plugin", payload?.source?.plugin == HubThreadOrigins.plugin {
                     let note = (payload?.content ?? payload?.message?.content ?? []).first { $0.type == "text" }?.text ?? ""
-                    message = HubThreadOrigins.sessionID(in: note).map { HubChatMessage(id: String(seq), role: HubThreadOrigins.role, text: $0, turn: nil, photos: []) }
+                    if let thread = HubThreadOrigins.sessionID(in: note) {
+                        message = HubChatMessage(id: String(seq), role: HubThreadOrigins.role, text: thread, turn: nil, photos: [])
+                    } else { message = nil }
                     return
                 }
                 guard type == "user/message" || type == "assistant/message",

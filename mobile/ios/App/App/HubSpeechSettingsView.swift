@@ -211,7 +211,7 @@ struct HubSpeechSettingsView: View {
     }
 
     private var sonioxSection: some View {
-        Section("Soniox") {
+        Section {
             if let soniox { Text(soniox ? "API key saved on HUB" : "Connection needs an API key") }
             SecureField("Soniox API key", text: $sonioxKey).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("Save API key") {
@@ -220,6 +220,9 @@ struct HubSpeechSettingsView: View {
                 Task { await saveKey(value) }
             }
             .disabled(sonioxKey.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count < 16)
+        } header: { Text("Soniox") } footer: {
+            Text("Soniox gets your voice and, in calls, the words the assistant says aloud, so it understands you better.")
+                .foregroundStyle(.secondary)
         }
     }
 
