@@ -136,7 +136,7 @@ extension HubHomeView {
         HubAppsView(api: connectedAPI == nil ? nil : chatAPI(), kept: chatAPI(), visible: tab == .apps && uncovered,
                     signedOut: model.connection == .needsSetup || model.connection == .signInRequired,
                     webPage: attachments()?.server.origin.appendingPathComponent("apps"), connection: AnyView(connectionRow)) {
-            Task { await newChat(draft: String(localized: "Build me an app that ")) }
+            newChat(draft: String(localized: "Build me an app that "))
         }
     }
 }

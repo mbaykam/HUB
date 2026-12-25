@@ -2,17 +2,13 @@ import SwiftUI
 import UIKit
 import HubNative
 
-/// What the open chat is: a channel's thread (Main's included) or an old chat
-/// kept in a channel. Read by the chat's header, message box and scrolling.
+/// Where the open chat belongs: the ongoing conversation (Main) or a project.
+/// Read by the chat's header.
 struct HubThreadContext {
     var channelID: String
     var name: String
     var isMain: Bool
-    /// An old chat from before threads: it can be read, not answered.
-    var readOnly = false
     var info: (() -> Void)?
-    /// An old chat: open its channel's thread to carry on there.
-    var openThread: (() -> Void)?
 }
 
 private struct HubThreadContextKey: EnvironmentKey { static let defaultValue: HubThreadContext? = nil }
@@ -35,10 +31,12 @@ final class HubChannelsModel: ObservableObject {
     @Published var info: HubChannelRef?
     /// Projects and earlier chats, up over the tabs.
     @Published var drawerOpen = false
+    @Published var query = ""
+    @Published var showsArchived = false
     @Published var opening: String?
     @Published var error: String?
-    /// Old chats opened from a channel's info page: read-only.
-    var oldChats: Set<String> = []
+    /// The page to drag projects into another order.
+    @Published var ordering = false
     /// Main's thread as the last send from Home reported it.
     var mainThreadID: String?
     var lastTouch = Date()
@@ -46,14 +44,13 @@ final class HubChannelsModel: ObservableObject {
 
     var mainID: String? { snapshot?.main?.threadSessionId ?? mainThreadID }
 
-    func channel(forThread sessionID: String) -> HubChannelRef? {
+    /// The project a chat belongs to, or Main; nil for a quick chat.
+    func channel(for sessionID: String) -> HubChannelRef? {
         if sessionID == mainID { return .main }
-        return snapshot?.projects.first { $0.threadSessionId == sessionID }.map(HubChannelRef.init)
-    }
-
-    /// The channel an old chat is filed in: its project's, else Main.
-    func channel(forOldChat sessionID: String) -> HubChannelRef {
-        snapshot?.projects.first { $0.sessionIds.contains(sessionID) }.map(HubChannelRef.init) ?? .main
+        let threads = HubThreadsModel.shared.threads, row = threads?.first { $0.sessionId == sessionID }
+        if let row { return snapshot?.projects.first { $0.id == row.projectId }.map(HubChannelRef.init) }
+        let waiting = HubNewChats.shared.projectID(of: sessionID)
+        return snapshot?.projects.first { $0.id == waiting || $0.threadSessionId == sessionID || $0.sessionIds.contains(sessionID) }.map(HubChannelRef.init)
     }
 }
 
@@ -89,8 +86,8 @@ private struct HubChannelNamingAlert: ViewModifier {
             .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) { name = "" }
         } message: {
-            Text(naming?.parent.map { "Inside \($0.name). It gets its own thread and folder, and \($0.name) sees its files." }
-                 ?? "It gets its own thread, a folder on your PC and a note HUB keeps up to date.")
+            Text(naming?.parent.map { "Inside \($0.name). It gets its own threads and folder, and \($0.name) sees its files." }
+                 ?? "It gets its own threads, a folder on your PC and a note HUB keeps up to date.")
         }
     }
 }

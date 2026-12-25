@@ -156,6 +156,8 @@ extension HubLiveChatView {
         queuedMessages = nil
         queueAvailable = true
         do {
+            // A chat that was just opened: HUB may still be making it.
+            try await HubNewChats.shared.ready(conversation)
             try await api.followChat(sessionID: conversation, queue: { items in
                 guard !Task.isCancelled else { return }
                 queuedMessages = items
@@ -169,6 +171,8 @@ extension HubLiveChatView {
             }) { value in
                 guard !Task.isCancelled else { return }
                 let completed = snapshot?.running == true && !value.running
+                if completed { HubThreadsModel.shared.read(conversation) }
+                if value.running || !value.messages.isEmpty { HubNewChats.shared.used(conversation) }
                 history.follow(value, previous: snapshot)
                 snapshot = value
                 cachedMessages = nil
@@ -194,6 +198,7 @@ extension HubLiveChatView {
             }
         } catch {
             if !Task.isCancelled {
+                HubNewChats.shared.forget(conversation)
                 connectionLost = true
                 reconnecting = false
                 awaitingAfter = nil
@@ -318,6 +323,7 @@ extension HubLiveChatView {
                 } else {
                     try await api.sendChat(text, sessionID: chat.sessionId, files: prepared.0, photos: prepared.1, delivery: delivery)
                     delivered = true
+                    HubNewChats.shared.used(chat.sessionId)
                 }
                 if draft == text { draft = "" }
                 for file in files {
@@ -341,6 +347,7 @@ extension HubLiveChatView {
                     }
                 }
             } catch HubChatSendError.unknownDelivery(_) {
+                HubNewChats.shared.used(chat.sessionId)
                 deliveryUncertain = true
                 error = "Delivery could not be confirmed. Check this conversation before sending again."
             } catch HubAttachmentError.invalidFile {

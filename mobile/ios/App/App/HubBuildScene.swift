@@ -75,6 +75,9 @@ struct HubBuildScene: UIViewRepresentable {
         private var shown: UUID?
         private var nodes: [String: SCNNode] = [:]
         private var span: Float = 0
+        /// How far from the build the camera has to stand to see all of it.
+        private var away: Float = 0
+        private var taken = 0.0
         private var resets = 0
         private var measured = ""
 
@@ -134,6 +137,7 @@ struct HubBuildScene: UIViewRepresentable {
             let size = max(high.x - low.x, high.y - low.y, high.z - low.z)
             // A slider keeps the view where it is, unless the size changed a lot.
             if first || size > span * 1.2 || size < span / 1.5 { fit() }
+            taken = 0
         }
 
         private func part(_ name: String?) -> SCNNode {
@@ -151,6 +155,9 @@ struct HubBuildScene: UIViewRepresentable {
                 let move = HubBuildSpace.offset(part.explode, amount: apart)
                 nodes[part.name]?.position = SCNVector3(move[0], move[1], move[2])
             }
+            guard taken != apart else { return }
+            taken = apart
+            keepInView()
         }
 
         func mark(_ selected: String?) {
@@ -168,20 +175,43 @@ struct HubBuildScene: UIViewRepresentable {
 
         @objc private func showAll() { fit() }
 
-        /// The whole build from the front right, a little from above.
-        private func fit() {
-            guard let view else { return }
+        /// The middle of the build and the distance that shows all of it.
+        private func reach(_ view: SCNView) -> (center: SCNVector3, distance: Float) {
             let (low, high) = content.boundingBox
             let center = SCNVector3((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2)
             let dx = high.x - low.x, dy = high.y - low.y, dz = high.z - low.z
-            span = max(dx, dy, dz)
             let radius = max(0.001, (dx * dx + dy * dy + dz * dz).squareRoot() / 2)
             // The narrow side of the view decides how far away the camera stands.
             let half = Float(32 / 2 * Double.pi / 180)
             let shape = view.bounds.height > 0 ? Float(view.bounds.width / view.bounds.height) : 1
-            let distance = radius / sin(shape < 1 ? atan(tan(half) * shape) : half) * 1.12
-            let away: (Float, Float, Float) = (0.55, 0.45, 0.70)
-            camera.position = SCNVector3(center.x + away.0 * distance, center.y + away.1 * distance, center.z + away.2 * distance)
+            return (center, radius / sin(shape < 1 ? atan(tan(half) * shape) : half) * 1.12)
+        }
+
+        /// Parts that move apart stay on screen: the same side of the build and
+        /// the same zoom, from as much farther away as they need.
+        private func keepInView() {
+            guard let view, away > 0 else { return }
+            let (center, distance) = reach(view)
+            let eye = camera.position, old = view.defaultCameraController.target
+            let line = SCNVector3(eye.x - old.x, eye.y - old.y, eye.z - old.z)
+            let length = (line.x * line.x + line.y * line.y + line.z * line.z).squareRoot()
+            guard length > 0 else { return }
+            let step = distance / away
+            view.defaultCameraController.stopInertia()
+            camera.position = SCNVector3(center.x + line.x * step, center.y + line.y * step, center.z + line.z * step)
+            view.defaultCameraController.target = center
+            away = distance
+        }
+
+        /// The whole build from the front right, a little from above.
+        private func fit() {
+            guard let view else { return }
+            let (low, high) = content.boundingBox
+            span = max(high.x - low.x, high.y - low.y, high.z - low.z)
+            let (center, distance) = reach(view)
+            away = distance
+            let side: (Float, Float, Float) = (0.55, 0.45, 0.70)
+            camera.position = SCNVector3(center.x + side.0 * distance, center.y + side.1 * distance, center.z + side.2 * distance)
             camera.look(at: center, up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
             view.defaultCameraController.stopInertia()
             view.pointOfView = camera

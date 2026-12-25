@@ -63,6 +63,13 @@ final class HubUploadQueue: ObservableObject {
 
     private static func send(_ file: HubAttachmentDraft, context: HubChatAttachmentContext,
                              step: @escaping @MainActor (HubAttachmentAPI.Step) -> Void) async -> State {
+        // In a chat that was just opened the file waits until HUB has made it.
+        for turn in 0..<12 {
+            if (try? await HubNewChats.shared.ready(file.sessionID)) != nil { break }
+            await step(.waiting)
+            try? await Task.sleep(nanoseconds: UInt64(min(turn + 1, 10)) * 1_000_000_000)
+            if Task.isCancelled { break }
+        }
         do {
             let stored = try await context.upload.sendInParts(file, read: { offset, count in
                 try await context.store.part(file, from: offset, count: count)

@@ -10,6 +10,14 @@ import ImageIO
 extension HubLiveChatView {
     func openComposerAction(_ action: HubNativeChatRequest.ComposerAction?) {
         switch action {
+        case .type:
+            // Asked for too early, while the page is still coming in, focus is dropped.
+            Task {
+                for _ in 0..<8 where !composerFocused {
+                    composerFocused = true
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                }
+            }
         case .commands: commandsOpen = true
         case .files: filePickerOpen = true
         case .photos: photoPickerOpen = true
@@ -39,15 +47,15 @@ extension HubLiveChatView {
                 }
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("hub.chat.home")
-                // A project's name opens its files and chats.
+                // The name opens the project's page, or the files of the ongoing conversation.
                 Button { thread?.info?() } label: {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(thread.map { $0.readOnly ? renamedTitle ?? snapshot?.title ?? chat.title : $0.name }
-                         ?? renamedTitle ?? snapshot?.title ?? chat.title)
+                    Text(thread?.isMain == true ? HubAssistantName.current : renamedTitle ?? snapshot?.title ?? chat.title)
                         .font(.subheadline.weight(.semibold)).lineLimit(1)
                     if tab == .trajectory {
                         Text("Every step").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                    } else if thread?.readOnly == true, let name = thread?.name {
+                    } else if let thread, !thread.isMain {
+                        let name = thread.name
                         Text(name).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
@@ -55,7 +63,7 @@ extension HubLiveChatView {
                 .contentShape(Rectangle())
                 }
                 .disabled(thread?.info == nil)
-                .accessibilityHint(thread?.info == nil ? "" : "Shows its files and chats.")
+                .accessibilityHint(thread?.info == nil ? "" : thread?.isMain == true ? "Shows its files." : "Opens the project.")
                 .accessibilityIdentifier("hub.chat.channelInfo")
                 // While you type, the limit steps aside for the keyboard button.
                 if !composerFocused { HubUsageGauge(api: api, provider: usageRoute.provider, model: usageRoute.model) }

@@ -6,7 +6,7 @@ import Foundation
 /// those would claim something is still going on.
 public enum HubSavedPage: String, CaseIterable, Sendable {
     case knowledge, planner, usage, markets, briefing, projects, schedule, bookmarks
-    case assistant, models, tools, instructions, knowledgeSettings, mail, apps
+    case assistant, models, tools, instructions, knowledgeSettings, mail, apps, threads
 
     private var path: String {
         switch self {
@@ -24,6 +24,7 @@ public enum HubSavedPage: String, CaseIterable, Sendable {
         case .instructions: return "api/hub/instructions"
         case .mail: return "api/hub/mail"
         case .apps: return "api/hub/apps"
+        case .threads: return "api/hub/threads"
         }
     }
 
@@ -39,7 +40,7 @@ public enum HubSavedPage: String, CaseIterable, Sendable {
         }
         guard isChange else { return page }
         switch page {
-        case .planner, .schedule, .bookmarks: return page
+        case .planner, .schedule, .bookmarks, .threads: return page
         default: return nil
         }
     }

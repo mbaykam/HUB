@@ -516,82 +516,147 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Usage limits")
     }
 
-    /// Projects and the projects inside them, each opening its one thread.
+    /// Projects, their threads and what can be done with them.
     @MainActor
-    func testProjectsOpenTheirThreadAndInfo() {
+    func testProjectsHoldThreadsAndTheirControls() {
         let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
         openDrawer(app)
         XCTAssertFalse(app.buttons["hub.chat.home"].exists, "Holding and swiping up opens no chat")
-        XCTAssertTrue(app.buttons["hub.chat.fixture-soup"].waitForExistence(timeout: 5), "Earlier chats are listed")
-        XCTAssertTrue(app.images["Pinned"].waitForExistence(timeout: 5) || app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "Pinned")).firstMatch.exists, "A pinned chat shows its pin")
-        let thesis = app.buttons["hub.channel.\(Self.thesis)"]
-        let chapter = app.buttons["hub.channel.\(Self.chapter)"]
+        let main = app.buttons["hub.chat.main"], thesis = app.buttons["hub.channel.\(Self.thesis)"], move = app.buttons["hub.channel.\(Self.move)"]
+        XCTAssertTrue(main.waitForExistence(timeout: 8), "The ongoing conversation is on top")
         XCTAssertTrue(thesis.waitForExistence(timeout: 8))
-        XCTAssertTrue(chapter.exists, "A project inside another shows too")
+        XCTAssertLessThan(main.frame.minY, thesis.frame.minY)
+        XCTAssertTrue(app.buttons["hub.chat.fixture-soup"].waitForExistence(timeout: 5), "Quick chats follow the projects")
+        XCTAssertFalse(app.buttons["hub.channel.\(Self.chapter)"].exists, "A project inside another shows on its page")
+        XCTAssertFalse(app.buttons["hub.chat.fixture-old-trip"].exists, "Archived chats are not in the way")
         sleep(1)
-        capture("Projects and chats")
-        app.buttons["hub.drawer.close"].tap()
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: thesis)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "The drawer closes")
-        // Holding still is enough to bring it up.
-        app.buttons["hub.tab.assistant"].press(forDuration: 0.9)
-        XCTAssertTrue(waitUntilHittable(thesis, timeout: 5))
-        XCTAssertFalse(app.buttons["hub.chat.home"].exists, "Letting go opens no chat")
+        capture("Projects and quick chats")
 
-        thesis.press(forDuration: 2)
-        XCTAssertTrue(app.buttons["Files and chats"].waitForExistence(timeout: 15))
+        thesis.press(forDuration: 1.5)
+        XCTAssertTrue(app.buttons["Change the order"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Pin"].exists && app.buttons["Archive"].exists)
         capture("Project options")
-        app.buttons["Files and chats"].tap()
+        app.buttons["Change the order"].tap()
+        XCTAssertTrue(app.navigationBars["Order of projects"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("Order of projects")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // A project's page: every thread with its state.
+        XCTAssertTrue(waitUntilHittable(thesis, timeout: 5))
+        thesis.tap()
         XCTAssertTrue(app.navigationBars["Thesis"].waitForExistence(timeout: 5))
+        let outline = app.buttons["hub.chat.fixture-thesis-thread"], review = app.buttons["hub.chat.fixture-project-chat"]
+        XCTAssertTrue(outline.waitForExistence(timeout: 8))
+        XCTAssertTrue(review.label.contains("Waiting for you"))
+        XCTAssertTrue(app.buttons["hub.channel.\(Self.chapter)"].label.contains("Working"))
+        sleep(1)
+        capture("Project with its threads")
+        review.press(forDuration: 1.5)
+        XCTAssertTrue(app.buttons["Continue in a copy"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Mark as unread"].exists && app.buttons["Move to project"].exists)
+        XCTAssertFalse(app.buttons["Stop"].exists, "Only a chat that works can be stopped")
+        capture("Thread options")
+        app.buttons["Mark as unread"].tap()
+        let unread = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Unread"), object: review)
+        XCTAssertEqual(XCTWaiter.wait(for: [unread], timeout: 8), .completed)
+
+        // Files and instructions are one tap away.
+        app.buttons["Files"].firstMatch.tap()
         let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Outline.txt")).firstMatch
-        XCTAssertTrue(file.waitForExistence(timeout: 8), "A sub-channel's files show in its channel")
+        XCTAssertTrue(file.waitForExistence(timeout: 8), "Files of a project inside show too")
         capture("Project files")
-        let oldChat = app.buttons["hub.oldChat.fixture-project-chat"]
-        if !oldChat.waitForExistence(timeout: 3) || !oldChat.isHittable { app.swipeUp() }
-        XCTAssertTrue(oldChat.waitForExistence(timeout: 8), "The project's older chats are filed in its channel")
-        XCTAssertFalse(app.buttons["hub.oldChat.fixture-old-trip"].exists, "Chats outside the project stay in Main")
-        capture("Project older chats")
-        app.swipeDown()
-        app.buttons["Instructions and note"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["Instructions and note"].firstMatch, timeout: 5))
+        app.buttons["Instructions and note"].firstMatch.tap()
         XCTAssertTrue(app.textViews["hub.project.note"].waitForExistence(timeout: 5))
         capture("Project instructions and note")
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Thesis"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
 
-        // Thesis opens its thread, with a line between days.
-        XCTAssertTrue(waitUntilHittable(thesis, timeout: 5))
-        thesis.tap()
+        // A thread keeps its own name, with its project under it.
+        XCTAssertTrue(waitUntilHittable(outline, timeout: 5))
+        outline.tap()
         XCTAssertTrue(app.staticTexts["Add a short limitations section."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Yesterday"].exists && app.staticTexts["Today"].exists, "Day dividers")
-        XCTAssertTrue(app.buttons["hub.chat.channelInfo"].exists)
-        XCTAssertEqual(app.webViews.count, 0)
+        XCTAssertTrue(app.buttons["hub.chat.channelInfo"].label.contains("Thesis"))
+        XCTAssertTrue(app.descendants(matching: .any)["hub.chat.draft"].firstMatch.exists, "Every thread takes new messages")
         capture("Thread with day dividers")
         app.buttons["hub.chat.home"].tap()
-        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.stocks"], timeout: 5), "Back lands on the tab under the drawer")
-        openDrawer(app)
-
-        // Older chats open read-only, with a way into the thread.
-        let older = app.buttons["hub.projects.older"]
-        if !older.isHittable { app.swipeUp() }
-        XCTAssertTrue(older.waitForExistence(timeout: 5))
-        older.tap()
-        let trip = app.buttons["hub.oldChat.fixture-old-trip"]
-        if !trip.waitForExistence(timeout: 5) || !trip.isHittable { app.swipeUp() }
-        XCTAssertTrue(trip.waitForExistence(timeout: 5))
-        trip.tap()
-        let readOnly = app.buttons["hub.chat.readOnly"]
-        XCTAssertTrue(readOnly.waitForExistence(timeout: 8))
-        XCTAssertFalse(app.descendants(matching: .any)["hub.chat.draft"].exists, "Old chats take no new messages")
-        XCTAssertTrue(app.staticTexts["Ideas for a long weekend in October?"].waitForExistence(timeout: 5))
-        capture("Old chat read-only")
-        readOnly.tap()
-        XCTAssertTrue(app.buttons["hub.chat.channelInfo"].waitForExistence(timeout: 8))
-        sleep(1)
-        capture("Conversation with the assistant")
+        XCTAssertTrue(waitUntilHittable(move, timeout: 5), "Back leads to the projects it was opened from")
+        app.buttons["hub.drawer.close"].tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.stocks"], timeout: 5))
     }
 
+    /// Archiving with a way back, the archived list and searching everything.
+    @MainActor
+    func testArchiveUndoAndSearch() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
+        openDrawer(app)
+        let drill = app.buttons["hub.chat.fixture-drill"]
+        XCTAssertTrue(waitUntilHittable(drill, timeout: 10))
+        drill.swipeLeft()
+        let archive = app.buttons["Archive"].firstMatch
+        XCTAssertTrue(archive.waitForExistence(timeout: 5))
+        capture("Swipe on a chat")
+        archive.tap()
+        let undo = app.buttons["hub.threads.undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertFalse(drill.exists)
+        capture("Archived with undo")
+        undo.tap()
+        XCTAssertTrue(drill.waitForExistence(timeout: 8), "Undo brings it back")
+
+        app.buttons["hub.projects.filter"].tap()
+        XCTAssertTrue(app.buttons["Archived"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Archived"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["hub.chat.fixture-old-trip"].waitForExistence(timeout: 5))
+        XCTAssertFalse(drill.exists)
+        sleep(1)
+        capture("Archived chats")
+        app.buttons["hub.projects.filter"].tap()
+        XCTAssertTrue(app.buttons["Active"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Active"].firstMatch.tap()
+
+        let search = app.textFields["hub.projects.search"]
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        search.typeText("October")
+        XCTAssertTrue(app.buttons["hub.chat.fixture-old-trip"].waitForExistence(timeout: 5), "Archived chats are found too")
+        app.buttons["Clear search"].tap()
+        search.typeText("lemon")
+        XCTAssertTrue(app.buttons["hub.chat.fixture-soup"].waitForExistence(timeout: 8), "Words inside a chat are found")
+        XCTAssertFalse(app.buttons["hub.channel.\(Self.thesis)"].exists)
+        sleep(1)
+        capture("Search in projects and chats")
+    }
+
+    /// A tap on the assistant: an empty chat with the keyboard up. One nobody
+    /// used is opened again and leaves nothing in the list.
+    @MainActor
+    func testQuickChatOpensReadyToType() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
+        openTab("assistant", app)
+        let draft = app.descendants(matching: .any)["hub.chat.draft"].firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15), "Ready to type at once")
+        sleep(1)
+        capture("Quick chat")
+        draft.typeText("Is oat milk fine for")
+        let send = app.buttons["hub.chat.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: send)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        app.buttons["hub.chat.home"].tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.stocks"], timeout: 8), "Back to the tab under it")
+        openDrawer(app)
+        XCTAssertTrue(app.buttons["hub.chat.fixture-soup"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New chat")).count, 1, "Only the button, no empty chat in the list")
+        app.buttons["hub.drawer.close"].tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tab.assistant"], timeout: 5))
+        openTab("assistant", app)
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "Is oat milk fine for", "What was typed is still there")
+    }
     /// The Notes tab: write a note, come back to it, find it again.
     @MainActor
     func testNotesTab() {
@@ -644,6 +709,7 @@ final class HubWorkspaceUITests: XCTestCase {
 
     private static let thesis = "7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11"
     private static let chapter = "4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33"
+    private static let move = "9a0c2e51-7b3d-4f8a-a1c6-5e2d9b4f7a10"
 
     @MainActor
     private func openTab(_ name: String, _ app: XCUIApplication) {
@@ -662,9 +728,14 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["hub.drawer.close"].waitForExistence(timeout: 8), "Projects and chats come up")
     }
 
-    /// Opens the conversation with the assistant.
+    /// Opens the ongoing conversation, the first row of the projects.
     @MainActor
-    private func openMain(_ app: XCUIApplication) { openTab("assistant", app) }
+    private func openMain(_ app: XCUIApplication) {
+        openDrawer(app)
+        let main = app.buttons["hub.chat.main"]
+        XCTAssertTrue(waitUntilHittable(main, timeout: 10))
+        main.tap()
+    }
 
     @MainActor
     func testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft() {

@@ -1495,6 +1495,16 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respond(with: answer.data, mediaType: answer.type)
             return
         }
+        if let answer = HubProjectsFixture.shared.answer(for: request, body: requestJSON) {
+            respond(with: answer)
+            return
+        }
+        if request.url?.path == "/api/session/create", let envelope = rpcEnvelope("session/create"), let id = envelope["rpcId"] as? String,
+           let args = (envelope["payload"] as? [String: Any])?["args"] as? [String: Any],
+           let session = (args["request"] as? [String: Any])?["sessionId"] as? String {
+            respond(with: rpcResult(id, value: ["sessionId": session]))
+            return
+        }
         if request.url?.path == "/api/hub/artifacts", request.httpMethod == "GET",
            request.value(forHTTPHeaderField: "x-hub-session") == "fixture-work",
            request.value(forHTTPHeaderField: "x-hub-daily-use") == "1",
@@ -1616,29 +1626,6 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
               "createdAt":0,"updatedAt":0,"bytes":9100,"shares":[]},
              {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a03","title":"Exam countdown","description":"","icon":"E","color":"#6B5BB0",
               "createdAt":0,"updatedAt":0,"bytes":5300,"shares":[]}]}
-            """#.utf8)
-        }
-        if url.path == "/api/hub/projects" {
-            // Channels: Thesis with a Chapter 2 sub-channel; Main's thread is
-            // the chat fixture's conversation.
-            let thesis = "7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11", chapter = "4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33"
-            let threads = ["main": "fixture-work", thesis: "fixture-thesis-thread", chapter: "fixture-chapter-thread"]
-            var opened = ""
-            if request.httpMethod == "POST" {
-                guard let command = requestJSON(), command["action"] as? String == "openThread",
-                      let id = command["id"] as? String, let thread = threads[id] else { return nil }
-                opened = #","threadSessionId":"\#(thread)""#
-            }
-            return Data(#"""
-            {"revision":2,"main":{"threadSessionId":"fixture-work"}\#(opened),"projects":[
-                {"id":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11","name":"Thesis","folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Thesis",
-                 "instructions":"Answer formally.","sessionIds":["fixture-project-chat"],"note":"# Thesis\n\nDraft due 1 March.",
-                 "threadSessionId":"fixture-thesis-thread","createdAt":0,"updatedAt":0},
-                {"id":"4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33","name":"Chapter 2","parentId":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11",
-                 "folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Thesis\\Chapter 2","instructions":"","sessionIds":[],"note":"",
-                 "createdAt":0,"updatedAt":0},
-                {"id":"9a0c2e51-7b3d-4f8a-a1c6-5e2d9b4f7a10","name":"Home move","folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Home move",
-                 "instructions":"","sessionIds":[],"note":"","createdAt":0,"updatedAt":0}]}
             """#.utf8)
         }
         if request.httpMethod == "GET", url.path == "/api/hub/channel-files" {
@@ -1876,7 +1863,7 @@ private actor HubWorkspaceChatFixture {
 
     nonisolated func frames(_ session: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
-            guard ["fixture-work", "fixture-thesis-thread", "fixture-old-trip"].contains(session) else {
+            guard session.hasPrefix("session-") || ["fixture-work", "fixture-thesis-thread", "fixture-old-trip"].contains(session) else {
                 continuation.finish(throwing: URLError(.resourceUnavailable))
                 return
             }
@@ -1891,6 +1878,12 @@ private actor HubWorkspaceChatFixture {
 
     private func register(_ id: UUID, session: String, continuation: Stream.Continuation) {
         guard !Task.isCancelled else { return }
+        if session.hasPrefix("session-") {
+            // A new chat, still empty.
+            if case .terminated = continuation.yield(Data(#"{"type":"snapshot","records":[]}"#.utf8)) { return }
+            observers[id] = continuation
+            return
+        }
         let now = Int(Date().timeIntervalSince1970 * 1000), day = 86_400_000
         if session == "fixture-thesis-thread" {
             // A channel's thread over two days, for its day dividers.
@@ -1909,7 +1902,7 @@ private actor HubWorkspaceChatFixture {
             return
         }
         if session == "fixture-old-trip" {
-            // A chat from before threads: read-only now.
+            // An older chat with a table and lists.
             let old = #"""
             {"type":"snapshot","records":[
              {"event":{"type":"user/message","seq":1,"time":\#(now - 40 * day),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Ideas for a long weekend in October?"}]}}},

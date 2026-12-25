@@ -178,6 +178,6 @@ extension HubHomeView {
     /// Opens a chat with the request started, to be finished in your words.
     func askToChange(_ id: String) {
         let name = HomeTile(rawValue: id)?.name ?? homeTiles.value.tile(id)?.title ?? ""
-        Task { await newChat(draft: String(localized: "Change the “\(name)” tile on Home to ")) }
+        newChat(draft: String(localized: "Change the “\(name)” tile on Home to "))
     }
 }

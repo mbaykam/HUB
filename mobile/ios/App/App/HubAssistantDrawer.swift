@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The assistant in the middle of the bar. A tap opens the conversation;
+/// The assistant in the middle of the bar. A tap opens a quick chat;
 /// holding it, or swiping up from it, brings up projects and earlier chats.
 @MainActor
 struct HubAssistantButton: View {
@@ -36,7 +36,7 @@ struct HubAssistantButton: View {
             .accessibilityElement()
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Talk to \(name)")
-            .accessibilityHint("Opens your conversation. Hold and swipe up for projects and earlier chats.")
+            .accessibilityHint("Opens a new chat. Hold and swipe up for projects and earlier chats.")
             .accessibilityAction { open() }
             .accessibilityAction(named: Text("Projects and chats")) { openDrawer() }
             .accessibilityIdentifier("hub.tab.assistant")

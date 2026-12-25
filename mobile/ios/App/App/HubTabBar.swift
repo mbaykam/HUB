@@ -23,7 +23,7 @@ enum HubTab: String, CaseIterable, Hashable {
     }
 }
 
-/// The bar at the bottom: a tap on the assistant opens the conversation;
+/// The bar at the bottom: a tap on the assistant opens a quick chat;
 /// holding it and swiping up brings projects and earlier chats.
 struct HubTabBar: View {
     @Binding var tab: HubTab

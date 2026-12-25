@@ -41,6 +41,8 @@ struct HubNotesRequest: Identifiable, Equatable {
 
 struct HubNativeChatRequest: Equatable {
     enum ComposerAction: Equatable {
+        /// The keyboard is up at once.
+        case type
         case commands, files, photos, research, researchTasks, instructions
     }
 
@@ -90,13 +92,6 @@ struct HubHomeView: View {
     @StateObject var steps = HubStepsModel()
     @State var naming: HubChannelNaming?
     @State var projectToRemove: HubProject?
-    @State var chatToRename: ChatRename?
-    @State var chatName = ""
-    @State var chatNotice: String?
-    @State var archivedChats: Set<String> = []
-    @State var pinnedChats: [String] = []
-    /// Pinned chats too old for the recent list.
-    @State var olderPinned: [HubConversationChoice] = []
     /// The phone's copies from last time, shown until HUB answers.
     @State var saved = HubHomeSaved()
     @State var briefingTopicsOpen = false
@@ -152,7 +147,6 @@ struct HubHomeView: View {
     @State var chatPreferences = HubChatPreferences.defaults
     @State var openPhoneOptions = false
     @State var knowledgeActivityOpen = false
-    @State var creatingChat = false
     @State var projects: [HubProject]?
     @State var projectError: String?
     @State var projectBusy = false
@@ -223,7 +217,7 @@ struct HubHomeView: View {
 
     /// A page is open over Home or the chat.
     var pageOpen: Bool {
-        channels.info != nil || knowledgeOpen || tasksOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
+        channels.info != nil || channels.ordering || knowledgeOpen || tasksOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
             planOpen || noteOpen != nil || libraryPlanOpen != nil || projectToEdit != nil || briefingTopicsOpen
     }
 
@@ -236,7 +230,7 @@ struct HubHomeView: View {
             if let selectedChat {
                 HubLiveChatView(chat: selectedChat.request.choice, api: selectedChat.api,
                                 back: { unsent in
-                                    if selectedChat.request.composerAction != nil, model.draft.isEmpty { model.draft = unsent }
+                                    if let action = selectedChat.request.composerAction, action != .type, model.draft.isEmpty { model.draft = unsent }
                                     goHome()
                                 }, voice: { voiceInChat(selectedChat.request.choice.sessionId, nil) }, videoCall: { voiceControl(.camera) },
                                 voiceInChat: { share in voiceInChat(selectedChat.request.choice.sessionId, share) }, openChat: showChat, attachments: attachments,
@@ -348,7 +342,7 @@ struct HubHomeView: View {
             noteOpen = nil
             selectedChat = nil
             closePanel()
-            Task { await newChat() }
+            newChat()
         }
         .task { await notesModel.reload() }
         .hubPage(item: $projectToEdit) { project, pushed in
@@ -416,7 +410,6 @@ struct HubHomeView: View {
                 homeTiles.reset()
                 briefingTopicsOpen = false
                 homePanel = nil
-                archivedChats = []
                 markets.reset()
                 forgetSaved()
             }

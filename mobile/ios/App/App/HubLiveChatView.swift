@@ -214,7 +214,11 @@ struct HubLiveChatView: View {
             }
         }
         .task(id: attempt) { await follow() }
-        .onDisappear { saveTranscript() }
+        .onAppear { HubThreadsModel.shared.read(chat.sessionId) }
+        .onDisappear {
+            saveTranscript()
+            HubThreadsModel.shared.read(chat.sessionId)
+        }
         .onChange(of: activity.isActive) { active in
             if !active { saveTranscript() }
             if active && connectionLost { reconnect() }

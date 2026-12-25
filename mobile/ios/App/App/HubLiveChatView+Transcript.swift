@@ -205,7 +205,7 @@ extension HubLiveChatView {
                             }
                         } else if let cachedMessages {
                             cachedTranscript(cachedMessages)
-                        } else if !connectionLost {
+                        } else if !connectionLost, !HubNewChats.shared.isUnused(chat.sessionId) {
                             ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                         }
                         Color.clear.frame(height: 1).id("latest")

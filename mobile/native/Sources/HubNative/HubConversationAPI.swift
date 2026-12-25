@@ -1458,6 +1458,9 @@ public struct HubProject: Decodable, Identifiable, Equatable {
     public let note: String
     public var parentId: String? = nil
     public var threadSessionId: String? = nil
+    /// Kept on top, or put away (HUB 1.10.30+).
+    public var pinned: Bool? = nil
+    public var archived: Bool? = nil
 
     public init(id: String, name: String, folder: String, instructions: String, sessionIds: [String], note: String,
                 parentId: String? = nil, threadSessionId: String? = nil) {
@@ -1489,11 +1492,19 @@ public enum HubProjectChange {
     case remove(id: String)
     case add(id: String, sessionID: String)
     case detach(sessionID: String)
+    case pin(id: String, Bool)
+    case archive(id: String, Bool)
+    case order([String])
 
-    var command: [String: String] {
+    var command: [String: Any] {
         switch self {
         case .create(let name, let parentID):
-            return parentID.map { ["action": "create", "name": name, "parentId": $0] } ?? ["action": "create", "name": name]
+            var command: [String: Any] = ["action": "create", "name": name]
+            command["parentId"] = parentID
+            return command
+        case .pin(let id, let pinned): return ["action": "pin", "id": id, "pinned": pinned]
+        case .archive(let id, let archived): return ["action": "archive", "id": id, "archived": archived]
+        case .order(let ids): return ["action": "order", "ids": ids]
         case .rename(let id, let name): return ["action": "rename", "id": id, "name": name]
         case .instructions(let id, let text): return ["action": "instructions", "id": id, "instructions": text]
         case .note(let id, let text): return ["action": "note", "id": id, "content": text]
@@ -2386,6 +2397,8 @@ public final class HubConversationAPI {
         case 300...399, 401, 403: throw HubAttachmentError.signInRequired
         case 410 where path == "api/hub/artifacts" && headers["x-hub-artifact-format"] == "file":
             throw HubConversationFileError.versionUnavailable
+        case 404 where path == "api/hub/threads": throw HubThreadsMissing()
+        case 409 where path == "api/hub/threads": throw HubThreadFailure(answer: data)
         case 400...599 where path == "api/hub/builds": throw HubBuildFailure(answer: data)
         case let status where path == "api/hub/uploads/send" && [400, 404, 409, 413, 422, 501].contains(status): throw HubSendFailure(answer: data)
         default: throw HubAttachmentError.unavailable
@@ -2393,7 +2406,9 @@ public final class HubConversationAPI {
         guard let mimeType = response.mimeType, mediaTypes.contains(mimeType), data.count <= maxBytes else {
             throw HubAttachmentError.invalidResponse
         }
-        if let page = HubSavedPage.page(path: path, query: query, isChange: body != nil) { savedPages.write(data, for: page) }
+        // Found threads are not the list of threads.
+        if headers["x-hub-thread-query"] == nil,
+           let page = HubSavedPage.page(path: path, query: query, isChange: body != nil) { savedPages.write(data, for: page) }
         return data
     }
     var savedPages: HubSavedPages { HubSavedPages(origin: server.origin) }
@@ -3693,8 +3708,9 @@ public final class HubConversationAPI {
         return sessionID
     }
 
-    public func createChat(workspaceID: String? = nil) async throws -> String {
-        let sessionID = "session-" + UUID().uuidString.lowercased()
+    /// Asking again with the same id finds the same chat.
+    public func createChat(workspaceID: String? = nil, sessionID chosen: String? = nil) async throws -> String {
+        let sessionID = chosen ?? "session-" + UUID().uuidString.lowercased()
         var request = ["sessionId": sessionID]
         if let workspaceID {
             guard HubVoiceAPI.validID(workspaceID) else { throw HubChatSendError.rejected }

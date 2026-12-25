@@ -2,12 +2,13 @@
 // a new test always runs somewhere; the seconds only balance the groups.
 const seconds={
   testHomeTilesPanelsAndMenus:206,testNativeScreenTourForVisualReview:131,testNativeKnowledgeShowsNoteSourceAndCurationEvidence:120,
-  testProjectsOpenTheirThreadAndInfo:102,testAssistantChangesHomeLive:97,testNativeKnowledgeSkillsFindsExistingWorkflows:86,
+  testAssistantChangesHomeLive:97,testNativeKnowledgeSkillsFindsExistingWorkflows:86,
   testChatShowsAnInteractiveVisualFromTheModel:79,testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft:66,testAppsTab:58,
   testNativeGeneralSettingsDisplaySharedHUBPreferences:55,testCalendarAndTodosOpenFromHome:53,testNotesTab:51,testBrainTab:33,testHomeWithLargeText:23,
   // Guesses until they have run once.
   testBuildsOpenTurnChangeAndExport:200,testLiveScreenFloatsAndOpens:110,testLiveScreenFloatsOverAChat:60,
   testFilesShowProgressAndTryAgain:60,testStepsOnThePCShowTheirPicture:45,testNewBuildPage:45,
+  testProjectsHoldThreadsAndTheirControls:140,testArchiveUndoAndSearch:80,testQuickChatOpensReadyToType:60,
 };
 
 export const uiTestNames=source=>[...String(source).matchAll(/^\s*func (test[A-Za-z0-9_]+)\s*\(/gm)].map(match=>match[1]);

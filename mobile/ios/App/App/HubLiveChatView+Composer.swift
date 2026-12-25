@@ -8,27 +8,7 @@ import ImageIO
 
 // The message box, choices, queue and attachments.
 extension HubLiveChatView {
-    /// An old chat can be read, not answered: new messages go in its channel's thread.
-    @ViewBuilder var composer: some View {
-        if let thread, thread.readOnly {
-            HStack(spacing: 12) {
-                Text("An older chat, to read only.").font(.subheadline).foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                if let open = thread.openThread {
-                    Button("Continue in \(thread.name)", action: open)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 44)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .accessibilityIdentifier("hub.chat.readOnly")
-        } else {
-            composerBar
-        }
-    }
-
-    var composerBar: some View {
+    var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let choice = pendingChoice {
                 // Other keeps the question and its options in view while the
@@ -186,6 +166,8 @@ extension HubLiveChatView {
                                 .contentShape(Rectangle())
                                 .accessibilityElement(children: .ignore)
                         }
+                        // A call needs the chat to be there already.
+                        .disabled(snapshot == nil && HubNewChats.shared.isUnused(chat.sessionId))
                         .accessibilityLabel("Voice")
                         .accessibilityIdentifier("hub.chat.voice")
                     }

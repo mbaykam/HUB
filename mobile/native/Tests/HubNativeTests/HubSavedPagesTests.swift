@@ -35,6 +35,7 @@ final class HubSavedPagesTests: XCTestCase {
     func testAChangeIsKeptOnlyWhereTheAnswerIsTheWholePage() {
         XCTAssertEqual(HubSavedPage.page(path: "api/hub/planner", query: [], isChange: true), .planner)
         XCTAssertEqual(HubSavedPage.page(path: "hub/bookmarks", query: [], isChange: true), .bookmarks)
+        XCTAssertEqual(HubSavedPage.page(path: "api/hub/threads", query: [], isChange: true), .threads)
         XCTAssertNil(HubSavedPage.page(path: "api/hub/models", query: [], isChange: true))
     }
 

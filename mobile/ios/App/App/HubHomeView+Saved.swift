@@ -8,7 +8,7 @@ struct HubHomeSaved {
     var usage: HubUsageSnapshot?
 }
 
-// Opening at once with the last content, and the pinned chats.
+// Opening at once with the last content.
 extension HubHomeView {
     /// Chats and pages open whenever a HUB is known, connected or not.
     var canOpen: Bool { model.connection != .needsSetup && model.connection != .signInRequired }
@@ -22,46 +22,12 @@ extension HubHomeView {
             projects = snapshot.projects
             channels.snapshot = snapshot
         }
-        pinnedChats = api.saved(.bookmarks, as: HubChatBookmarks.self)?.sessionIds ?? []
+        HubThreadsModel.shared.restore(api)
         markets.restore(api)
     }
 
     func forgetSaved() {
         saved = HubHomeSaved()
-        pinnedChats = []
-        olderPinned = []
-    }
-
-    // MARK: - Pinned chats
-
-    func loadPinned(_ api: HubConversationAPI) async {
-        guard let value = try? await api.chatBookmarks(), !Task.isCancelled, chatAPI() === api else { return }
-        pinnedChats = value.sessionIds
-        // The recent list holds 50 chats; an older pinned one is looked up.
-        let recent = Set((model.conversations ?? []).map(\.sessionId))
-        let missing = value.sessionIds.filter { !recent.contains($0) }
-        guard !missing.isEmpty else { olderPinned = []; return }
-        guard let titles = try? await api.workspaceChatTitles(), chatAPI() === api else { return }
-        olderPinned = missing.compactMap { titles[$0] }
-    }
-
-    func setPinned(_ chat: HubConversationChoice, _ pinned: Bool) async {
-        guard let api = chatAPI() else { return }
-        do {
-            let value = try await api.setChatPinned(sessionID: chat.sessionId, pinned: pinned)
-            guard chatAPI() === api else { return }
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { pinnedChats = value.sessionIds }
-            chatNotice = nil
-        } catch {
-            chatNotice = pinned ? String(localized: "Could not pin the chat. Try again when connected.")
-                : String(localized: "Could not unpin the chat. Try again when connected.")
-        }
-    }
-
-    @ViewBuilder func pinAction(_ chat: HubConversationChoice) -> some View {
-        let pinned = pinnedChats.contains(chat.sessionId)
-        Button { Task { await setPinned(chat, !pinned) } } label: {
-            Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin")
-        }
+        HubThreadsModel.shared.reset()
     }
 }

@@ -84,22 +84,22 @@ extension HubHomeView {
     // MARK: - The bar and the assistant
 
     var tabBar: some View {
-        HubTabBar(tab: $tab, assistant: HubAssistantName.current, opening: channels.opening == HubChannelRef.main.id || creatingChat,
+        HubTabBar(tab: $tab, assistant: HubAssistantName.current, opening: channels.opening == HubChannelRef.main.id,
                   openAssistant: openAssistant, openDrawer: openDrawer)
     }
 
+    /// A tap on the assistant: a quick chat, ready to type in.
     func openAssistant() {
         guard canOpen else { connect(); return }
-        // Not connected: try again, and show the conversation the phone kept.
+        // Not connected: try again; what is typed meanwhile is kept.
         if model.connection == .unavailable { connect() }
-        if model.connection != .connected, channels.mainID == nil { return }
-        openChannel(.main)
+        newChat()
     }
 
     func startChatAction(_ title: LocalizedStringKey, icon: String, action: HubNativeChatRequest.ComposerAction) -> some View {
         Button {
             hideKeyboard()
-            Task { await newChat(action: action) }
+            newChat(action: action)
         } label: { Label(title, systemImage: icon) }
         .disabled(model.connection != .connected)
     }
