@@ -16,6 +16,11 @@ on:
         description: New positive numeric CFBundleVersion for all three targets
         required: true
         type: string
+      mac:
+        description: xcode-27 includes iPhone screen sharing; macos-26 leaves it out but is free sooner
+        type: choice
+        default: xcode-27
+        options: [xcode-27, macos-26]
 
 permissions:
   contents: read
@@ -33,11 +38,13 @@ jobs:
   renderer:
     needs: installed-ui
     uses: ./.github/workflows/ios-renderer-probe.yml
+    with:
+      mac: ${{ inputs.mac }}
   sign:
     if: github.repository == 'mbaykam/HUB' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.HUB_IOS_SIGNING_ENABLED == 'true'
     environment: ios-signing
     needs: [installed-ui, renderer]
-    runs-on: xcode-27
+    runs-on: ${{ inputs.mac }}
     timeout-minutes: 75
     defaults:
       run:

@@ -2,6 +2,10 @@ name: Real iPhone installed renderer verification
 
 on:
   workflow_call:
+    inputs:
+      mac:
+        type: string
+        default: xcode-27
   workflow_dispatch:
     inputs:
       artifact_run:
@@ -20,7 +24,7 @@ permissions:
 jobs:
   renderer:
     if: github.repository == 'mbaykam/HUB' && github.ref == 'refs/heads/main'
-    runs-on: xcode-27
+    runs-on: ${{ inputs.mac || 'xcode-27' }}
     # Took 10 minutes through build 40; on 2026-11-30/12-01 the same probe ran
     # past 25 minutes three times while the xcode-27 pool was slow to start jobs.
     timeout-minutes: 45
