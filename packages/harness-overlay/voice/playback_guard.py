@@ -40,6 +40,9 @@ class PlaybackGate:
         self.spoken_words = []
         self.spoken_text = ''
         self.acoustic = EchoAudioVerifier(clock)
+        self.segments = []          # (text, seconds) in the order they play
+        self.played_seconds = 0.0
+        self.unspoken = ''          # what an interruption left unsaid
 
     @property
     def input_blocked(self):
@@ -51,20 +54,57 @@ class PlaybackGate:
         self.spoken_text = (self.spoken_text + text)[-20000:]
         self.spoken_words = re.findall(r"[^\W_]+", self.spoken_text.casefold())[-2000:]
 
+    def begin_spoken(self):
+        """A new reply starts: forget the words and progress of the last one."""
+        self.spoken_words.clear()
+        self.spoken_text = ''
+        self.segments.clear()
+        self.played_seconds = 0.0
+
+    def note_segment(self, text, seconds):
+        self.segments.append((text.strip(), seconds))
+        del self.segments[:-400]
+
+    def remaining_text(self):
+        """The reply from the start of the clause that was being said."""
+        position = 0
+        end = 0.0
+        for text, seconds in self.segments:
+            found = self.spoken_text.find(text, position)
+            end += seconds
+            if end > self.played_seconds + .15:
+                return self.spoken_text[found if found >= 0 else position:].strip()
+            if found >= 0:
+                position = found + len(text)
+        return self.spoken_text[position:].strip()
+
+    def take_unspoken(self):
+        value, self.unspoken = self.unspoken, ''
+        return value
+
     def accepts_transcript(self, text, *, final=False):
         if self.input_blocked:
             return False
         # PCM admission precedes ASR. Wrong words in a returned-speaker draft
         # cannot bypass this check, and verified users may repeat our own words.
         words = re.findall(r"[^\W_]+", text.casefold())
-        if self.barge_in and self.foreground() and self.acoustic.watching:
-            # Admitted audio can still carry the loudspeaker's echo under the
-            # caller's voice. A caller may repeat one word of the reply, but
-            # two or more words exactly as the reply says them ("teşekkür
-            # ederim" from "İyiyim, teşekkür ederim") are its echo, and so are
-            # three or more that mostly follow it.
-            return self.acoustic.human and bool(words) and not (
-                len(words) >= 2 and self.says_reply_phrase(words) or len(words) >= 3 and self.repeats_reply(words))
+        evidence = self.acoustic
+        if self.barge_in and self.foreground() and (evidence.watching or evidence.recent and evidence.spoke_lately):
+            # The sound decides. Only what was heard as a person counts, and a
+            # clear caller may say anything, the reply's own words included.
+            if not words or not evidence.spoke_lately:
+                return False
+            if evidence.strong:
+                return True
+            # Less sure: words that follow the reply are its echo. A caller may
+            # repeat one word of it, but two or more exactly as it says them
+            # ("teşekkür ederim" from "İyiyim, teşekkür ederim") are not theirs.
+            if (len(words) >= 2 and self.says_reply_phrase(words)
+                    or len(words) >= 3 and (self.repeats_reply(words) or self.sounds_like_reply(words))):
+                return False
+            # One unsure word does not stop a reply; it waits for a second one
+            # or for the end of the sentence.
+            return len(words) >= 2 or final and not evidence.doubtful
         if not self.blocked:
             return True
         if not words:
@@ -82,6 +122,18 @@ class PlaybackGate:
         """These words appear one after another, whole, in what is being said."""
         n = len(words)
         return any(self.spoken_words[i:i + n] == words for i in range(len(self.spoken_words) - n + 1))
+
+    def sounds_like_reply(self, words):
+        """The same letters with a few misheard, in a stretch as long as this."""
+        text = ''.join(words)
+        spoken = self.spoken_words[-160:]
+        matcher = SequenceMatcher(None, '', text, autojunk=False)
+        for size in {len(words) - 1, len(words), len(words) + 1}:
+            for start in range(max(0, len(spoken) - size + 1)):
+                matcher.set_seq1(''.join(spoken[start:start + size]))
+                if matcher.real_quick_ratio() >= .78 and matcher.quick_ratio() >= .78 and matcher.ratio() >= .78:
+                    return True
+        return False
 
     def repeats_reply(self, words):
         """Most of these words appear, in order, in what is being said."""
@@ -142,20 +194,22 @@ class SpokenReplyProbe(FrameProcessor):
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
         if isinstance(frame, InterruptionFrame):
+            if self.gate.blocked and self.gate.spoken_text:
+                self.gate.unspoken = self.gate.remaining_text()
             self.gate.interrupt_reply()
             self.reply_id = None
         if direction == FrameDirection.DOWNSTREAM:
             if isinstance(frame, LLMFullResponseStartFrame):
                 self.reply_id = frame.id
-                self.gate.spoken_words.clear()
-                self.gate.spoken_text = ''
+                self.gate.begin_spoken()
+                self.gate.unspoken = ''
             elif isinstance(frame, LLMTextFrame) and not frame.skip_tts and frame.text.strip():
                 self.gate.remember_spoken(frame.text)
                 if self.reply_id is None:
                     self.reply_id = frame.id
                 self.gate.begin_reply(self.reply_id)
             elif isinstance(frame, TTSSpeakFrame) and frame.text.strip():
-                self.gate.remember_spoken(frame.text)
+                self.gate.remember_spoken(' ' + frame.text)
                 self.gate.begin_reply(frame.id)
                 await self.push_frame(frame, direction)
                 await self.push_frame(SpokenReplyFinishedFrame(frame.id), direction)
@@ -183,6 +237,8 @@ class PlaybackOutputProbe(FrameProcessor):
         self.gate.observe(frame)
         if self.gate.barge_in and direction == FrameDirection.DOWNSTREAM and isinstance(frame, OutputAudioRawFrame):
             self.gate.acoustic.render(frame.audio,frame.sample_rate,frame.num_channels)
+            if any(frame.audio):
+                self.gate.played_seconds+=len(frame.audio)/max(1,frame.sample_rate*frame.num_channels*2)
         await self.push_frame(frame, direction)
 
 
@@ -197,6 +253,7 @@ class PlaybackInputGuard(FrameProcessor):
         self.pending_seconds = self.voiced_seconds = self.window_voiced = 0
         self.tail_frames = 0
         self.vad_failed = False
+        self.open_audio = [];self.open_seconds = self.open_voiced = 0
 
     def clear_pending(self):
         self.pending_audio.clear()
@@ -205,19 +262,21 @@ class PlaybackInputGuard(FrameProcessor):
 
     async def verify_audio(self, frame, direction):
         evidence=self.gate.acoustic
+        duration=len(frame.audio)/max(1,frame.sample_rate*frame.num_channels*2)
+        evidence.hear(frame.audio,frame.sample_rate,frame.num_channels)
+        voiced_now=duration
+        if self.speech_vad and not self.vad_failed:
+            try:
+                from pipecat.audio.vad.vad_analyzer import VADState
+                state=await self.speech_vad.analyze_audio(frame.audio)
+                voiced_now=duration if state in (VADState.STARTING,VADState.SPEAKING) else 0
+            except Exception:
+                # A secondary detector failure must not disable speaking.
+                self.vad_failed=True
         if evidence.watching and not evidence.human:
             evidence.verdict='checking'
-            duration=len(frame.audio)/max(1,frame.sample_rate*frame.num_channels*2)
             self.pending_audio.append(frame);self.pending_seconds+=duration
-            if self.speech_vad and not self.vad_failed:
-                try:
-                    from pipecat.audio.vad.vad_analyzer import VADState
-                    state=await self.speech_vad.analyze_audio(frame.audio)
-                    if state in (VADState.STARTING,VADState.SPEAKING):self.voiced_seconds+=duration
-                except Exception:
-                    # A secondary detector failure must not disable speaking.
-                    self.vad_failed=True;self.voiced_seconds+=duration
-            else:self.voiced_seconds+=duration
+            self.voiced_seconds+=voiced_now
             # Capture remains active; preserve VAD/STT clocks while the actual
             # candidate stays in bounded RAM. It is replayed only if accepted.
             await self.push_frame(replace(frame,audio=bytes(len(frame.audio))),direction)
@@ -231,7 +290,7 @@ class PlaybackInputGuard(FrameProcessor):
                     newest.insert(0,buffered)
                 pcm=b''.join(f.audio for f in (newest if evidence.streak else self.pending_audio))
                 voiced=self.voiced_seconds-self.window_voiced
-                verdict=evidence.decide(pcm,frame.sample_rate,frame.num_channels,speech=voiced>=.08)
+                verdict=evidence.decide(pcm,frame.sample_rate,frame.num_channels,speech=voiced>=.08,heard=True)
                 if verdict is None:
                     self.window_voiced=self.voiced_seconds
                 elif verdict:
@@ -254,6 +313,16 @@ class PlaybackInputGuard(FrameProcessor):
         if self.pending_audio:
             for buffered in self.pending_audio[self.tail_frames:]:await self.push_frame(buffered,direction)
             self.clear_pending()
+        # The microphone is open. Every window either confirms the caller while
+        # a reply plays, or teaches how loud the caller is while nothing does.
+        self.open_audio.append(frame);self.open_seconds+=duration;self.open_voiced+=voiced_now
+        if self.open_seconds>=evidence.window_seconds-1e-6:
+            pcm=b''.join(f.audio for f in self.open_audio);voiced=self.open_voiced
+            self.open_audio.clear();self.open_seconds=self.open_voiced=0
+            if evidence.watching:
+                evidence.recheck(pcm,frame.sample_rate,frame.num_channels,speech=voiced>=.08)
+            elif self.speech_vad and not self.gate.blocked and voiced>=evidence.window_seconds*.75:
+                evidence.learn_caller()
         return False
 
     async def process_frame(self, frame, direction):

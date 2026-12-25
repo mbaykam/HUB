@@ -102,6 +102,21 @@ struct HubSpeechSettingsView: View {
 
     private func voiceSection(_ catalog: HubSpeechCatalog) -> some View {
         Section {
+            let options = HubVoiceOption.all.filter { option in catalog.tts.contains { $0.id == option.id && $0.available && $0.voices?.contains(option.voice) == true } }
+            if options.count > 1 {
+                NavigationLink {
+                    HubVoiceCompareView(options: options, chosen: options.first { $0.id == ttsID && $0.voice == voice }) { option, language in
+                        await play(option.engine, language: language)
+                    } choose: { option in
+                        ttsID = option.id
+                        voice = option.voice
+                        // Use what was just heard.
+                        quality = option.engine.steps ?? quality
+                        await save()
+                    }
+                } label: { Text("Compare voices") }
+                .accessibilityIdentifier("hub.speech.compare")
+            }
             if let selected = catalog.tts.first(where: { $0.id == ttsID }) {
                 NavigationLink {
                     HubVoicePickerView(engine: selected.engine, voices: selected.voices ?? [], selection: voice,
@@ -150,7 +165,7 @@ struct HubSpeechSettingsView: View {
         } header: {
             Text("Spoken voice")
         } footer: {
-            Text("Every call uses this voice. Higher quality sounds clearer but starts talking a little later.").foregroundStyle(.secondary)
+            Text("Every call uses this voice. Balanced is usually best: Clearest starts talking up to a second later.").foregroundStyle(.secondary)
         }
     }
 
@@ -274,7 +289,12 @@ struct HubSpeechSettingsView: View {
     }
 
     private func preview(_ language: String, voice choice: String? = nil) async {
-        guard !busy, let tts = synthesis(voice: choice ?? voice) else { return }
+        guard let tts = synthesis(voice: choice ?? voice) else { return }
+        await play(tts, language: language)
+    }
+
+    private func play(_ tts: Engine, language: String) async {
+        guard !busy else { return }
         busy = true
         defer { busy = false }
         do {
@@ -317,6 +337,72 @@ struct HubSpeechSettingsView: View {
             catalog = try await api.speechCatalog()
             notice = soniox == true ? "Soniox connection settings updated." : "HUB did not confirm the new API key."
         } catch { notice = "Could not confirm the connection update." }
+    }
+}
+
+/// The voices worth comparing, with what they cost and how soon they start.
+/// The times were measured on the owner's PC while it was busy.
+struct HubVoiceOption: Identifiable, Equatable {
+    let id: String
+    let voice: String
+    let title: String
+    let detail: String
+
+    var key: String { id + voice }
+    var engine: HubCharacterSettings.Character.Speech.Engine {
+        let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
+        let both = parts[0] == "bilingual"
+        return .init(engine: parts[0], model: parts[1], voice: voice, language: "auto", steps: both ? nil : 6,
+                     turkishVoice: both ? "tr_TR-dfki-medium" : nil)
+    }
+
+    static let all = [
+        HubVoiceOption(id: "supertonic:supertonic-3", voice: "F5", title: "Female voice 5", detail: "Same voice in both languages. Free, starts in 1 to 3 seconds."),
+        HubVoiceOption(id: "supertonic:supertonic-3", voice: "F1", title: "Female voice 1", detail: "Same voice in both languages. Free, starts in 1 to 3 seconds."),
+        HubVoiceOption(id: "supertonic:supertonic-3", voice: "M1", title: "Male voice 1", detail: "Same voice in both languages. Free, starts in 1 to 3 seconds."),
+        HubVoiceOption(id: "bilingual:kokoro-piper", voice: "af_heart", title: "Two voices", detail: "One for English, another for Turkish. Free, starts in about 2 seconds in English and at once in Turkish."),
+    ]
+}
+
+/// Hear each voice in both languages before choosing.
+@MainActor
+struct HubVoiceCompareView: View {
+    let options: [HubVoiceOption]
+    @State var chosen: HubVoiceOption?
+    let play: (HubVoiceOption, String) async -> Void
+    let choose: (HubVoiceOption) async -> Void
+
+    var body: some View {
+        HubList {
+            ForEach(options, id: \.key) { option in
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(option.title).font(.headline)
+                        Text(option.detail).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 10) {
+                        sample("English", option, "en")
+                        sample("Türkçe", option, "tr")
+                        Spacer(minLength: 0)
+                        if chosen == option {
+                            Label("In use", systemImage: "checkmark").font(.subheadline).foregroundStyle(HubWorkspacePalette.accent)
+                        } else {
+                            Button("Use") { chosen = option; Task { await choose(option) } }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel("Use \(option.title)")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Compare voices")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func sample(_ title: String, _ option: HubVoiceOption, _ language: String) -> some View {
+        Button { Task { await play(option, language) } } label: { Label(title, systemImage: "play.fill").font(.subheadline) }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Hear \(option.title), \(title)")
     }
 }
 

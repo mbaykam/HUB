@@ -49,7 +49,7 @@ extension HubHomeView {
         .task(id: HomeLoad(api: connectedAPI, visible: homeVisible)) {
             guard homeVisible, let api = chatAPI(), connectedAPI != nil else { return }
             steps.load()
-            markets.api = api
+            if markets.api !== api { markets.restore(api) }
             await markets.follow()
         }
         // Live while Home is on screen: every few seconds when something runs, slowly otherwise.
@@ -84,19 +84,22 @@ extension HubHomeView {
     // MARK: - The bar and the assistant
 
     var tabBar: some View {
-        HubTabBar(tab: $tab, assistant: HubAssistantName.current, opening: channels.opening == HubChannelRef.main.id || creatingChat,
+        HubTabBar(tab: $tab, assistant: HubAssistantName.current, opening: channels.opening == HubChannelRef.main.id,
                   openAssistant: openAssistant, openDrawer: openDrawer)
     }
 
+    /// A tap on the assistant: a quick chat, ready to type in.
     func openAssistant() {
-        guard model.connection == .connected else { connect(); return }
-        openChannel(.main)
+        guard canOpen else { connect(); return }
+        // Not connected: try again; what is typed meanwhile is kept.
+        if model.connection == .unavailable { connect() }
+        newChat()
     }
 
     func startChatAction(_ title: LocalizedStringKey, icon: String, action: HubNativeChatRequest.ComposerAction) -> some View {
         Button {
             hideKeyboard()
-            Task { await newChat(action: action) }
+            newChat(action: action)
         } label: { Label(title, systemImage: icon) }
         .disabled(model.connection != .connected)
     }

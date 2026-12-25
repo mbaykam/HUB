@@ -29,7 +29,7 @@ final class HubShareInboxTests: XCTestCase {
     }
     func testTwoInstancesRespectTheSameCapacityAndLock() async throws {
         let root = try root(); defer { try? FileManager.default.removeItem(at: root) }
-        let one = try HubShareInbox(root: root), two = try HubShareInbox(root: root)
+        let one = try HubShareInbox(root: root, capacity: 8), two = try HubShareInbox(root: root, capacity: 8)
         let descriptor = Darwin.open(root.appendingPathComponent(".lock").path, O_CREAT | O_RDWR, 0o600)
         XCTAssertGreaterThanOrEqual(descriptor, 0)
         XCTAssertEqual(flock(descriptor, LOCK_EX | LOCK_NB), 0)
@@ -56,5 +56,26 @@ final class HubShareInboxTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: path, withDestinationURL: source)
         do { _ = try await inbox.bytes(saved); XCTFail("Symlink escape") } catch {}
         XCTAssertEqual(try Data(contentsOf: source), Data("preserved".utf8))
+    }
+    func testASharedFileIsKeptAndGivenBackByteForByteUnderItsName() async throws {
+        let root = try root(); defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("clip.mov"), bytes = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        try bytes.write(to: source)
+        let inbox = try HubShareInbox(root: root.appendingPathComponent("inbox"))
+        let saved = try await inbox.save(file: source, name: "Garden tour.mov")
+        let listed = try await inbox.list(); XCTAssertEqual(listed, [saved])
+        let copy = try await inbox.export(saved); defer { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
+        XCTAssertEqual(copy.lastPathComponent, "Garden tour.mov")
+        XCTAssertEqual(try Data(contentsOf: copy), bytes)
+        try await inbox.remove(saved)
+        let after = try await inbox.list(); XCTAssertTrue(after.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+    }
+    func testOneDamagedCopyDoesNotHideTheOthers() async throws {
+        let root = try root(); defer { try? FileManager.default.removeItem(at: root) }
+        let inbox = try HubShareInbox(root: root)
+        let good = try await inbox.save(Data("good".utf8), name: "a.txt"), bad = try await inbox.save(Data("bad".utf8), name: "b.txt")
+        try Data([1]).write(to: root.appendingPathComponent(bad.id.uuidString.lowercased() + ".share"))
+        let listed = try await inbox.list(); XCTAssertEqual(listed, [good])
     }
 }

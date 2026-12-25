@@ -4,6 +4,13 @@ import {billingBasis, type BillingBasis, type HelperRouting} from "./helper-rout
 export interface HelperWork {
   brief: string;
   running: boolean;
+  /** When the current (or last) piece of work began and ended, epoch ms. */
+  startedAt?: number;
+  endedAt?: number;
+  /** The latest step in plain words. */
+  doing?: string;
+  /** Why it failed, in plain words. */
+  reason?: string;
   outcome: "running" | "done" | "failed" | "stopped" | "waiting" | "retrying";
   currentOperation?: string;
   findings?: string;
@@ -26,9 +33,40 @@ const brief = (value: unknown) => {
   } catch { /* plain text arguments */ }
   return raw?.slice(0, 160);
 };
-const failureText = (reason: any) => typeof reason?.failure?.message === "string" ? reason.failure.message.slice(0, 1000) : typeof reason?.message === "string" ? reason.message.slice(0, 1000) : undefined;
+/** What a tool call means to someone who does not know the tools. */
+export function plainStep(tool: string, detail?: string) {
+  const about = detail && !/^[[{]/.test(detail) ? detail.replace(/\s+/g, " ").slice(0, 90) : "";
+  const host = /^https?:\/\/(?:www\.)?([^/\s]+)/.exec(about)?.[1], file = about.split(/[\\/]/).at(-1);
+  if (/search|research/.test(tool) && /web|camofox|research/.test(tool)) return about && !host ? `Searching the web for “${about}”` : "Researching on the web";
+  if (tool === "web_fetch" || tool.startsWith("camofox_") || tool.startsWith("browser_")) return host ? `Reading ${host}` : "Reading a web page";
+  if (["read", "read_image", "view_image"].includes(tool)) return file ? `Reading ${file}` : "Reading a file";
+  if (["write", "edit"].includes(tool)) return file ? `Writing ${file}` : "Writing a file";
+  if (["glob", "grep"].includes(tool)) return "Looking through files";
+  if (tool === "pwsh" || tool.startsWith("job_")) return "Running a command on the PC";
+  if (tool.startsWith("hub_desktop") || tool === "hub_capture_desktop") return "Using the PC screen";
+  if (tool.startsWith("hub_knowledge") || tool.startsWith("hub_memory")) return "Checking your Knowledge";
+  if (tool.startsWith("hub_note")) return "Working in your notes";
+  if (tool.startsWith("hub_mail")) return "Reading mail";
+  if (tool.startsWith("codex_image") || tool === "hub_image_search") return "Working on pictures";
+  if (tool === "hub_present") return "Building a visual";
+  if (tool === "send_message") return "Reporting back";
+  return "Working";
+}
+export function plainFailure(code: string, message: string) {
+  const all = code + " " + message;
+  if (/subscription-limit|quota|usage limit|hit your .*limit|credits/i.test(all)) return "The plan of this model is used up for now. Try again after it resets.";
+  if (/auth|sign(?:ed)? ?in|log ?in|401|403/i.test(all)) return "This model is not signed in on the PC.";
+  if (/step limit|max.?turns|max.?steps/i.test(all)) return "It needed more steps than allowed.";
+  if (/max.?tokens|context.*(?:long|length|window)/i.test(all)) return "The task grew too long for the model.";
+  if (/time.?out|stall|stopped responding/i.test(all)) return "The model stopped answering.";
+  if (/ECONN|ENOTFOUND|network|fetch failed|socket|overloaded|5\d\d\b/i.test(all)) return "The connection to the model failed.";
+  if (/restart|interrupted|host stopped/i.test(all)) return "HUB restarted while it was working.";
+  return message ? message.replace(/\s+/g, " ").slice(0, 200) : "It stopped before it was finished.";
+}
+const failureText = (reason: any) => typeof reason?.error?.message === "string" ? reason.error.message.slice(0, 1000) : typeof reason?.failure?.message === "string" ? reason.failure.message.slice(0, 1000) : typeof reason?.message === "string" ? reason.message.slice(0, 1000) : undefined;
 
 export function helperWork(events: readonly any[], liveRunning?: boolean): HelperWork {
+  let startedAt: number | undefined, endedAt: number | undefined, doing: string | undefined, reason: string | undefined;
   let first = "", running = false, end: string | undefined, lastText: string | undefined, blocker: string | undefined;
   let currentOperation: string | undefined, waiting = false, retrying = false, routing: HelperRouting | undefined, actualRoute: HelperWork["actualRoute"];
   const entries: HelperWork["entries"] = [], steps = new Map<string, number>(), pending = new Set<string>(), routeChanges: HelperWork["routeChanges"] = [];
@@ -43,9 +81,11 @@ export function helperWork(events: readonly any[], liveRunning?: boolean): Helpe
     if (event.type === "user/message" && !first) first = text(data?.message);
     else if (event.type === "hub/helper-route" && typeof data?.preset === "string" && typeof data?.provider === "string" && typeof data?.model === "string" && typeof data?.reason === "string") routing = {...data, billingBasis: billingBasis(data)};
     else if (event.type === "request/header") observeRoute(data?.header?.config, at, "request");
-    else if (event.type === "turn/start") { running = true; end = undefined; waiting = false; retrying = false; blocker = undefined; currentOperation = undefined; pending.clear(); }
+    else if (event.type === "turn/start") { running = true; startedAt = at || undefined; endedAt = undefined; doing = undefined; reason = undefined; end = undefined; waiting = false; retrying = false; blocker = undefined; currentOperation = undefined; pending.clear(); }
     else if (event.type === "turn/end") {
-      running = false; end = data?.reason?.kind; waiting = false; retrying = false; currentOperation = undefined;
+      running = false; endedAt = at || undefined; end = data?.reason?.kind;
+      const failure = data?.reason?.error ?? data?.reason?.failure ?? data?.reason;
+      reason = end === "error" ? plainFailure(String(failure?.code ?? ""), String(failure?.message ?? "")) : undefined; waiting = false; retrying = false; currentOperation = undefined;
       blocker = failureText(data?.reason);
       for (const id of pending) { const entry = entries[steps.get(id)!]; if (entry?.kind === "step") entry.status = "stopped"; }
       pending.clear();
@@ -62,7 +102,7 @@ export function helperWork(events: readonly any[], liveRunning?: boolean): Helpe
     }
     else if (event.type === "tool/call" && typeof data?.name === "string") {
       waiting = false; retrying = false; steps.set(data.callId, entries.length); pending.add(data.callId);
-      const detail = brief(data.arguments); currentOperation = data.name + (detail ? ": " + detail : "");
+      const detail = brief(data.arguments); currentOperation = data.name + (detail ? ": " + detail : ""); doing = plainStep(data.name, detail);
       entries.push({kind: "step", title: data.name, detail, status: "running", failed: false, at});
     } else if (event.type === "tool/result") {
       for (const result of data?.message?.content ?? []) {
@@ -75,7 +115,11 @@ export function helperWork(events: readonly any[], liveRunning?: boolean): Helpe
     }
   }
   running = liveRunning ?? running;
-  const outcome = running ? waiting ? "waiting" : retrying ? "retrying" : "running" : end === "error" ? "failed" : end && ["aborted", "interrupted"].includes(end) ? "stopped" : end === "completed" ? "done" : "waiting";
-  if (!running) currentOperation = undefined;
-  return {brief: first.slice(0, 4000), running, outcome, currentOperation, findings: outcome !== "done" ? lastText : undefined, result: outcome === "done" ? lastText : undefined, blocker, routing, actualRoute, routeChanges, entries: entries.slice(-MAX_ENTRIES)};
+  // The PC stopped in the middle: no end was ever written.
+  const brokeOff = !running && endedAt === undefined && startedAt !== undefined;
+  if (brokeOff) reason = plainFailure("", "restart");
+  const outcome = brokeOff ? "failed" : running ? waiting ? "waiting" : retrying ? "retrying" : "running" : end === "error" ? "failed" : end && ["aborted", "interrupted"].includes(end) ? "stopped" : end === "completed" ? "done" : "waiting";
+  if (!running) { currentOperation = undefined; doing = undefined; }
+  else if (outcome !== "running") doing = "Waiting for the model to answer again";
+  return {brief: first.slice(0, 4000), running, startedAt, endedAt, doing, reason, outcome, currentOperation, findings: outcome !== "done" ? lastText : undefined, result: outcome === "done" ? lastText : undefined, blocker, routing, actualRoute, routeChanges, entries: entries.slice(-MAX_ENTRIES)};
 }

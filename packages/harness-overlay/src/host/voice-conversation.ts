@@ -121,8 +121,8 @@ export function createVoiceConversation(ports: VoiceConversationPorts) {
       if (result?.type === "tool-result" && typeof result.toolCallId === "string") {
         emit({ type: "tool-end", callId: result.toolCallId, status: result.isError ? "error" : "completed" });
         if (!result.isError && ["hub_task", "hub_delegate"].includes(current.tasks.get(result.toolCallId) ?? "") && !publicSpeech(current.text)) {
-          const turkish = /[çğıöşüÇĞİÖŞÜ]|\b(?:ne kadar|fiyat|bak|ara|bana|görev|dolar)\b/i.test(current.input);
-          const text = turkish ? "HUB’a devrettim. Sonuç hazır olunca haber vereceğim." : "I've asked HUB to check. I'll let you know when the result is ready.";
+          const turkish = lastLanguage ? lastLanguage === "tr" : /[çğışÇĞİŞ]/.test(current.input);
+          const text = turkish ? "Bakıyorum, sonuç hazır olunca söylerim." : "I'm on it. I'll tell you when it's ready.";
           current.text = text; emit({ type: "text", text });
         }
       }

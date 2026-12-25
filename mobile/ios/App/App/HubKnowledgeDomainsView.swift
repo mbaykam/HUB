@@ -90,7 +90,7 @@ struct HubKnowledgeDomainsView: View {
     var body: some View {
         HubNavigation(pushed: pushed) {
             HubForm {
-                if loading || saving { ProgressView() }
+                if saving || loading && registry == nil { ProgressView().frame(maxWidth: .infinity) }
                 if let notice {
                     Text(notice).font(.footnote).foregroundStyle(.secondary)
                     if stale {
@@ -165,25 +165,21 @@ struct HubKnowledgeDomainsView: View {
             if available.isEmpty { Text("No domains yet").foregroundStyle(.secondary) }
             ForEach(available) { domain in
                 let notes = registry.memberships.filter { $0.domainId == domain.id }.count
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(path(domain, in: available)).font(.headline)
-                    Text("\(notes) notes · \(domain.status)").font(.footnote).foregroundStyle(.secondary)
-                    Menu {
-                        Button("Edit domain") {
-                            draft = Draft(id: domain.id, title: domain.title,
-                                          aliases: domain.aliases.joined(separator: ", "), parent: domain.parentId ?? "")
-                        }
-                        Button("Manage note memberships") {
-                            memberDomain = domain
-                            selectedNotes = Set(registry.memberships.filter { $0.domainId == domain.id }.map(\.nodeId))
-                            search = ""
-                        }
-                        Button("Merge into another domain") { organization = Organization(source: domain, splitting: false) }
-                        Button("Split memberships") { organization = Organization(source: domain, splitting: true) }
-                            .disabled(notes == 0)
-                    } label: { Label("Manage", systemImage: "ellipsis.circle").frame(minHeight: 44) }
+                let count = notes == 1 ? String(localized: "1 note") : String(localized: "\(notes) notes")
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(path(domain, in: available)).font(.body)
+                        Text(domain.status == "active" ? count : count + " · " + domain.status).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Menu { domainActions(domain, notes: notes, registry: registry) } label: {
+                        Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
                     .disabled(stale)
+                    .accessibilityLabel("Manage \(domain.title)")
                 }
+                .contentShape(Rectangle())
+                .contextMenu { if !stale { domainActions(domain, notes: notes, registry: registry) } }
             }
         } header: {
             Text("\(roots.count) of \(registry.maxActiveDomains) active main domains")
@@ -221,6 +217,21 @@ struct HubKnowledgeDomainsView: View {
                 if domainLimit < roots.count { Text("Deactivate a main domain before lowering the limit.").font(.footnote) }
             }
         }
+    }
+
+    @ViewBuilder private func domainActions(_ domain: HubKnowledgeDomains.Domain, notes: Int, registry: HubKnowledgeDomains) -> some View {
+        Button {
+            draft = Draft(id: domain.id, title: domain.title,
+                          aliases: domain.aliases.joined(separator: ", "), parent: domain.parentId ?? "")
+        } label: { Label("Edit", systemImage: "pencil") }
+        Button {
+            memberDomain = domain
+            selectedNotes = Set(registry.memberships.filter { $0.domainId == domain.id }.map(\.nodeId))
+            search = ""
+        } label: { Label("Choose its notes", systemImage: "doc.on.doc") }
+        Button { organization = Organization(source: domain, splitting: false) } label: { Label("Merge into another", systemImage: "arrow.triangle.merge") }
+        Button { organization = Organization(source: domain, splitting: true) } label: { Label("Split", systemImage: "arrow.triangle.branch") }
+            .disabled(notes == 0)
     }
 
     @ViewBuilder

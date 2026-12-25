@@ -54,3 +54,24 @@ test("rows that rewrite earlier rows are kept even when their type is hidden", (
   assert.deepEqual(compactEvent({ type: "step/start", seq: 9, data: { big: "x" }, surfaceOp: { op: "replace", start: 2, end: 5 } }), { type: "step/start", seq: 9, data: {}, surfaceOp: { op: "replace", start: 2, end: 5 } });
   assert.equal(compactEvent({ type: "step/start", seq: 9, data: {}, surfaceOp: { op: "append" } }), undefined);
 });
+
+test("a step keeps its call and which picture it took, never the picture's bytes; older turns still load", () => {
+  const attachment = { attachmentId: "sha256:abc", mediaType: "image/png", bytes: 80_000, width: 1366, height: 768, data: "BASE64".repeat(50_000), preview: { data: "x".repeat(9000) } };
+  const step = i => [
+    { type: "user/message", seq: i * 3, data: { source: { kind: "user" }, content: [{ type: "text", text: "Prompt " + i }] } },
+    { type: "tool/call", seq: i * 3 + 1, data: { turn: i, callId: "c" + i, name: "hub_desktop_act", arguments: "{}" } },
+    { type: "tool/result", seq: i * 3 + 2, data: { turn: i, name: "hub_desktop_act", meta: { kind: "hub-desktop", name: "Click" }, message: { content: [{ type: "tool-result", toolCallId: "c" + i, isError: false,
+      content: [{ type: "text", text: "controls ".repeat(9000) }, ...Array.from({ length: 6 }, () => ({ type: "image", attachment, data: "BASE64".repeat(50_000) })), { type: "image" }] }] } } },
+  ];
+  const events = Array.from({ length: 12 }, (_, i) => step(i)).flat(), page = chatHistoryPage(events, 35, 36, 12);
+  const [, call, result] = page.records.map(r => r.event);
+  assert.equal(call.data.callId, "c0");
+  const block = result.data.message.content[0];
+  assert.equal(block.toolCallId, "c0"); assert.equal(block.content.length, 4);
+  assert.deepEqual(block.content[0], { type: "image", attachment: { attachmentId: "sha256:abc", mediaType: "image/png", bytes: 80_000, width: 1366, height: 768 } });
+  assert.ok(JSON.stringify(page).length < 20_000, "small: " + JSON.stringify(page).length);
+  // Turns from before calls had ids, and results that are plain text or odd.
+  assert.deepEqual(compactEvent({ type: "tool/call", seq: 1, data: { turn: 1, name: "web_fetch", arguments: "{}" } }).data, { name: "web_fetch", arguments: "{}", turn: 1 });
+  for (const content of [undefined, null, "text", [], [null], [{ type: "image", attachment: "x" }]])
+    assert.deepEqual(compactEvent({ type: "tool/result", seq: 2, data: { turn: 1, message: { content: [{ type: "tool-result", toolCallId: "c", content }] } } }).data.message.content, [{ type: "tool-result", toolCallId: "c", isError: false }]);
+});

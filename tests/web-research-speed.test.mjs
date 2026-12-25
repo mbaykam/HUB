@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webResearch, researchPresentation, WEB_RESEARCH_LIMITS } from "../packages/harness-overlay/src/host/web-research.ts";
-import { directGoogleLinks, imageSearch, CamofoxRuntime } from "../packages/harness-overlay/src/host/camofox.ts";
+import { imageSearch, CamofoxRuntime } from "../packages/harness-overlay/src/host/camofox.ts";
 import { conversationPrompt, RECENT_TOOL_RESULTS } from "../packages/harness-overlay/src/host/claude-code-provider.ts";
 
 const html = n => `<html><head><title>Saylor ${n}</title></head><body><article><p>Michael Saylor said bitcoin crash buying more ${n}. ${"Context about the market. ".repeat(40)}</p></article></body></html>`;
@@ -14,17 +14,6 @@ test("a slow search still leaves time to read pages: reading has its own budget"
   assert.equal(result.sources.length, 3);
   assert.ok(!result.failed.some(f => /time budget/.test(f.reason)));
   assert.ok(result.tokens > 100 && result.tokens < 10000, "reports its approximate token cost: " + result.tokens);
-});
-
-test("Google redirect links become direct links when another engine found the same page", () => {
-  const google = [
-    { title: "Saylor's Strategy Is Feeling the Heat - CoinDesk", url: "https://www.google.com/goto?url=abc", snippet: "" },
-    { title: "Something only Google found", url: "https://www.google.com/goto?url=def", snippet: "" },
-  ];
-  const other = [{ title: "Saylor's Strategy is feeling the heat | CoinDesk", url: "https://www.coindesk.com/markets/x" }];
-  const out = directGoogleLinks(google, other);
-  assert.equal(out[0].url, "https://www.coindesk.com/markets/x");
-  assert.equal(out[1].url, "https://www.google.com/goto?url=def");
 });
 
 test("picture search reads Bing Images and falls back to Wikimedia Commons", async () => {

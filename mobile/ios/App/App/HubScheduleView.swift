@@ -108,11 +108,11 @@ struct HubScheduleView: View {
                     } header: {
                         Text("Regular check")
                     } footer: {
-                        Text("Every so often HUB goes through this list and messages you only when something needs you. An empty list costs nothing.").foregroundStyle(.secondary)
+                        Text("Every so often \(HubAssistantName.current) goes through this list and messages you only when something needs you. An empty list costs nothing.").foregroundStyle(.secondary)
                     }
                     Section("Scheduled") {
                         if schedule.jobs.isEmpty {
-                            Text("Nothing scheduled. Ask HUB in any chat (\"remind me tomorrow at 9…\") or tap + to add one.")
+                            Text("Nothing scheduled. Ask \(HubAssistantName.current) in any chat (\"remind me tomorrow at 9…\") or tap + to add one.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         ForEach(schedule.jobs) { jobRow($0) }
@@ -140,7 +140,11 @@ struct HubScheduleView: View {
                 }
             }
             .refreshable { await reload() }
-            .task(id: attempt) { await reload() }
+            .task(id: attempt) {
+                // The list as it was last time, while HUB sends the current one.
+                if schedule == nil { schedule = api.saved(.schedule) }
+                await reload()
+            }
             .sheet(item: $editing) { target in
                 HubScheduleJobEditor(draft: target.draft) { await change($0.command()) }
             }
@@ -288,12 +292,17 @@ struct HubScheduleView: View {
         case "monthly", "yearly":
             let time = String(format: "%02d:%02d", job.when.hour ?? 0, job.when.minute ?? 0)
             let day = job.when.day ?? 1
-            guard job.when.kind == "yearly" else { return "Monthly on day \(day) at \(time)" + paused }
+            guard job.when.kind == "yearly" else { return "Monthly on day \(day) at \(time)" + upcoming(next) + paused }
             let names = Calendar.current.shortMonthSymbols, month = (job.when.month ?? 1) - 1
-            return "Every year on \(day) \(names.indices.contains(month) ? names[month] : "") at \(time)" + paused
+            return "Every year on \(day) \(names.indices.contains(month) ? names[month] : "") at \(time)" + upcoming(next) + paused
         default:
             return (job.when.summary ?? "Automation") + paused
         }
+    }
+
+    /// The next date of something that comes back rarely.
+    private static func upcoming(_ next: Date?) -> String {
+        next.map { " · next " + $0.formatted(.dateTime.day().month(.abbreviated).year()) } ?? ""
     }
 
     static func days(_ days: [Int]) -> String {
@@ -322,20 +331,20 @@ private struct HubScheduleJobEditor: View {
                 Section {
                     Picker("Kind", selection: $draft.kind) {
                         Text("Reminder").tag(HubScheduleDraft.Kind.reminder)
-                        Text("HUB does it").tag(HubScheduleDraft.Kind.task)
+                        Text("\(HubAssistantName.current) does it").tag(HubScheduleDraft.Kind.task)
                     }
                     .pickerStyle(.segmented)
                 } footer: {
                     Text(draft.kind == .reminder
                          ? "At the time, your phone gets this text as a notification."
-                         : "At the time, HUB does this in the background and tells you only if something needs you.")
+                         : "At the time, \(HubAssistantName.current) does this in the background and tells you only if something needs you.")
                 }
                 Section {
                     TextField("Name", text: $draft.name)
                     TextEditor(text: $draft.text)
                         .frame(minHeight: 90)
-                        .accessibilityLabel(draft.kind == .reminder ? "Reminder text" : "What HUB should do")
-                } header: { Text(draft.kind == .reminder ? "Reminder" : "What HUB should do") }
+                        .accessibilityLabel(draft.kind == .reminder ? "Reminder text" : "What \(HubAssistantName.current) should do")
+                } header: { Text(draft.kind == .reminder ? "Reminder" : "What \(HubAssistantName.current) should do") }
                 Section("When") {
                     Picker("Repeat", selection: $draft.repeats) {
                         Text("Once").tag(HubScheduleDraft.Repeat.once)

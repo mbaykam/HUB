@@ -2,61 +2,27 @@ import SwiftUI
 import UIKit
 import HubNative
 
-// Projects and threads: each project, and the assistant itself (Main), is one
-// ongoing conversation.
+// Projects with their threads, and the ongoing conversation (Main).
 extension HubHomeView {
     static let channelSpring = Animation.spring(response: 0.42, dampingFraction: 0.9)
-    static let edgeWidth: CGFloat = 30
 
-    /// Closes a project's info page, the chats drawer and the panel over Home.
-    func closePanel() {
+    /// Closes a project's page, the projects drawer and the panel over Home.
+    /// The drawer can stay under a chat opened from it, so Back leads there.
+    func closePanel(keepingDrawer: Bool = false) {
         channels.info = nil
-        channels.drawerOpen = false
+        channels.ordering = false
+        if !keepingDrawer { channels.drawerOpen = false }
         homePanel = nil
     }
 
-    /// From a chat, a swipe from the left edge goes back Home; on Home, a
-    /// swipe to the left opens the channel list.
-    func homeSwipe(size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 10)
-            .onChanged { value in
-                channels.lastTouch = Date()
-                let dx = value.translation.width, dy = value.translation.height
-                if leavingChat { chatSwipe = max(0, dx); return }
-                guard !pageOpen, abs(dx) > abs(dy) * 1.2 else { return }
-                if value.startLocation.x < Self.edgeWidth && dx > 0 && selectedChat != nil {
-                    hideKeyboard()
-                    leavingChat = true
-                    chatSwipe = dx
-                }
-            }
-            .onEnded { value in
-                let dx = value.translation.width
-                let predicted = value.predictedEndTranslation.width
-                if leavingChat {
-                    leavingChat = false
-                    if max(dx, predicted) > size.width * 0.35 {
-                        withAnimation(.easeOut(duration: 0.2)) { chatSwipe = size.width }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                            selectedChat = nil
-                            chatSwipe = 0
-                        }
-                    } else {
-                        withAnimation(Self.channelSpring) { chatSwipe = 0 }
-                    }
-                    return
-                }
-            }
-    }
-
-    /// Opens a project's conversation, or the assistant's own (Main). A known
-    /// one opens at once; HUB makes it the first time.
+    /// Opens a project's page, or the ongoing conversation (Main). A known
+    /// conversation opens at once; HUB makes it the first time.
     func openChannel(_ channel: HubChannelRef) {
+        guard channel.isMain else { channels.info = channel; return }
         guard channels.opening == nil, let api = chatAPI() else { return }
-        let known = channel.isMain ? channels.mainID : channels.snapshot?.projects.first { $0.id == channel.id }?.threadSessionId
-        if let known {
-            let name = channel.isMain ? HubAssistantName.current : channel.name
-            showChat(HubNativeChatRequest(choice: HubConversationChoice(sessionId: known, title: name, updatedAt: 0)))
+        if let known = channels.mainID {
+            showChat(HubNativeChatRequest(choice: HubConversationChoice(sessionId: known, title: HubAssistantName.current, updatedAt: 0)),
+                     keepingDrawer: channels.drawerOpen)
             return
         }
         channels.opening = channel.id
@@ -68,23 +34,16 @@ extension HubHomeView {
                 channels.snapshot = snapshot
                 projects = snapshot.projects
                 let request = HubNativeChatRequest(choice: HubConversationChoice(sessionId: sessionID, title: channel.name, updatedAt: 0))
-                closePanel()
-                withAnimation(Self.channelSpring) { showChat(request) }
+                withAnimation(Self.channelSpring) { showChat(request, keepingDrawer: channels.drawerOpen) }
             } catch {
                 guard chatAPI() === api else { return }
-                let message = String(localized: "Could not open \(channel.isMain ? HubAssistantName.current : channel.name). Check the connection, and that HUB on your PC is up to date.")
-                if channels.drawerOpen { channels.error = message } else { model.sendError = message }
+                let message = String(localized: "Could not open the conversation. Check the connection, and that HUB on your PC is up to date.")
+                if channels.drawerOpen { HubThreadsModel.shared.notice = message } else { model.sendError = message }
             }
         }
     }
 
-    func openOldChat(_ chat: HubConversationChoice) {
-        channels.oldChats.insert(chat.sessionId)
-        closePanel()
-        showChat(chat)
-    }
-
-    /// Leaves the chat, back to the tab it was opened from.
+    /// Leaves the chat, back to the tab or the drawer it was opened from.
     func goHome() {
         hideKeyboard()
         withAnimation(Self.channelSpring) { selectedChat = nil }
@@ -92,20 +51,10 @@ extension HubHomeView {
 
     func threadContext(for sessionID: String) -> HubThreadContext? {
         let channels = self.channels
-        if let channel = channels.channel(forThread: sessionID) {
-            var context = HubThreadContext(channelID: channel.id, name: channel.isMain ? HubAssistantName.current : channel.name, isMain: channel.isMain)
-            let info: () -> Void = { channels.info = channel }
-            context.info = info
-            return context
-        }
-        guard channels.oldChats.contains(sessionID) else { return nil }
-        let channel = channels.channel(forOldChat: sessionID)
-        var context = HubThreadContext(channelID: channel.id, name: channel.name, isMain: false)
-        context.readOnly = true
+        guard let channel = channels.channel(for: sessionID) else { return nil }
+        var context = HubThreadContext(channelID: channel.id, name: channel.isMain ? HubAssistantName.current : channel.name, isMain: channel.isMain)
         let info: () -> Void = { channels.info = channel }
-        let openThread: () -> Void = { self.openChannel(channel) }
         context.info = info
-        context.openThread = openThread
         return context
     }
 
@@ -113,24 +62,29 @@ extension HubHomeView {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         do { return try await changeProjects(.create(name: trimmed, parentID: parent?.id)) != nil }
-        catch { channels.error = String(localized: "Could not make the project. Check the connection and try again."); return false }
+        catch { HubThreadsModel.shared.notice = String(localized: "Could not make the project. Check the connection and try again."); return false }
     }
 
     func channelInfo(_ channel: HubChannelRef, pushed: Bool) -> some View {
         Group {
             if let api = chatAPI() {
-                HubChannelInfoView(channel: channel, api: api, channels: channels, pushed: pushed,
-                                   open: { openChannel($0) }, openOldChat: openOldChat,
-                                   save: { try await changeProjects($0) },
-                                   create: { await createChannel($0, parent: $1) })
+                if channel.isMain {
+                    HubNavigation(pushed: pushed) { HubProjectFilesPage(channel: channel, api: api, channels: channels) }
+                } else {
+                    HubProjectPage(channel: channel, api: api, channels: channels, actions: projectActions, pushed: pushed,
+                                   connected: model.connection == .connected)
+                }
             }
         }
     }
 
-    /// A project's info page, Main's quiet timer and opening on Home.
+    /// A project's page, Main's quiet timer and opening on Home.
     func channelPages(_ content: AnyView) -> AnyView {
         AnyView(content
             .hubPage(item: $channels.info) { channel, pushed in channelInfo(channel, pushed: pushed) }
+            .hubPage(isPresented: $channels.ordering) { pushed in
+                HubProjectOrderPage(channels: channels, pushed: pushed) { try await changeProjects($0) }
+            }
             .onChange(of: model.mainThreadID) { id in if let id { channels.mainThreadID = id } }
             .task(id: selectedChat?.request.choice.sessionId) { await waitForQuietMain() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
@@ -173,6 +127,7 @@ extension HubHomeView {
                 continue
             }
             if Date().timeIntervalSince(channels.lastTouch) >= HubChannelsModel.quietBeforeHome {
+                channels.drawerOpen = false
                 goHome()
                 return
             }

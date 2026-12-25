@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import HubNative
 
 /// Compact chat card; its content comes from the helper's own recorded events.
@@ -8,6 +9,7 @@ struct HubHelperTransparencyCard: View {
     let open: () -> Void
     @State private var work: HubHelperTransparency?
     @State private var stale = false
+    @State private var round = 0
 
     var body: some View {
         Button(action: open) {
@@ -18,25 +20,31 @@ struct HubHelperTransparencyCard: View {
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption)
                 }
-                Text(work?.statusLabel ?? fallbackStatus).font(.caption.weight(.semibold))
-                if let operation = work?.currentOperation { Text(operation).font(.caption).lineLimit(2) }
-                if let blocker = work?.blocker { Text(blocker).font(.caption).foregroundStyle(.orange).lineLimit(2) }
-                if let update = work?.result ?? work?.findings { Text(update).font(.caption).lineLimit(2) }
-                if let chosen = work?.routing { Text("Preset: \(chosen.preset)").font(.caption2).foregroundStyle(.secondary) }
-                if let route = work?.actualRoute {
-                    Text("\(route.provider) / \(route.model) · \(HubHelperTransparency.billingLabel(route.billingBasis))")
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                } else if let chosen = work?.routing {
-                    Text("Selected \(chosen.preset): \(chosen.provider) / \(chosen.model) · awaiting model evidence")
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                Text(work?.summary() ?? fallbackStatus).font(.caption.weight(.semibold))
+                if let latest = work?.latest {
+                    Text(latest).font(.caption).foregroundStyle(work?.outcome == "failed" ? Color.orange : Color.secondary).lineLimit(2)
+                } else if let update = work?.result ?? work?.findings {
+                    Text(update).font(.caption).lineLimit(2)
                 }
-                if stale { Text("Update unavailable · open to retry").font(.caption2).foregroundStyle(.orange) }
+                if stale { Text("Could not refresh").font(.caption2).foregroundStyle(.orange) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        .task(id: helper.id) {
+        .contextMenu {
+            Button(action: open) { Label("Open", systemImage: "arrow.right.circle") }
+            if work?.running ?? (helper.state == .running) {
+                Button(role: .destructive) { Task { try? await api.cancelChat(sessionID: helper.id) } } label: { Label("Stop", systemImage: "stop.circle") }
+            }
+            if work?.canRetry == true {
+                Button { Task { await retry() } } label: { Label("Try again", systemImage: "arrow.clockwise") }
+            }
+            if let result = work?.result {
+                Button { UIPasteboard.general.string = result } label: { Label("Copy result", systemImage: "doc.on.doc") }
+            }
+        }
+        .task(id: round) {
             while !Task.isCancelled {
                 do { work = try await api.helperTransparency(sessionID: helper.id); stale = false }
                 catch { stale = true }
@@ -45,10 +53,17 @@ struct HubHelperTransparencyCard: View {
             }
         }
     }
+    @MainActor private func retry() async {
+        do {
+            try await api.retryHelper(sessionID: helper.id)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            round += 1
+        } catch { stale = true }
+    }
     private var fallbackStatus: String {
         switch helper.state {
-        case .running: return "Working · loading details"
-        case .done: return "Completed"
+        case .running: return "Working"
+        case .done: return "Done"
         case .failed: return "Failed"
         case .stopped: return "Stopped"
         }
@@ -62,46 +77,37 @@ struct HubHelperTransparencyView: View {
     @State private var error: String?
     @State private var stopping = false
     @State private var stopRequested = false
+    @State private var retrying = false
+    /// Goes up with "Try again", so the page follows the work again.
+    @State private var round = 0
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let error {
                     Text(error).font(.footnote).foregroundStyle(.orange)
-                    Button("Retry loading") { Task { await load() } }.frame(minHeight: 44)
+                    Button("Refresh") { Task { await load() } }.frame(minHeight: 44)
                 }
                 if let work {
-                    HStack { Text(work.statusLabel).font(.headline); if work.running { ProgressView() } }
-                    if stopRequested && work.running { Text("Stop requested — waiting for confirmation.").font(.footnote).foregroundStyle(.secondary) }
-                    section("Task", work.brief.isEmpty ? helper.title : work.brief)
-                    if let operation = work.currentOperation { section("Current operation", operation) }
-                    if let blocker = work.blocker { section("Blocker / failure", blocker) }
-                    if work.outcome == "stopped" { Text("Stopped. No automatic retry was scheduled by this helper view.").font(.footnote).foregroundStyle(.secondary) }
-                    if work.outcome == "failed" { Text("This helper failed. Ask in chat before retrying; a retry may repeat work.").font(.footnote).foregroundStyle(.secondary) }
-                    if let routing = work.routing {
-                        section("Selected route", "\(routing.preset) · \(routing.provider) / \(routing.model)\n\(HubHelperTransparency.billingLabel(routing.billingBasis))")
-                        section("Why this route", routing.reason)
-                    } else { section("Selected route", "Not recorded by this host.") }
-                    if let route = work.actualRoute {
-                        section("Observed model", "\(route.provider) / \(route.model)\n\(HubHelperTransparency.billingLabel(route.billingBasis)) · \(route.evidence == "response" ? "recorded response" : "recorded request")")
-                    } else { section("Observed model", "No model request or response recorded yet. A selected preset is not proof of execution.") }
-                    if let changes = work.routeChanges, !changes.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Observed route changes").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            ForEach(Array(changes.enumerated()), id: \.offset) { _, route in
-                                Text("\(route.provider) / \(route.model) · \(HubHelperTransparency.billingLabel(route.billingBasis))").font(.footnote)
-                            }
-                            Text("A change was recorded; its cause is not inferred.").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
+                    status(work)
                     if let result = work.result { section("Result", result) }
-                    else if let findings = work.findings { section("Latest findings", findings) }
-                    Text("Work log").font(.headline)
-                    Text("Recorded tools, public updates and errors — not private reasoning or a percentage estimate.").font(.caption).foregroundStyle(.secondary)
-                    if work.entries.isEmpty { Text("No operations recorded yet.").foregroundStyle(.secondary) }
-                    ForEach(Array(work.entries.enumerated()), id: \.offset) { _, entry in
-                        logEntry(entry)
+                    else if let findings = work.findings { section("So far", findings) }
+                    section("Task", work.brief.isEmpty ? helper.title : work.brief)
+                    DisclosureGroup("Every step") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if work.entries.isEmpty { Text("Nothing yet.").font(.footnote).foregroundStyle(.secondary) }
+                            ForEach(Array(work.entries.enumerated()), id: \.offset) { _, entry in
+                                logEntry(entry)
+                            }
+                            if let route = work.actualRoute {
+                                Text("\(route.provider) / \(route.model) · \(HubHelperTransparency.billingLabel(route.billingBasis))")
+                                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            }
+                        }
+                        .padding(.top, 10)
                     }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("hub.helper.steps")
                 } else if error == nil { ProgressView("Loading helper…") }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(16)
@@ -110,17 +116,42 @@ struct HubHelperTransparencyView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if work?.running ?? (helper.state == .running) {
-                    Button(stopping ? "Stopping…" : stopRequested ? "Stop requested" : "Stop") {
+                    Button(stopping || stopRequested ? "Stopping…" : "Stop") {
                         Task { await stop() }
                     }.disabled(stopping || stopRequested)
                 }
             }
         }
-        .task(id: helper.id) {
+        .task(id: round) {
             while !Task.isCancelled {
                 await load()
                 guard work?.running ?? (helper.state == .running) else { return }
                 do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+            }
+        }
+    }
+    private func status(_ work: HubHelperTransparency) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                // The time counts on between two updates.
+                TimelineView(.periodic(from: Date(), by: 1)) { context in
+                    Text(work.summary(now: context.date)).font(.headline)
+                }
+                if work.running { ProgressView() }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("hub.helper.status")
+            if let latest = work.latest {
+                Text(latest).font(.subheadline).foregroundStyle(work.outcome == "failed" ? Color.orange : Color.secondary)
+            }
+            if stopRequested && work.running { Text("Stopping…").font(.footnote).foregroundStyle(.secondary) }
+            if work.canRetry {
+                Button { Task { await retry() } } label: {
+                    HStack { Text("Try again"); if retrying { ProgressView() } }.frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered).disabled(retrying)
+                .accessibilityIdentifier("hub.helper.retry")
+                Text("It goes on from where it stopped and reports in your chat.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -150,7 +181,20 @@ struct HubHelperTransparencyView: View {
     }
     @MainActor private func load() async {
         do { work = try await api.helperTransparency(sessionID: helper.id); error = nil }
-        catch { self.error = "Could not refresh this helper. Displayed details may be out of date." }
+        catch { self.error = "Could not refresh. What you see may be old." }
+    }
+    @MainActor private func retry() async {
+        retrying = true
+        do {
+            try await api.retryHelper(sessionID: helper.id)
+            error = nil
+            stopRequested = false
+            // Give the PC a moment to start, so the first look shows it working.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await load()
+            round += 1
+        } catch { self.error = "It could not be started again. Ask for the task in the chat." }
+        retrying = false
     }
     @MainActor private func stop() async {
         stopping = true
@@ -163,9 +207,8 @@ struct HubHelperTransparencyView: View {
 struct HubHelperRoutingPolicySection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Subscription-first helpers").font(.subheadline.weight(.semibold))
-            Text("Auto uses compatible configured subscription slots. Explicit selections are honored; Unrestricted is never automatic.")
-            Text("Metered API and unknown-billing helpers are disabled until a bounded runner is configured. Approval alone is not a spending budget. No paid fallback is used.")
+            Text("Helpers use your subscriptions").font(.subheadline.weight(.semibold))
+            Text("Quick jobs go to a lighter model. A model you pay for per use is never started by itself.")
         }
         .font(.footnote).foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading).padding(12)

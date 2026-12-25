@@ -64,7 +64,18 @@ export function triggerOf(when:any,timezone:string):AutomationTrigger{
     if(!Number.isInteger(day)||day<1||day>31||yearly&&(!Number.isInteger(month)||month<1||month>12))throw Error(yearly?"A yearly job needs month (1-12) and day":"A monthly job needs day (1-31)");
     return {kind:"date",...(yearly?{month}:{}),day,hour:Math.floor(time/60),minute:time%60,timezone:typeof when.timezone==="string"&&when.timezone?when.timezone:timezone};
   }
-  throw Error("when.kind is once, every, daily, monthly or yearly");
+  if(when?.kind==="watch"){
+    const every=Math.round(Number(when.minutes??60)),rule=when.rule??"changed";
+    if(!(every>=5&&every<=10080))throw Error("Look at the page every 5 minutes or less often");
+    if(!["changed","contains","not-contains","above","below"].includes(rule))throw Error("when.rule is changed, contains, not-contains, above or below");
+    if(rule!=="changed"&&(when.value===undefined||String(when.value)===""))throw Error("Give when.value: the words or the number to look for");
+    return {kind:"watch",url:String(when.url??""),seconds:every*60,rule,...(rule==="changed"?{}:{value:String(when.value)}),...(when.jsonPath?{jsonPath:String(when.jsonPath)}:{})};
+  }
+  throw Error("when.kind is once, every, daily, monthly, yearly or watch");
+}
+/** Month and day some days before a yearly date. */
+function daysBefore(month:number,day:number,count:number){
+  const date=new Date(Date.UTC(2027,month-1,day-count));return {month:date.getUTCMonth()+1,day:date.getUTCDate()};
 }
 function last(job:HubAutomation):ScheduleRun|undefined{
   const run=job.runs.at(-1);
@@ -98,6 +109,17 @@ export async function changeSchedule(store:Store,mainId:string,command:any,optio
     const input=command.job??{},kind=input.kind==="reminder"?"reminder":"task";
     const name=String(input.name??"").trim(),text=String(input.text??"").trim();
     if(!name||!text)throw Error(kind==="reminder"?"A reminder needs a name and the text to send":"A job needs a name and what HUB should do");
+    // "Remind me 5 days before, the day before and on the day": one yearly job each.
+    if(!input.id&&input.when?.kind==="yearly"&&Array.isArray(input.when.daysBefore)&&input.when.daysBefore.length){
+      const counts=[...new Set<number>(input.when.daysBefore.map(Number))].sort((a,b)=>b-a),{daysBefore:_days,...when}=input.when;
+      if(counts.length>5||counts.some(n=>!Number.isInteger(n)||n<0||n>60))throw Error("daysBefore holds up to five whole numbers from 0 to 60");
+      triggerOf(when,options.timezone);let snapshot:any;
+      for(const n of counts){
+        const note=n===0?"today":n===1?"tomorrow":`in ${n} days`;
+        snapshot=await changeSchedule(store,mainId,{action:"save",job:{...input,name:`${name} (${note})`.slice(0,160),text:n===0?text:`${text} (${note})`,when:{...when,...daysBefore(Number(when.month),Number(when.day),n)}}},options);
+      }
+      return snapshot;
+    }
     const existing=input.id?find(input.id):undefined;
     if(input.id&&!existing)throw Error("That job no longer exists; list the jobs first");
     if(existing&&(existing.status==="running"||existing.status==="checking"))throw Error("This job is running now; try again when it finishes");
@@ -142,8 +164,8 @@ export async function changeSchedule(store:Store,mainId:string,command:any,optio
 export const SCHEDULE_TOOL_DESCRIPTION="Scheduled jobs and the heartbeat (like cron), for things that must happen or notify the user at a time. "+
   "kind reminder: at the time the text goes to the user's phone as a notification, with no AI run; use it for \"remind me…\". "+
   "kind task: at the time HUB runs the text as an instruction in a fresh background session with read-only web and Knowledge tools, and notifies the user only if something needs them. "+
-  "when: {kind:\"once\",at:\"2026-11-21T09:00:00+03:00\"} (always include the user's UTC offset), {kind:\"every\",minutes:120}, {kind:\"daily\",time:\"08:30\",days:[1,2,3,4,5]} (0 is Sunday; omit days for every day), {kind:\"monthly\",day:1,time:\"09:00\"} or {kind:\"yearly\",month:3,day:4,time:\"09:00\"}. "+
-  "Use yearly for birthdays and other dates that return each year, never once. "+
+  "when: {kind:\"once\",at:\"2026-11-21T09:00:00+03:00\"} (always include the user's UTC offset), {kind:\"every\",minutes:120}, {kind:\"daily\",time:\"08:30\",days:[1,2,3,4,5]} (0 is Sunday; omit days for every day), {kind:\"monthly\",day:1,time:\"09:00\"} {kind:\"yearly\",month:3,day:4,time:\"09:00\"} or, for a task, {kind:\"watch\",url:\"https://…\",rule:\"changed\",minutes:60} to act when a public page changes (rule contains, not-contains, above or below needs value). "+
+  "Use yearly for birthdays and other dates that return each year, never once; daysBefore:[5,1,0] makes the reminders 5 days before, the day before and on the day in one save. "+
   "The heartbeat is one periodic check, every 30 or more minutes within active hours, of a short checklist; it stays silent unless something needs the user. Change it only when the user asks. "+
   "Actions: list; save (job: name, kind, text, when; include id to edit); pause, resume, delete or run (now) with id; heartbeat (heartbeat: enabled, everyMinutes, start, end as HH:MM, checklist). "+
   "Personal to-dos and calendar entries belong in hub_planner instead; a planner entry does not notify by itself, so add a reminder job when the user wants to be told at a time.";

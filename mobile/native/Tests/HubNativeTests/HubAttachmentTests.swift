@@ -20,7 +20,7 @@ final class HubAttachmentTests: XCTestCase {
     func testRecoveryShowsAllOwnersAndDamagedReceiptsWithoutDeletingOrHidingHealthyCopies() async throws {
         let root = try root(); defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("selected.txt"), bytes = Data("original stays intact".utf8); try bytes.write(to: source)
-        let folder = root.appendingPathComponent("outbox"), store = try HubAttachmentStore(root: folder)
+        let folder = root.appendingPathComponent("outbox"), store = try HubAttachmentStore(root: folder, capacity: 8)
         let server = try HubServer(address: "https://hub.example.com"), foreign = try HubServer(address: "https://other.test")
         let voice = try await store.stage(source: source, server: server, sessionID: "voice-chat", callID: "old-voice")
         let other = try await store.stage(source: source, server: foreign, sessionID: "foreign-chat", callID: "text-composer")
@@ -44,7 +44,7 @@ final class HubAttachmentTests: XCTestCase {
     }
     func testExplicitCopyPreservesOriginalAndUsesFreshOwnerAndReceiptsWithinCapacity() async throws {
         let root = try root(); defer { try? FileManager.default.removeItem(at: root) }
-        let server = try HubServer(address: "https://hub.example.com"), store = try HubAttachmentStore(root: root.appendingPathComponent("outbox"))
+        let server = try HubServer(address: "https://hub.example.com"), store = try HubAttachmentStore(root: root.appendingPathComponent("outbox"), capacity: 8)
         let bytes = Data("preserved recovery fixture".utf8)
         let old = try await store.stage(data: bytes, name: "fixture.txt", server: server, sessionID: "old-chat", callID: "old-call")
         let copy = try await store.copy(old, server: server, sessionID: "new-chat", callID: "new-call")
@@ -64,13 +64,13 @@ final class HubAttachmentTests: XCTestCase {
         let source = root.appendingPathComponent("original.txt"), original = Data("preserved fixture".utf8)
         try original.write(to: source)
         let folder = root.appendingPathComponent("outbox"), server = try HubServer(address: "https://hub.example.com")
-        let first = try HubAttachmentStore(root: folder)
+        let first = try HubAttachmentStore(root: folder, capacity: 8)
         var values: [HubAttachmentDraft] = []
         for _ in 0..<8 { values.append(try await first.stage(source: source, server: server, sessionID: "chat", callID: "call")) }
         let lost = try XCTUnwrap(values.first)
         // Simulate process loss after payload write but before its manifest.
         try FileManager.default.removeItem(at: folder.appendingPathComponent(lost.id.uuidString.lowercased() + ".json"))
-        let reopened = try HubAttachmentStore(root: folder)
+        let reopened = try HubAttachmentStore(root: folder, capacity: 8)
         let visible = try await reopened.drafts(server: server)
         XCTAssertEqual(visible.count, 7)
         do { _ = try await reopened.stage(source: source, server: server, sessionID: "chat", callID: "call"); XCTFail("No automatic deletion or capacity bypass") }

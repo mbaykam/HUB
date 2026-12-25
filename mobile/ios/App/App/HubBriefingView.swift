@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import HubNative
 
 /// The assistant's chosen name, as last loaded from HUB (Settings → Assistant).
@@ -25,6 +26,8 @@ final class HubBriefingModel: ObservableObject {
 
     func load() async {
         guard let api else { return }
+        // The last briefing at once, while HUB sends the current one.
+        if value == nil { value = api.saved(.briefing) }
         do {
             var latest = try await api.briefing()
             value = latest
@@ -200,6 +203,7 @@ struct HubBriefingCard: View {
                     Button { if let link = row.item.link { openURL(link) } } label: { headline(row.item, topic: row.topic) }
                         .buttonStyle(.plain)
                         .disabled(row.item.link == nil)
+                        .contextMenu { linkMenu(row.item.link) }
                 }
             }
         }
@@ -210,7 +214,7 @@ struct HubBriefingCard: View {
             if let topic {
                 Text(topic.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
             }
-            Text(item.title).font(.subheadline.weight(.medium)).lineLimit(3).multilineTextAlignment(.leading)
+            Text(item.title).font(.body.weight(.medium)).lineLimit(3).multilineTextAlignment(.leading)
             HStack(spacing: 4) {
                 Text(item.source)
                 if let date = item.date {
@@ -232,7 +236,7 @@ struct HubBriefingCard: View {
         let chosen = written.sections.first { $0.topicId == chosenTopic }
         VStack(alignment: .leading, spacing: 12) {
             if chosen == nil, !written.intro.isEmpty {
-                Text(written.intro).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                Text(written.intro).font(.body).fixedSize(horizontal: false, vertical: true)
             }
             let rows = storyRows(written, chosen: chosen)
             if rows.isEmpty {
@@ -242,7 +246,15 @@ struct HubBriefingCard: View {
                 Button { if let link = row.story.link { openURL(link) } } label: { story(row.story, topic: row.topic) }
                     .buttonStyle(.plain)
                     .disabled(row.story.link == nil)
+                    .contextMenu { linkMenu(row.story.link) }
             }
+        }
+    }
+
+    @ViewBuilder private func linkMenu(_ link: URL?) -> some View {
+        if let link {
+            Button { openURL(link) } label: { Label("Open", systemImage: "arrow.up.right.square") }
+            Button { UIPasteboard.general.url = link } label: { Label("Copy link", systemImage: "doc.on.doc") }
         }
     }
 
@@ -267,9 +279,9 @@ struct HubBriefingCard: View {
             if let topic {
                 Text(topic.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
             }
-            Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(3).multilineTextAlignment(.leading)
+            Text(item.title).font(.body.weight(.semibold)).lineLimit(3).multilineTextAlignment(.leading)
             if !item.summary.isEmpty {
-                Text(item.summary).font(.footnote).foregroundStyle(.secondary).lineLimit(4).multilineTextAlignment(.leading)
+                Text(item.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(5).multilineTextAlignment(.leading)
             }
             HStack(spacing: 4) {
                 Image(systemName: "arrow.up.right.square").font(.caption2)

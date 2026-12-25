@@ -15,7 +15,7 @@ extension HubHomeView {
     }
 
     func loadProjects() async {
-        guard let api = chatAPI() else { if projects == nil { projects = [] }; return }
+        guard let api = chatAPI() else { return }
         do {
             let snapshot = try await api.projects()
             guard !Task.isCancelled, chatAPI() === api else { return }
@@ -23,11 +23,12 @@ extension HubHomeView {
             channels.snapshot = snapshot
             channels.error = nil
             projectError = nil
-            if let archived = try? await api.archivedSessionIDs(), chatAPI() === api { archivedChats = Set(archived) }
+            await HubThreadsModel.shared.load(api, projects: snapshot)
         } catch {
             if !Task.isCancelled && chatAPI() === api {
                 projectError = "Projects need HUB 1.10.18 or newer on your PC."
-                channels.error = "Could not load your projects. Check the connection and try again."
+                // With the last list on screen, a refresh that failed says nothing.
+                if channels.snapshot == nil { channels.error = "Could not load your projects. Check the connection and try again." }
             }
         }
     }
@@ -50,37 +51,21 @@ extension HubHomeView {
         }
     }
 
-    func newChat(projectID: String? = nil, action: HubNativeChatRequest.ComposerAction? = nil, draft: String = "") async {
-        guard !model.sending, !creatingChat, let api = chatAPI() else { return }
-        // Started from Home or from the drawer over a chat; give up if the user opens another chat meanwhile.
-        let startedIn = selectedChat?.request.id
-        creatingChat = true
-        let initialDraft = action == nil ? draft : model.draft
-        defer { creatingChat = false }
-        do {
-            let id = try await api.createChat()
-            guard chatAPI() === api else { return }
-            if let projectID {
-                // The chat joins the project before its first message, so its
-                // first reply already sees the project's instructions and note.
-                let snapshot = try await api.changeProject(.add(id: projectID, sessionID: id))
-                guard chatAPI() === api else { return }
-                projects = snapshot.projects
-                channels.snapshot = snapshot
-            }
-            guard selectedChat?.request.id == startedIn else { return }
-            if action != nil, model.draft == initialDraft { model.draft = "" }
-            showChat(HubNativeChatRequest(choice: HubConversationChoice(sessionId: id, title: "New chat", updatedAt: 0),
-                                          initialDraft: initialDraft, composerAction: action))
-        } catch {
-            if chatAPI() === api {
-                if projectID != nil { projectError = "Could not open a chat in this project." }
-                else { model.sendError = "Could not open a new conversation. Try again when connected." }
-            }
+    /// A new chat, ready to type in. The page shows at once; HUB makes the chat
+    /// behind it, and one nobody writes in is opened again next time.
+    func newChat(projectID: String? = nil, action: HubNativeChatRequest.ComposerAction = .type, draft: String = "") {
+        guard let api = chatAPI() else { return }
+        let words = action == .type ? draft : model.draft
+        let id = HubNewChats.shared.open(in: projectID, startsWithWords: !words.isEmpty, api: api)
+        if action != .type { model.draft = "" }
+        withAnimation(.easeOut(duration: 0.18)) {
+            showChat(HubNativeChatRequest(choice: HubConversationChoice(sessionId: id, title: String(localized: "New chat"), updatedAt: 0),
+                                          initialDraft: words, composerAction: action), keepingDrawer: channels.drawerOpen)
         }
     }
 
     func updateChatTitle(_ id: String, name: String) {
+        HubThreadsModel.shared.renamed(id, name)
         let choice = HubConversationChoice(sessionId: id, title: name, updatedAt: Date().timeIntervalSince1970 * 1_000)
         if let recent = model.conversations, recent.contains(where: { $0.sessionId == id }) {
             model.conversations = recent.map { $0.sessionId == id ? choice : $0 }
@@ -124,10 +109,10 @@ extension HubHomeView {
         showChat(HubNativeChatRequest(choice: chat))
     }
 
-    func showChat(_ request: HubNativeChatRequest) {
+    func showChat(_ request: HubNativeChatRequest, keepingDrawer: Bool = false) {
         guard let api = chatAPI() else { return }
         dismissKeyboard {
-            closePanel()
+            closePanel(keepingDrawer: keepingDrawer)
             knowledgeOpen = false
             closePlan()
             tasksOpen = false

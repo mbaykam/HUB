@@ -55,54 +55,77 @@ public struct HubScreenHighlight: Decodable, Equatable, Sendable {
 
 /// Native consent owns a single ephemeral share. Frames are dropped while a
 /// request is pending; there is no queue, disk outbox or automatic model call.
+/// A weak connection never ends it: it goes on when the network is back, for
+/// as long as the call and the system capture last.
 @MainActor public final class HubLiveScreenSharing {
     public typealias Consent = (UUID, Bool) async throws -> Void
     public typealias Upload = (UUID, Int, HubScreenFrame) async throws -> Void
+    /// Says the picture sent last is still what the user sees; false when HUB
+    /// no longer has it.
+    public typealias Unchanged = (UUID) async throws -> Bool
     private let consent: Consent
     private let upload: Upload
+    private let unchanged: Unchanged?
     private let owned: () -> Bool
     private let now: () -> Date
+    private let retryDelay: UInt64
+    /// What the user agreed to share, and the name HUB knows it by. They
+    /// differ after HUB dropped the share during a network gap.
+    private var agreed: UUID?
     private var id: UUID?
     private var ended = Set<UUID>()
     private var operation: Task<Void, Never>?
     private var cleanup: Task<Void, Never>?
     private var ready = false
+    private var delivered = false
+    private var sent: UUID?
     private var sequence = 0
     private var failures = 0
     private var lastAttempt = Date.distantPast
     public private(set) var status = "Live screen sharing is off."
     public var changed: (() -> Void)?
     public var active: Bool { id != nil }
-    /// Consecutive failed uploads (about one a second) before sharing stops.
-    public static let failureLimit = 10
-    public init(consent: @escaping Consent, upload: @escaping Upload, owned: @escaping () -> Bool, now: @escaping () -> Date = Date.init) {
-        self.consent = consent; self.upload = upload; self.owned = owned; self.now = now
+    /// Failed tries in a row (one a second or slower) before sharing stops.
+    public static let failureLimit = 60
+    public init(consent: @escaping Consent, upload: @escaping Upload, unchanged: Unchanged? = nil, owned: @escaping () -> Bool,
+                now: @escaping () -> Date = Date.init, retryDelay: TimeInterval = 1) {
+        self.consent = consent; self.upload = upload; self.unchanged = unchanged; self.owned = owned; self.now = now
+        self.retryDelay = UInt64(retryDelay * 1_000_000_000)
     }
     private func update(_ value: String) { status = value; changed?() }
     /// Call only after the native Live confirmation AND the system picker.
     public func beginAfterSystemConsent(_ shareID: UUID) {
         guard owned() else { stop(); return }
-        if id == shareID { return }
+        if agreed == shareID { return }
         guard !ended.contains(shareID), ended.count < 64 else { return }
-        stop(); id = shareID; ready = false; sequence = 0; failures = 0; lastAttempt = .distantPast
+        stop(); agreed = shareID; failures = 0
+        connect(shareID, "Connecting live sharing…")
+    }
+    private func connect(_ shareID: UUID, _ text: String) {
+        id = shareID; ready = false; delivered = false; sent = nil; sequence = 0; lastAttempt = .distantPast
         let priorCleanup = cleanup
-        update("Connecting live screen sharing…")
+        update(text)
         operation = Task { [weak self] in
-            guard let self else { return }
             await priorCleanup?.value
-            guard self.id == shareID, self.owned(), !Task.isCancelled else { return }
-            do {
-                do { try await self.consent(shareID, true) }
-                catch let error as URLError where error.code != .cancelled {
+            while let self, self.id == shareID, self.owned(), !Task.isCancelled {
+                do {
+                    try await self.consent(shareID, true)
                     guard self.id == shareID, self.owned(), !Task.isCancelled else { return }
-                    try await self.consent(shareID, true) // Same receipt after an uncertain reply.
+                    self.ready = true; self.operation = nil
+                    self.update("Live sharing is on.")
+                    return
+                } catch {
+                    guard self.id == shareID, !Task.isCancelled else { return }
+                    self.failures += 1
+                    // The same receipt again after an uncertain reply.
+                    if error is URLError, self.failures < Self.failureLimit {
+                        try? await Task.sleep(nanoseconds: self.retryDelay)
+                        continue
+                    }
+                    self.stop()
+                    self.update(error as? HubVoiceAPIError == .updateHost ? "Live sharing could not be verified. Sign in again or update HUB on your computer. The call can go on." : "Live sharing could not connect. Try again; the call can go on.")
+                    return
                 }
-                guard self.id == shareID, self.owned(), !Task.isCancelled else { return }
-                self.ready = true; self.operation = nil
-                self.update("Live sharing is on. Only a recent frame is kept on HUB; no automatic analysis runs.")
-            } catch {
-                guard self.id == shareID else { return }
-                self.stop(); self.update(error as? HubVoiceAPIError == .updateHost ? "Live sharing could not be verified. Sign in again or update HUB on your computer before trying Live again. Voice can continue." : "Live sharing could not connect. Stop and choose Live again; voice can continue.")
             }
         }
     }
@@ -111,32 +134,47 @@ public struct HubScreenHighlight: Decodable, Equatable, Sendable {
         guard let id, ready, operation == nil, now().timeIntervalSince(lastAttempt) >= 1 else { return }
         let age = now().timeIntervalSince(frame.capturedAt)
         guard age >= 0, age < 5 else { return }
-        let sequence = self.sequence; self.sequence += 1; lastAttempt = now()
+        lastAttempt = now()
         operation = Task { [weak self] in
             guard let self else { return }
             do {
-                try await self.upload(id, sequence, frame)
+                if self.sent == frame.id, let unchanged = self.unchanged {
+                    let kept = try await unchanged(id)
+                    if !kept, self.id == id { self.sent = nil }
+                } else {
+                    let sequence = self.sequence; self.sequence += 1
+                    try await self.upload(id, sequence, frame)
+                    if self.id == id { self.sent = frame.id }
+                }
                 guard self.id == id, self.owned(), !Task.isCancelled else { return }
-                self.failures = 0; self.operation = nil
-                self.update("Live sharing is on. HUB keeps each recent frame only briefly.")
+                self.failures = 0; self.delivered = true; self.operation = nil
+                self.update("Live sharing is on.")
             } catch {
                 guard self.id == id else { return }
+                self.operation = nil; self.sent = nil
+                let problem = error as? HubVoiceAPIError
                 // HUB refusing one frame (rate limit, an older frame racing a
-                // newer one) is normal and never ends sharing. A real outage
-                // still stops it after about ten seconds without a frame.
-                self.operation = nil
-                if error as? HubVoiceAPIError != .busy { self.failures += 1 }
-                if self.failures >= Self.failureLimit || error as? HubVoiceAPIError == .callUnavailable || error as? HubVoiceAPIError == .signInRequired || error as? HubVoiceAPIError == .updateHost {
-                    self.stop(); self.update(error as? HubVoiceAPIError == .updateHost ? "Live sharing stopped. Sign in again or update HUB on your computer before trying Live again." : "Live sharing stopped after a connection problem. Choose Live again when ready.")
-                } else { self.update("Waiting for the next fresh frame; nothing is queued or saved.") }
+                // newer one) is normal and never ends sharing.
+                if problem != .busy { self.failures += 1 }
+                if problem == .callUnavailable, self.delivered, self.owned(), self.ended.count < 64 {
+                    // HUB forgets a share after 15 silent seconds. The user is
+                    // still sharing, so tell HUB again; when it is the call
+                    // that ended, HUB refuses this too and sharing stops.
+                    self.ended.insert(id)
+                    self.connect(UUID(), "Reconnecting live sharing…")
+                } else if self.failures >= Self.failureLimit || problem == .callUnavailable || problem == .signInRequired || problem == .updateHost {
+                    self.stop(); self.update(problem == .updateHost ? "Live sharing stopped. Sign in again or update HUB on your computer." : "Live sharing stopped because HUB could not be reached. Start it again when you are ready.")
+                } else { self.update(problem == .busy ? "Live sharing is on." : "Weak connection. Sharing goes on when it is back.") }
             }
         }
     }
     public func stop() {
         let old = id; id = nil; ready = false; operation?.cancel(); operation = nil
+        if let agreed { ended.insert(agreed) }
+        agreed = nil
         guard let old else { return }
         ended.insert(old)
-        update("Live sharing stopped locally. Any unconfirmed remote frame expires within five seconds.")
+        update("Live sharing is off.")
         let consent = consent
         let priorCleanup = cleanup
         cleanup = Task {

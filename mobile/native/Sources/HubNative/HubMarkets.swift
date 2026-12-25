@@ -89,9 +89,13 @@ extension HubConversationAPI {
         return try JSONDecoder().decode(HubCheckIn.self, from: data)
     }
 
-    public func setCheckIn(enabled: Bool) async throws -> HubCheckIn {
+    /// Whether the assistant may write first, and how often a day (1 to 5).
+    public func setCheckIn(enabled: Bool? = nil, perDay: Int? = nil) async throws -> HubCheckIn {
+        var change: [String: Any] = [:]
+        if let enabled { change["enabled"] = enabled }
+        if let perDay { change["perDay"] = perDay }
         let data = try await requestData("api/hub/check-in", headers: ["x-hub-check-in": "1"],
-                                         body: JSONSerialization.data(withJSONObject: ["enabled": enabled]))
+                                         body: JSONSerialization.data(withJSONObject: change))
         return try JSONDecoder().decode(HubCheckIn.self, from: data)
     }
 }

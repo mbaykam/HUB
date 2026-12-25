@@ -12,9 +12,11 @@
  */
 import {readFile, writeFile, mkdir, rename, readdir, lstat, realpath} from "node:fs/promises";
 import {readFileSync} from "node:fs";
-import {join, relative, resolve, sep, extname, basename} from "node:path";
+import {join, dirname, relative, resolve, sep, extname, basename} from "node:path";
 import {randomUUID, createHash} from "node:crypto";
 import type {IncomingMessage, ServerResponse} from "node:http";
+import {operationFailure} from "./operation-failure.ts";
+import {plainFailure} from "./helper-work.ts";
 import {MAIN_CHANNEL, NOTE_FILE, type ProjectsStore} from "./projects.ts";
 
 export const THREAD_STATE_FILE = "Thread state.md";
@@ -39,6 +41,7 @@ export function channelArchiveIds(store: ProjectsStore, channelId: string, now =
   const thread = (sessionId: string | undefined, since: number | undefined) => {
     if (!sessionId) return;
     ids.add(chatArchiveId(sessionId));
+    if (since === Infinity) return; // never an ongoing thread: one record
     // Day records from the thread's first day to today (a few hundred a year at most).
     for (let at = Math.min(since ?? now, now), n = 0; n < 4000; at += 86_400_000, n++) {
       ids.add(threadDayArchiveId(sessionId, dayKey(at)));
@@ -51,7 +54,7 @@ export function channelArchiveIds(store: ProjectsStore, channelId: string, now =
     return ids;
   }
   for (const p of store.subtree(channelId)) {
-    for (const sessionId of p.sessionIds) ids.add(chatArchiveId(sessionId));
+    for (const sessionId of p.sessionIds) thread(sessionId, store.dayThread(sessionId)?.startedAt ?? Infinity);
     thread(p.threadSessionId, p.threadStartedAt);
   }
   return ids;
@@ -166,6 +169,8 @@ export async function keepAttachment(store: ProjectsStore, sessionId: string, na
   for (let n = 1; n < 1000; n++) {
     const target = join(dir, n === 1 ? clean : `${stem} (${n})${ext}`);
     try { await writeFile(target, data, {flag: "wx"}); return target; } catch (error: any) { if (error?.code !== "EEXIST") throw error; }
+    // Attached before: the same bytes under the same name are one file, not "name (2)".
+    if ((await lstat(target).catch(() => undefined))?.size === data.byteLength && (await readFile(target).catch(() => undefined))?.equals(data)) return target;
   }
   return undefined;
 }
@@ -202,38 +207,64 @@ export interface ChannelPorts {
   /** Opens (resumes) a session's agent, or undefined when it cannot. */
   agent(sessionId: string): Promise<any | undefined>;
   message(text: string): unknown;
+  /** What a session recorded before now, and whether it is working. */
+  past?(sessionId: string): Promise<{events: readonly any[]; running: boolean} | undefined>;
 }
 
 /**
  * Background chats started from a thread report back into it once, when
- * their first turn ends. The note says it is a result, not a new request,
- * and that turn runs without tools.
+ * their first turn ends, also when it failed or HUB restarted meanwhile. The
+ * note says it is a result, not a new request, and that turn runs without tools.
  */
-export function createBackgroundDelivery(store: ProjectsStore, ports: ChannelPorts) {
+export function createBackgroundDelivery(store: ProjectsStore, ports: ChannelPorts, file = store.file ? join(dirname(store.file), "background-work.json") : undefined) {
   const owners = new Map<string, {thread: string; brief: string}>(), delivering = new Set<string>();
+  let writing: Promise<unknown> = Promise.resolve();
+  const save = () => {
+    if (!file) return;
+    const text = JSON.stringify([...owners]);
+    writing = writing.then(async () => { await mkdir(dirname(file), {recursive: true}); const temp = file + "." + randomUUID() + ".tmp"; await writeFile(temp, text, {mode: 0o600}); await rename(temp, file); }).catch(() => {});
+  };
+  const finished = async (sessionId: string, events: readonly any[], restarted = false): Promise<boolean> => {
+    const owner = owners.get(sessionId);
+    if (!owner || delivering.has(sessionId)) return false;
+    const end = [...events].reverse().find(e => e.type === "turn/end")?.data?.reason, failure = restarted ? undefined : operationFailure(end);
+    // Stopped by the user: they know.
+    if (failure && ["user", "aborted", "cancelled", "canceled"].includes(failure.kind)) { owners.delete(sessionId); save(); return false; }
+    const text = finishedTurnText(events), problem = restarted ? "HUB restarted while it was working." : failure ? plainFailure(failure.code, failure.message) : undefined;
+    if (!text && !problem) return false;
+    delivering.add(sessionId);
+    try {
+      const agent = await ports.agent(owner.thread);
+      if (!agent?.followup) return false;
+      owners.delete(sessionId); save();
+      const channel = store.channelName(store.threadOf(owner.thread) ?? MAIN_CHANNEL);
+      agent.followup(ports.message([
+        `HUB_BACKGROUND_RESULT ${sessionId}`,
+        problem ? `Background work started from this ${channel} thread stopped before it was finished: ${problem} This is a notice, not a new request from the user. Tell the user briefly that it is not done, what there is so far, and offer to try again. Do not start tools or new work for this notice.`
+          : `Background work started from this ${channel} thread has finished. This is its result, not a new request from the user. Tell the user briefly what it found or made and anything left open. Do not start tools or new work for this notice.`,
+        `It was asked: ${owner.brief}`,
+        ...(text ? ["BEGIN BACKGROUND RESULT", text.slice(0, 12_000), "END BACKGROUND RESULT"] : []),
+      ].join("\n")));
+      return true;
+    } finally { delivering.delete(sessionId); }
+  };
   return {
-    track(sessionId: string, thread: string, brief: string) { owners.set(sessionId, {thread, brief: brief.slice(0, 600)}); if (owners.size > 200) owners.delete(owners.keys().next().value!); },
+    track(sessionId: string, thread: string, brief: string) { owners.set(sessionId, {thread, brief: brief.slice(0, 600)}); if (owners.size > 200) owners.delete(owners.keys().next().value!); save(); },
     pending(sessionId: string) { return owners.get(sessionId); },
-    async finished(sessionId: string, events: readonly any[]): Promise<boolean> {
-      const owner = owners.get(sessionId);
-      if (!owner || delivering.has(sessionId)) return false;
-      const text = finishedTurnText(events);
-      if (!text) return false;
-      delivering.add(sessionId);
-      try {
-        const agent = await ports.agent(owner.thread);
-        if (!agent?.followup) return false;
-        owners.delete(sessionId);
-        const channel = store.channelName(store.threadOf(owner.thread) ?? MAIN_CHANNEL);
-        agent.followup(ports.message([
-          `HUB_BACKGROUND_RESULT ${sessionId}`,
-          `Background work started from this ${channel} thread has finished. This is its result, not a new request from the user. Tell the user briefly what it found or made and anything left open. Do not start tools or new work for this notice.`,
-          `It was asked: ${owner.brief}`,
-          "BEGIN BACKGROUND RESULT", text.slice(0, 12_000), "END BACKGROUND RESULT",
-        ].join("\n")));
-        return true;
-      } finally { delivering.delete(sessionId); }
+    finished,
+    /** After a restart: reports what ended, or broke off, while HUB was down. */
+    async recover() {
+      if (!file || !ports.past) return;
+      let saved: any; try { saved = JSON.parse(await readFile(file, "utf8")); } catch { return; }
+      for (const [id, owner] of Array.isArray(saved) ? saved : []) if (typeof id === "string" && typeof owner?.thread === "string" && !owners.has(id)) owners.set(id, {thread: owner.thread, brief: String(owner.brief ?? "")});
+      for (const id of [...owners.keys()]) {
+        const past = await ports.past(id).catch(() => undefined);
+        if (!past || past.running) continue;
+        const last = [...past.events].reverse().find(e => e.type === "turn/end" || e.type === "turn/start");
+        if (last) await finished(id, past.events, last.type === "turn/start").catch(() => {});
+      }
     },
+    settled: () => writing,
   };
 }
 

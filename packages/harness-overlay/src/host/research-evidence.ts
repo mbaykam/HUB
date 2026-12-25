@@ -23,11 +23,16 @@ export class ResearchEvidence {
   report(args:any,roundId:string){return this.update(async s=>{
     const claims=validateResearchClaims(args,s),limitations=stringList(args.limitations,"limitations"),conflicts=stringList(args.conflicts,"conflicts");
     const cited=new Set(claims.flatMap(c=>c.citations.map(x=>x.sourceId))),sources=s.observations.filter(o=>cited.has(o.id));
-    const markdown=["# "+this.goal.title.replace(/[\r\n]/g," "),"",...claims.map(c=>`${c.uncertain?"Uncertain: ":""}${c.text} ${c.citations.map(x=>`[${x.sourceId}](${s.observations.find(o=>o.id===x.sourceId)!.url??"#"+x.sourceId})`).join(" ")}`),"",...(conflicts.length?["## Conflicting evidence",...conflicts.map(x=>"- "+x),""]:[]),"## Limits and gaps",...limitations.map(x=>"- "+x),...(s.failures.length?[`- ${s.failures.length} recorded tool failures; failed reads are not evidence.`]:[]),"", "## Sources",...sources.map(o=>`- ${o.id}: ${o.title.replace(/[\r\n]/g," ")}${o.url?" — "+o.url:" (Knowledge source)"}. Read ${new Date(o.at).toISOString()}${o.partial?"; partial coverage":""}.`)].join("\n\n");
+    const markdown=["# "+this.goal.title.replace(/[\r\n]/g," "),"",...claims.map(c=>`${c.uncertain?"Uncertain: ":""}${c.text} ${c.citations.map(x=>`[${x.sourceId}](${passageLink(s.observations.find(o=>o.id===x.sourceId)!.url,x.quote)??"#"+x.sourceId})`).join(" ")}`),"",...(conflicts.length?["## Conflicting evidence",...conflicts.map(x=>"- "+x),""]:[]),"## Limits and gaps",...limitations.map(x=>"- "+x),...(s.failures.length?[`- ${s.failures.length} recorded tool failures; failed reads are not evidence.`]:[]),"", "## Sources",...sources.map(o=>`- ${o.id}: ${o.title.replace(/[\r\n]/g," ")}${o.url?" — "+o.url:" (Knowledge source)"}. Read ${new Date(o.at).toISOString()}${o.partial?"; partial coverage":""}.`)].join("\n\n");
     const sha256=hash(markdown),path=join(this.goal.workspace!,"report-"+sha256.slice(0,16)+".md");await mkdir(this.goal.workspace!,{recursive:true});await writeFile(path,markdown,{encoding:"utf8"});
     const evidence:GoalEvidence={id:"research:"+sha256,roundId,kind:"file",label:"Research report · citation references checked",detail:"Exact quoted passages and source IDs checked against retained reads. This does not prove semantic entailment or truth.",path,sha256,at:Date.now()};
     s.report={markdown,at:Date.now(),evidence,claims,limitations,conflicts};return s.report;
   });}
+}
+/** Opens the page at the quoted words, where the browser supports that. */
+export function passageLink(url:string|undefined,quote:string){
+  if(!url||url.includes("#")||/\.pdf($|\?)/i.test(url))return url;
+  const words=quote.trim().split(/\s+/).slice(0,8).join(" ");return url+"#:~:text="+encodeURIComponent(words).replace(/-/g,"%2D").replace(/[()]/g,c=>c==="("?"%28":"%29");
 }
 function stringList(value:unknown,label:string):string[]{if(!Array.isArray(value)||!value.length||value.length>15||value.some(v=>typeof v!=="string"||!v.trim()||v.length>2000))throw Error("Provide bounded "+label+"; explicitly state if none were found.");return value;}
 export function validateResearchClaims(args:any,state:ResearchLedger):ResearchClaim[]{

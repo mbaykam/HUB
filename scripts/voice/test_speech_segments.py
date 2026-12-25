@@ -38,6 +38,40 @@ async def test_streamed_decimal_and_url_are_not_cut_and_interrupt_discards_old_w
     assert parts and parts[0].startswith('Merhaba')
 
 
+def test_every_clause_is_equally_loud_on_a_phone_and_never_clips():
+    import numpy as np
+    from bilingual_tts import phone_loudness
+    rate = 24000; t = np.arange(rate * 2) / rate
+    voice = np.sin(2 * np.pi * 180 * t) * (.55 + .45 * np.sin(2 * np.pi * 3 * t)) * (t % 1 < .8)
+    levels = []
+    for gain in (.12, .3, .9):
+        out = np.frombuffer(phone_loudness((voice * gain * 32767).astype('<i2').tobytes(), rate), '<i2') / 32768
+        assert len(out) == len(voice) and np.abs(out).max() < .99
+        levels.append(10 * np.log10((out[voice != 0] ** 2).mean()))
+    assert max(levels) - min(levels) < 1.5, levels
+    assert min(levels) > -17, levels
+    silence = bytes(9600)
+    assert phone_loudness(silence, rate) == silence
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('text, expected', [
+    # A long sentence starts at its first comma, and its last word is never said alone.
+    ('Kütüphane kitaplarını, mavi ceketi ve kuzeninin doğum günü hediyesini hatırlatmamı istemiştin.', 1),
+    ('Üç tane ucuz uçuş buldum, en erken olanı kahvaltıdan önce kalkıyor.', 2),
+    ('The recipe needs two onions, some garlic and a spoon of tomato paste.', 2),
+    ('It costs 3,5 liras and 1,200 points today.', 1),
+])
+async def test_a_sentence_is_cut_where_people_breathe(text, expected):
+    aggregator = SpeechSegmentAggregator()
+    parts = [part.text async for part in aggregator.aggregate(text)]
+    tail = await aggregator.flush()
+    if tail: parts.append(tail.text)
+    assert ' '.join(parts) == text
+    assert len(parts) == expected, parts
+    assert all(len(part.split()) > 2 for part in parts), parts
+
+
 async def _buffer(aggregator, text):
     return [part async for part in aggregator.aggregate(text)]
 

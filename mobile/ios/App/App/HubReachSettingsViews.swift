@@ -18,13 +18,15 @@ struct HubNotificationPreferencesView: View {
     @State private var saving = false
     @State private var testing = false
     @State private var isOn = HubNotifications.shared.isOn
+    /// Writing first; nil when this HUB cannot do it.
+    @State private var checkIn: HubCheckIn?
     private let manager = HubNotifications.shared
 
     private static let kinds: [(key: String, title: LocalizedStringKey, detail: LocalizedStringKey, icon: String)] = [
         ("approval", "Approvals", "Approve or deny right from the lock screen.", "checkmark.seal"),
-        ("assistant", "Messages from HUB", "When your assistant needs you or has news, and when a mail you were waiting for arrives.", "bubble.left.and.text.bubble.right"),
+        ("assistant", "Messages from your assistant", "When it needs you or has news, and when a mail you were waiting for arrives.", "bubble.left.and.text.bubble.right"),
         ("reply", "Finished replies", "Answers to what you asked Siri, and replies that took a while. Answer from the notification.", "arrowshape.turn.up.left"),
-        ("task", "Background tasks", "Results from work HUB did on its own.", "gearshape.2"),
+        ("task", "Background tasks", "Results from work done on its own.", "gearshape.2"),
         ("reminder", "Agenda reminders", "Before events in your agenda.", "bell.badge"),
         ("brief", "Morning brief", "Your day at a glance, once each morning.", "sun.horizon"),
         ("goal", "Goals", "When a goal finishes or needs you.", "target"),
@@ -71,6 +73,19 @@ struct HubNotificationPreferencesView: View {
                         }
                     }
                 } header: { Text("What reaches you") }
+                if let checkIn {
+                    Section {
+                        Toggle("\(HubAssistantName.current) may write first", isOn: Binding(get: { checkIn.enabled }, set: { on in Task { await setCheckIn(enabled: on) } }))
+                            .accessibilityIdentifier("hub.notifications.writeFirst")
+                        if checkIn.enabled {
+                            Picker("At most a day", selection: Binding(get: { checkIn.perDay }, set: { count in Task { await setCheckIn(perDay: count) } })) {
+                                ForEach(1...5, id: \.self) { Text("\($0)").tag($0) }
+                            }
+                        }
+                    } footer: {
+                        Text("About a birthday, an open question or a big price move, for example. Never at night.").foregroundStyle(.secondary)
+                    }
+                }
                 Section {
                     Picker("Remind me before events", selection: binding.reminderMinutes) {
                         Text("Off").tag(0)
@@ -92,7 +107,9 @@ struct HubNotificationPreferencesView: View {
                                    displayedComponents: .hourAndMinute)
                     }
                 } footer: {
-                    Text("During quiet hours only approvals and imminent reminders come through. Everything else waits until they end; nothing is lost.").foregroundStyle(.secondary)
+                    Text(binding.wrappedValue.quiet.enabled
+                        ? "During quiet hours only approvals and reminders come through. Everything else waits until they end; nothing is lost."
+                        : "Also when this is off, anything that can wait stays quiet from 23:00 to 07:30, unless you are using HUB then.").foregroundStyle(.secondary)
                 }
             } else if failed {
                 Section { Button("Retry loading preferences") { Task { await load() } } }
@@ -151,6 +168,13 @@ struct HubNotificationPreferencesView: View {
         failed = false
         do { let value = try await manager.preferences(); saved = value; preferences = value }
         catch { failed = true; message = HubNotifications.describe(error) }
+        if let api = manager.conversation { checkIn = try? await api.checkIn() }
+    }
+
+    private func setCheckIn(enabled: Bool? = nil, perDay: Int? = nil) async {
+        guard let api = manager.conversation else { return }
+        do { checkIn = try await api.setCheckIn(enabled: enabled, perDay: perDay); message = nil }
+        catch { message = "Could not save. Check your connection and change it again." }
     }
 
     private func save(_ value: HubPushPreferences) async {

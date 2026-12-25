@@ -23,7 +23,7 @@ const {default:Storage}=await native('@deepseek-ai/dsh-storage');
 const {DomainFacility}=await native('@deepseek-ai/dsh-storage-domain');
 const {JsonStorageBackend}=await native('@deepseek-ai/dsh-storage-json');
 
-test("Fast in a text chat keeps the main assistant's tools; the short list is for voice calls",{timeout:20000},async()=>{
+test("Fast in a text chat and a call both have the main assistant's tools",{timeout:20000},async()=>{
   const root=await mkdtemp(join(tmpdir(),'hub-eval-fast-tools-')),ctx=new Context();let backend,facility,lease;
   try{
     await mountAgentLoopTestDependencies(ctx);
@@ -46,14 +46,16 @@ test("Fast in a text chat keeps the main assistant's tools; the short list is fo
 
     const written=await say(ctx.agentLoop.create(chat,{provider:'fast',model:'mock'}),'Hello.');
     assert.ok(written.tools.some(tool=>tool.name==='fixture_everyday'),'A text chat on Fast can still do everyday work');
-    assert.ok(JSON.stringify(written).includes('Never use it to work around a tool that is missing, disabled or failing'),'Desktop control is not a way around a blocked tool');
+    const {compactPrompt}=await import('../packages/harness-overlay/src/host/compact-prompt.ts');
+    assert.match(compactPrompt({sections:[],tools:[{name:'hub_desktop_act',description:'Use this PC.'}]}).tools[0].description,/never to get around a missing, disabled or failing tool/,'Desktop control is not a way around a blocked tool');
 
     const caller=ctx.agentLoop.create(call,{provider:'fast',model:'mock'});
     lease=await characters.beginVoice(caller,await characters.voiceProfile());
     const heard=await say(caller,'Hello.');
     assert.equal(fast.requests.length,2);
     assert.ok(heard.tools.some(tool=>tool.name==='fixture_call'));
-    assert.ok(!heard.tools.some(tool=>tool.name==='fixture_everyday'),'A call keeps its own short list');
+    assert.ok(heard.tools.some(tool=>tool.name==='fixture_everyday'),'A call can do what the chat can');
+    assert.deepEqual(heard.tools.map(tool=>tool.name).sort(),written.tools.map(tool=>tool.name).filter(name=>name!=='hub_delegate').sort(),'No second tool list to maintain');
   }finally{
     lease?.release();await ctx.fiber.dispose();await facility?.closeAll();await backend?.close();await rm(root,{recursive:true,force:true});
   }

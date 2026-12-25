@@ -3,7 +3,8 @@ import {constants} from "node:fs";
 import {lstat, open, realpath} from "node:fs/promises";
 import {homedir} from "node:os";
 import {basename, isAbsolute, join, relative, resolve, sep} from "node:path";
-import {installDesktopControl, WindowsDesktopInput, type DesktopInputPort} from "./desktop-control.ts";
+import {installDesktopControl, sharedDesktopInput, type DesktopInputPort} from "./desktop-control.ts";
+import {DesktopUnavailable, type CaptureOptions} from "./desktop-helper.ts";
 // pngjs ships without TypeScript declarations.
 // @ts-expect-error No declarations are published by pngjs.
 import pngjs from "pngjs";
@@ -15,6 +16,8 @@ import {markScreenWatched} from "./camofox.ts";
 const toolName = "hub_show_screenshot";
 const desktopToolName = "hub_capture_desktop";
 const maxBytes = 8 * 1024 * 1024;
+/** Models get larger pictures shrunk on the way, and would then point at the wrong place. */
+const MODEL_PIXELS = 1_150_000;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const {PNG} = pngjs as {
   PNG: {sync: {read(data: Buffer): {data: Buffer}}};
@@ -76,7 +79,7 @@ export async function readWorkspaceScreenshot(cwd: string, input: string, signal
 }
 
 export function installScreenshotDelivery(ctx: any, desktopPort = windowsDesktopPort(),
-  desktopInput: () => DesktopInputPort = () => new WindowsDesktopInput(join(process.env.DSH_HOME ?? join(homedir(), ".dsh"), "hub-desktop"))): () => void {
+  desktopInput: () => DesktopInputPort = () => sharedDesktopInput(join(process.env.DSH_HOME ?? join(homedir(), ".dsh"), "hub-desktop"))): () => void {
   if (!ctx.tools?.register || !ctx.attachments?.saveImage) return () => {};
   const offTool = ctx.tools.register({
     name: toolName,
@@ -102,10 +105,23 @@ export function installScreenshotDelivery(ctx: any, desktopPort = windowsDesktop
   });
   const desktop = desktopPort && new AgentBrowserProcessClient(desktopPort, {requestTimeoutMs: 12_000, cancelGraceMs: 750});
   const input = desktop ? desktopInput() : undefined;
+  // The input helper takes the picture itself, faster than the HUB window can
+  // and also while an action is running. HUB's own capture is the second way.
   // An idle PC shows its screen saver on a separate desktop, and while it runs
-  // Windows cannot capture the screen at all. Close it first, as moving the
-  // mouse would, then capture the real screen.
-  const captureScreen = async (sessionId: string, signal: AbortSignal) => {
+  // Windows cannot capture the screen at all: it is closed first, as moving the
+  // mouse would.
+  const captureScreen = async (sessionId: string, signal: AbortSignal, options: CaptureOptions = {}) => {
+    if (input?.capture) {
+      try {
+        const {data} = await input.capture(signal, options);
+        requireVisiblePNG(data);
+        return {data};
+      } catch (error) {
+        signal.throwIfAborted();
+        // Locked or disconnected: nothing can take a picture, so say why.
+        if (error instanceof DesktopUnavailable) throw error;
+      }
+    }
     await input?.wake?.(signal);
     const result = await desktop!.request(sessionId, "desktop-screenshot", {}, signal) as AgentDesktopScreenshotResult;
     const data = Buffer.from(result.data, "base64");
@@ -137,7 +153,7 @@ export function installScreenshotDelivery(ctx: any, desktopPort = windowsDesktop
   // Computer use on this PC shares the same desktop capture.
   const offControl = desktop ? installDesktopControl(ctx, {
     async capture(sessionId, signal) {
-      return (await captureScreen(sessionId, signal)).data;
+      return (await captureScreen(sessionId, signal, {maxPixels: MODEL_PIXELS})).data;
     },
     input: input!,
     async vision(agent, signal) {
@@ -147,6 +163,10 @@ export function installScreenshotDelivery(ctx: any, desktopPort = windowsDesktop
       return info?.inputModalities?.includes("image") === true;
     },
     save: data => ctx.attachments.saveImage({data, mediaType: "image/png", name: "Desktop look.png"}),
+    stuck(agent, reason) {
+      const sessionId = agent?.session?.header?.id;
+      if (sessionId) (ctx.hubCharacters ?? ctx.get?.("hubCharacters"))?.nativePush?.publish({id: `pc-stuck:${sessionId}:${Date.now()}`, sessionId, kind: "assistant", status: "attention", title: "The PC needs you", body: reason.slice(0, 400), level: "active", category: "open"});
+    },
   }) : undefined;
   // Live view of this PC's screen for the iPhone: one fresh frame per request,
   // only while the phone has the view open. Concurrent viewers share a frame.

@@ -40,6 +40,7 @@ class SpeechHealth:
         self.tts_ms = None
         self.attention = None
         self.cloud_recognition = None
+        self.resumed_replies = 0
 
     def begin_turn(self):
         self.input_end_at = self.last_input_sound or None
@@ -65,6 +66,7 @@ class SpeechHealth:
                 "partialText":self.partial_text if now-self.partial_at<15 and not (self.attention and self.attention.mode=='background') else '',"previewReady":self.preview_ready,
                 "attention": self.attention.snapshot() if self.attention else None,
                 "stage":('speaking' if gate.speaking else 'thinking' if gate.pending_replies else 'echo-tail') if gate and gate.blocked else self.stage,
+                "resumedReplies":self.resumed_replies,
                 "canInterrupt":bool(gate and gate.barge_in and gate.foreground()),
                 "decodeMs":self.decode_ms,"inputPaused":paused,
                 "recognition":{"source":self.recognition_source,"language":self.recognition_language,"audioMs":self.utterance_ms,

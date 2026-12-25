@@ -25,9 +25,15 @@ from pipecat.transports.smallwebrtc.request_handler import (
 )
 from pipecat.workers.runner import WorkerRunner
 from pipecat.transports.smallwebrtc.connection import IceServer
+import aioice.ice
 
 from hub_native_llm import HubBridgeClient
 from voice_pipeline import build_voice_worker, prepare_voice_models
+
+
+# A phone that loses its network gets this long to join the same call again;
+# aioice gives up after 6 unanswered checks, about 30 s. Checks are 5 s apart.
+aioice.ice.CONSENT_FAILURES = 18
 
 
 def relay_first(servers):

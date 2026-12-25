@@ -75,7 +75,7 @@ test('completed native PWA capture resolves upload receipts, not only voice requ
  const events=[{seq:0,time:at,type:'turn/start',data:{turn:1}},{seq:1,time:at+1,type:'user/message',data:{source:{kind:'user',rpcId:'fixture-operation'},content:[{type:'text',text:'Keep the project requirements. '+uploadMarker(receipt.id)}]}},{seq:2,time:at+2,type:'assistant/message',data:{message:{content:[{type:'text',text:'The uploaded original is retained.'}]}}},{seq:3,time:at+3,type:'turn/end',data:{turn:1,reason:{kind:'completed'}}}];
  handlers.get('session/event')({header:{id:sessionId},snapshotEvents:()=>events},events[3]);
  const until=Date.now()+3000;let job;
- while(!job){for(const f of await readdir(join(store.root,'jobs')).catch(()=>[])){const j=JSON.parse(await readFile(join(store.root,'jobs',f),'utf8'));if(j.source.sessionId===sessionId)job=j;}if(!job){assert.ok(Date.now()<until);await new Promise(r=>setTimeout(r,10));}}
+ while(!job){for(const f of await readdir(join(store.root,'jobs')).catch(()=>[])){if(!f.endsWith('.json'))continue;const j=JSON.parse(await readFile(join(store.root,'jobs',f),'utf8'));if(j.source.sessionId===sessionId)job=j;}if(!job){assert.ok(Date.now()<until);await new Promise(r=>setTimeout(r,10));}}
  assert.equal(job.source.assets[0].id,asset.id);
 });
 

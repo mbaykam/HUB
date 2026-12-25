@@ -282,3 +282,92 @@ async def test_stock_cpu_pipeline_starts_listening_without_unsolicited_audio(mon
     finally:
         await peer.close()
     assert bridge.closed
+
+
+def speaking_worker(heard, messages):
+    from pipecat.frames.frames import InputAudioRawFrame, OutputTransportMessageUrgentFrame, InputTransportMessageFrame
+    from pipecat.transports.base_transport import TransportParams
+    from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+    built = []
+
+    def build(connection, _bridge):
+        transport = SmallWebRTCTransport(webrtc_connection=connection, params=TransportParams(audio_in_enabled=True, audio_out_enabled=True))
+
+        class Answer(FrameProcessor):
+            async def process_frame(self, frame, direction):
+                await super().process_frame(frame, direction)
+                if isinstance(frame, InputAudioRawFrame) and any(frame.audio): heard.append(frame)
+                if isinstance(frame, InputTransportMessageFrame):
+                    messages.append(frame.message)
+                    await self.push_frame(OutputTransportMessageUrgentFrame(message={"type": "answer", "to": frame.message["n"]}))
+                await self.push_frame(frame, direction)
+
+        result = PipelineWorker(Pipeline([transport.input(), Answer(), transport.output()]), enable_rtvi=False,
+                                idle_timeout_secs=None, cancel_on_idle_timeout=False)
+
+        @transport.event_handler("on_client_disconnected")
+        async def left(_transport, _connection):
+            await result.cancel(reason="left")
+        built.append(result)
+        return result
+    build.built = built
+    return build
+
+
+async def caller(http, n, answers, **extra):
+    """One phone connection: a tone on the microphone and one message."""
+    import json
+    from aiortc.mediastreams import AudioStreamTrack
+
+    class Tone(AudioStreamTrack):
+        async def recv(self):
+            frame = await super().recv()
+            for plane in frame.planes: plane.update((b"\x00\x10" * 10 + b"\x00\xf0" * 10) * (plane.buffer_size // 40))
+            return frame
+    peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    peer.addTrack(Tone())
+    channel = peer.createDataChannel("rtvi-events")
+    channel.on("open", lambda: channel.send(json.dumps({"type": "hello", "n": n})))
+    def received(message):
+        value = json.loads(message)
+        if value.get("type") == "answer": answers.append(value["to"])
+    channel.on("message", received)
+    await peer.setLocalDescription(await peer.createOffer())
+    response = await http.post("/offer", json={"type": "offer", "sdp": peer.localDescription.sdp, **extra})
+    assert response.status_code == 200
+    answer = response.json()
+    await peer.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
+    return peer, answer["pc_id"]
+
+
+async def until(condition, seconds=10):
+    async with asyncio.timeout(seconds):
+        while not condition(): await asyncio.sleep(.02)
+
+
+@pytest.mark.asyncio
+async def test_a_phone_that_lost_its_connection_joins_the_same_call_again():
+    heard, messages, answers = [], [], []
+    build = speaking_worker(heard, messages)
+    app = create_app(Bridge(), TOKEN, worker_factory=build)
+    async with app.router.lifespan_context(app), client(app, headers=HEADERS, timeout=30) as http:
+        first, pc_id = await caller(http, 1, answers)
+        second = None
+        try:
+            await until(lambda: 1 in answers and len(heard) > 10)
+            # The network is gone without a goodbye; the phone comes back with
+            # a new connection for the same call.
+            second, new_id = await caller(http, 2, answers, pc_id=pc_id, restart_pc=True)
+            await until(lambda: 2 in answers)
+            before = len(heard)
+            await until(lambda: len(heard) > before + 10)
+            assert (await http.get("/status")).json()["status"] == "connected"
+            assert len(build.built) == 1, "The same conversation goes on"
+            assert new_id != pc_id
+            # Only now does the old connection close; that is not hanging up.
+            await first.close(); await asyncio.sleep(.5)
+            assert (await http.get("/status")).json()["status"] == "connected"
+        finally:
+            await first.close()
+            if second: await second.close()
+            await http.post("/close")

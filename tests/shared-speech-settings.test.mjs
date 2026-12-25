@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
-import {SharedSpeechSettings,SpeechSettingsConflict} from '../packages/harness-overlay/src/host/speech-settings.ts';
+import {SharedSpeechSettings,SpeechSettingsConflict,speechForAssistant} from '../packages/harness-overlay/src/host/speech-settings.ts';
 import {characterSpeech} from '../packages/harness-overlay/src/speech-settings-contract.ts';
 import {voiceAttentionSchema} from '../packages/harness-overlay/src/voice-profile-contract.ts';
 const speech={stt:{engine:'nemotron',model:'3.5-560ms',language:'auto'},tts:{engine:'supertonic',model:'supertonic-3',voice:'F5',language:'auto',steps:6}};
@@ -12,6 +12,17 @@ test('wake settings are shared and a model slot cannot override idle, phrase, co
  const attention={idleSeconds:180,wakePhrases:['Mira','Hey assistant'],contextSeconds:0};const global={...speech,attention};
  const character={...speech,attention:{...attention,idleSeconds:0,contextSeconds:120},tts:{...speech.tts,voice:'M1'}};
  assert.deepEqual(characterSpeech(global,character),global);
+});
+test('a call waits for the assistant by its present name, next to phrases the user added',()=>{
+ const phrases=(name,attention)=>speechForAssistant({...speech,...(attention?{attention}:{})},name).attention.wakePhrases;
+ const saved=wakePhrases=>({idleSeconds:180,wakePhrases,contextSeconds:60});
+ assert.deepEqual(phrases('Defne'),['Defne']);
+ assert.deepEqual(phrases('Defne',saved(['Vera'])),['Defne']);
+ assert.deepEqual(phrases('Defne',saved(['Hey assistant','defne'])),['Defne','Hey assistant']);
+ assert.deepEqual(phrases('Nova 2',saved(['Vera'])),['Nova']);
+ // A name that cannot be spoken leaves the saved phrase alone.
+ assert.deepEqual(phrases('42',saved(['Hey assistant'])),['Hey assistant']);
+ assert.equal(speechForAssistant(speech,'Defne').tts,speech.tts);
 });
 test('the voice chosen in Speech settings is the one every call uses',()=>{
  const legacy={stt:{engine:'whisper',model:'base.en',language:'en'},tts:{...speech.tts,voice:'M2',language:'tr',steps:4}};

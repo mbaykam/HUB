@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.61
+
+- iPhone: tap the assistant for a quick chat; hold it and swipe up for projects. A project holds many threads, which can be renamed, pinned, marked as unread, copied, moved, stopped and archived. One search covers all chats.
+- iPhone: a small floating window shows research, browser work or the PC screen, and the PC can be controlled by touch and keyboard.
+- 3D builds: describe an object, change its sizes, take it apart, go back to an earlier version and export it as STL, 3MF or STEP.
+- Research checks its claims against the pages it read and does not open addresses on a private network.
+- Notes are found by meaning as well as by words. A chat that could not be read for memory is tried again.
+- Calls use the same tools as chats, and ask before they delete, share, send or buy.
+- The assistant's standing instructions are much shorter.
+- The assistant saves a skill by itself after work that is likely to come back, says so, and can take the last save back.
+- Files start sending when they are attached, large ones in parts, and a file that failed can be tried again.
 ## 1.10.60
 
 - The tiles on the iPhone's Home screen can be changed by asking the assistant, also during a call: it can add a tile, swap, move, hide or remove one, and bring one back. An open phone shows the change at once, and the last changes can be undone.

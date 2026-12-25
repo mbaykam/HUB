@@ -102,6 +102,16 @@ export class BookmarkStore {
   }
 }
 
+/** The one writer for a bookmark file, also when two of HUB's plugins, which are
+ * built as separate files, use it. */
+export function sharedBookmarks(path: string): BookmarkStore {
+  const key = Symbol.for("hub.bookmark-stores"), host = globalThis as { [key: symbol]: Map<string, BookmarkStore> | undefined };
+  const stores = host[key] ??= new Map();
+  let store = stores.get(path);
+  if (!store) stores.set(path, store = new BookmarkStore(path));
+  return store;
+}
+
 interface BookmarkWebServer {
   register(route: {
     kind: "exact";
@@ -124,7 +134,7 @@ export function installBookmarksHost(
   path: string,
   requestRejection: (request: IncomingMessage) => 401 | 403 | undefined,
 ): () => void {
-  const store = new BookmarkStore(path);
+  const store = sharedBookmarks(path);
   return webServer.register({
     kind: "exact",
     path: HUB_BOOKMARKS_ROUTE,

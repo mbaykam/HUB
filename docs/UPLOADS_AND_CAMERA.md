@@ -1,11 +1,31 @@
 # Photos, files and the voice camera
 
+## In the iPhone app
+
+Tap **+** next to the message field for **Files**, **Photos**, **Take photo or
+video** or **Paste**. Several can be picked at once, up to eight for one message
+and 200 MB each. Each file starts to travel while you write, with its progress on
+it. A lost connection goes on where it stopped, and a file that failed can be
+tapped to try again. HEIC and very large pictures become JPEG. A video becomes a
+smaller MP4; the app says so when only its beginning fits. A long paste becomes a
+text file.
+
+From another app choose **Share**, then **HUB**: files, photos, videos, a link or
+text. The next chat you open offers to add them. During a call, **Share a file**
+sends what you pick to the call at once.
+
+HUB reads PDF (also scanned pages), Word, PowerPoint, Excel, OpenDocument, EPUB,
+RTF, mail, HTML, zip and text in full, and writes down recordings of up to four
+hours. When a file cannot be read, such as one with a password, the app says why.
+
+## In the PWA
+
 In the PWA Home or chat composer, tap the paperclip and choose **Photos** or
 **Files**. Add a question, review the image previews or file chips, then send.
 Remove an unwanted attachment before sending. If sending fails, the draft and
 its attachments stay available to retry.
 
-You can attach up to eight items per message, with a 25 MB maximum per file.
+In the PWA you can attach up to eight items per message, with a 25 MB maximum per file.
 The host's configured image limits also apply. Photos support JPEG, PNG, WebP
 and GIF; convert HEIC photos to JPEG first. Images require a model with vision
 support. Text, Markdown, CSV, JSON and log files provide bounded text previews.

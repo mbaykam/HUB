@@ -2,6 +2,8 @@ import {mkdir,readdir,readFile,writeFile,rename,rm,stat} from "node:fs/promises"
 import {createHash,randomUUID} from "node:crypto";
 import {join,resolve,relative,sep} from "node:path";
 import {homedir} from "node:os";
+import {knowledgeQueryWords,knowledgeWords,rankWords} from "./knowledge-words.ts";
+import {isRelevant} from "./knowledge-retrieval.ts";
 
 /** The user's own notes (Apple Notes in HUB): plain Markdown files the user
  * owns, apart from Knowledge, which is HUB's memory. One file per note,
@@ -42,6 +44,8 @@ function parse(raw:string){
   const time=(key:string)=>{const v=Date.parse(value(key)??"");return Number.isFinite(v)?v:undefined;};
   return {id:value("hub_note"),created:time("created"),updated:time("updated"),pinned:value("pinned")==="true",body:front?raw.slice(front[0].length):raw};
 }
+
+const searchable=(n:Note)=>({id:"own-note-"+n.id,hash:digest(n.title+"\0"+n.body),title:n.title,body:n.body});
 
 export class NotesStore {
   private queue:Promise<unknown>=Promise.resolve();
@@ -154,16 +158,19 @@ export class NotesStore {
     return hits.sort((a,b)=>b.score-a.score||b.note.updatedAt-a.note.updatedAt).slice(0,limit).map(h=>h.note);
   }
 
-  /** Notes that share words with a message, for automatic recall: words of
-   * four letters or more, title matches count triple, at least two hits. */
-  async related(text:string,limit=2){
-    const words=[...new Set(text.toLocaleLowerCase("tr").match(/[\p{L}\p{N}]{4,}/gu)??[])].slice(0,40);if(!words.length)return [];
-    const hits:{note:Note;score:number}[]=[];
-    for(const [id,{path,folder}] of await this.files()){try{const note=await this.load(id,path,folder),title=note.title.toLocaleLowerCase("tr"),body=note.body.toLocaleLowerCase("tr");
-      const score=words.reduce((s,w)=>s+(title.includes(w)?3:body.includes(w)?1:0),0);if(score>=2)hits.push({note,score});}catch{}}
-    return hits.sort((a,b)=>b.score-a.score||b.note.updatedAt-a.note.updatedAt).slice(0,limit).map(h=>h.note);
+  private async all(){const notes:Note[]=[];for(const [id,{path,folder}] of await this.files())try{notes.push(await this.load(id,path,folder));}catch{/* changed while reading */}return notes;}
+  /** The notes as the meaning index reads them. */
+  async documents(){return (await this.all()).map(searchable);}
+  /** Notes about what a message says, for automatic recall: the same word
+   * match as Knowledge search, and closeness in meaning when `rank` can tell. */
+  async related(text:string,limit=2,rank?:(query:string,notes:{id:string;hash:string;title:string;body:string}[],limit:number)=>Promise<{id:string;score:number}[]>){
+    const asked=knowledgeQueryWords(text);if(!asked.length)return [];
+    const notes=await this.all();
+    const close=new Map((await rank?.(text,notes.map(searchable),12).catch(()=>[])??[]).map(h=>[h.id,h.score]));
+    return rankWords(asked,notes.map(note=>({note,title:knowledgeWords(note.title),body:knowledgeWords(note.body),length:note.body.length})))
+      .map(({text:{note},share,score})=>({note,share,similarity:close.get("own-note-"+note.id)??0,score:score+(close.get("own-note-"+note.id)??0)}))
+      .filter(n=>isRelevant(n)).sort((a,b)=>b.score-a.score||b.note.updatedAt-a.note.updatedAt).slice(0,limit).map(h=>h.note);
   }
-
   async putAttachment(data:Buffer,extension:string){
     const ext=extension.toLowerCase().replace(/^\./,"");if(!/^(png|jpe?g|heic|gif|webp|pdf|m4a|mp3|wav|drawing)$/.test(ext))throw Error("This kind of file cannot be attached to a note.");
     if(!data.length||data.length>40_000_000)throw Error("Attachments can be up to 40 MB.");

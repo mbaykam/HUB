@@ -43,6 +43,17 @@ test("mail is refused to helpers, to other models and without an account", async
   const other = await harness(false);
   await assert.rejects(other.hub_mail_draft.execute({to: "a@x.com", subject: "s", body: "b"}, chat("session-1")), /Smart model/);
   assert.equal(tools.hub_mail_send, undefined, "there is no send tool");
+    // A call may read mail when its model comes from the provider the user chose for the assistant.
+    const call = async (provider, live = true) => {
+      const found = {}, characters = [{id: "main", route: {provider: "p"}}, {id: "voice", route: {provider}}];
+      installMail({tools: {register: t => { found[t.name] = t; return () => {}; }}, systemPrompt: {section: () => () => {}}, webServer: {register: () => () => {}}, connection: {}},
+        {voiceCalls: new Set(live ? ["session-1"] : []), store: {snapshot: () => ({mainId: "main", voiceId: "voice", characters})}, effectiveCharacter: () => characters[1]},
+        new MailStore(await mkdtemp(join(tmpdir(), "hub-mail-"))));
+      return found.hub_mail_search.execute({}, chat("session-1"));
+    };
+    await assert.rejects(call("p"), /No mail account/);
+    await assert.rejects(call("another"), /Smart model/);
+    await assert.rejects(call("p", false), /Smart model/);
 });
 
 test("the IMAP worker turns an HTML email into readable text and lists attachments", async () => {

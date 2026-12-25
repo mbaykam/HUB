@@ -36,7 +36,7 @@ export function archiveTexts(buffer:Buffer): { name:string; body:string }[] {
     if(cursor+46>buffer.length || buffer.readUInt32LE(cursor)!==0x02014b50)throw new Error("Invalid ZIP directory");
     const method=buffer.readUInt16LE(cursor+10),flags=buffer.readUInt16LE(cursor+8),compressed=buffer.readUInt32LE(cursor+20),size=buffer.readUInt32LE(cursor+24),nameSize=buffer.readUInt16LE(cursor+28),extra=buffer.readUInt16LE(cursor+30),comment=buffer.readUInt16LE(cursor+32),local=buffer.readUInt32LE(cursor+42);
     const name=buffer.subarray(cursor+46,cursor+46+nameSize).toString("utf8");cursor+=46+nameSize+extra+comment;
-    if(!/(?:conversations\.json|MyActivity\.json|MyActivity\.html|Gemini[^/]*\.(?:json|html))$/i.test(name))continue;
+    if(!/(?:conversations(?:-\d+)?\.json|MyActivity\.json|MyActivity\.html|Gemini[^/]*\.(?:json|html))$/i.test(name))continue;
     if(flags&1 || ![0,8].includes(method) || size>40_000_000 || (total+=size)>80_000_000)throw new Error("Unsupported or oversized history member");
     if(local+30>buffer.length || buffer.readUInt32LE(local)!==0x04034b50)throw new Error("Invalid ZIP member");
     const start=local+30+buffer.readUInt16LE(local+26)+buffer.readUInt16LE(local+28);

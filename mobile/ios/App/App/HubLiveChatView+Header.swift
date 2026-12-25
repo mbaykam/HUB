@@ -10,10 +10,17 @@ import ImageIO
 extension HubLiveChatView {
     func openComposerAction(_ action: HubNativeChatRequest.ComposerAction?) {
         switch action {
+        case .type:
+            // Asked for too early, while the page is still coming in, focus is dropped.
+            Task {
+                for _ in 0..<8 where !composerFocused {
+                    composerFocused = true
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                }
+            }
         case .commands: commandsOpen = true
         case .files: filePickerOpen = true
         case .photos: photoPickerOpen = true
-        case .characters: characterPickerOpen = true
         case .research: researchMode = .new
         case .researchTasks: researchMode = .jobs
         case .instructions: instructionsOpen = true
@@ -40,29 +47,26 @@ extension HubLiveChatView {
                 }
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("hub.chat.home")
+                // The name opens the project's page, or the files of the ongoing conversation.
+                Button { thread?.info?() } label: {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(thread.map { $0.readOnly ? renamedTitle ?? snapshot?.title ?? chat.title : $0.name }
-                         ?? renamedTitle ?? snapshot?.title ?? chat.title)
+                    Text(thread?.isMain == true ? HubAssistantName.current : renamedTitle ?? snapshot?.title ?? chat.title)
                         .font(.subheadline.weight(.semibold)).lineLimit(1)
-                    let subtitle = [thread?.readOnly == true ? thread?.name : nil, character, (selectedModel ?? snapshot?.model)?.model]
-                        .compactMap { $0 }.joined(separator: " · ")
-                    if !subtitle.isEmpty {
-                        Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    if tab == .trajectory {
+                        Text("Every step").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    } else if let thread, !thread.isMain {
+                        let name = thread.name
+                        Text(name).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                if let info = thread?.info {
-                    Button(action: info) {
-                        Image(systemName: "info.circle").font(.body).frame(width: 36, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Files and chats")
-                    .accessibilityIdentifier("hub.chat.channelInfo")
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
                 }
-                Spacer(minLength: 4)
-                HubUsageGauge(api: api, provider: usageRoute.provider, model: usageRoute.model)
-                // Unlock: the whole chat answers with the unrestricted model
-                // until it is locked again.
+                .disabled(thread?.info == nil)
+                .accessibilityHint(thread?.info == nil ? "" : thread?.isMain == true ? "Shows its files." : "Opens the project.")
+                .accessibilityIdentifier("hub.chat.channelInfo")
+                // While you type, the limit steps aside for the keyboard button.
+                if !composerFocused { HubUsageGauge(api: api, provider: usageRoute.provider, model: usageRoute.model) }
                 // One tap: Smart, Fast or Unrestricted for this chat.
                 if let modelSlots, modelSlots.mainId != nil {
                     let current = modelSlots.mode
@@ -80,34 +84,23 @@ extension HubLiveChatView {
                     } label: {
                         Image(systemName: Self.modeIcon(current))
                             .font(.body.weight(.semibold))
-                            .foregroundColor(current == .unrestricted ? .orange : nil)
+                            .foregroundColor(current == .unrestricted ? HubTint.warm : nil)
                             .frame(width: 40, height: 40)
-                            .hubGlass(Circle(), interactive: true, tint: current == .unrestricted ? Color.orange.opacity(0.35) : nil)
+                            .hubGlass(Circle(), interactive: true, tint: current == .unrestricted ? HubTint.warm.opacity(0.2) : nil)
                     }
                     .disabled(slotBusy || !modelSlots.canSelect || snapshot?.running == true)
                     .accessibilityLabel("Model: \(Self.modeTitle(current))")
                     .accessibilityHint("Choose Smart, Fast or Unrestricted for this chat.")
                     .accessibilityIdentifier("hub.chat.mode")
                 }
-                // The step-by-step view of the turn, one tap away instead of a
-                // second screen with its own tab bar.
-                Button {
-                    composerFocused = false
-                    withAnimation(.easeInOut(duration: 0.2)) { tab = tab == .chat ? .trajectory : .chat }
-                } label: {
-                    Image(systemName: tab == .trajectory ? "text.bubble.fill" : "point.3.connected.trianglepath.dotted")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 40, height: 40)
-                        .hubGlass(Circle(), interactive: true, tint: tab == .trajectory ? HubWorkspacePalette.accent.opacity(0.5) : nil)
-                }
-                .accessibilityLabel(tab == .trajectory ? "Back to chat" : "Steps")
-                .accessibilityHint(tab == .trajectory ? "Shows the conversation." : "Shows each step HUB took, with tools and timings.")
-                .accessibilityIdentifier("hub.chat.trajectory")
-                if tab == .chat, requestedVisual == nil, let latestVisual {
-                    Button { composerFocused = false; showVisual(latestVisual) } label: {
-                        Image(systemName: "rectangle.on.rectangle").frame(width: 44, height: 44)
+                // Steps opens from the menu; this leads back.
+                if tab == .trajectory {
+                    Button { withAnimation(.easeInOut(duration: 0.2)) { tab = .chat } } label: {
+                        Image(systemName: "text.bubble").font(.body.weight(.semibold))
+                            .frame(width: 40, height: 40)
+                            .hubGlassCircle()
                     }
-                    .accessibilityLabel("Open canvas")
+                    .accessibilityLabel("Back to chat")
                 }
                 if composerFocused {
                     Button { composerFocused = false } label: {
@@ -116,6 +109,18 @@ extension HubLiveChatView {
                     .accessibilityLabel("Hide keyboard")
                 }
                 Menu {
+                    if tab == .chat {
+                        Button {
+                            composerFocused = false
+                            withAnimation(.easeInOut(duration: 0.2)) { tab = .trajectory }
+                        } label: { Label("Steps", systemImage: "list.bullet.indent") }
+                        .accessibilityIdentifier("hub.chat.trajectory")
+                    }
+                    if tab == .chat, requestedVisual == nil, let latestVisual {
+                        Button { composerFocused = false; showVisual(latestVisual) } label: {
+                            Label("Open canvas", systemImage: "rectangle.on.rectangle")
+                        }
+                    }
                     Button {
                         composerFocused = false
                         withAnimation(.easeOut(duration: 0.2)) { screenOpen.toggle() }
@@ -181,38 +186,35 @@ extension HubLiveChatView {
                 }.padding(.horizontal, 12)
             }
             if let quotaResumeError {
-                Text(quotaResumeError).font(.caption).foregroundStyle(.orange).padding(.horizontal, 12)
+                Text(quotaResumeError).font(.footnote).foregroundStyle(HubTint.down).padding(.horizontal, 12)
             }
-            if !helpers.isEmpty {
-                let running = helpers.filter { $0.state == .running }.count
+            let running = helpers.filter { $0.state == .running }.count
+            // Finished ones stay in the menu.
+            if running > 0 {
                 Button { composerFocused = false; openHelper = nil; helpersOpen = true } label: {
                     HStack(spacing: 6) {
-                        if running > 0 { ProgressView().controlSize(.mini) } else { Image(systemName: "person.2") }
-                        Text(running > 0 ? "Helpers · \(running) running" : "Helpers · \(helpers.count)")
+                        ProgressView().controlSize(.mini)
+                        Text(running == 1 ? "1 helper working" : "\(running) helpers working")
                     }
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 12)
-                    .frame(minHeight: 30)
+                    .frame(minHeight: 32)
                     .background(HubWorkspacePalette.border.opacity(0.09), in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .padding(.bottom, 6)
                 .accessibilityIdentifier("hub.chat.helpers")
             }
-            if tab == .trajectory {
-                Text("Every step in this chat")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).padding(.bottom, 4)
-            }
-            Divider()
             if connectionLost && !(reconnecting && quietCheck) {
                 HStack {
-                    Text(reconnecting ? "Checking conversation connection…" : "Connection interrupted").font(.footnote)
+                    Text("Not connected. Trying again.").font(.subheadline).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Retry", action: reconnect).disabled(reconnecting)
+                    Button("Try now", action: reconnect).font(.subheadline.weight(.semibold)).disabled(reconnecting)
+                        .frame(minHeight: 44)
                 }
-                .padding(12)
+                .padding(.horizontal, 16)
             }
         }
     }
@@ -265,7 +267,7 @@ extension HubLiveChatView {
                     .frame(height: visualExpanded ? nil : 230)
                     .frame(maxHeight: visualExpanded ? .infinity : nil)
             } else if !visualLoadFailed {
-                ProgressView("Opening visual…").padding(16)
+                ProgressView().padding(16)
                     .frame(maxHeight: visualExpanded ? .infinity : nil)
             } else if visualExpanded {
                 Spacer()
@@ -359,7 +361,8 @@ extension HubLiveChatView {
                 if entries.isEmpty && turns.isEmpty { Text("No recorded activity").foregroundStyle(.secondary) }
                 if !turns.isEmpty { HubTrajectorySummary(turns: turns, model: (selectedModel ?? snapshot?.model)?.model) }
                 ForEach(turns) { turn in
-                    HubTrajectoryTurnCard(turn: turn, running: snapshot?.running == true && turn.id == turns.last?.id)
+                    HubTrajectoryTurnCard(turn: turn, running: snapshot?.running == true && turn.id == turns.last?.id,
+                                          picture: { photo in try await api.chatPhoto(sessionID: chat.sessionId, photo: photo) })
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -367,10 +370,12 @@ extension HubLiveChatView {
         }
     }
 
-    func activityRow(_ item: HubChatActivity) -> some View {
-        let title = Text(item.title).foregroundStyle(item.failed ? Color.red : Color.primary)
+    func activityRow(_ item: HubTrajectory.Step) -> some View {
+        let title = Text(item.title).foregroundStyle(item.failed ? HubTint.down : Color.primary)
+        // Why it failed first, else what it worked on.
+        let detail = (item.failed ? item.result : nil) ?? item.detail ?? item.result
         return Group {
-            if let detail = item.detail, !detail.isEmpty {
+            if let detail, !detail.isEmpty, detail != "Done" {
                 DisclosureGroup {
                     Text(detail).font(.footnote.monospaced()).textSelection(.enabled)
                 } label: { title }
@@ -382,14 +387,15 @@ extension HubLiveChatView {
 
     @ViewBuilder
     func transcriptActivity(_ entries: [HubChatActivity]) -> some View {
+        let steps = HubTrajectory.steps(entries)
         if preferences.transcript == .compact {
-            DisclosureGroup("Activity · \(entries.count)") {
-                ForEach(entries) { activityRow($0) }
+            DisclosureGroup("Steps · \(steps.count)") {
+                ForEach(steps) { activityRow($0) }
             }
             .font(.footnote)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(entries) { activityRow($0) }
+                ForEach(steps) { activityRow($0) }
             }
             .font(.footnote)
         }

@@ -4,8 +4,9 @@ import { resolve, relative, join, basename } from "node:path";
 import type { KnowledgeGraph, KnowledgeNode, KnowledgeNote, KnowledgePlan, KnowledgeSource,KnowledgeSemanticHit,KnowledgeSimilarityCoverage } from "../knowledge-contract.ts";
 import {KnowledgeAssets} from "./knowledge-assets.ts";
 import {boundedKnowledgeRecall} from "./knowledge-recall.ts";
-import {fuseKnowledgeRanks,knowledgeExcerptSpans,expandKnowledgeLinks} from "./knowledge-retrieval.ts";
+import {type RankedKnowledge,fuseKnowledgeRanks,isRelevant,knowledgeExcerptSpans,expandKnowledgeLinks} from "./knowledge-retrieval.ts";
 import {KnowledgeLexicalIndex} from "./knowledge-lexical-index.ts";
+import {knowledgeQueryWords} from "./knowledge-words.ts";
 import {KnowledgeLinkIndex,KnowledgeTopology} from "./knowledge-topology.ts";
 import {matchesKnowledgeScope,type KnowledgeRecordScope} from "../knowledge-record-scope.ts";
 import {KnowledgeCommunities} from "./knowledge-communities.ts";
@@ -38,7 +39,7 @@ export function memoryExcerpt(body:string,query:string,max=6000,chunk?:Knowledge
   const starts=[0,...positions.map(p=>Math.max(0,p-800))].filter((p,i,a)=>!a.slice(0,i).some(n=>Math.abs(n-p)<1500)).slice(0,4).sort((a,b)=>a-b),size=Math.floor((max-120)/starts.length);
   return starts.map(p=>body.slice(p,p+size)).join("\n\n[... original conversation continues ...]\n\n");
 }
-interface Stored extends KnowledgeNode { raw: string; body: string; front: string; path: string;derivedFrom?:string;retrieval?:{kind:"lexical"|"semantic"|"domain-navigation";score:number;chunk?:KnowledgeSemanticHit["chunk"]} }
+interface Stored extends KnowledgeNode { raw: string; body: string; front: string; path: string;derivedFrom?:string;retrieval?:RankedKnowledge }
 interface ScanCoverage {files:number;noteSize:number;recordSize:number;indexed?:number}
 type SemanticLayout={edges:NonNullable<KnowledgeGraph["similarities"]>;coverage:KnowledgeSimilarityCoverage};
 interface RetiredEvidence {id:string;recordId:string;at:number;sourceHash:string;quoteHash:string}
@@ -105,6 +106,11 @@ export class KnowledgeStore {
     // repairPending keeps its pending receipts and still rejects explicit repair.
     try{await this.organization.repairPending();}catch(e){if((e as NodeJS.ErrnoException).code!=="KNOWLEDGE_PROJECTION_DEFERRED")throw e;}
   }
+  /** What each file held, by its identity on disk: every reply looks through
+   * the vault, and reading hundreds of unchanged files each time was most of
+   * the wait. Any write changes the stamp; large files are not kept. */
+  private parsed=new Map<string,{stamp:string;note:Stored}>();
+  private parsedChars=0;
   private scanning=new Map<boolean,Promise<{notes:Stored[];seen:ScanCoverage}>>();
   /** Searches that ask at the same moment share one pass over the vault (an
    * automatic recall asks three times before every reply, ~110 ms each).
@@ -122,7 +128,7 @@ export class KnowledgeStore {
     return [...notes];
   }
   private async scanOnce(coverage:ScanCoverage,includeHeld:boolean): Promise<Stored[]> {
-    const notes: Stored[] = [];
+    const notes: Stored[] = [],present=new Set<string>();
     const held=includeHeld?new Set<string>():await this.admission.blocked();
     if(coverage){coverage.files=0;coverage.noteSize=0;coverage.recordSize=0;}
     const visit = async (dir: string) => {
@@ -135,19 +141,27 @@ export class KnowledgeStore {
         const full = await this.file(path), info = await lstat(full);
         if(info.size>80_000_000){if(coverage)coverage.recordSize++;continue;}
         if(info.size>512_000){const handle=await open(full,"r");try{const head=Buffer.alloc(5000),{bytesRead}=await handle.read(head,0,head.length,0);if(!/^hub_kind:\s*conversation\s*$/m.test(head.subarray(0,bytesRead).toString("utf8"))){if(coverage)coverage.noteSize++;continue;}}finally{await handle.close();}}
+        present.add(path);
+        const stamp=`${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`,known=this.parsed.get(path);
+        if(known?.stamp===stamp){if(held.has(known.note.id)||known.note.derivedFrom&&held.has(known.note.derivedFrom)){if(coverage)coverage.files--;}else notes.push({...known.note});continue;}
         const raw = await readFile(full, "utf8");
         const front = raw.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/)?.[0] ?? "";
         const body = raw.slice(front.length);
         const scalar = (key: string) => { const value = front.match(new RegExp(`^${key}:\\s*(.+)$`, "m"))?.[1]?.trim(); if (!value) return ""; try { return JSON.parse(value); } catch { return value.replace(/^['"]|['"]$/g, ""); } };
         const id = scalar("hub_id") || scalar("external_uuid") || scalar("uuid") || `legacy-${digest(path).slice(0,32)}`;
         const derivedFrom=scalar("hub_memory_source");
-        if(held.has(String(id))||derivedFrom&&held.has(String(derivedFrom))){if(coverage)coverage.files--;continue;}
         const title = scalar("title") || body.match(/^#\s+(.+)$/m)?.[1] || basename(path, ".md");
         const kind=scalar("hub_kind")==="conversation"?"conversation":"note";
-        notes.push({ id: String(id), title: String(title), permalink: path.slice(0,-3), hash: digest(raw), modifiedAt: kind==="conversation"?Number(scalar("source_updated_at"))||info.mtimeMs:info.mtimeMs,kind,protected:kind==="conversation", raw, front, body, path,...(derivedFrom?{derivedFrom:String(derivedFrom)}:{}) });
+        const note:Stored={ id: String(id), title: String(title), permalink: path.slice(0,-3), hash: digest(raw), modifiedAt: kind==="conversation"?Number(scalar("source_updated_at"))||info.mtimeMs:info.mtimeMs,kind,protected:kind==="conversation", raw, front, body, path,...(derivedFrom?{derivedFrom:String(derivedFrom)}:{}) };
+        if(known){this.parsedChars-=known.note.raw.length;this.parsed.delete(path);}
+        // Written this very moment: a second write could still carry the same stamp.
+        if(raw.length<=512_000&&this.parsedChars+raw.length<=80_000_000&&Date.now()-Math.max(info.mtimeMs,info.ctimeMs)>2000){this.parsed.set(path,{stamp,note});this.parsedChars+=raw.length;}
+        if(held.has(note.id)||note.derivedFrom&&held.has(note.derivedFrom)){if(coverage)coverage.files--;continue;}
+        notes.push({...note});
       }
     };
     await visit("");
+    for(const [path,{note}] of this.parsed)if(!present.has(path)){this.parsedChars-=note.raw.length;this.parsed.delete(path);}
     // An import can prepare a new projection after this scan's first ledger
     // read. Recheck at the end so a concurrent reader never sees half-admission.
     const finalHeld=includeHeld?new Set<string>():await this.admission.blocked(),admitted=notes.filter(n=>!finalHeld.has(n.id)&&(!n.derivedFrom||!finalHeld.has(n.derivedFrom)));if(coverage)coverage.files=Math.max(0,coverage.files-(notes.length-admitted.length));
@@ -265,19 +279,26 @@ export class KnowledgeStore {
     for(const s of await this.supersessions()){const newer=byId.get(s.newId);if(newer&&byId.has(s.oldId))out.set(s.oldId,{by:s.newId,title:newer.title,at:s.at});}
     return out;
   }
-  /** Small relevant memory, stable human preferences and one-hop real links. */
+  /** What memory holds about this message, and one hop along real links. Notes
+   * that are merely the nearest ones are left out: most messages need nothing. */
   /** scope: archive records of the asking conversation's channel. Its
    * matches come first; everything else still follows. */
   async recall(query:string,topicContext="",coverage?:ScanCoverage,scope?:{has(conversationId:string):boolean}){
-    const [found,context,notes,meta]=await Promise.all([this.search(query,scope?8:4,coverage),topicContext.trim()?this.search(topicContext,3):Promise.resolve([]),this.scan(undefined,false,true),this.metadata()]);
+    const [found,context,notes,meta]=await Promise.all([this.search(query,12,coverage),topicContext.trim()?this.search(topicContext,6):Promise.resolve([]),this.scan(undefined,false,true),this.metadata()]);
     const sourced=scope?await this.sourcedMetadata().catch(()=>({} as Record<string,{sources:KnowledgeNote["sources"]}>)):undefined;
     const inScope=(n:Stored)=>!!scope&&(scope.has(n.id)||!!sourced?.[n.id]?.sources?.some(s=>!!s.conversationId&&scope.has(s.conversationId)));
-    const direct=scope?[...found.filter(inScope),...found.filter(n=>!inScope(n))]:found;
+    const preference=(n:Stored)=>meta[n.id]?.category==="preferences"&&!meta[n.id]?.deleted;
+    // "Hey" or "ok, do it" is about nothing; the nearest note would only be noise.
+    const spoken=knowledgeQueryWords(query).length;
+    const about=(list:Stored[])=>list.filter(n=>n.retrieval&&isRelevant(n.retrieval,preference(n)?.8:1));
+    const relevant=spoken?about(found):[],direct=scope?[...relevant.filter(inScope),...relevant.filter(n=>!inScope(n))]:relevant;
     const selected:{note:Stored;reason:string}[]=[];
     const add=(note:Stored,reason:string)=>{if(note.body.trim()&&!selected.some(n=>n.note.id===note.id))selected.push({note,reason});};
-    for(const n of notes.filter(n=>meta[n.id]?.category==="preferences"&&!meta[n.id]?.deleted).sort((a,b)=>(meta[b.id]?.completedAt??0)-(meta[a.id]?.completedAt??0)).slice(0,2))add(n,"personal-preference");
-    for(const n of direct.slice(0,3))add(n,"current-message");
-    for(const n of context.slice(0,2))if(selected.length<6)add(n,"conversation-topic");
+    for(const n of direct.slice(0,4))add(n,preference(n)?"personal-preference":"current-message");
+    // "And that one?" says nothing by itself; what was being talked about does.
+    if(!selected.length||spoken<3)for(const n of about(context).slice(0,3))if(selected.length<6)add(n,preference(n)?"personal-preference":"conversation-topic");
+    // A message that only names a domain gets the way in, not a guess.
+    if(!selected.length)for(const n of found.filter(n=>n.retrieval?.kind==="domain-navigation").slice(0,2))add(n,"current-message");
     const linkIndex=new KnowledgeLinkIndex(notes),byId=new Map(notes.map(n=>[n.id,n]));
     let neighbors=0;for(const {note} of [...selected])for(const link of note.body.matchAll(wiki)){
       const related=linkIndex.resolve(link[1]!,note);if(related&&selected.length<7&&neighbors<2&&!selected.some(n=>n.note.id===related.id)){add(related,"linked-note");neighbors++;}

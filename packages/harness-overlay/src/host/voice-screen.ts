@@ -137,7 +137,13 @@ export class VoiceScreenFrames {
     requireId(shareId);
     this.expireIdle();
     if (!this.owns(owner)) { this.clear(); this.scope = { ...owner }; }
-    if (this.lease?.shareId === shareId) return;
+    if (this.lease?.shareId === shareId) {
+      // The phone says what it shares has not changed: the same picture is
+      // still what the user sees, so it stays fresh without a new upload.
+      this.lease.activeAt = this.now();
+      if (this.frame(owner.sessionId)) this.keep(this.lease, this.now() + SCREEN_MAX_AGE_MS);
+      return;
+    }
     if (this.seen.has(shareId)) throw new ScreenError(410, "screen-share-ended");
     if (this.lease) throw new ScreenError(409, "screen-already-sharing");
     if (this.seen.size >= 64) throw new ScreenError(429, "too-many-screen-shares");
@@ -150,6 +156,13 @@ export class VoiceScreenFrames {
     if (!this.seen.has(shareId) && this.seen.size >= 64) throw new ScreenError(429, "too-many-screen-shares");
     this.seen.add(shareId);
     if (this.lease?.shareId === shareId) { this.forgetFrame(); this.lease = undefined; }
+  }
+  private keep(lease: Lease, expiresAt: number) {
+    if (!lease.frame) return;
+    if (this.expiry) clearTimeout(this.expiry);
+    lease.frame.expiresAt = expiresAt;
+    this.expiry = setTimeout(() => { if (this.lease === lease) this.forgetFrame(); }, expiresAt - this.now());
+    this.expiry.unref();
   }
   private selected(owner: ScreenOwner, shareId: unknown) {
     requireId(shareId);
@@ -172,8 +185,7 @@ export class VoiceScreenFrames {
       const expiresAt = started + SCREEN_MAX_AGE_MS - ageMs;
       if (expiresAt <= this.now()) throw new ScreenError(409, "stale-screen-frame");
       this.forgetFrame(); lease.sequence = sequence; lease.frame = { bytes, expiresAt, scene };
-      this.expiry = setTimeout(() => { if (this.lease === lease) this.forgetFrame(); }, expiresAt - this.now());
-      this.expiry.unref();
+      this.keep(lease, expiresAt);
     } finally { this.decoding = false; }
   }
   frame(sessionId: string) {

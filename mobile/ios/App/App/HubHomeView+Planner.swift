@@ -101,6 +101,7 @@ extension HubHomeView {
         VStack(alignment: .leading, spacing: 4) {
             Text("Coming up").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+                let item = model.planner?.items.first { !$0.deleted && $0.kind == "event" && $0.title == day.title && $0.occurs(on: day.date) }
                 let tone = day.symbol == "calendar" ? accent : HubSpecialDays.tint
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { agendaDate = day.date }
@@ -121,6 +122,13 @@ extension HubHomeView {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    Button { withAnimation(.easeInOut(duration: 0.2)) { agendaDate = day.date } } label: { Label("Show this day", systemImage: "calendar") }
+                    if let item, canEditPlanner, item.version != nil {
+                        Button { plannerEditor = PlannerEdit(item: item, kind: .event) } label: { Label("Edit", systemImage: "pencil") }
+                        HubDeleteAction(title: "Delete") { Task { _ = await removePlannerItem(item) } }
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -177,7 +185,7 @@ extension HubHomeView {
             if let place = item.location, !place.isEmpty {
                 Button { HubMaps.directions(to: place) } label: { Label("Directions in Google Maps", systemImage: "map") }
             }
-            Button(role: .destructive) { Task { _ = await removePlannerItem(item) } } label: { Label("Delete", systemImage: "trash") }
+            HubDeleteAction(title: "Delete") { Task { _ = await removePlannerItem(item) } }
         }
         .overlay(alignment: .bottomTrailing) {
             if let place = item.location, !place.isEmpty {
@@ -381,17 +389,21 @@ extension HubHomeView {
         .contextMenu {
             Button { plannerEditor = PlannerEdit(item: item, kind: .todo) } label: { Label("Edit", systemImage: "pencil") }
             Button { completeTodo(item) } label: { Label("Mark done", systemImage: "checkmark.circle") }
-            Button(role: .destructive) { Task { _ = await removePlannerItem(item) } } label: { Label("Delete", systemImage: "trash") }
+            HubDeleteAction(title: "Delete") { Task { _ = await removePlannerItem(item) } }
         }
     }
 
-    /// "Today", "Tomorrow", "Overdue" or a short date for a to-do's day.
-    func dueChip(_ day: String) -> some View {
+    private static let dayParser: DateFormatter = {
         let parser = DateFormatter()
         parser.calendar = Calendar(identifier: .gregorian)
         parser.locale = Locale(identifier: "en_US_POSIX")
         parser.dateFormat = "yyyy-MM-dd"
-        let date = parser.date(from: day)
+        return parser
+    }()
+
+    /// "Today", "Tomorrow", "Overdue" or a short date for a to-do's day.
+    func dueChip(_ day: String) -> some View {
+        let date = Self.dayParser.date(from: day)
         let calendar = Calendar.current
         let label: String, tone: Color
         if let date {

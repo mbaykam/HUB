@@ -8,12 +8,13 @@ import sys
 from urllib.parse import urlparse
 
 MAX_BYTES = 25_000_000
+ATTACHED_BYTES = 200_000_000
 MAX_SECONDS = 120
 # Whole-video overview: a few moments where the picture changes, on one or
 # two contact sheets, plus the words (captions first, local speech otherwise).
 OVERVIEW_BYTES = 300_000_000
 OVERVIEW_SECONDS = 3 * 3600
-TRANSCRIBE_SECONDS = 3600
+TRANSCRIBE_SECONDS = 4 * 3600
 TRANSCRIPT_CHARS = 14_000
 
 
@@ -117,12 +118,12 @@ def inspect(job):
     output = Path(job['outDir']).resolve()
     output.mkdir(parents=True, exist_ok=True)
     start, seconds = float(job.get('startSeconds', 0)), float(job.get('durationSeconds', 60))
-    if not math.isfinite(start) or not math.isfinite(seconds) or not 0 <= start <= 3600 or not 1 <= seconds <= MAX_SECONDS:
+    if not math.isfinite(start) or not math.isfinite(seconds) or not 0 <= start <= 4*3600 or not 1 <= seconds <= MAX_SECONDS:
         raise ValueError('Choose a start time and a clip of 1–120 seconds')
     path, sound, title = (acquire(job['url'], output) if job.get('url') else (Path(job['inputPath']).resolve(), None, 'Attached media'))
     def load(item):
-        if item.is_symlink() or not item.is_file() or not 0 < item.stat().st_size <= MAX_BYTES:
-            raise ValueError('Use a regular video/audio attachment under 25 MB')
+        if item.is_symlink() or not item.is_file() or not 0 < item.stat().st_size <= ATTACHED_BYTES:
+            raise ValueError('Use a regular video/audio attachment under 200 MB')
         return item.read_bytes()
     # Decode bytes, with external protocols disabled. A media file cannot load
     # an HLS playlist, local companion file or remote URL through the decoder.
@@ -192,15 +193,13 @@ def inspect(job):
             audio_coverage = 'audio present; silence or too quiet to transcribe'
         else:
             try:
-                from faster_whisper import WhisperModel
-                from speech_settings import whisper_path
-                model = WhisperModel(str(whisper_path('base')),device='cpu',compute_type='int8',cpu_threads=2,local_files_only=True)
+                model, name = _model()
                 for offset in range(0,len(samples),20*16000):
                     segments, info = model.transcribe(samples[offset:offset+20*16000],beam_size=1,language=None,vad_filter=True,condition_on_previous_text=False)
                     for segment in segments:
                         if segment.text.strip():
                             transcript.append({'start':round(start+offset/16000+segment.start,2),'end':round(start+offset/16000+segment.end,2),'language':info.language,'text':segment.text.strip()[:1500]})
-                audio_coverage = 'local Whisper base, automatically detected language per 20-second section; recognition can be imperfect'
+                audio_coverage = f'local Whisper {name}, automatically detected language per 20-second section; recognition can be imperfect'
             except Exception:
                 warnings.append('Local transcription unavailable. The frames do not establish spoken content; do not invent a transcript.')
     return dict(title=title,totalSeconds=total,clip={'start':start,'end':end},frames=frames,transcript=transcript[:200],audioCoverage=audio_coverage,warnings=warnings,coverage='Six sampled frames at most; motion between frames and any unsampled interval were not observed.')
@@ -428,49 +427,94 @@ def _contact_sheets(frames, upright, output):
     return sheets
 
 
-# The small model hears better but runs at about talking speed on this kind of
-# PC; base is about 2.5 times faster. 'best' keeps small for short recordings.
-BEST_SPEECH_SECONDS = 300
+# Whisper small runs at roughly talking speed or better on this kind of PC. The
+# base model is faster but gets one Turkish word in three wrong (measured on
+# read speech: base 34% wrong, small 16%), so it is only used without small.
+BLOCK_SECONDS = 300
 
 
-def _speech(data, limit, quality='base'):
-    import av
-    import numpy as np
-    audio, present = [], False
-    with _open(data) as media:
-        if media.streams.audio:
-            present = True
-            stream = media.streams.audio[0]
-            stream.codec_context.thread_count = 2
-            origin = float((stream.start_time or 0) * stream.time_base)
-            resampler = av.AudioResampler(format='s16', layout='mono', rate=16000)
-            collected = 0
-            for frame in media.decode(stream):
-                if float(frame.time or 0) - origin > limit:
-                    break
-                for item in resampler.resample(frame):
-                    part = item.to_ndarray().reshape(-1)
-                    audio.append(part)
-                    collected += len(part)
-                if collected >= limit*16000:
-                    break
-    if not present:
-        return [], 'no audio stream', None
-    if not audio:
-        return [], 'audio present but empty', None
-    samples = np.concatenate(audio).astype(np.float32)/32768
-    if np.max(np.abs(samples), initial=0) < .008:
-        return [], 'audio present; silence or too quiet to transcribe', None
-    if quality == 'best':
-        quality = 'small' if len(samples) <= BEST_SPEECH_SECONDS*16000 else 'base'
+def _model():
     from faster_whisper import WhisperModel
     from speech_settings import whisper_path
-    model = WhisperModel(str(whisper_path(quality)), device='cpu', compute_type='int8', cpu_threads=4, local_files_only=True)
-    segments, info = model.transcribe(samples, beam_size=1, language=None, vad_filter=True, condition_on_previous_text=False)
-    cues = [(segment.start, segment.text.strip()) for segment in segments if segment.text.strip()]
-    covered = len(samples)/16000
-    note = f'local Whisper {quality}; recognition can be imperfect' + (f'; only the first {_clock(limit)} was transcribed' if covered >= limit - 1 else '')
-    return cues, note, info.language
+    try:
+        name, path = 'small', whisper_path('small')
+    except (FileNotFoundError, ValueError, RuntimeError):
+        name, path = 'base', whisper_path('base')
+    return WhisperModel(str(path), device='cpu', compute_type='int8', cpu_threads=4, local_files_only=True), name
+
+
+def _sound(data, limit):
+    """The sound in blocks of about five minutes, each cut in a quiet moment, so
+    a recording of hours neither fills the memory nor waits for its own end."""
+    import av
+    import numpy as np
+    with _open(data) as media:
+        if not media.streams.audio:
+            return
+        stream = media.streams.audio[0]
+        stream.codec_context.thread_count = 2
+        resampler = av.AudioResampler(format='s16', layout='mono', rate=16000)
+        waiting, size, start = [], 0, 0
+        for frame in media.decode(stream):
+            for item in resampler.resample(frame):
+                part = item.to_ndarray().reshape(-1)
+                waiting.append(part)
+                size += len(part)
+            if start + size >= limit*16000:
+                break
+            if size >= BLOCK_SECONDS*16000:
+                samples = np.concatenate(waiting)
+                tail = samples[-20*16000:]
+                loud = np.abs(tail[:len(tail)//4800*4800].astype(np.float32)).reshape(-1, 4800).mean(axis=1)
+                cut = len(samples) - len(tail) + int(np.argmin(loud))*4800 + 2400
+                yield start/16000, samples[:cut].astype(np.float32)/32768
+                waiting, size, start = [samples[cut:]], len(samples) - cut, start + cut
+        if size:
+            yield start/16000, np.concatenate(waiting)[:max(0, int(limit*16000) - start)].astype(np.float32)/32768
+
+
+def _heard(data, limit, found):
+    """What is said, piece by piece as it is recognized. `found` gets the model,
+    the language and the length. The language is asked again for every block."""
+    import numpy as np
+    model = None
+    for offset, samples in _sound(data, limit):
+        found['seconds'] = offset + len(samples)/16000
+        if np.max(np.abs(samples), initial=0) < .008:
+            continue
+        if model is None:
+            model, found['model'] = _model()
+        segments, info = model.transcribe(samples, beam_size=1, language=None, vad_filter=True, condition_on_previous_text=False)
+        for segment in segments:
+            if segment.text.strip():
+                found.setdefault('language', info.language)
+                yield offset + segment.start, segment.text.strip()
+
+
+def _note(found, limit):
+    if 'seconds' not in found:
+        return 'no audio stream'
+    if 'model' not in found:
+        return 'audio present; silence or too quiet to transcribe'
+    return f'local Whisper {found["model"]}; recognition can be imperfect' + (f'; only the first {_clock(limit)} was transcribed' if found['seconds'] >= limit - 1 else '')
+
+
+def _speech(data, limit):
+    found = {}
+    cues = list(_heard(data, limit, found))
+    return cues, _note(found, limit), found.get('language')
+
+
+def transcribe_file(path):
+    """Lines of a recording with their times, as soon as each is known."""
+    found, first = {}, True
+    for start, text in _heard(Path(path).read_bytes(), TRANSCRIBE_SECONDS, found):
+        if first:
+            yield f'[local Whisper {found["model"]}, language {found["language"]}; recognition can be imperfect]'
+            first = False
+        yield f'[{_clock(start)}] {text}'
+    if found.get('seconds', 0) >= TRANSCRIBE_SECONDS - 1:
+        yield f'[The recording goes on; only the first {_clock(TRANSCRIBE_SECONDS)} was turned into text.]'
 
 
 def overview(job):
@@ -514,5 +558,5 @@ if __name__ == '__main__':
     except Exception as error:
         # Remote extractor errors may contain signed URLs. Never forward them.
         category = 'runtime-dependency' if isinstance(error, ModuleNotFoundError) else 'platform-access' if type(error).__name__ == 'DownloadError' else 'unsupported-media' if isinstance(error, ValueError) else 'decode-failed'
-        print(json.dumps({'ok':False,'category':category,'detail':'Could not inspect this media. The platform may require login or block downloads, the runtime may be unavailable, or the file exceeds supported limits. Attach an MP4/WebM clip (under 25 MB) in HUB and ask again. No video/audio was observed.'}))
+        print(json.dumps({'ok':False,'category':category,'detail':'Could not inspect this media. The platform may require login or block downloads, the runtime may be unavailable, or the file exceeds supported limits. Attach the video (up to 200 MB) in HUB and ask again. No video/audio was observed.'}))
         sys.exit(1)

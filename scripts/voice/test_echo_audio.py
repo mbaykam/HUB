@@ -30,9 +30,11 @@ def test_delayed_gain_filtered_echo_is_detected_without_any_transcript_or_equal_
 
 def test_independent_overlapping_voice_is_not_rejected_even_while_echo_is_present():
     v=EchoAudioVerifier();source=voice(1);v.render(pcm(source),16000)
-    echo=source[16000:26240]*.4;human=voice(4,seconds=.64)*.9;mixed=echo+human
+    echo=source[16000:31360]*.4;human=voice(4,seconds=.96)*.9;mixed=echo+human
     assert v.decide(pcm(mixed[:5120]),16000,speech=True) is None and not v.human
-    assert v.decide(pcm(mixed[5120:]),16000,speech=True)
+    # How loud this caller is is not known yet: three windows, not two.
+    assert v.decide(pcm(mixed[5120:10240]),16000,speech=True) is None
+    assert v.decide(pcm(mixed[10240:]),16000,speech=True)
     assert v.human and v.verdict=='human'
 
 def test_one_caller_like_window_then_echo_does_not_open_the_microphone():
@@ -77,8 +79,8 @@ async def test_provisional_audio_cannot_interrupt_on_a_different_stt_word_and_us
     assert not gate.accepts_transcript('çiçek',final=True)
     assert all(not any(f.audio) for f in sent)
     assert guard.pending_seconds<=.12+1e-6
-    sent.clear();human=voice(4,seconds=.64)
-    for chunk in np.array_split(human,32):
+    sent.clear();human=voice(4,seconds=.96)
+    for chunk in np.array_split(human,48):
         frame=InputAudioRawFrame(audio=pcm(chunk),sample_rate=16000,num_channels=1)
         if not await guard.verify_audio(frame,FrameDirection.DOWNSTREAM):sent.append(frame)
     assert gate.acoustic.human

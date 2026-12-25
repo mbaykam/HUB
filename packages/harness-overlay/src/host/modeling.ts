@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, posix, win32 } from "node:path";
+import { installBuilds } from "./builds.ts";
 
 /**
  * Technical 3D modeling on the host PC. The assistant builds models itself
@@ -30,6 +31,7 @@ Build models yourself, precisely, with the tools on this PC, and check them with
 - Work in real units: metres in Blender and glTF, millimetres in build123d. Get scale from something known in the photos (a tape measure, a pot of known size) and write down every measurement with its source.
 - Keep the model parametric: one script that rebuilds it from a table of measured points and sizes, so a correction is a number change, not a redraw.
 - After every significant change call ${MODEL_RENDER_TOOL} and look at the views with read_image. To compare with a photo, estimate that photo's camera (solvePnP on points you identified, or the stated position) and pass it as overlay; fix the model until its outline sits on the photo. Report which parts are measured and which are estimated.
+- A physical object to make, print or fit is a 3D build: use hub_build_save instead. It checks the solid and puts it on the user's phone.
 - hub_image_to_3d (TRELLIS.2) gives only a rough visual draft without scale or small details; never use it as the base for a technical model.
 - Long scripts: write them to a file in the project folder and run them, so they can be fixed and rerun. Do not search the whole user profile recursively; it times out.`;
 
@@ -151,8 +153,9 @@ export function describeRender(result: ModelRenderResult) {
   return `Rendered ${result.images.length} image(s) in ${result.seconds} s. Model size ${x} × ${y} × ${z} (model units, X × Y × Z), ${result.triangles} triangles, grid cell ${result.grid}${result.focalMm ? `, overlay at ${result.focalMm} mm` : ""}. Look at them with read_image: ${result.images.join(", ")}.`;
 }
 
-export function installModelingGuide(ctx: any): () => void {
-  return ctx.systemPrompt?.section?.({ name: "hub:technical-modeling", order: 95, text: MODELING_GUIDE }) ?? (() => {});
+export function installModelingGuide(ctx: any): () => Promise<void> {
+  const off = ctx.systemPrompt?.section?.({ name: "hub:technical-modeling", order: 95, text: MODELING_GUIDE }), builds = installBuilds(ctx);
+  return async () => { if (typeof off === "function") off(); await builds(); };
 }
 
 const PREP_SCRIPT = String.raw`import json, sys

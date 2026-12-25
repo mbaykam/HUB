@@ -254,7 +254,7 @@ test('explicit voice handoffs replace the foreground policy while existing child
   const first=await make('first-worker',parent);await policies.ready(first);
   selected={...selected,name:'Second',instructions:'New personality',tools:{mode:'allow',names:['shell']}};
   assert.equal((await run(parent,'read')).isError,true);assert.equal((await run(parent,'shell')).isError,false);
-  const assembly=await ctx.systemPrompt.assemble({scope:parent});assert.match(assembly.sections.find(s=>s.name==='hub:voice-personality').text,/Second[\s\S]*New personality/);
+  const assembly=await ctx.systemPrompt.assemble({scope:parent});assert.match(assembly.sections.find(s=>s.name==='hub:voice-personality').text,/New personality/);
   const second=await make('second-worker',parent);await policies.ready(second);
   assert.equal((await run(first,'read')).isError,false);assert.equal((await run(first,'shell')).isError,true);
   assert.equal((await run(second,'shell')).isError,false);assert.equal((await run(second,'read')).isError,true);

@@ -308,7 +308,7 @@ await Promise.all([
     // The product overlay is injected after the Harness dependency deployment.
     banner: {js: 'import { createRequire as screenshotRequire } from "node:module"; const require = screenshotRequire(import.meta.url);'},
     plugins: [{name: "bundle-screenshot-decoder", setup(builder) {
-      builder.onResolve({filter: /^pngjs$/}, () => ({path: overlayRequire.resolve("pngjs")}));
+      builder.onResolve({filter: /^(?:pngjs|ws)$/}, ({path}) => ({path: overlayRequire.resolve(path)}));
     }}],
   }),
   build({

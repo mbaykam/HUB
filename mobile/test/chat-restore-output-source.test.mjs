@@ -6,6 +6,7 @@ import {appSource,between} from './app-source.mjs';
 const load = path => readFile(new URL(path, import.meta.url), 'utf8');
 const view = await appSource();
 const api = await load('../native/Sources/HubNative/HubConversationAPI.swift');
+const layout = await load('../native/Sources/HubNative/HubChatLayout.swift');
 const outputs = await load('../ios/App/App/HubConversationAppsView.swift');
 
 // Windows source-wiring checks, not substitutes for native XCTest or layout tests.
@@ -24,8 +25,8 @@ test('sparse top windows can load earlier even while reading latest', () => {
 
 test('persistent output cards use successful versioned receipts and direct navigation', () => {
   assert.ok(!/(?:private )?func sentFiles\(in snapshot:/.test(view));
-  assert.ok(view.includes('let sentFiles = history.sentFiles + snapshot.sentFiles'));
-  assert.ok(view.includes('HubChatSentFile.anchor(of:'));
+  assert.ok(view.includes('files: history.sentFiles + snapshot.sentFiles'));
+  assert.ok(layout.includes('HubChatSentFile.anchor(of:'));
   assert.ok(view.includes('.hubPage(item: $openedOutput)'));
   assert.ok(view.includes('initialFile: receipt.file'));
   assert.ok(api.includes('result.isError == false'));

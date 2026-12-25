@@ -5,7 +5,7 @@ import { KnowledgeStore, atomicJson, digest, validatePlan, memoryExcerpt } from 
 import type { KnowledgeJob, KnowledgePlan, KnowledgeSettings, KnowledgeSource, KnowledgeStatus, KnowledgeRecall, KnowledgeCuration } from "../knowledge-contract.ts";
 import { defaultKnowledgeSettings } from "../knowledge-contract.ts";
 import {cleanKnowledgeSource,maskKnowledgeFileData} from "./knowledge-evidence.ts";
-import {organizationPrompt,validateCuration,normalizeCurationReferences,dropUnsupportedRelations,dropUnsupportedAnnotations,transientKnowledgeFailure} from "./knowledge-organization.ts";
+import {organizationPrompt,validateCuration,normalizeCurationReferences,dropUnsupportedRelations,dropUnsupportedAnnotations,repairDomainOperations,settleCuration,curationAnswer,transientKnowledgeFailure} from "./knowledge-organization.ts";
 import {changeKnowledgeDomains} from "./knowledge-domains.ts";
 import {isQuotaFailure} from "./operation-failure.ts";
 import type {ProviderGate} from "./provider-gate.ts";
@@ -24,6 +24,8 @@ const defaults=defaultKnowledgeSettings;
 /** The "sleep" pass: once a day, at night, the least-connected notes get
  * another look so links between older notes are found after the fact. */
 export const RELINK_EVERY=24*60*60*1000;
+/** How long a note waits before the nightly pass may read it again. */
+export const RELINK_AGAIN=21*24*60*60*1000;
 /** Local hours (from, to) in which the nightly pass may start. */
 export const NIGHT_HOURS=[2,6] as const;
 /** Up to ten brain notes with at most one link, least linked and newest first. */
@@ -46,6 +48,7 @@ export function pickForRhythm(notes:{id:string;modifiedAt:number}[],lastAt:numbe
   return notes.filter(n=>n.modifiedAt>lastAt&&n.modifiedAt<=now&&now-(recent[n.id]??0)>=RELINK_EVERY)
     .sort((a,b)=>b.modifiedAt-a.modifiedAt).slice(0,RHYTHM_MAX).map(n=>n.id);
 }
+const settingsAutomatic=(settings:KnowledgeSettings)=>settings.enabled&&settings.mode==="automatic";
 const day=()=>new Date().toISOString().slice(0,10);
 const quotaRetryDelay=15*60*1000;
 /** People and life details were added after the original four categories;
@@ -63,7 +66,7 @@ export class KnowledgeCurator {
   /** Runs after a pass that proposed profile facts (HUB applies them itself). */
   afterOrganize?:()=>Promise<void>;
   /** A few lines on HUB and the user (from USER.md) so the librarian knows what matters to them. */
-  aboutUser?:()=>string;
+  aboutUser?:(text:string)=>string|Promise<string>;
   settings:KnowledgeSettings={...defaults};jobs=new Map<string,KnowledgeJob>(); status="starting"; embedding="Keyword search · local embeddings not installed";
   recalls:KnowledgeRecall[]=[];
   private costs:Record<string,number>={}; private running?:Promise<void>; private writing:Promise<unknown>=Promise.resolve();
@@ -86,6 +89,7 @@ export class KnowledgeCurator {
     for(const file of files) {if(!file.endsWith(".json"))continue;const j=JSON.parse(await readFile(join(this.store.root,"jobs",file),"utf8")) as KnowledgeJob;if(j.status==="working"){j.status="failed";j.reason="HUB restarted during model processing; retry explicitly to avoid a duplicate charge.";}this.jobs.set(j.id,j);}
     this.restoredWork=await knowledgeRestoreHold(this.store);
     await this.recoverProjectionLosses().catch(()=>undefined);
+    if(!projectionDeferred&&[...this.jobs.values()].some(j=>j.error?.code==="KNOWLEDGE_PROJECTION_PENDING"))await this.repairProjections().catch(()=>undefined);
     this.status=this.restoredWork?.state==="needs-review"?"restored-work-paused":projectionDeferred?"projection-pending":[...this.jobs.values()].some(j=>j.status==="failed")?"needs-attention":"ready";
   }
   private jobFile(id:string){return join(this.store.root,"jobs",`${digest(id)}.json`);}
@@ -152,7 +156,7 @@ export class KnowledgeCurator {
    * rewritten. (Weekly until 1.10.41.) */
   async relinkNightly(now=Date.now(),hour?:number){
     const file=join(this.store.root,"relink.json");
-    let last:number|undefined;try{last=JSON.parse(await readFile(file,"utf8")).at;}catch{}
+    let last:number|undefined,looked:Record<string,number>={};try{const saved=JSON.parse(await readFile(file,"utf8"));last=saved.at;looked=saved.looked??Object.fromEntries((saved.noteIds??[]).map((id:string)=>[id,saved.at]));}catch{}
     // First sighting: start the clock so the first pass runs the next night, not at install.
     if(last===undefined){await atomicJson(file,{at:now,noteIds:[]});return {queued:0,skipped:"not-due" as const};}
     if(!relinkDue(last,now,hour))return {queued:0,skipped:"not-due" as const};
@@ -161,11 +165,33 @@ export class KnowledgeCurator {
     const notes=(await this.store.scan()).filter(n=>n.kind!=="conversation"&&n.body.trim()&&n.body.length<=23500);
     const graph=await this.store.graph(),degree=new Map<string,number>();
     for(const e of graph.edges){degree.set(e.source,(degree.get(e.source)??0)+1);degree.set(e.target,(degree.get(e.target)??0)+1);}
-    const chosen=pickForRelink(notes.map(n=>({id:n.id,degree:degree.get(n.id)??0,modifiedAt:n.modifiedAt})));
-    await atomicJson(file,{at:now,noteIds:chosen});
+    // A note that stayed alone gives its place to others: the same ten were
+    // read again every night, 25 times each in a month, and found nothing new.
+    looked=Object.fromEntries(Object.entries(looked).filter(([,at])=>now-at<RELINK_AGAIN));
+    const chosen=pickForRelink(notes.filter(n=>!looked[n.id]).map(n=>({id:n.id,degree:degree.get(n.id)??0,modifiedAt:n.modifiedAt})));
+    for(const id of chosen)looked[id]=now;
+    await atomicJson(file,{at:now,noteIds:chosen,looked});
     if(!chosen.length)return {queued:0};
     const result=await this.reorganize(chosen,[],undefined,true);
     return {queued:result.queued};
+  }
+  /** A pass HUB started by itself; nobody waits for it and the note is read again anyway. */
+  private ownPass(job:KnowledgeJob){return !!job.pass&&(!!job.pass.auto||job.id.startsWith("brain-organize-"));}
+  /** Failures mend themselves while nothing else is waiting, one at a time: a
+   * chat is read again (at most three tries over a day), because its facts
+   * would otherwise be lost. HUB's own passes over a note are closed: later
+   * passes read that note anyway. What still fails stays visible. */
+  private async mendFailures(now=Date.now()){
+    if(this.blockedRoute||this.busy()||await this.gate?.reason(this.settings.provider))return;
+    const failed=[...this.jobs.values()].filter(j=>j.status==="failed").sort((a,b)=>b.source.completedAt-a.source.completedAt);
+    for(const job of failed.filter(j=>this.ownPass(j)&&now-j.updatedAt>60*60_000)){
+      job.status="done";job.outcome="skipped";job.reason="This look at the note did not finish; later passes read it again. ("+String(job.error?.message??job.reason??"").slice(0,200)+")";job.error=undefined;await this.saveJob(job);
+    }
+    const job=failed.find(j=>!j.pass&&(j.autoRetries??0)<3&&now-j.updatedAt>[1,1,12][j.autoRetries??0]!*60*60_000);
+    if(!job)return;
+    const tries=(job.autoRetries??0)+1;
+    try{await this.retry(job.id);}catch{/* its source changed; counted below, so it is not tried for ever */}
+    job.autoRetries=tries;if(job.status==="queued")job.reason="Trying again by itself.";await this.saveJob(job);
   }
   private busy(){return [...this.jobs.values()].some(j=>j.status==="queued"||j.status==="working"||j.status==="waiting-credit");}
   /** Every twenty minutes: the notes learned or changed since the last look
@@ -241,6 +267,14 @@ export class KnowledgeCurator {
     const cached=await Promise.all(ids.map(id=>readFile(join(this.store.root,"distill",`${digest(id)}.json`),"utf8").then(()=>true,(e:any)=>{if(e.code!=="ENOENT")throw e;return false;})));
     if(cached.some(value=>!value))await this.checkModel();
     for(const id of ids)if(["failed","waiting-credit"].includes(this.jobs.get(id)!.status))await this.retry(id);return ids.length;}
+  /** One small question to the Knowledge model, inside the same budget and limits. */
+  async ask(prompt:string,maxTokens:number){
+    const settings={...this.settings},blocked=await this.gate?.reason(settings.provider);if(blocked)throw Error(blocked);
+    const reserve=(Buffer.byteLength(prompt)*settings.inputPrice+maxTokens*settings.outputPrice)/1e6;
+    if((this.costs[day()]??0)+reserve>settings.dailyBudget||this.monthCost()+reserve>settings.monthlyBudget)throw Object.assign(Error("Knowledge budget is paused"),{code:"KNOWLEDGE_BUDGET_PAUSED"});
+    this.costs[day()]=(this.costs[day()]??0)+reserve;await atomicJson(join(this.store.root,"costs.json"),this.costs);
+    return this.generate(redactKnowledgeSecrets(prompt),settings,this.lifetime.signal,{maxTokens});
+  }
   async checkModel(){
     const settings={...this.settings},key=JSON.stringify([settings.provider,settings.model,settings.reasoningEffort]);
     if(this.checked?.key!==key||Date.now()-this.checked.at>300000||this.blockedRoute||await this.gate?.reason(settings.provider)){
@@ -290,7 +324,12 @@ export class KnowledgeCurator {
     library.lastRunAt=Date.now();
     const plan:LibraryPlan={id:randomUUID(),at:Date.now(),note:"",operations:[],changes:[],basedOnRevision:state.revision,status:library.approvedAt?"applied":"proposed"};
     try{
-      const text=await this.generate(prompt,settings,this.lifetime.signal,{maxTokens:8000});
+      // The answer covers the whole library; one that was cut off gets one more, longer try.
+      const text=await this.generate(prompt,settings,this.lifetime.signal,{maxTokens:8000}).catch(async(error:any)=>{
+        if(!transientKnowledgeFailure("model response",error))throw error;
+        this.costs[day()]=(this.costs[day()]??0)+reserve;await atomicJson(join(this.store.root,"costs.json"),this.costs);
+        return this.generate(prompt,settings,this.lifetime.signal,{maxTokens:16000});
+      });
       const parsed=parseLibraryPlan(text,state,keys,moves);plan.note=parsed.note;plan.operations=parsed.operations;plan.changes=describeLibraryPlan(parsed.operations,state,list);
       if(!parsed.operations.length){plan.status="applied";library.lastError=undefined;}
       else if(library.approvedAt){await this.store.organization.stewardDomains(state.revision,parsed.operations,plan.id);library.lastError=undefined;}
@@ -325,11 +364,11 @@ export class KnowledgeCurator {
     const family=(j:KnowledgeJob)=>j.source.id.split("-turn-")[0]!;
     const latest=new Map<string,number>();for(const j of this.jobs.values())latest.set(family(j),Math.max(latest.get(family(j))??0,j.queuedAt??j.updatedAt));
     const job=[...this.jobs.values()].filter(j=>j.status==="queued" && (force||Date.now()-(latest.get(family(j))??j.updatedAt)>=this.settings.idleSeconds*1000)).sort((a,b)=>a.source.completedAt-b.source.completedAt)[0];
-    if(!job){await this.reviewLibraryIfDue().catch(()=>undefined);return;}const settings={...this.settings};
+    if(!job){if(!force&&settingsAutomatic(this.settings))await this.mendFailures().catch(()=>undefined);await this.reviewLibraryIfDue().catch(()=>undefined);return;}const settings={...this.settings};
     if(!await this.store.admission.allows(job.source)){job.status="done";job.outcome="skipped";job.reason="Source admission was withdrawn or replaced; no model call made.";job.updatedAt=Date.now();await this.saveJob(job);return;}
     if(job.pass){const current=(await this.store.scan()).find(n=>n.id===job.source.conversationId);
       // HUB's own passes do not need the user: the next rhythm reads the new version.
-      if(job.pass.auto&&(!current||digest(current.body)!==job.pass.sourceHash)){job.status="done";job.outcome="skipped";job.reason="The note changed after this pass was queued; the next pass reads the new version. No model call made.";job.updatedAt=Date.now();await this.saveJob(job);return;}
+      if(this.ownPass(job)&&(!current||digest(current.body)!==job.pass.sourceHash)){job.status="done";job.outcome="skipped";job.reason="The note changed after this pass was queued; the next pass reads the new version. No model call made.";job.updatedAt=Date.now();await this.saveJob(job);return;}
       if(!current||digest(current.body)!==job.pass.sourceHash){job.status="failed";job.reason="Selected source changed; queue a fresh pass after reading it.";job.error={phase:"source validation",code:"KNOWLEDGE_SOURCE_CHANGED",message:job.reason};job.updatedAt=Date.now();await this.saveJob(job);this.status="needs-attention";return;}}
     if(this.blockedRoute?.key===this.routeKey()){this.status=this.blockedRoute.quota?"waiting-credit":"model-unavailable";return;}
     if(await this.gate?.reason(settings.provider)){this.status="waiting-credit";return;}
@@ -339,7 +378,7 @@ export class KnowledgeCurator {
     job.source=await withKnowledgeAssetExcerpts(job.source,this.store.assets);
     const searchText=job.source.content+"\n"+(job.source.assetExcerpts??[]).map(e=>e.text).join("\n");
     const candidates=(await this.store.search(searchText,12)).map(n=>({...n,contentHash:digest(n.body),body:memoryExcerpt(n.body,searchText,6000,n.retrieval?.chunk)}));
-    const graph=await this.store.graph(),registry=await this.store.organization.domains(),focus=job.pass?.focus??(job.pass&&job.id.startsWith("brain-organize-")?"domains":undefined),prompt=redactKnowledgeSecrets((()=>{let about="";try{about=this.aboutUser?.()??"";}catch{}return (about?about+"\n":"")+organizationPrompt(job.source,candidates,settings,registry,graph.communityCandidates,graph.nodes.find(n=>n.id===job.source.conversationId)?.kind??"conversation",focus);})());
+    const graph=await this.store.graph(),registry=await this.store.organization.domains(),focus=job.pass?.focus??(job.pass&&job.id.startsWith("brain-organize-")?"domains":undefined),about=await (async()=>this.aboutUser?.(job.source.content))().catch(()=>"")??"",prompt=redactKnowledgeSecrets((about?about+"\n":"")+organizationPrompt(job.source,candidates,settings,registry,graph.communityCandidates,graph.nodes.find(n=>n.id===job.source.conversationId)?.kind??"conversation",focus));
     const reserve=((Buffer.byteLength(prompt)+12000)*settings.inputPrice+6000*settings.outputPrice)/1e6;
     if((this.costs[day()]??0)+reserve>settings.dailyBudget||this.monthCost()+reserve>settings.monthlyBudget){this.status="budget-paused";return;}
     this.costs[day()]=(this.costs[day()]??0)+reserve;await atomicJson(join(this.store.root,"costs.json"),this.costs);
@@ -348,15 +387,24 @@ export class KnowledgeCurator {
     try{
       const result=await this.generate(prompt,settings,this.lifetime.signal);phase="organization validation";
       await this.store.admission.assert(job.source);
-      let raw=JSON.parse(result.trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"") );
+      let raw=curationAnswer(result);
       // A legacy no-op is harmless; legacy note-authoring proposals are refused.
       if(!raw.version&&["skip","archive-only"].includes(raw.decision)&&!raw.changes?.length)raw={...raw,version:1,tags:[],relations:[],reflections:[],profileSuggestions:[]};
       raw=normalizeCurationReferences(raw,[...graph.nodes.map(n=>n.id),...registry.domains.map(d=>d.id)]);
       // One misquoted link must not discard the verified rest of the plan.
+      for(const target of candidates)if(target.kind==="conversation"&&Array.isArray(raw?.relations)&&raw.relations.some((r:any)=>r?.targetId===target.id))try{(target as {messages?:unknown}).messages=(await this.store.archive.read(target.id)).messages;}catch{/* its readable copy decides */}
+      if(focus==="domains"&&raw?.version===2){raw.relations=[];raw.reflections=[];raw.profileSuggestions=[];delete raw.memories;}
+      if(Array.isArray(raw?.memories))raw.memories=raw.memories.filter((m:any)=>settings.categories.includes(m?.category));
       const dropped=dropUnsupportedRelations(raw,job.source,graph.nodes.map(n=>n.id),candidates);
+      if(Array.isArray(raw?.relations))raw.relations=raw.relations.slice(0,settings.maxLinks);
       job.droppedRelations=dropped||undefined;
       // Likewise one bad reflection, profile line or memory quote.
-      const droppedOther=dropUnsupportedAnnotations(raw,job.source);
+      if((await this.library()).approvedAt&&Array.isArray(raw?.domainOps))raw.domainOps=raw.domainOps.filter((op:any)=>op?.type!=="propose");
+      const brain=graph.nodes.filter(n=>n.kind!=="conversation").map(n=>n.id);
+      const droppedOther=dropUnsupportedAnnotations(raw,job.source)+repairDomainOperations(raw,job.source,registry,brain);
+      // Everything it wanted to file was refused: that is a bad answer, not "nothing to file".
+      if(focus==="domains"&&droppedOther&&!raw.domainOps?.length)throw Object.assign(Error("None of the proposed domains could be used"),{code:"KNOWLEDGE_INCOMPLETE_ANSWER"});
+      settleCuration(raw);
       job.droppedAnnotations=droppedOther||undefined;
       validateCuration(raw,job.source,graph.nodes.map(n=>n.id));
       if(raw.version===2)for(const relation of raw.relations){const target=candidates.find(n=>n.id===relation.targetId);if(!target||!target.body.includes(relation.targetEvidence!))throw Error("Relation target was not read or its quote was invented");relation.targetHash=target.contentHash;}
@@ -371,7 +419,16 @@ export class KnowledgeCurator {
       // The Obsidian copy lagging behind is repaired later without a model call;
       // it must not lose the librarian's note or skip the notes taken from this source.
       let revision:string|null|undefined,projection:{code:string;message:string;revision?:string}|undefined;
-      try{revision=await this.store.organization.apply(plan,job.source,job.pass?.id);}
+      const apply=async()=>{
+        try{return await this.store.organization.apply(plan,job.source,job.pass?.id);}
+        catch(error){
+          // The registry moved while the model was thinking: check the same operations against the new one.
+          if((error as {code?:string}).code!=="DOMAIN_REVISION_CONFLICT")throw error;
+          repairDomainOperations(plan,job.source,await this.store.organization.domains(),brain);settleCuration(plan);
+          return this.store.organization.apply(plan,job.source,job.pass?.id);
+        }
+      };
+      try{revision=await apply();}
       catch(error){const e=error as {code?:string;message?:string;revision?:string};if(e.code!=="KNOWLEDGE_PROJECTION_PENDING")throw error;revision=e.revision;projection={code:e.code,message:String(e.message),revision:e.revision};}
       // Persist a validated receipt BEFORE note writes. A write failure can be
       // recovered without another model call or losing the organization result.
@@ -392,6 +449,7 @@ export class KnowledgeCurator {
         this.blockedRoute={key:JSON.stringify([settings.provider,settings.model,settings.reasoningEffort]),message:job.error.message,quota,...(quota?{retryAt:Date.now()+quotaRetryDelay,failures:0}:{})};await atomicJson(join(this.store.root,"model-health.json"),this.blockedRoute);
       }
       if(e.code==="KNOWLEDGE_SOURCE_NOT_ADMITTED"){job.status="done";job.outcome="skipped";job.error=undefined;job.reason="Source admission was withdrawn during processing; the response was not saved.";this.status="ready";}
+      if(e.code==="KNOWLEDGE_SOURCE_CHANGED"&&this.ownPass(job)){job.status="done";job.outcome="skipped";job.error=undefined;job.reason="The note changed while it was being read; the next pass reads the new version.";this.status="ready";}
       // A timeout or cut-off answer gets one automatic retry after the idle
       // delay instead of leaving the conversation unlinked until a manual retry.
       if(job.status==="failed"&&transientKnowledgeFailure(phase,e)&&(job.autoRetries??0)<1){
@@ -461,6 +519,7 @@ export function bindKnowledgePlan(value:any,candidates:{id:string;hash:string;bo
 }
 export function validateSettings(value:KnowledgeSettings){
   value={...defaults,...value};
+  if(typeof value.describePhotos!=="boolean")throw Error("Choose whether photos may be sent to the Knowledge model");
   if(typeof value.extractMemories!=="boolean")throw Error("Choose whether useful chat facts become sourced notes");
   if(!value || typeof value.enabled!=="boolean" || ![value.provider,value.model].every(x=>typeof x==="string"&&x.length>0&&x.length<200&&!/[\u0000-\u0020]/.test(x)) || typeof value.reasoningEffort!=="string" || value.reasoningEffort.length>200 || /[\u0000-\u0020]/.test(value.reasoningEffort) || ![value.dailyBudget,value.monthlyBudget,value.inputPrice,value.outputPrice].every(x=>typeof x==="number"&&Number.isFinite(x)&&x>0&&x<=100) || !Number.isInteger(value.idleSeconds)||value.idleSeconds<10||value.idleSeconds>86400)throw new Error("Invalid Knowledge AI settings");
   const options:[[string,string[]],... [string,string[]][]]=[["mode",["automatic","manual","review"]],["detail",["concise","balanced","detailed"]],["language",["auto","tr","en"]],["assistantEvidence",["confirmed-only","useful-explanations"]],["linking",["inline","off"]],["duplicatePolicy",["merge","new-subjects"]]];

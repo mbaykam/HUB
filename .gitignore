@@ -60,3 +60,6 @@ hub-bookmarks.json.*.tmp
 *.njsproj
 *.sln
 *.sw?
+
+# Uses private data; stays on the owner's PC.
+/scripts/assistant-bench/

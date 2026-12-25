@@ -118,6 +118,17 @@ struct HubTilePress: ButtonStyle {
     }
 }
 
+/// "Delete" or "Remove" in a press-and-hold menu: words and icon in one red.
+struct HubDeleteAction: View {
+    let title: LocalizedStringKey
+    var icon = "trash"
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: .destructive, action: action) { Label(title, systemImage: icon) }.tint(.red)
+    }
+}
+
 /// The small line at the top of a tile that says what it is.
 struct HubTileLabel: View {
     let title: LocalizedStringKey
@@ -156,6 +167,8 @@ struct HubRoundIcon: View {
     let systemName: String
     var body: some View {
         Image(systemName: systemName).font(.body.weight(.semibold))
+            // The circle keeps its size, so its symbol may not outgrow it.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .frame(width: 44, height: 44)
             .hubGlassCircle()
             .contentShape(Circle())

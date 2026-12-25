@@ -2,6 +2,7 @@ import {execFileSync,spawn} from 'node:child_process';
 import {copyFile,mkdir,readFile,readdir,writeFile,lstat,realpath} from 'node:fs/promises';
 import {resolve,sep} from 'node:path';
 import {selectSimulatorSeed,uiTestsToRetry} from './simulator-source.mjs';
+import {shardTests,uiTestNames} from './ui-test-shards.mjs';
 
 if(process.platform!=='darwin')throw Error('Native simulator launch requires macOS/Xcode.');
 const run=(command,args,timeout=60000)=>execFileSync(command,args,{encoding:'utf8',timeout,killSignal:'SIGKILL',maxBuffer:10_000_000,stdio:['ignore','pipe','pipe']}).trim();
@@ -13,6 +14,8 @@ const workspaceUITest=nativeDevelopment && process.env.HUB_NATIVE_WORKSPACE_UI_T
 const screensOnly=workspaceUITest && process.env.HUB_SCREENS_ONLY==='1';
 const onlyTest=process.env.HUB_SCREENS_TEST??'';
 if(onlyTest&&!/^test[A-Za-z0-9_]+$/.test(onlyTest))throw Error('HUB_SCREENS_TEST must be one UI test method name.');
+// One of several Macs that share the tests, for example 1/3. Each uses the same build.
+const shard=screensOnly&&!onlyTest?process.env.HUB_SCREENS_SHARD??'':'';
 
 // Every XCTAttachment screenshot leaves the Mac-only result bundle as a PNG
 // named after its test and capture, so a headless reviewer can look at it.
@@ -101,7 +104,8 @@ const app=resolve(extracted,'App.app');
 if((await lstat(app)).isSymbolicLink()||!(await realpath(app)).startsWith(extracted+sep))throw Error('Unexpected simulator bundle location.');
 const info=JSON.parse(run('/usr/bin/plutil',['-convert','json','-o','-',resolve(app,'Info.plist')]));
 if(info.CFBundleIdentifier!=='com.mbaykam.hub'||!info.CFBundleSupportedPlatforms?.includes('iPhoneSimulator')||info.CFBundleExecutable!=='App')throw Error('Not the expected HUB simulator app.');
-const available=JSON.parse(sim('list','devices','available','-j')).devices;
+// The first simulator command on a fresh Mac can take minutes.
+const available=JSON.parse(run('xcrun',['simctl','list','devices','available','-j'],240000)).devices;
 // Prefer the ordinary iOS runtime used for the phone-sized acceptance
 // fixture. A model-specific Duo runtime booted but hung installing App.app.
 const ordinary=Object.fromEntries(Object.entries(available).filter(([runtime]) => /\.iOS-\d+(?:-\d+)*$/.test(runtime)));
@@ -133,13 +137,17 @@ try{
     const type=seed.deviceTypeIdentifier??JSON.parse(sim('list','devicetypes','-j')).devicetypes.find(type=>type.name===seed.name)?.identifier;
     if(!/^com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[A-Za-z0-9-]+$/.test(type??''))throw Error('No device type for the isolated iPhone.');
     console.log('Creating an isolated '+type+' for '+selected.runtime);
-    device=sim('create',name,type,selected.runtime);
+    // prepare-simulator.mjs may already have started this run's own iPhone.
+    const prepared=screensOnly?process.env.HUB_SIMULATOR_DEVICE??'':'';
+    if(prepared&&!available[selected.runtime].some(entry=>entry.udid===prepared&&entry.name===name))throw Error('The prepared iPhone is not from this run.');
+    device=prepared||sim('create',name,type,selected.runtime);
   }else{
     console.log('Cloning an isolated simulator without modifying its runner seed: '+JSON.stringify(selected));
     device=sim('clone',selected.seed,name);
   }
   if(!/^[A-F0-9-]{36}$/i.test(device))throw Error('Invalid new simulator identity.');
-  stage='boot';console.log('Booting '+device);sim('boot',device);
+  stage='boot';
+  if(device!==process.env.HUB_SIMULATOR_DEVICE){console.log('Booting '+device);sim('boot',device);}
   // Hosted Xcode installations may not register Simulator with Launch Services.
   // Use the Simulator belonging to the selected toolchain, not an app-name lookup.
   const simulatorApp=resolve(run('/usr/bin/xcode-select',['-p']),'Applications/Simulator.app');
@@ -156,8 +164,12 @@ try{
     console.log('Exercising the HUB workspace with XCUITest');
     await mkdir(resolve(folder,'screens'),{recursive:true});
     watcher=watchBusyApp(resolve(folder,'screens'));
-    const runTests=(tests,minutes)=>run('xcodebuild',['test-without-building','-project','mobile/ios/App/App.xcodeproj','-scheme','App',
-      '-destination','platform=iOS Simulator,id='+device,'-derivedDataPath','mobile/build/DerivedData',
+    // A build from another Mac is described by its .xctestrun file, not by the project.
+    const products='mobile/build/DerivedData/Build/Products',plan=(await readdir(products)).filter(name=>name.endsWith('.xctestrun'));
+    if(shard&&plan.length!==1)throw Error('Expected one .xctestrun file, found '+plan.length+'.');
+    const what=shard?['-xctestrun',products+'/'+plan[0]]:['-project','mobile/ios/App/App.xcodeproj','-scheme','App'];
+    const runTests=(tests,minutes)=>run('xcodebuild',['test-without-building',...what,
+      '-destination','platform=iOS Simulator,id='+device,'-derivedDataPath',shard?'mobile/build/ShardData':'mobile/build/DerivedData',
       '-parallel-testing-enabled','NO',
       // Collecting system diagnostics after each failure slows every later test.
       '-collect-test-diagnostics','never',
@@ -166,7 +178,8 @@ try{
       '-test-timeouts-enabled','YES','-default-test-execution-time-allowance','480','-maximum-test-execution-time-allowance','480',
       ...(tests.length?tests.map(test=>'-only-testing:HubWorkspaceUITests/HubWorkspaceUITests/'+test):['-only-testing:HubWorkspaceUITests']),
       '-resultBundlePath',bundle,'CODE_SIGNING_ALLOWED=NO'],minutes*60000);
-    const limit=Math.min(90,Number(process.env.HUB_UI_TEST_MINUTES)||30),wanted=onlyTest?[onlyTest]:[];
+    const limit=Math.min(90,Number(process.env.HUB_UI_TEST_MINUTES)||30),wanted=onlyTest?[onlyTest]:shard?shardTests(uiTestNames(await readFile('mobile/ios/App/HubWorkspaceUITests/HubWorkspaceUITests.swift','utf8')),shard):[];
+    if(shard)console.log('Group '+shard+': '+wanted.join(', '));
     let retried=[],output;
     try{output=runTests(wanted,limit);}
     catch(error){

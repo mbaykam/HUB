@@ -118,7 +118,7 @@ final class HubVoiceActivity {
             text == "Listening…" ? "Listening" :
             text.hasPrefix("Thinking") ? "Thinking" :
             text.hasPrefix("Ending") ? "Ending" :
-            text.hasPrefix("Connecting") || text.hasPrefix("Recovering") || text.hasPrefix("Allow microphone") ? "Connecting" : "Check HUB"
+            text.hasPrefix("Connecting") || text.hasPrefix("Recovering") || text.hasPrefix("Reconnecting") || text.hasPrefix("Allow microphone") ? "Connecting" : "Check HUB"
         let lines = HubVoiceCaptionLines(transcript: voice.transcript, hearing: voice.hearing)
         let state = HubVoiceActivityAttributes.ContentState(phase: phase, muted: voice.muted,
             sharingScreen: HubScreenShareStatus.active ? true : nil, heard: lines.heard, said: lines.said)

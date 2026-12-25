@@ -43,12 +43,12 @@ websites. They do not operate arbitrary Windows applications.
 `hub_media_inspect` samples actual video frames and can transcribe audio locally.
 It accepts public Instagram reels/posts, YouTube links, or saved video/audio
 attachment IDs. Use Knowledge **Add files** for a platform-blocked clip. The
-current bounds are 25 MB, six sampled frames and a 1–120 second inspection
+current bounds are 200 MB for a saved file, 25 MB for a public link, six sampled frames and a 1–120 second inspection
 interval, defaulting to the first minute. Long public videos require attaching
 the relevant clip. Results include timestamps and coverage limitations; sampled
 frames cannot establish every motion or an unsampled interval.
 
-The local speech runtime supplies PyAV/Pillow and cached Whisper base. Public
+The local speech runtime supplies PyAV/Pillow and cached Whisper small (base only when small is missing). Public
 acquisition additionally uses isolated, pinned yt-dlp. On a prepared HUB host:
 
 ```powershell

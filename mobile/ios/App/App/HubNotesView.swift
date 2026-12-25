@@ -196,18 +196,8 @@ struct HubNotesView: View {
             .focused(searching)
             .submitLabel(.search)
             .disableAutocorrection(true)
-            .padding(.trailing, query.isEmpty ? 0 : 32)
             .accessibilityIdentifier("hub.notes.search")
-            .hubSearchField()
-            .overlay(alignment: .trailing) {
-                if !query.isEmpty {
-                    Button { query = ""; searching.wrappedValue = false } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear search")
-                }
-            }
+            .hubSearchField(clearing: $query)
     }
 
     @ViewBuilder private var emptyState: some View {
@@ -248,14 +238,14 @@ struct HubNotesView: View {
 
     private func card(_ note: HubNoteSummary) -> some View {
         Button { open(HubOpenNote(id: note.id, isNew: false)) } label: {
-            HubNotePreviewCard(summary: note, model: model, showFolder: folder == .all)
+            HubNotePreviewCard(summary: note, library: model.library, api: model.api, showFolder: folder == .all).equatable()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("hub.notes.card.\(note.id)")
         .contextMenu {
             Button { Task { await model.setPinned(note, !note.pinned) } } label: { Label(note.pinned ? "Unpin Note" : "Pin Note", systemImage: "pin") }
             Button { movingNote = note } label: { Label("Move", systemImage: "folder") }
-            Button(role: .destructive) { Task { await model.delete(note.id) } } label: { Label("Delete", systemImage: "trash") }
+            HubDeleteAction(title: "Delete") { Task { await model.delete(note.id) } }
         }
     }
 
@@ -302,7 +292,7 @@ struct HubNotesView: View {
             Button { Task { await model.setPinned(note, !note.pinned) } } label: {
                 Label(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash.fill" : "pin.fill")
             }
-            .tint(.orange)
+            .tint(HubWorkspacePalette.accent)
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) { Task { await model.delete(note.id) } } label: { Label("Delete", systemImage: "trash") }
@@ -311,7 +301,7 @@ struct HubNotesView: View {
         .contextMenu {
             Button { Task { await model.setPinned(note, !note.pinned) } } label: { Label(note.pinned ? "Unpin Note" : "Pin Note", systemImage: "pin") }
             Button { movingNote = note } label: { Label("Move", systemImage: "folder") }
-            Button(role: .destructive) { Task { await model.delete(note.id) } } label: { Label("Delete", systemImage: "trash") }
+            HubDeleteAction(title: "Delete") { Task { await model.delete(note.id) } }
         }
     }
 
@@ -333,23 +323,23 @@ struct HubNotesView: View {
                         Text(note.title).font(.headline)
                         Text(note.snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    .swipeActions {
-                        Button {
-                            Task {
-                                if let restored = try? await model.connectedAPI?.restoreNote(id: note.id) {
-                                    await model.library?.remember(restored)
-                                    await model.reload()
-                                    deleted?.removeAll { $0.id == note.id }
-                                }
-                            }
-                        } label: { Label("Recover", systemImage: "arrow.uturn.backward") }.tint(.green)
-                    }
+                    .swipeActions { Button { recover(note) } label: { Label("Recover", systemImage: "arrow.uturn.backward") }.tint(.green) }
+                    .contextMenu { Button { recover(note) } label: { Label("Recover", systemImage: "arrow.uturn.backward") } }
                 }
             } footer: {
-                Text(deleted == nil ? "Connect to HUB to see deleted notes." : "Notes are kept here for 30 days. Swipe to recover one.")
+                Text(deleted == nil ? "Connect to HUB to see deleted notes." : "Notes are kept here for 30 days. Hold one to recover it.")
             }
         }
         .listStyle(.insetGrouped)
+    }
+
+    private func recover(_ note: HubNoteSummary) {
+        Task {
+            guard let restored = try? await model.connectedAPI?.restoreNote(id: note.id) else { return }
+            await model.library?.remember(restored)
+            await model.reload()
+            deleted?.removeAll { $0.id == note.id }
+        }
     }
 
     private func newNote() {
@@ -366,7 +356,7 @@ struct HubNotesView: View {
     }
 }
 
-private extension View {
+extension View {
     /// The tab's own background shows behind the list.
     @ViewBuilder func hubClearList() -> some View {
         if #available(iOS 16.0, *) { scrollContentBackground(.hidden) } else { self }
@@ -391,9 +381,9 @@ struct HubNoteFoldersView: View {
                         folderRow(.folder(name), icon: "folder", count: model.index.notes.filter { $0.folder == name }.count)
                             .contextMenu {
                                 Button { naming = (name, name) } label: { Label("Rename", systemImage: "pencil") }
-                                Button(role: .destructive) {
+                                HubDeleteAction(title: "Delete Folder (notes move to Notes)") {
                                     Task { failed = !(await model.folderAction { try await $0.deleteNoteFolder(name) }) }
-                                } label: { Label("Delete Folder (notes move to Notes)", systemImage: "trash") }
+                                }
                             }
                     }
                     folderRow(.deleted, icon: "trash", count: nil)
@@ -499,7 +489,7 @@ struct HubNoteHistoryView: View {
                     }
                     .padding(.vertical, 4)
                 }
-                if failed { Text("HUB is not reachable right now.").foregroundStyle(.red) }
+                if failed { Text("HUB is not reachable right now.").foregroundStyle(HubTint.down) }
             }
             .navigationTitle("Version History")
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("Done") { dismiss() } } }
@@ -514,12 +504,18 @@ struct HubNoteHistoryView: View {
 /// One note in the gallery: a small rendering of its first lines (headings,
 /// to-dos, lists), its first picture as a cover, then the title and date.
 @MainActor
-struct HubNotePreviewCard: View {
+struct HubNotePreviewCard: View, Equatable {
     let summary: HubNoteSummary
-    @ObservedObject var model: HubNotesModel
-    var showFolder = false
+    let library: HubNotesLibrary?
+    let api: () -> HubConversationAPI?
+    let showFolder: Bool
     @State private var lines: [HubNoteLine] = []
     @State private var cover: UIImage?
+
+    // Only the cards of changed notes are drawn again when notes sync.
+    nonisolated static func == (a: HubNotePreviewCard, b: HubNotePreviewCard) -> Bool {
+        a.summary == b.summary && a.showFolder == b.showFolder
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -539,7 +535,7 @@ struct HubNotePreviewCard: View {
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
             .overlay(alignment: .topTrailing) {
-                if summary.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.orange).padding(8) }
+                if summary.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(HubTint.lilac).padding(8) }
             }
             Text(summary.title).font(.subheadline.weight(.semibold)).lineLimit(1)
             HStack(spacing: 4) {
@@ -550,6 +546,13 @@ struct HubNotePreviewCard: View {
         }
         .contentShape(Rectangle())
         .task(id: summary.version + String(summary.updatedAt)) { await load() }
+    }
+
+    /// Made off the main thread: a photo is large, and the gallery scrolls.
+    nonisolated private static func thumbnail(_ data: Data) -> UIImage? {
+        guard let image = UIImage(data: data) else { return nil }
+        let scale = min(1, 440 / max(1, image.size.width))
+        return image.preparingThumbnail(of: CGSize(width: image.size.width * scale, height: image.size.height * scale)) ?? image
     }
 
     @ViewBuilder private func preview(_ line: HubNoteLine) -> some View {
@@ -580,16 +583,14 @@ struct HubNotePreviewCard: View {
     }
 
     private func load() async {
-        let body = await model.library?.cachedNote(summary.id)?.body ?? summary.snippet
-        var parsed = HubNoteMarkdown.parse(body)
-        // The first line is the title: shown bold even when written as body text.
-        if let first = parsed.firstIndex(where: { $0.object == nil && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }),
-           parsed[first].kind == .body { parsed[first].kind = .title }
-        lines = parsed.filter { !($0.object?.hasPrefix("![") ?? false) }
+        let body = await library?.cachedNote(summary.id)?.body ?? summary.snippet
+        let parsed = HubNoteMarkdown.parse(body)
+        // The title stands under the card; the card shows what comes after it.
+        lines = HubNoteMarkdown.preview(parsed)
         if let picture = parsed.compactMap({ $0.object.flatMap(HubNoteMarkdown.image) }).first,
-           let data = await model.library?.attachment(picture.path, api: model.api()),
-           let image = UIImage(data: data) {
-            cover = image.preparingThumbnail(of: CGSize(width: 440, height: 240)) ?? image
+           let data = await library?.attachment(picture.path, api: api()),
+           let image = await Task.detached(priority: .utility, operation: { Self.thumbnail(data) }).value {
+            cover = image
         }
     }
 }

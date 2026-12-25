@@ -61,6 +61,23 @@ test("a birthday reminder returns every year", async()=>{
   }finally{await s.dispose();await rm(root,{recursive:true,force:true});}
 });
 
+test("one save makes the reminders before a birthday and on the day", async t=>{
+  const {s,root}=await store();t.after(()=>rm(root,{recursive:true,force:true}));
+  await changeSchedule(s,MAIN,{action:"save",job:{name:"Ada's birthday",kind:"reminder",text:"Ada's birthday",when:{kind:"yearly",month:3,day:3,time:"09:00",daysBefore:[5,1,0]}}},{timezone:"Europe/Istanbul"});
+  const jobs=scheduleView(s.snapshot(),"Europe/Istanbul").jobs;
+  assert.deepEqual(jobs.map(j=>[j.when.month,j.when.day]).sort((a,b)=>a[0]*100+a[1]-b[0]*100-b[1]),[[2,26],[3,2],[3,3]]);
+  assert.ok(jobs.every(j=>j.when.kind==="yearly"&&j.nextAt>0));
+  await assert.rejects(changeSchedule(s,MAIN,{action:"save",job:{name:"x",text:"y",when:{kind:"yearly",month:3,day:3,time:"09:00",daysBefore:[-1]}}},{timezone:"UTC"}),/0 to 60/);
+});
+
+test("a chat can have a page watched", async t=>{
+  const {s,root}=await store();t.after(()=>rm(root,{recursive:true,force:true}));
+  await changeSchedule(s,MAIN,{action:"save",job:{name:"Tickets",kind:"task",text:"Tell me when tickets are on sale.",when:{kind:"watch",url:"https://example.com/tickets",rule:"contains",value:"Buy now",minutes:30}}},{timezone:"UTC"});
+  const job=s.snapshot().automations[0];
+  assert.deepEqual([job.trigger.kind,job.trigger.seconds,job.trigger.value],["watch",1800,"Buy now"]);
+  assert.throws(()=>triggerOf({kind:"watch",url:"https://example.com",rule:"contains"},"UTC"),/when.value/);
+});
+
 test("dates hold in short months, leap years and around clock changes", ()=>{
   const next=(when,after,zone="UTC")=>new Date(nextOccurrence(triggerOf(when,zone),Date.parse(after))).toISOString();
   assert.equal(next({kind:"monthly",day:31,time:"08:00"},"2027-02-01T00:00:00Z"),"2027-02-28T08:00:00.000Z");

@@ -63,7 +63,7 @@ func hubTaskStatusLabel(_ status: String) -> String {
 func hubTaskStatusColor(_ status: String) -> Color {
     switch status {
     case "working", "running", "checking": return HubWorkspacePalette.accent
-    case "needs-approval", "waiting-credit", "blocked": return .orange
+    case "needs-approval", "waiting-credit", "blocked": return HubTint.warm
     case "failed", "error": return .red
     case "completed", "done": return .green
     default: return HubWorkspacePalette.muted
@@ -94,16 +94,39 @@ extension View {
         }
     }
 
-    /// A quiet filled search field. The system bordered style turns pure
-    /// black in the dark workspace.
-    func hubSearchField() -> some View {
-        HStack(spacing: 8) {
+    /// The app's one search field: quiet, filled, with a cross to clear it.
+    /// The system bordered style turns pure black in the dark workspace.
+    func hubSearchField(clearing text: Binding<String>? = nil) -> some View {
+        let filled = text?.wrappedValue.isEmpty == false
+        return HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             textFieldStyle(.plain)
+            if let text, filled {
+                Button { text.wrappedValue = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 14)
+        .padding(.trailing, filled ? 0 : 14)
         .frame(minHeight: 44)
-        .background(HubWorkspacePalette.border.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        .background(HubWorkspacePalette.border.opacity(0.08), in: Capsule())
+    }
+
+    /// The same field above a list, where it stays while the list scrolls.
+    func hubSearchBar(_ prompt: LocalizedStringKey, text: Binding<String>) -> some View {
+        safeAreaInset(edge: .top, spacing: 0) {
+            TextField(prompt, text: text)
+                .submitLabel(.search)
+                .disableAutocorrection(true)
+                .hubSearchField(clearing: text)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color(uiColor: HubWorkspacePalette.background).opacity(0.94))
+        }
     }
 }
 
@@ -123,12 +146,3 @@ extension View {
     }
 }
 
-extension HubChatPreferences.Appearance {
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .light: .light
-        case .dark: .dark
-        case .system: nil
-        }
-    }
-}

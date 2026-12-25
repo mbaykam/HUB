@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {installDesktopControl, parseKeyCombo, toScreen, DESKTOP_LOOK_TOOL, DESKTOP_ACT_TOOL} from "../packages/harness-overlay/src/host/desktop-control.ts";
+import {desktopLock, installDesktopControl, parseKeyCombo, stepName, toScreen, DESKTOP_LOOK_TOOL, DESKTOP_ACT_TOOL} from "../packages/harness-overlay/src/host/desktop-control.ts";
 
 // A 2x1 PNG header is enough: the tool only reads the size.
 function pngOf(width, height) {
@@ -13,7 +13,9 @@ function pngOf(width, height) {
   return data;
 }
 
-function setup({vision = true, controls, run} = {}) {
+const user = (seq, text) => ({type: "user/message", seq, data: {source: {kind: "user"}, content: [{type: "text", text}]}});
+
+function setup({vision = true, controls, run, capture, stuck, ...ports} = {}) {
   const tools = new Map();
   const commands = [];
   const sections = [];
@@ -21,6 +23,7 @@ function setup({vision = true, controls, run} = {}) {
     async info() { return {width: 2736, height: 1536, cursorX: 10, cursorY: 20}; },
     async windows() { return [{handle: "42", title: "Notepad", process: "notepad", left: 0, top: 0, width: 800, height: 600, focused: true, minimized: false}]; },
     ...(controls ? {controls} : {}),
+    ...ports,
     async run(command) { await run?.(command); commands.push(command); },
     dispose() {},
   };
@@ -28,14 +31,15 @@ function setup({vision = true, controls, run} = {}) {
     tools: {register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name); }},
     systemPrompt: {section(value) { sections.push(value); return () => {}; }},
   }, {
-    async capture() { return pngOf(1368, 768); },
+    async capture() { await capture?.(); return pngOf(1368, 768); }, stuck,
     input,
     async vision() { return vision; },
     async save(data) { return {attachmentId: "sha256:" + "a".repeat(64), bytes: data.length, mediaType: "image/png"}; },
   });
-  const agent = {id: "agent-1", session: {header: {id: "session-1"}, snapshotEvents: () => []}};
+  const events = [user(1, "please do it")];
+  const agent = {id: "agent-1", session: {header: {id: "session-1"}, snapshotEvents: () => events}};
   const exec = () => ({agent, signal: new AbortController().signal});
-  return {tools, commands, sections, dispose, exec};
+  return {tools, commands, sections, dispose, exec, events};
 }
 
 test("key combinations map to virtual keys and reject unknown names", () => {
@@ -96,7 +100,7 @@ test("an action returns the new screen, and controls can be used by id", async (
   assert.deepEqual(first.controls, ['c1 button "Save" 110,55']);
   const run = exec(), value = await act.execute({action: "click", control: "c1", wait_ms: 0}, run);
   assert.deepEqual(commands, [{op: "click", x: 220, y: 110, button: "left", count: 1}]);
-  assert.equal(value.done, "click");
+  assert.equal(value.done, 'click button "Save"');
   assert.equal(act.finalizeContent(run, {isError: false})[1].type, "image");
   await assert.rejects(act.execute({action: "click", control: "c9"}, exec()), /no control "c9"/);
 });
@@ -107,8 +111,8 @@ test("steps run in order, are all checked first, and report where they stopped",
   const open = [{action: "keys", keys: "win", wait_ms: 0}, {action: "type", text: "notepad", wait_ms: 0}];
   await assert.rejects(act.execute({steps: [...open, {action: "click", x: 5, y: 5}]}, exec()), /Look at the screen/);
   assert.equal(commands.length, 0, "a bad last step stops the others from starting");
-  await assert.rejects(act.execute({steps: [...open, {action: "focus", window: "7"}]}, exec()), /Step 3 \(focus\) failed: That window is gone\. Already done: keys, type\./);
-  assert.deepEqual((await act.execute({steps: open, look: false}, exec())).done, ["keys", "type"]);
+  await assert.rejects(act.execute({steps: [...open, {action: "focus", window: "7"}]}, exec()), /Step 3 \(focus\) failed: That window is gone\. Already done: press win, type 7 characters\./);
+  assert.deepEqual((await act.execute({steps: open, look: false}, exec())).done, ["press win", "type 7 characters"]);
   await assert.rejects(act.execute({steps: Array(9).fill(open[0])}, exec()), /between 1 and 8/);
 });
 
@@ -125,4 +129,81 @@ test("a slow or broken control list does not break looking", async () => {
   const value = await tools.get(DESKTOP_LOOK_TOOL).execute({}, exec());
   assert.equal(value.controls, undefined);
   assert.equal(value.screenshot.width, 1368);
+});
+
+const inMail = (kind, name, more = {}) => ({path: [{kind, name}], password: false, handle: "42", window: "New message", process: "olk", ...more});
+
+test("sending waits for a yes written after the question, and the yes counts once", async () => {
+  const send = {...button, name: "Send"};
+  const {tools, commands, exec, events} = setup({controls: async () => [send], at: async () => inMail("button", "Send"), focused: async () => null});
+  const act = tools.get(DESKTOP_ACT_TOOL), press = {action: "click", control: "c1", wait_ms: 0};
+  await tools.get(DESKTOP_LOOK_TOOL).execute({}, exec());
+  await assert.rejects(act.execute({...press, approved: true}, exec()), /has to agree first.*hub_ask_choice/);
+  await assert.rejects(act.execute({...press, approved: true}, exec()), /has to agree first/, "its own word is not enough");
+  events.push(user(2, "No, leave it"));
+  await assert.rejects(act.execute({...press, approved: true}, exec()), /reads as a no/);
+  await assert.rejects(act.execute(press, exec()), /has to agree first/);
+  events.push(user(3, "Evet, gönder"));
+  await act.execute({...press, approved: true}, exec());
+  assert.equal(commands.length, 1);
+  await assert.rejects(act.execute({...press, approved: true}, exec()), /has to agree first/);
+});
+
+test("Enter on a Delete button and a password field are stopped too; ordinary keys are not", async () => {
+  let focus = inMail("button", "Sil");
+  const {tools, commands, exec} = setup({at: async () => null, focused: async () => focus});
+  const act = tools.get(DESKTOP_ACT_TOOL);
+  await assert.rejects(act.execute({action: "keys", keys: "enter"}, exec()), /delete or lose something/);
+  focus = inMail("edit", "Password", {password: true});
+  await assert.rejects(act.execute({action: "type", text: "secret"}, exec()), /password field/);
+  focus = inMail("edit", "Subject");
+  await act.execute({action: "type", text: "Hello", wait_ms: 0}, exec());
+  assert.equal(commands.length, 1);
+  assert.throws(() => parseKeyCombo("win+l"), /lock this PC/);
+  assert.deepEqual(parseKeyCombo("ctrl++").keys, [0x11, 0xbb]);
+});
+
+test("a control that moved is followed, and one that is gone is not replaced by its neighbour", async () => {
+  let there = [button];
+  const at = async (x, y) => inMail("button", there.find(c => x >= c.left && x < c.left + c.width && y >= c.top && y < c.top + c.height)?.name ?? "Other");
+  const {tools, commands, exec} = setup({controls: async () => there, at, focused: async () => null});
+  const act = tools.get(DESKTOP_ACT_TOOL);
+  await tools.get(DESKTOP_LOOK_TOOL).execute({}, exec());
+  there = [{...button, left: 600}];
+  await act.execute({action: "click", control: "c1", wait_ms: 0}, exec());
+  assert.equal(commands[0].x, 620);
+  there = [];
+  await assert.rejects(act.execute({action: "click", control: "c1", wait_ms: 0}, exec()), /"Save"|no control/);
+  assert.equal(commands.length, 1);
+});
+
+test("while the owner has the PC a step waits, then returns the new screen instead of acting", async () => {
+  const {tools, commands, exec} = setup();
+  await tools.get(DESKTOP_LOOK_TOOL).execute({}, exec());
+  desktopLock.take();
+  const running = tools.get(DESKTOP_ACT_TOOL).execute({action: "click", x: 5, y: 5}, exec());
+  setTimeout(() => desktopLock.giveBack(), 40);
+  const value = await running;
+  assert.equal(commands.length, 0);
+  assert.deepEqual(value.notDone, ["click 5,5"]);
+  await tools.get(DESKTOP_ACT_TOOL).execute({action: "click", x: 5, y: 5, wait_ms: 0}, exec());
+  assert.equal(commands.length, 1);
+});
+
+test("the phone gets a plain line for each step", () => {
+  assert.equal(stepName({done: 'click button "Save"'}), 'Click button "Save"');
+  assert.match(stepName({done: ["press win"], changed: "no visible change"}), /^Press win · nothing changed/);
+});
+
+test("a locked PC is told to the phone once, and again only after it worked in between", async () => {
+  const {DesktopUnavailable} = await import("../packages/harness-overlay/src/host/desktop-helper.ts");
+  let trouble; const told = [];
+  const {tools, exec} = setup({capture: () => { if (trouble) throw trouble; }, stuck: (agent, reason) => told.push([agent.id, reason])});
+  const look = () => tools.get(DESKTOP_LOOK_TOOL).execute({}, exec());
+  trouble = new Error("A picture failed."); await assert.rejects(look()); assert.deepEqual(told, [], "Ordinary trouble stays in the chat");
+  trouble = new DesktopUnavailable("Windows is locked.");
+  await assert.rejects(look(), /locked/); await assert.rejects(look(), /locked/);
+  assert.deepEqual(told, [["agent-1", "Windows is locked."]]);
+  trouble = undefined; await look(); trouble = new DesktopUnavailable("Windows is locked."); await assert.rejects(look());
+  assert.equal(told.length, 2);
 });

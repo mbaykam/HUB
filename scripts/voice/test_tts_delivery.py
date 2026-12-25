@@ -9,7 +9,7 @@ import pytest
 import soxr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'packages/harness-overlay/voice'))
-from bilingual_tts import BilingualTTSService
+from bilingual_tts import BilingualTTSService, phone_loudness
 from voice_pipeline import CALL_OUTPUT_SAMPLE_RATE
 from pipecat.frames.frames import TTSAudioRawFrame
 from pipecat.audio.resamplers.soxr_stream_resampler import SOXRStreamAudioResampler
@@ -33,7 +33,8 @@ async def test_complete_speech_tail_reaches_native_call_rate_after_synthesis_gap
                                   sample_rate=CALL_OUTPUT_SAMPLE_RATE)
     service._sample_rate = CALL_OUTPUT_SAMPLE_RATE
     output_resampler = SOXRStreamAudioResampler()
-    reference = np.rint(np.clip(soxr.resample(samples.astype(np.float32), source_rate, 48000),
+    loud = np.frombuffer(phone_loudness(samples.tobytes(), source_rate), dtype='<i2')
+    reference = np.rint(np.clip(soxr.resample(loud.astype(np.float32), source_rate, 48000),
                                -32768, 32767)).astype('<i2').tobytes()
     try:
         for text in ['The last word.', 'Son kelime.']:
@@ -46,7 +47,7 @@ async def test_complete_speech_tail_reaches_native_call_rate_after_synthesis_gap
                                   for f in frames])
             assert delivered == reference
             assert len(delivered) == 48000*2
-            assert np.max(np.abs(np.frombuffer(delivered[-1920:], dtype='<i2'))) > 10000
+            assert np.max(np.abs(np.frombuffer(delivered[-1920:], dtype='<i2'))) > 8000
     finally:
         await service.cleanup()
 

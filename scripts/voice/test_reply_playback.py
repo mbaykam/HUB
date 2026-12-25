@@ -75,7 +75,7 @@ async def test_echo_during_slow_next_clause_is_dropped_and_real_thanks_afterward
     pipeline, gate, capture, output = fixture_pipeline(monkeypatch, slow_seconds=4.5)
     await asyncio.wait_for(run_test(pipeline, frames_to_send=[
         LLMFullResponseStartFrame(),
-        LLMTextFrame('People find meaning in relationships, creativity, kindness, learning and purpose. '),
+        LLMTextFrame('People find meaning in relationships and kindness and learning. '),
         LLMTextFrame('There is no single answer, and your own answer can change over time. '),
         LLMFullResponseEndFrame(),
         SleepFrame(3.7), TranscriptionFrame('Thank you.', '', ''),

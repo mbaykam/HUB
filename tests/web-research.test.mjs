@@ -48,32 +48,7 @@ test("text extraction, passage choice and URL canonicalization", () => {
   assert.equal(canonicalUrl("https://www.a.com/x/?utm_source=t#top"), canonicalUrl("https://a.com/x"));
 });
 
-import { parseGoogleSnapshot } from "../packages/harness-overlay/src/host/camofox.ts";
 import { snapshotText } from "../packages/harness-overlay/src/host/web-research.ts";
-
-test("Google result snapshots yield organic links, skipping videos and Google's own pages", () => {
-  const snap = [
-    '- heading "Search Results" [level=1]',
-    '  - link "AI Mode" [e12]:', '    - /url: /search?q=x&udm=50',
-    '  - heading "Web results" [level=2]',
-    '  - \'link "Fasting study raises questions BBC https://www.bbc.com › news"\':',
-    '    - /url: /goto?url=CAESabc&gsessionid=1',
-    '    - \'heading "Fasting study raises questions" [level=3]\'',
-    '    - text: BBC https://www.bbc.com › news',
-    '  - text: Aug 31, 2025 — A new study of 19000 adults',
-    '  - link "Fasting explained YouTube Dr X Mar 1, 2025" [e40]:',
-    '    - /url: /goto?url=CAESvid',
-    '    - heading "Fasting explained YouTube Dr X Mar 1, 2025" [level=3]',
-    '  - link "Review - PMC NIH https://pmc.ncbi.nlm.nih.gov › PMC1" [e41]:',
-    '    - /url: https://pmc.ncbi.nlm.nih.gov/articles/PMC1/',
-    '    - heading "Review - PMC" [level=3]',
-  ].join("\n");
-  const results = parseGoogleSnapshot(snap);
-  assert.deepEqual(results.map(r => r.title), ["Fasting study raises questions", "Review - PMC"]);
-  assert.equal(results[0].url, "https://www.google.com/goto?url=CAESabc&gsessionid=1");
-  assert.match(results[0].snippet, /19000 adults/);
-  assert.equal(results[1].url, "https://pmc.ncbi.nlm.nih.gov/articles/PMC1/");
-});
 
 test("search redirects are read through the browser, and refused plain fetches fall back to it", async () => {
   const fetcher = async url => url.includes("refuses") ? new Response("no", { status: 403 }) : new Response(page("Plain", "Sleep research shows adults need seven hours of sleep for health."), { headers: { "content-type": "text/html" } });

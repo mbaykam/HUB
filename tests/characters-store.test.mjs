@@ -2,6 +2,23 @@ import test from 'node:test';import assert from 'node:assert/strict';import {mkd
 import {characterSchema} from '@minke/harness-overlay/character-contract.ts';
 import {CharacterStore,CharacterConflict} from '@minke/harness-overlay/host/characters-store.ts';
 const seed=()=>{const mainId=randomUUID(),voiceId=randomUUID();const character=(id,name)=>({id,name,avatar:'hub',description:'',instructions:'',route:{provider:'test',model:'model'},tools:{mode:'inherit'},speech:null,delegateTo:null});return {revision:0,mainId,voiceId,bindings:{},characters:[character(mainId,'HUB'),{...character(voiceId,'Conversation'),avatar:'voice',speech:{stt:{engine:'whisper',model:'base.en'},tts:{engine:'kokoro',model:'82m',voice:'af_heart'}},delegateTo:mainId},{...character(randomUUID(),'Devil'),avatar:'devil',route:null}]};};
+test('calls follow the chat tools, and the old call list is kept as a copy once',async()=>{
+ const {readFile,writeFile}=await import('node:fs/promises');
+ const root=await mkdtemp(join(tmpdir(),'hub-character-store-'));try{
+  const old=seed();old.characters[1].tools={mode:'allow',names:['read','hub_task']};
+  await writeFile(join(root,'characters.json'),JSON.stringify(old));
+  const store=new CharacterStore(root);await store.load(async()=>{throw Error('Must load saved state')});
+  assert.deepEqual(store.snapshot().characters[1].tools,{mode:'inherit'});
+  const copy=()=>readFile(join(root,'call-tools-before.json'),'utf8');const kept=await copy();
+  assert.deepEqual(JSON.parse(kept).tools,{mode:'allow',names:['read','hub_task']});
+  assert.deepEqual(JSON.parse(await readFile(join(root,'characters.json'),'utf8')).characters[1].tools,{mode:'inherit'});
+  // A later limit on the assistant limits calls too, in the same save.
+  const s=store.snapshot();await store.change({action:'save',revision:s.revision,character:{...s.characters[0],tools:{mode:'allow',names:['read']}}},async()=>{});
+  assert.deepEqual(store.snapshot().characters[1].tools,{mode:'allow',names:['read']});
+  const again=new CharacterStore(root);await again.load(async()=>{throw Error('Must load saved state')});
+  assert.equal(again.snapshot().revision,store.snapshot().revision,'Nothing left to change');assert.equal(await copy(),kept);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
 test('character edits are durable, preserve the unconfigured character and fence concurrent revisions',async()=>{
  const root=await mkdtemp(join(tmpdir(),'hub-character-store-'));try{const store=new CharacterStore(root);await store.load(async()=>seed());const state=store.snapshot();const main=state.characters[0];
  const values=await Promise.allSettled([store.change({action:'save',revision:0,character:{...main,name:'My HUB'}},async()=>{}),store.change({action:'save',revision:0,character:{...main,name:'Stale edit'}},async()=>{})]);assert.equal(values.filter(v=>v.status==='fulfilled').length,1);assert.ok(values.find(v=>v.status==='rejected').reason instanceof CharacterConflict);

@@ -11,7 +11,7 @@ extension HubHomeView {
                     connectionRow
                     if let planner = model.planner { planCards(planner) }
                     else if model.connection == .connected { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
-                    if let api = chatAPI(), model.connection == .connected {
+                    if let api = chatAPI(), canOpen {
                         HubAutonomyCard(api: api, visible: planOpen && !planScheduleOpen) { planScheduleOpen = true }
                     }
                 }
@@ -57,7 +57,7 @@ extension HubHomeView {
                      laterCount: todos.filter { $0.horizon == "later" }.count)
             if model.plannerSaving { ProgressView().accessibilityLabel("Saving to planner") }
             if let error = model.plannerError {
-                Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+                Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(HubTint.down)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -85,6 +85,7 @@ struct HubAutonomyCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(HubAssistantName.current) does this for you").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
             if let schedule {
                 if let checkIn {
                     row("write-first", "Writes to you first", String(localized: "At most \(checkIn.perDay) a day, when something matters"), checkIn.enabled) { on in
@@ -145,6 +146,7 @@ struct HubAutonomyCard: View {
     }
 
     private func load() async {
+        if schedule == nil { schedule = api.saved(.schedule) }
         do {
             let latest = try await api.schedule()
             // Older HUB versions on the PC cannot write first; the row stays away.

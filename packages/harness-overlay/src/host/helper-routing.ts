@@ -21,7 +21,7 @@ export function billingBasis(route: {provider?: string} | undefined): BillingBas
 }
 
 export function helperDispatchBlockReason(routing: Pick<HelperRouting, "billingBasis">): string | undefined {
-  return routing.billingBasis === "subscription" ? undefined : "No helper started. This explicitly selected route has API or unknown billing. Per-task user consent is required, but this native continuable worker cannot enforce a one-shot total spending bound; approval alone is not a budget. Metered helpers are disabled until a bounded runner is available. Choose an existing subscription slot explicitly; no route was silently changed.";
+  return routing.billingBasis === "subscription" ? undefined : "No helper started: this model is paid per use, and HUB cannot cap what a helper would spend, so it stays blocked even if the user agrees. Leave model on auto to use one of the user's subscriptions, or do the work in this chat.";
 }
 
 export function withinHelperScope(candidate: HubCharacter, current: HubCharacter) {
@@ -51,7 +51,9 @@ export function selectHelperRoute(state: HubCharactersState, args: HelperRouteAr
     const configured = state.characters.map(c => c.id === current.id ? current : c);
     const candidates = configured.filter(c => c.route && c.id !== state.unrestrictedId && withinHelperScope(c, current) && billingBasis(c.route) === "subscription");
     const preferred = taskKind === "code" ? "openai-codex" : "claude-code";
-    character = candidates.find(c => c.route?.provider === preferred) ?? candidates.find(c => c.id === current.id) ?? candidates[0];
+    // A quick, easy job does not need the strongest model.
+    const light = taskKind === "brief" ? candidates.find(c => c.id === state.voiceId) ?? candidates.find(c => /haiku|mini|flash|luna|spark/i.test(c.route!.model)) : undefined;
+    character = light ?? candidates.find(c => c.route?.provider === preferred) ?? candidates.find(c => c.id === current.id) ?? candidates[0];
     if (!character) throw Error("No subscription helper with compatible tool permissions is configured. Choose a configured route explicitly; API or unknown billing needs approval for this exact task. No helper started.");
     reason = `Subscription-first ${taskKind} task: existing ${character.route!.provider} slot with compatible tool permissions. No paid fallback or automatic escalation.`;
   } else throw Error("Choose auto, chat, fast or unrestricted.");

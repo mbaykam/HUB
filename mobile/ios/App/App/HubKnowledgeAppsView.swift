@@ -133,10 +133,10 @@ private struct HubShareLinkSheet: UIViewControllerRepresentable {
 extension HubHomeView {
     /// The Apps tab. "New app" opens a chat with the request started.
     var appsTab: some View {
-        HubAppsView(api: connectedAPI == nil ? nil : chatAPI(), visible: tab == .apps && uncovered,
+        HubAppsView(api: connectedAPI == nil ? nil : chatAPI(), kept: chatAPI(), visible: tab == .apps && uncovered,
                     signedOut: model.connection == .needsSetup || model.connection == .signInRequired,
                     webPage: attachments()?.server.origin.appendingPathComponent("apps"), connection: AnyView(connectionRow)) {
-            Task { await newChat(draft: String(localized: "Build me an app that ")) }
+            newChat(draft: String(localized: "Build me an app that "))
         }
     }
 }
@@ -146,6 +146,8 @@ extension HubHomeView {
 struct HubAppsView: View {
     /// Nil until HUB is connected; apps already shown stay on screen.
     let api: HubConversationAPI?
+    /// Known before HUB answers: the apps shown last time come from it.
+    let kept: HubConversationAPI?
     let visible: Bool
     let signedOut: Bool
     let webPage: URL?
@@ -195,6 +197,7 @@ struct HubAppsView: View {
                         .hubTile()
                         .transition(.opacity)
                 }
+                HubBuildsEntry(api: api)
                 if let snapshot {
                     if snapshot.apps.isEmpty && knowledge.isEmpty { empty }
                     if !snapshot.apps.isEmpty {
@@ -210,7 +213,7 @@ struct HubAppsView: View {
                 } else if failed {
                     Button("Retry loading apps") { Task { await load() } }.hubGlassButton()
                 } else if api != nil {
-                    ProgressView("Loading apps…").frame(maxWidth: .infinity).padding(.vertical, 48)
+                    ProgressView().accessibilityLabel("Loading apps").frame(maxWidth: .infinity).padding(.vertical, 48)
                 }
             }
             .padding(.horizontal, 16)
@@ -219,7 +222,11 @@ struct HubAppsView: View {
             .erased()
         }
         .refreshable { await load() }
-        .task(id: Load(api: api.map { ObjectIdentifier($0) }, visible: visible)) { if visible { await load() } }
+        .task(id: Load(api: api.map { ObjectIdentifier($0) }, visible: visible)) {
+            guard visible else { return }
+            if snapshot == nil, !signedOut { snapshot = kept?.saved(.apps) }
+            await load()
+        }
         .onChange(of: visible) { shown in if !shown { notice = nil } }
         .onChange(of: signedOut) { out in
             guard out else { return }
@@ -290,7 +297,7 @@ struct HubAppsView: View {
                 Button(role: .destructive) { Task { await change(app, .unshare) } } label: { Label("Stop sharing", systemImage: "link.badge.plus") }
             }
             Button { title = app.title; renaming = app } label: { Label("Rename", systemImage: "pencil") }
-            Button(role: .destructive) { removing = app } label: { Label("Remove", systemImage: "trash") }
+            HubDeleteAction(title: "Remove") { removing = app }
         }
         .accessibilityLabel("Open \(app.title)")
         .accessibilityHint("Touch and hold to share, rename or remove.")
@@ -310,6 +317,10 @@ struct HubAppsView: View {
         }
         .buttonStyle(.plain)
         .disabled(busy != nil)
+        .contextMenu {
+            Button { Task { await runFile(asset) } } label: { Label("Open", systemImage: "play.fill") }
+            Button { UIPasteboard.general.string = HubKnowledgeApps.title(asset) } label: { Label("Copy name", systemImage: "doc.on.doc") }
+        }
         .accessibilityLabel("Open \(HubKnowledgeApps.title(asset))")
     }
 

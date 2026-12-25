@@ -11,6 +11,8 @@ import {installNotificationSources} from '@minke/harness-overlay/host/notificati
 import {installNativePush} from '@minke/harness-overlay/host/native-push-install.ts';
 
 const device=()=>({id:randomUUID(),token:'a'.repeat(64),origin:'https://hub.example.com',generation:1,environment:'development'});
+// Midday, so the quiet night never decides a test by the clock on the wall.
+const NOON=Date.parse('2026-06-01T12:00:00Z'),noon=()=>NOON;
 const event=()=>({id:randomUUID(),kind:'task',status:'completed',sessionId:'session-hub-eval-native-push'});
 
 function notificationContext(){
@@ -84,11 +86,11 @@ test('native registration requires existing authentication and CSRF marker; toke
 });
 
 test('delivery survives restart with the same Apple ID, deduplicates and retries without any model call',async()=>{
- const root=await mkdtemp(join(tmpdir(),'hub-eval-native-push-'));let now=100000,sends=[];
+ const root=await mkdtemp(join(tmpdir(),'hub-eval-native-push-'));let now=NOON,sends=[];
  try{
-  const store=new NativePushStore(root,async(_d,delivery)=>{sends.push(delivery.id);return 'retry';},()=>now);await store.initialize();await store.register(device());const update=event();
+  const store=new NativePushStore(root,async(_d,delivery)=>{sends.push(delivery.id);return 'retry';},()=>now,'UTC');await store.initialize();await store.register(device());const update=event();
   await store.publish(update);assert.equal(sends.length,1);assert.equal(store.snapshot().pending,1);
-  const resumed=new NativePushStore(root,async(_d,delivery)=>{sends.push(delivery.id);return 'sent';},()=>now);await resumed.initialize();
+  const resumed=new NativePushStore(root,async(_d,delivery)=>{sends.push(delivery.id);return 'sent';},()=>now,'UTC');await resumed.initialize();
   now+=120000;await Promise.all([resumed.tick(),resumed.tick()]);assert.equal(sends.length,2);assert.equal(new Set(sends).size,1);assert.equal(resumed.snapshot().pending,0);
   await resumed.publish(update);assert.equal(sends.length,2);
  }finally{await rm(root,{recursive:true,force:true});}
@@ -97,7 +99,7 @@ test('delivery survives restart with the same Apple ID, deduplicates and retries
 test('revoked/invalid devices stop delivery and changing a token does not duplicate one phone',async()=>{
  const root=await mkdtemp(join(tmpdir(),'hub-eval-native-push-'));let sends=0;
  try{
-  const store=new NativePushStore(root,async()=>{sends++;return 'invalid-device';});await store.initialize();const phone=device();await store.register(phone);await store.register({...phone,token:'b'.repeat(64),generation:2});assert.equal(store.snapshot().devices,1);
+  const store=new NativePushStore(root,async()=>{sends++;return 'invalid-device';},noon,'UTC');await store.initialize();const phone=device();await store.register(phone);await store.register({...phone,token:'b'.repeat(64),generation:2});assert.equal(store.snapshot().devices,1);
   await store.publish(event());assert.equal(sends,1);assert.equal(store.snapshot().devices,0);
   await store.publish(event());assert.equal(sends,1);
   await store.register({...phone,generation:3});await store.revoke(phone.id,4,phone.origin);await store.publish(event());assert.equal(sends,1);
@@ -123,5 +125,44 @@ test('late registration cannot undo logout, and an old revoke cannot disable a n
   await store.revoke(phone.id,2,phone.origin);await store.register(phone);assert.equal(store.snapshot().devices,0);
   await store.register({...phone,generation:3});assert.equal(store.snapshot().devices,1);
   await store.revoke(phone.id,2,phone.origin);assert.equal(store.snapshot().devices,1);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('the night is quiet for what can wait, not for reminders, urgent alerts or a user who is up',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'hub-eval-native-push-'));let now=Date.parse('2026-06-01T23:30:00Z');const sent=[];
+ try{
+  const store=new NativePushStore(root,async(_d,delivery)=>{sent.push(delivery.event.id);return 'sent';},()=>now,'UTC');await store.initialize();await store.register(device());
+  const push=(id,extra)=>store.publish({id,sessionId:'session-a',kind:'automation',status:'completed',...extra});
+  await push('job');await push('answer',{kind:'reply'});await push('reminder',{kind:'reminder',level:'active'});await push('urgent',{kind:'assistant',level:'time-sensitive'});await push('approve',{kind:'approval'});
+  assert.deepEqual(sent,['reminder','urgent','approve']);assert.equal(store.preferences().quiet.enabled,false,'the setting itself stays off');
+  store.noteUser();await push('they are here',{kind:'reply'});assert.equal(sent.at(-1),'they are here');
+  now=Date.parse('2026-06-02T07:29:00Z');await store.tick();assert.equal(sent.length,4);
+  now=Date.parse('2026-06-02T07:31:00Z');await store.tick();assert.deepEqual(sent.slice(4),['job','answer'],'nothing is lost, it arrives in the morning');
+  // Quiet hours of the user's own replace the night, and are kept while they are up.
+  await store.setPreferences({...store.preferences(),quiet:{enabled:true,start:'12:00',end:'14:00'}});
+  now=Date.parse('2026-06-02T12:30:00Z');store.noteUser();await push('lunch');await push('lunch reminder',{kind:'reminder'});assert.equal(sent.at(-1),'lunch reminder');
+  now=Date.parse('2026-06-02T23:30:00Z');await push('late');assert.equal(sent.at(-1),'late');
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('until the phone saves its settings the clock is this PC\'s, and delivery says why nothing went out',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'hub-eval-native-push-'));
+ try{
+  const store=new NativePushStore(root,async()=>'sent',noon,'Europe/Istanbul');await store.initialize();
+  assert.equal(store.preferences().timeZone,'Europe/Istanbul');
+  assert.equal(await store.deliver(event()),'no-device');
+  await store.register(device());const update=event();
+  assert.equal(await store.deliver(update),'queued');assert.equal(await store.deliver(update),'already');
+  await store.setPreferences({...store.preferences(),kinds:{task:false}});assert.equal(await store.deliver(event()),'off');
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('a phone or network that is away for an hour still gets the message, once',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'hub-eval-native-push-'));let now=NOON,online=false,sent=0;
+ try{
+  const store=new NativePushStore(root,async()=>{if(!online)return 'retry';sent++;return 'sent';},()=>now,'UTC');await store.initialize();await store.register(device());
+  await store.publish(event());for(let i=0;i<120;i++){now+=30000;await store.tick();}
+  online=true;for(let i=0;i<30;i++){now+=30000;await store.tick();}
+  assert.equal(sent,1);
  }finally{await rm(root,{recursive:true,force:true});}
 });

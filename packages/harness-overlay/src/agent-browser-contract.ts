@@ -152,7 +152,12 @@ export interface AgentBrowserSnapshotNode {
 }
 
 const EDITABLE_AGENT_BROWSER_ROLES = new Set([
+  // Chromium's own names for date, time and colour fields.
+  "colorwell",
   "combobox",
+  "date",
+  "datetime",
+  "inputtime",
   "searchbox",
   "spinbutton",
   "textbox",

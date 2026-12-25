@@ -20,12 +20,12 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private var lastAccessRenewal: Date?
     private var sendTask: Task<Void, Never>?
     private var showingHome = true
-    private var workspaceAppearance = HubChatPreferences.Appearance.dark
     private var firstAppearance = true
     #if DEBUG && targetEnvironment(simulator)
     private let showHomeFixture = ProcessInfo.processInfo.arguments.contains("--hub-native-home-fixture")
     #endif
-    private var initialServer: HubServer?
+    /// Home's planner came from the phone's copy and has not been checked yet.
+    private var plannerIsSaved = false
     private let bootstrapStarted = ProcessInfo.processInfo.systemUptime
     private var networkMonitor: NWPathMonitor?
     private var networkWasAvailable: Bool?
@@ -69,32 +69,21 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     deinit { networkMonitor?.cancel(); sendTask?.cancel(); probe?.cancel(); pageDeadline?.cancel(); api?.invalidate(); uiAPI?.invalidate(); if let keyboardObserver { NotificationCenter.default.removeObserver(keyboardObserver) }; lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) } }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        guard showingHome else { return .default }
-        switch workspaceAppearance {
-        case .dark: return .lightContent
-        case .light: return .darkContent
-        case .system: return traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
-        }
+        showingHome ? .lightContent : .default
     }
 
-    private func applyWorkspaceAppearance(_ appearance: HubChatPreferences.Appearance) {
-        workspaceAppearance = appearance
+    /// The app is always dark; only HUB's sign-in web page follows the phone.
+    private func applyDarkAppearance() {
         guard showingHome else { return }
-        let style: UIUserInterfaceStyle
-        switch appearance {
-        case .dark: style = .dark
-        case .light: style = .light
-        case .system: style = .unspecified
-        }
-        overrideUserInterfaceStyle = style
-        viewIfLoaded?.window?.overrideUserInterfaceStyle = style
+        overrideUserInterfaceStyle = .dark
+        viewIfLoaded?.window?.overrideUserInterfaceStyle = .dark
         setNeedsStatusBarAppearanceUpdate()
         navigationController?.setNeedsStatusBarAppearanceUpdate()
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        applyWorkspaceAppearance(workspaceAppearance)
+        applyDarkAppearance()
         view.backgroundColor = HubHomeView.backgroundColor
         navigationController?.setNavigationBarHidden(true, animated: false)
         lifecycleObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -205,7 +194,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 guard let store = self.chatAttachmentStore else { return nil }
                 return HubChatAttachmentContext(server: server, store: store, upload: upload)
             }, chatAPI: { [weak self] in
-                guard let self, self.connected else { return nil }
+                // Also while connecting or offline: chats and pages open with
+                // what the phone kept, and catch up once HUB answers.
+                guard let self, self.home.connection != .needsSetup, self.home.connection != .signInRequired else { return nil }
                 return self.conversationAPI
             }, readTasks: { [weak self] in
                 guard let self, self.connected, let api = self.conversationAPI else { throw HubAttachmentError.unavailable }
@@ -213,8 +204,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 let tasks = try await api.workspaceTasks()
                 guard generation == self.connectionGeneration else { throw CancellationError() }
                 return tasks
-            }, appearanceChanged: { [weak self] in self?.applyWorkspaceAppearance($0) },
-            voiceControl: { [weak self] control in self?.controlVoice(control) },
+            }, voiceControl: { [weak self] control in self?.controlVoice(control) },
             voiceInChat: { [weak self] id, share in self?.startVoiceInChat(id, share: share) })
         let controller = UIHostingController(rootView: screen)
         homeController = controller
@@ -236,8 +226,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         }
         #endif
         if let address = UserDefaults.standard.string(forKey: savedOriginKey), let saved = try? HubServer(address: address) {
-            initialServer = saved
+            // Before the first frame, so Home opens with its last content.
             home.connection = .connecting
+            connect(saved)
         }
         HubNotifications.shared.destinationHandler = { [weak self] destination in self?.openNotification(destination) }
         HubNotifications.shared.agendaHandler = { [weak self] in
@@ -254,7 +245,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if showingHome { applyWorkspaceAppearance(workspaceAppearance) }
+        if showingHome { applyDarkAppearance() }
         syncVoiceSummary()
         if firstAppearance {
             let elapsed = Int((ProcessInfo.processInfo.systemUptime - bootstrapStarted) * 1000)
@@ -265,9 +256,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 return
             }
             #endif
-            if let initialServer { connect(initialServer) }
-            initialServer = nil
             firstAppearance = false
+            HubPhoneSense.shared.attach(conversationAPI)
             refreshHome()
             monitorHomeNetwork()
         }
@@ -275,6 +265,11 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     #if DEBUG && targetEnvironment(simulator)
     private func seedHomeFixture() {
+        // What an earlier test typed or moved does not belong to this one.
+        for key in UserDefaults.standard.dictionaryRepresentation().keys
+        where key.hasPrefix("hub.chat.draft.") || ["hub.chats.unused", "hub.live.small", "hub.live.corner"].contains(key) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         let decoder = JSONDecoder()
         let graph = """
             {"nodes":[{"id":"note-project","title":"Planning a coding project","kind":"note"},
@@ -329,6 +324,12 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 api.simulatorChatFrames = HubWorkspaceChatFixture.shared.frames
             }
             conversationAPI = api
+            if HubFilesFixture.on, let store = HubFilesFixture.outbox() {
+                server = fixtureServer
+                chatAttachmentStore = store
+                chatAttachmentAPI = HubAttachmentAPI(server: fixtureServer, configuration: configuration) { [] }
+                Task { await HubFilesFixture.fill(store, server: fixtureServer) }
+            }
             connected = true
         }
     }
@@ -552,10 +553,23 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         uiAPI = HubInstalledUIAPI(server: value, cookies: cookies)
         conversationAPI = HubConversationAPI(server: value, cookies: cookies)
         chatAttachmentAPI = HubAttachmentAPI(server: value, cookies: cookies)
-        HubPhoneSense.shared.attach(conversationAPI)
+        // At launch this waits for the first appearance: it may ask for permission.
+        if !firstAppearance { HubPhoneSense.shared.attach(conversationAPI) }
         UserDefaults.standard.set(value.origin.absoluteString, forKey: savedOriginKey)
+        // The last content shows at once; what HUB sends replaces it. Work is
+        // not kept: an old copy would claim something is still running.
         home.knowledge = nil
-        home.planner = nil
+        home.planner = conversationAPI?.saved(.planner)
+        plannerIsSaved = home.planner != nil
+        if let conversationAPI {
+            let generation = connectionGeneration
+            Task { [weak self] in
+                let graph = await conversationAPI.savedInBackground(.knowledge, as: HubHomeKnowledge.self)
+                guard let self, generation == self.connectionGeneration, self.home.knowledge == nil,
+                      self.home.connection != .signInRequired else { return }
+                self.home.knowledge = graph
+            }
+        }
         home.plannerSaving = false
         home.plannerError = nil
         // The last chat list shows at once; the live one replaces it.
@@ -734,7 +748,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private func loadHomeKnowledge(_ api: HubConversationAPI, attempt: UInt64) async {
         do {
             let value = try await api.knowledge()
-            if showingHome, !Task.isCancelled, homeState.isCurrent(attempt) { home.knowledge = value }
+            if showingHome, !Task.isCancelled, homeState.isCurrent(attempt), home.knowledge != value { home.knowledge = value }
         } catch { homeDataFailed(error, attempt: attempt) }
     }
 
@@ -742,13 +756,19 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         do {
             let value = try await api.planner()
             if showingHome, !Task.isCancelled, homeState.isCurrent(attempt), !home.plannerSaving,
-               (value.revision ?? 0) >= (home.planner?.revision ?? 0) { home.planner = value }
+               plannerIsSaved || (value.revision ?? 0) >= (home.planner?.revision ?? 0) {
+                home.planner = value
+                plannerIsSaved = false
+            }
         } catch { homeDataFailed(error, attempt: attempt) }
     }
 
     private func changeHomePlanner(_ operation: (HubConversationAPI) async throws -> HubHomePlanner) async -> Bool {
-        guard showingHome, home.connection == .connected, !home.plannerSaving,
-              let conversationAPI else { return false }
+        guard showingHome, !home.plannerSaving else { return false }
+        guard home.connection == .connected, let conversationAPI else {
+            home.plannerError = "Not connected to HUB. Your change was not saved."
+            return false
+        }
         let generation = connectionGeneration
         home.plannerSaving = true
         home.plannerError = nil
@@ -757,6 +777,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             let planner = try await operation(conversationAPI)
             guard generation == connectionGeneration else { return false }
             home.planner = planner
+            plannerIsSaved = false
             return true
         } catch {
             guard generation == connectionGeneration else { return false }
@@ -777,7 +798,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         do {
             let value = try await api.list()
             if showingHome, !Task.isCancelled, homeState.isCurrent(attempt) {
-                home.conversations = value.conversations
+                if home.conversations != value.conversations { home.conversations = value.conversations }
                 if let server { Self.saveChats(value.conversations, for: server) }
             }
         } catch { homeDataFailed(error, attempt: attempt) }
@@ -799,8 +820,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         do {
             let value = try await api.workActivity()
             guard showingHome, !Task.isCancelled, homeState.isCurrent(attempt) else { return }
-            home.work = value
-            home.workUnavailable = false
+            if home.work != value { home.work = value }
+            if home.workUnavailable { home.workUnavailable = false }
         } catch {
             guard showingHome, !Task.isCancelled, homeState.isCurrent(attempt) else { return }
             home.workUnavailable = true
@@ -827,6 +848,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         home.refreshing = false
         if signIn {
             home.knowledge = nil; home.planner = nil; home.conversations = nil; home.work = nil
+            conversationAPI?.forgetSavedPages()
             if let server { UserDefaults.standard.removeObject(forKey: Self.chatsKey(server)) }
         }
     }
@@ -945,7 +967,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     private func returnHome(refresh: Bool = true) {
         showingHome = true
-        applyWorkspaceAppearance(workspaceAppearance)
+        applyDarkAppearance()
         view.backgroundColor = HubHomeView.backgroundColor
         navigationController?.setNeedsStatusBarAppearanceUpdate()
         activeNavigation = nil
@@ -967,8 +989,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             _ = homeState.begin(hasServer: server != nil)
         }
         showingHome = false
-        overrideUserInterfaceStyle = .unspecified
-        view.window?.overrideUserInterfaceStyle = .unspecified
+        overrideUserInterfaceStyle = .dark
+        view.window?.overrideUserInterfaceStyle = .dark
         view.backgroundColor = .systemBackground
         navigationController?.setNeedsStatusBarAppearanceUpdate()
         homeController.view.isHidden = true
@@ -1009,6 +1031,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             if let server = self.server { HubAccessHeaders.use(nil, for: server) }
             HubNotifications.shared.forgetConnection()
             self.connected = false
+            self.conversationAPI?.forgetSavedPages()
+            HubConversationAPI.forgetSavedChats()
+            if let server = self.server { UserDefaults.standard.removeObject(forKey: Self.chatsKey(server)) }
             self.webView?.stopLoading()
             self.server = nil
             UserDefaults.standard.removeObject(forKey: self.savedOriginKey)
@@ -1170,7 +1195,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         switch control {
         case .camera: presentCamera()
         case .screen: presentScreenSharing()
-        case .open: showVoice()
+        case .open:
+            // The chat the call belongs to; the call page only when there is none.
+            if let chat = voice?.conversationDestination() { openNotification(chat) } else { showVoice() }
         case .mute: voice?.toggleMute()
         case .end:
             guard let voice, voice.isActive else { return }
@@ -1458,6 +1485,31 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respondToCancellation()
             return
         }
+        if request.url?.path == "/api/session/attachment", HubLiveScreenSample.stepsAsked, let envelope = rpcEnvelope("session/attachment"),
+           let id = envelope["rpcId"] as? String {
+            respond(with: rpcResult(id, value: HubLiveScreenSample.photo))
+            return
+        }
+        if let answer = HubFilesFixture.answer(for: request) {
+            later = answer.data
+            perform(#selector(sendLater), with: nil, afterDelay: answer.after)
+            return
+        }
+        if request.url?.path.hasPrefix("/api/hub/builds") == true,
+           let answer = HubBuildsFixture.answer(for: request, body: request.httpMethod == "POST" ? requestJSON() : nil) {
+            respond(with: answer.data, mediaType: answer.type)
+            return
+        }
+        if let answer = HubProjectsFixture.shared.answer(for: request, body: requestJSON) {
+            respond(with: answer)
+            return
+        }
+        if request.url?.path == "/api/session/create", let envelope = rpcEnvelope("session/create"), let id = envelope["rpcId"] as? String,
+           let args = (envelope["payload"] as? [String: Any])?["args"] as? [String: Any],
+           let session = (args["request"] as? [String: Any])?["sessionId"] as? String {
+            respond(with: rpcResult(id, value: ["sessionId": session]))
+            return
+        }
         if request.url?.path == "/api/hub/artifacts", request.httpMethod == "GET",
            request.value(forHTTPHeaderField: "x-hub-session") == "fixture-work",
            request.value(forHTTPHeaderField: "x-hub-daily-use") == "1",
@@ -1492,8 +1544,11 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respond(with: Data(page.utf8), mediaType: "text/html")
             return
         }
-        respond(with: request.url.flatMap(responseData))
+        respond(with: HubSettingsFixture.data(for: request) ?? request.url.flatMap(responseData))
     }
+
+    private var later: Data?
+    @objc private func sendLater() { respond(with: later) }
 
     private func respond(with data: Data?, mediaType: String = "application/json") {
         guard let url = request.url, url.host == "hub-workspace-fixture.invalid",
@@ -1578,29 +1633,6 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
               "createdAt":0,"updatedAt":0,"bytes":5300,"shares":[]}]}
             """#.utf8)
         }
-        if url.path == "/api/hub/projects" {
-            // Channels: Thesis with a Chapter 2 sub-channel; Main's thread is
-            // the chat fixture's conversation.
-            let thesis = "7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11", chapter = "4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33"
-            let threads = ["main": "fixture-work", thesis: "fixture-thesis-thread", chapter: "fixture-chapter-thread"]
-            var opened = ""
-            if request.httpMethod == "POST" {
-                guard let command = requestJSON(), command["action"] as? String == "openThread",
-                      let id = command["id"] as? String, let thread = threads[id] else { return nil }
-                opened = #","threadSessionId":"\#(thread)""#
-            }
-            return Data(#"""
-            {"revision":2,"main":{"threadSessionId":"fixture-work"}\#(opened),"projects":[
-                {"id":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11","name":"Thesis","folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Thesis",
-                 "instructions":"Answer formally.","sessionIds":["fixture-project-chat"],"note":"# Thesis\n\nDraft due 1 March.",
-                 "threadSessionId":"fixture-thesis-thread","createdAt":0,"updatedAt":0},
-                {"id":"4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33","name":"Chapter 2","parentId":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11",
-                 "folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Thesis\\Chapter 2","instructions":"","sessionIds":[],"note":"",
-                 "createdAt":0,"updatedAt":0},
-                {"id":"9a0c2e51-7b3d-4f8a-a1c6-5e2d9b4f7a10","name":"Home move","folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Home move",
-                 "instructions":"","sessionIds":[],"note":"","createdAt":0,"updatedAt":0}]}
-            """#.utf8)
-        }
         if request.httpMethod == "GET", url.path == "/api/hub/channel-files" {
             let now = Int(Date().timeIntervalSince1970 * 1000)
             if request.value(forHTTPHeaderField: "x-hub-channel-file") != nil {
@@ -1627,7 +1659,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if request.httpMethod == "GET", url.path == "/api/hub/voice/profiles" {
             return Data(#"""
             {"revision":3,"selectedId":"216cb7b2-8e8f-48d5-86f9-cf92a29aca14","profiles":[
-                {"id":"216cb7b2-8e8f-48d5-86f9-cf92a29aca14","name":"Fixture Vera","instructions":"Use short replies.",
+                {"id":"216cb7b2-8e8f-48d5-86f9-cf92a29aca14","name":"Fixture voice","instructions":"Use short replies.",
                  "route":{"provider":"fixture","model":"fixture-model"},
                  "speech":{"stt":{"engine":"whisper","model":"base"},"tts":{"engine":"supertonic","model":"supertonic-3","voice":"F5"}},
                  "tools":{"mode":"allow","names":["hub_view_screen"]}}]}
@@ -1638,7 +1670,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
                 return Data(#"{"models":[{"id":"fixture-model","provider":"fixture","name":"Fixture Voice Model","efforts":[]}]}"#.utf8)
             }
             if url.query == nil {
-                return Data(#"{"providers":[{"id":"fixture","name":"Fixture Provider"}],"tools":[{"name":"hub_view_screen","description":"Read one consented frame"}],"speech":{"stt":[],"tts":[]}}"#.utf8)
+                return Data(#"{"providers":[{"id":"fixture","name":"Fixture Provider"}],"tools":[{"name":"hub_view_screen","description":"Read one consented frame"}],"speech":\#(HubSettingsFixture.speechCatalog)}"#.utf8)
             }
         }
         if request.httpMethod == "GET", url.path == "/api/hub/characters", url.query == nil,
@@ -1649,7 +1681,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
                 {"id":"11111111-1111-4111-8111-111111111111","name":"Fixture Mira","avatar":"mint",
                  "description":"Plans the day and keeps work moving","instructions":"Be concise.",
                  "route":{"provider":"fixture","model":"fixture-model"},"tools":{"mode":"inherit"}},
-                {"id":"22222222-2222-4222-8222-222222222222","name":"Fixture Vera","avatar":"mint",
+                {"id":"22222222-2222-4222-8222-222222222222","name":"Fixture voice","avatar":"mint",
                  "description":"Voice companion","instructions":"Use short replies.",
                  "tools":{"mode":"allow","names":["hub_view_screen"]},"delegateTo":"11111111-1111-4111-8111-111111111111"}],
              "tools":[{"name":"hub_view_screen","description":"Read one consented frame"}]}
@@ -1836,7 +1868,7 @@ private actor HubWorkspaceChatFixture {
 
     nonisolated func frames(_ session: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
-            guard ["fixture-work", "fixture-thesis-thread", "fixture-old-trip"].contains(session) else {
+            guard session.hasPrefix("session-") || ["fixture-work", "fixture-thesis-thread", "fixture-old-trip"].contains(session) else {
                 continuation.finish(throwing: URLError(.resourceUnavailable))
                 return
             }
@@ -1851,6 +1883,12 @@ private actor HubWorkspaceChatFixture {
 
     private func register(_ id: UUID, session: String, continuation: Stream.Continuation) {
         guard !Task.isCancelled else { return }
+        if session.hasPrefix("session-") {
+            // A new chat, still empty.
+            if case .terminated = continuation.yield(Data(#"{"type":"snapshot","records":[]}"#.utf8)) { return }
+            observers[id] = continuation
+            return
+        }
         let now = Int(Date().timeIntervalSince1970 * 1000), day = 86_400_000
         if session == "fixture-thesis-thread" {
             // A channel's thread over two days, for its day dividers.
@@ -1869,15 +1907,20 @@ private actor HubWorkspaceChatFixture {
             return
         }
         if session == "fixture-old-trip" {
-            // A chat from before threads: read-only now.
+            // An older chat with a table and lists.
             let old = #"""
             {"type":"snapshot","records":[
              {"event":{"type":"user/message","seq":1,"time":\#(now - 40 * day),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Ideas for a long weekend in October?"}]}}},
-             {"event":{"type":"assistant/message","seq":2,"time":\#(now - 40 * day + 30_000),"data":{"turn":1,"message":{"content":[{"type":"text","text":"Three that fit a long weekend: Cappadocia, the Aegean coast around Ayvalık, or a quiet week in Bozcaada."}]}}}},
+             {"event":{"type":"assistant/message","seq":2,"time":\#(now - 40 * day + 30_000),"data":{"turn":1,"message":{"content":[{"type":"text","text":"Three fit a long weekend:\n\n| Place | Travel | Two nights |\n|---|---|---|\n| Lake cabin | 2 h | €140 |\n| Old harbour | 3.5 h | €95 |\n| Pine valley | 1 h | €210 |\n\n**Before you go**\n\n1. Check the weather.\n\n   It turns quickly up there.\n2. Pack for rain:\n   - a light jacket\n   - dry shoes\n\n- [x] Book the days off\n- [ ] Choose the place"}]}}}},
              {"event":{"type":"turn/end","seq":3,"data":{"reason":{"kind":"completed"}}}}
             ]}
             """#
             if case .terminated = continuation.yield(Data(old.utf8)) { return }
+            observers[id] = continuation
+            return
+        }
+        if HubLiveScreenSample.stepsAsked {
+            if case .terminated = continuation.yield(HubLiveScreenSample.steps(now: now)) { return }
             observers[id] = continuation
             return
         }

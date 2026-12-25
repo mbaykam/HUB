@@ -149,29 +149,36 @@ private struct HubShareSheet: UIViewControllerRepresentable {
 @MainActor
 struct HubChatPhotoPicker: UIViewControllerRepresentable {
     enum Picked {
-        case photo(Data)
+        case photo(Data, String)
         /// A private copy in the temporary folder; the receiver removes it.
-        case video(URL)
+        case video(URL, String)
+        /// Any other file, only read.
+        case file(URL)
+
+        func discard() { if case .video(let url, _) = self { try? FileManager.default.removeItem(at: url) } }
     }
 
     let completion: (Result<[Picked], Error>) -> Void
     @Environment(\.dismiss) private var dismiss
 
-    /// Re-encodes a video at medium quality as MP4, at most 24 MB (longer
-    /// videos keep their beginning). Returns the file and whether it was cut.
-    nonisolated static func compressVideo(_ source: URL) async throws -> (URL, Bool) {
+    /// Re-encodes a video at medium quality as MP4, at most 195 MB (about an
+    /// hour; longer videos keep their beginning). Returns the file, in a folder
+    /// of its own, and whether it was cut.
+    nonisolated static func compressVideo(_ source: URL, name: String) async throws -> (URL, Bool) {
         let asset = AVURLAsset(url: source)
         guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetMediumQuality) else { throw HubAttachmentError.invalidFile }
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent("Video-\(UUID().uuidString.prefix(8)).mp4")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Video-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let output = folder.appendingPathComponent((name as NSString).deletingPathExtension + ".mp4")
         export.outputURL = output
         export.outputFileType = .mp4
         export.shouldOptimizeForNetworkUse = true
-        export.fileLengthLimit = 24_000_000
+        export.fileLengthLimit = 195_000_000
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             export.exportAsynchronously { done.resume() }
         }
         guard export.status == .completed else {
-            try? FileManager.default.removeItem(at: output)
+            try? FileManager.default.removeItem(at: folder)
             throw HubAttachmentError.invalidFile
         }
         let full = CMTimeGetSeconds(asset.duration)
@@ -214,7 +221,7 @@ struct HubChatPhotoPicker: UIViewControllerRepresentable {
             let loaded = Box(results.count), lock = NSLock(), group = DispatchGroup()
             for (index, result) in results.enumerated() {
                 group.enter()
-                Self.load(result.itemProvider) { item in
+                HubChatPhotoPicker.load(result.itemProvider) { item in
                     lock.lock(); loaded.items[index] = item; lock.unlock()
                     group.leave()
                 }
@@ -225,31 +232,62 @@ struct HubChatPhotoPicker: UIViewControllerRepresentable {
             }
         }
 
-        private static func load(_ provider: NSItemProvider, done: @escaping (Picked?) -> Void) {
-            if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
-                provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
-                    // The system deletes its copy when this returns: keep our own.
-                    guard let url else { return done(nil) }
-                    let copy = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("Picked-\(UUID().uuidString.prefix(8)).\(url.pathExtension.isEmpty ? "mov" : url.pathExtension)")
-                    done((try? FileManager.default.copyItem(at: url, to: copy)) == nil ? nil : .video(copy))
-                }
-                return
-            }
-            provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
-                guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                        kCGImageSourceCreateThumbnailFromImageAlways: true,
-                        kCGImageSourceCreateThumbnailWithTransform: true,
-                        kCGImageSourceThumbnailMaxPixelSize: 2400,
-                      ] as CFDictionary) else { return done(nil) }
-                let data = NSMutableData()
-                guard let encoder = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
-                else { return done(nil) }
-                CGImageDestinationAddImage(encoder, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
-                done(CGImageDestinationFinalize(encoder) ? .photo(data as Data) : nil)
-            }
+    }
+
+    /// The largest side 2400 points and upright, as JPEG: every model can see
+    /// that, and it is quick to send.
+    nonisolated static func jpeg(_ source: CGImageSource?) -> Data? {
+        guard let source, let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2400,
+        ] as CFDictionary) else { return nil }
+        let data = NSMutableData()
+        guard let encoder = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(encoder, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        return CGImageDestinationFinalize(encoder) ? data as Data : nil
+    }
+    nonisolated static func jpeg(contentsOf url: URL) -> Data? { jpeg(CGImageSourceCreateWithURL(url as CFURL, nil)) }
+    nonisolated static func jpeg(_ data: Data) -> Data? { jpeg(CGImageSourceCreateWithData(data as CFData, nil)) }
+
+    /// A photo, video or file from Photos or the clipboard; nil for plain words.
+    nonisolated static func load(_ provider: NSItemProvider) async -> Picked? {
+        await withCheckedContinuation { done in load(provider) { done.resume(returning: $0) } }
+    }
+
+    nonisolated static func load(_ provider: NSItemProvider, done: @escaping (Picked?) -> Void) {
+        func name(_ url: URL, _ suffix: String, _ other: String) -> String {
+            let given = (provider.suggestedName ?? url.lastPathComponent).replacingOccurrences(of: "/", with: "-")
+            let known = UTType(filenameExtension: (given as NSString).pathExtension) != nil
+            let base = known ? (given as NSString).deletingPathExtension : given
+            return (base.isEmpty ? other : String(base.prefix(100))) + "." + suffix
         }
+        let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+        if types.contains(where: { $0.conforms(to: .movie) }) {
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
+                // The system deletes its copy when this returns: keep our own.
+                guard let url else { return done(nil) }
+                let copy = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("Picked-\(UUID().uuidString.prefix(8)).\(url.pathExtension.isEmpty ? "mov" : url.pathExtension)")
+                done((try? FileManager.default.copyItem(at: url, to: copy)) == nil ? nil : .video(copy, name(url, "mp4", "Video")))
+            }
+        } else if types.contains(where: { $0.conforms(to: .image) }) {
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
+                guard let url, let data = jpeg(contentsOf: url) else { return done(nil) }
+                done(.photo(data, name(url, "jpg", "Photo")))
+            }
+        } else if let type = types.first(where: { $0.conforms(to: .data) && !$0.conforms(to: .text) && !$0.conforms(to: .url) }) {
+            provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+                guard let url else { return done(nil) }
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Pasted-" + UUID().uuidString, isDirectory: true)
+                let copy = folder.appendingPathComponent(url.lastPathComponent)
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                    try FileManager.default.copyItem(at: url, to: copy)
+                    done(.file(copy))
+                } catch { done(nil) }
+            }
+        } else { done(nil) }
     }
 }
 

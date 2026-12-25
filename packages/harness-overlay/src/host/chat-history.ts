@@ -14,12 +14,18 @@ export const CHAT_HISTORY_LIMITS = { turns: 12, maxTurns: 40, maxBytes: 1_200_00
 const clip = (value: unknown, size = CHAT_HISTORY_LIMITS.text) => typeof value === "string" && value.length > size ? value.slice(0, size) + "…" : value;
 const genuineUser = (event: any) => event?.type === "user/message" && event?.data?.source?.kind === "user";
 
+/** Pictures of a tool's result, such as the PC screen after a step: only which file it is, never the picture itself. */
+function pictures(content: unknown) {
+  const shown = Array.isArray(content) ? content.filter((block: any) => block?.type === "image" && typeof block.attachment?.attachmentId === "string").slice(0, 4)
+    .map(({ attachment }: any) => ({ type: "image", attachment: Object.fromEntries(Object.entries(attachment).filter(([, value]) => typeof value === "number" || typeof value === "string" && value.length <= 300)) })) : [];
+  return shown.length ? { content: shown } : {};
+}
 function messageContent(content: unknown) {
   if (!Array.isArray(content)) return undefined;
   return content.flatMap((block: any): Record<string, unknown>[] => {
     if (block?.type === "text" && typeof block.text === "string") return [{ type: "text", text: block.text }];
     if (block?.type === "image" && block.attachment) return [{ type: "image", attachment: block.attachment }];
-    if (block?.type === "tool-result") return [{ type: "tool-result", toolCallId: block.toolCallId, isError: block.isError === true }];
+    if (block?.type === "tool-result") return [{ type: "tool-result", toolCallId: block.toolCallId, isError: block.isError === true, ...pictures(block.content) }];
     return [];
   });
 }
@@ -40,7 +46,7 @@ export function compactEvent(event: any): any | undefined {
       compact = { header: { system: clip(data.header?.system, 600), ...(data.header?.config ? { config: data.header.config } : {}) } };
       break;
     case "tool/call":
-      compact = { name: data.name, arguments: clip(data.arguments, 400), turn: data.turn };
+      compact = { ...(typeof data.callId === "string" ? { callId: data.callId } : {}), name: data.name, arguments: clip(data.arguments, 400), turn: data.turn };
       break;
     case "tool/result":
       compact = { turn: data.turn, name: data.name, ...(data.error ? { error: { name: data.error.name, code: data.error.code } } : {}), ...(data.meta ? { meta: { kind: data.meta.kind, name: data.meta.name, bytes: data.meta.bytes, sha256: data.meta.sha256 } } : {}),

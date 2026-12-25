@@ -10,12 +10,25 @@ final class HubMarketsModel: ObservableObject {
     @Published var error: String?
     var api: HubConversationAPI?
 
+    /// Opens with the prices shown last time; each panel says when they are from.
+    func restore(_ api: HubConversationAPI) {
+        self.api = api
+        value = api.saved(.markets)
+        failed = false
+    }
+
+    func reset() {
+        api = nil
+        value = nil
+        error = nil
+    }
+
     func load() async {
         guard let api else { return }
         do {
             let latest = try await api.markets()
             guard !Task.isCancelled else { return }
-            value = latest
+            if value != latest { value = latest }
             failed = false
         } catch {
             if !Task.isCancelled { failed = true }
@@ -140,7 +153,7 @@ struct HubMarketsPanel: View {
             }
             search
             if let error = model.error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+                Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(HubTint.warm)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -220,14 +233,14 @@ struct HubMarketsPanel: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             Button { Task { await model.moveToTop(entry) } } label: { Label("Show on Home", systemImage: "house") }
-            Button(role: .destructive) { Task { await model.remove(entry) } } label: { Label("Stop following", systemImage: "trash") }
+            HubDeleteAction(title: "Stop following") { Task { await model.remove(entry) } }
         }
     }
 
     @ViewBuilder private var search: some View {
         VStack(alignment: .leading, spacing: 6) {
             TextField("Add a share, currency or coin", text: $query)
-                .hubSearchField()
+                .hubSearchField(clearing: $query)
                 .submitLabel(.search)
                 .disableAutocorrection(true)
                 .accessibilityIdentifier("hub.markets.search")

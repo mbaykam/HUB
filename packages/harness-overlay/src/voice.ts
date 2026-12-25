@@ -15,7 +15,7 @@ import type { ToolRuntime } from "@deepseek-ai/dsh-tools";
 import { openVoiceProfiles, type VoiceProfileStorage } from "./host/voice-profiles.ts";
 import { createVoiceProfilesHandler } from "./host/voice-profiles-web.ts";
 import { readLocalSpeechCatalog, validateLocalSpeech } from "./host/local-speech.ts";
-import {SpeechSettingsConflict} from "./host/speech-settings.ts";
+import {SpeechSettingsConflict,speechForAssistant} from "./host/speech-settings.ts";
 import { createSpeechModelDownloads, createSpeechModelsHandler } from "./host/speech-model-downloads.ts";
 import type { VoiceProfile, LocalSpeechCatalog } from "./voice-profile-contract.ts";
 import type { HubCharacters } from "./characters.ts";
@@ -178,8 +178,10 @@ export function apply(ctx: Context, config: Config): void {
         // Capture ONCE before async validation. A concurrent saved-profile edit
         // changes the next call, never this admission or the active native turn.
         const began = Date.now(), lap = (step: string) => noteHostStep("voice", step, `${Date.now() - began} ms`);
-        const profile = await ctx.hubCharacters.voiceProfile();
+        let profile = await ctx.hubCharacters.voiceProfile();
         const state = ctx.hubCharacters.store.snapshot();
+        // A call waits for the assistant's name as it is now.
+        profile = { ...profile, speech: speechForAssistant(profile.speech, state.characters.find((c: any) => c.id === state.mainId)?.name ?? "HUB") };
         // The model check and the speech catalog do not depend on each other.
         // A model that passed in the last 10 minutes is not asked again.
         const routeKey = JSON.stringify(profile.route);

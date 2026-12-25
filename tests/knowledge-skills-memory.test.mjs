@@ -62,8 +62,24 @@ test('character permissions apply to skills and generated memory visibility',asy
   ctx.tools={schemas:()=>[]};assert.equal(files.visible('memory.md',{scope:agent}),false,'A task restriction must also hide the private routing index');delete ctx.tools;
   const saved=JSON.parse(await tools.get('hub_skill_save').execute(input));assert.equal(saved.permissionsChanged,false);
   const loaded=JSON.parse(await tools.get('hub_skill_read').execute({name:input.name}));assert.equal(loaded.content,input.content+'\n');assert.match(loaded.authority,/permissions/);
+  await tools.get('hub_skill_save').execute({...input,name:'to-undo'});assert.equal(JSON.parse(await tools.get('hub_skill_save').execute({name:'to-undo',undo:true})).undone,true);
   const index=JSON.parse(await tools.get('hub_memory_index').execute({collection:'skills'}));assert.equal(index.records[0].name,input.name);assert.equal(index.nextOffset,null);
   assert.ok(routes.has('/api/hub/skills'));assert.equal(await readFile(join(root,'instructions','memory.md'),'utf8'),files.text('memory.md'));
+});
+
+test('the last save of a skill can be undone, and nothing newer is lost',async t=>{
+  const {store,skills}=await fixture(t),first=await skills.save(input),original=await readFile(first.path,'utf8');
+  const second=await skills.save({...input,expectedHash:first.hash,content:'A worse way.'}),worse=await readFile(second.path,'utf8');
+  assert.deepEqual(await skills.undo(input.name),{restored:true});assert.equal(await readFile(first.path,'utf8'),original);
+  assert.equal(await readFile(join(store.root,'skills-history',first.id,second.hash+'.md'),'utf8'),worse,'The version taken back is kept');
+  await assert.rejects(skills.undo(input.name),/Nothing to undo/);
+  const fresh=await skills.save({...input,name:'new-one',title:'New one'});
+  assert.deepEqual(await new KnowledgeSkills(new KnowledgeStore(store.vault,store.root)).undo('new-one'),{restored:false},'Also after a restart');
+  assert.equal(await skills.read('new-one'),undefined);const members=(await store.organization.domains()).memberships;
+  assert.ok(!members.some(m=>m.nodeId===fresh.id));assert.ok(members.some(m=>m.nodeId===first.id));
+  const again=await skills.save({...input,name:'new-one',title:'New one'});await writeFile(again.path,(await readFile(again.path,'utf8'))+'My own line.\n');
+  await assert.rejects(skills.undo('new-one'),/changed since/);assert.equal((await skills.read('new-one')).content,input.content+'\nMy own line.\n');
+  await assert.rejects(skills.undo('not a name'),/skill name/);
 });
 
 test('renaming the Skills domain preserves its identity and skill provenance',async t=>{

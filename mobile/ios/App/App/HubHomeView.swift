@@ -41,7 +41,9 @@ struct HubNotesRequest: Identifiable, Equatable {
 
 struct HubNativeChatRequest: Equatable {
     enum ComposerAction: Equatable {
-        case commands, files, photos, characters, research, researchTasks, instructions
+        /// The keyboard is up at once.
+        case type
+        case commands, files, photos, research, researchTasks, instructions
     }
 
     let id = UUID()
@@ -71,7 +73,6 @@ struct HubHomeView: View {
     var attachments: () -> HubChatAttachmentContext?
     var chatAPI: () -> HubConversationAPI?
     var readTasks: () async throws -> HubWorkspaceTasks
-    var appearanceChanged: (HubChatPreferences.Appearance) -> Void
     var voiceControl: (HubVoiceCallControl) -> Void = { _ in }
     /// Starts a call inside a chat (its messages stay), optionally sharing the screen or camera.
     var voiceInChat: (String, HubVoiceCallControl?) -> Void = { _, _ in }
@@ -91,15 +92,12 @@ struct HubHomeView: View {
     @StateObject var steps = HubStepsModel()
     @State var naming: HubChannelNaming?
     @State var projectToRemove: HubProject?
-    @State var chatToRename: ChatRename?
-    @State var chatName = ""
-    @State var chatNotice: String?
-    @State var archivedChats: Set<String> = []
+    /// The phone's copies from last time, shown until HUB answers.
+    @State var saved = HubHomeSaved()
     @State var briefingTopicsOpen = false
     @StateObject var briefing = HubBriefingModel()
-    /// A swipe from the left edge of a chat back to Home, and how far it went.
-    @State var leavingChat = false
-    @State var chatSwipe: CGFloat = 0
+    /// The swipe from the left edge of a chat back to the tab under it.
+    @State var chatSwipe = HubChatSwipe()
     @State var knowledgeOpen = false
     @State var knowledgeDomainsOpen = false
     @State var knowledgeBackupsOpen = false
@@ -149,7 +147,6 @@ struct HubHomeView: View {
     @State var chatPreferences = HubChatPreferences.defaults
     @State var openPhoneOptions = false
     @State var knowledgeActivityOpen = false
-    @State var creatingChat = false
     @State var projects: [HubProject]?
     @State var projectError: String?
     @State var projectBusy = false
@@ -182,13 +179,17 @@ struct HubHomeView: View {
     var body: some View {
         GeometryReader { geometry in
             mainLayers
-                .simultaneousGesture(homeSwipe(size: geometry.size))
+                .modifier(HubChatSwipeGesture(swipe: chatSwipe, width: geometry.size.width,
+                                              enabled: { !pageOpen && selectedChat != nil },
+                                              touched: { channels.lastTouch = Date() },
+                                              leave: { selectedChat = nil }))
         }
+        .background(HubLiveScreenAnchor(api: chatAPI(), calling: model.voiceCall != nil, overChat: selectedChat != nil && !pageOpen))
         .foregroundStyle(.primary)
         .tint(accent)
         // The Theme page's font style; reading the theme here also redraws Home at once when it changes.
         .hubThemeFont(theme.choice.font)
-        .preferredColorScheme(chatPreferences.appearance.colorScheme)
+        .preferredColorScheme(.dark)
         .environment(\.locale, chatPreferences.interfaceLanguage.map(Locale.init(identifier:)) ?? .autoupdatingCurrent)
     }
 
@@ -216,20 +217,20 @@ struct HubHomeView: View {
 
     /// A page is open over Home or the chat.
     var pageOpen: Bool {
-        channels.info != nil || knowledgeOpen || tasksOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
+        channels.info != nil || channels.ordering || knowledgeOpen || tasksOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
             planOpen || noteOpen != nil || libraryPlanOpen != nil || projectToEdit != nil || briefingTopicsOpen
     }
 
     var callLayers: some View {
         ZStack {
             workspaceContent
-                .opacity(selectedChat == nil ? 1 : min(1, chatSwipe / 320))
+                .modifier(HubUnderChatLayer(swipe: chatSwipe, covered: selectedChat != nil))
                 .allowsHitTesting(selectedChat == nil)
                 .accessibilityHidden(selectedChat != nil)
             if let selectedChat {
                 HubLiveChatView(chat: selectedChat.request.choice, api: selectedChat.api,
                                 back: { unsent in
-                                    if selectedChat.request.composerAction != nil, model.draft.isEmpty { model.draft = unsent }
+                                    if let action = selectedChat.request.composerAction, action != .type, model.draft.isEmpty { model.draft = unsent }
                                     goHome()
                                 }, voice: { voiceInChat(selectedChat.request.choice.sessionId, nil) }, videoCall: { voiceControl(.camera) },
                                 voiceInChat: { share in voiceInChat(selectedChat.request.choice.sessionId, share) }, openChat: showChat, attachments: attachments,
@@ -242,8 +243,7 @@ struct HubHomeView: View {
                     .id(selectedChat.request.choice.sessionId)
                     .background(HubChatPalette.background.ignoresSafeArea())
                     .transition(.opacity)
-                    .offset(x: chatSwipe)
-                    .shadow(color: .black.opacity(chatSwipe > 0 ? 0.25 : 0), radius: 16)
+                    .modifier(HubChatSwipeLayer(swipe: chatSwipe))
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if !pageOpen { callBar } }
@@ -253,7 +253,6 @@ struct HubHomeView: View {
         .hubBackdrop()
         .environment(\.hubBackdropEnergy, model.voiceCall != nil ? 1 : chatBackdropEnergy)
         .onPreferenceChange(HubBackdropEnergyPreference.self) { chatBackdropEnergy = $0 }
-        .preferredColorScheme(chatPreferences.appearance.colorScheme)
         .environment(\.locale, chatPreferences.interfaceLanguage.map(Locale.init(identifier:)) ?? .autoupdatingCurrent)
     }
 
@@ -291,10 +290,7 @@ struct HubHomeView: View {
         .hubPage(isPresented: $settingsOpen) { pushed in
             let api = chatAPI()
             HubWorkspaceSettingsView(api: api, pushed: pushed, preferencesChanged: {
-                if let api, api === chatAPI() {
-                    chatPreferences = $0
-                    appearanceChanged($0.appearance)
-                }
+                if let api, api === chatAPI() { chatPreferences = $0 }
             }) {
                 openPhoneOptions = true
                 settingsOpen = false
@@ -321,6 +317,7 @@ struct HubHomeView: View {
 
     func presentationsAndListeners(_ content: AnyView) -> some View {
         content
+        .onAppear { restoreSaved() }
         // Channels load once connected, so Main's thread is known before the
         // channel list opens.
         .task(id: model.connection == .connected) { if model.connection == .connected { await loadProjects() } }
@@ -345,7 +342,7 @@ struct HubHomeView: View {
             noteOpen = nil
             selectedChat = nil
             closePanel()
-            Task { await newChat() }
+            newChat()
         }
         .task { await notesModel.reload() }
         .hubPage(item: $projectToEdit) { project, pushed in
@@ -358,7 +355,6 @@ struct HubHomeView: View {
             guard model.connection == .connected, let api = chatAPI(),
                   let value = try? await api.chatPreferences(), !Task.isCancelled else { return }
             chatPreferences = value
-            appearanceChanged(value.appearance)
         }
         .onChange(of: model.openNativeChat) { request in
             if let request { showChat(request); model.openNativeChat = nil }
@@ -385,6 +381,7 @@ struct HubHomeView: View {
             if id == nil { refreshWork() }
         }
         .onChange(of: model.connection) { connection in
+            restoreSaved()
             if connection == .needsSetup || connection == .signInRequired {
                 chatPreferences = .defaults
                 knowledgeOpen = false
@@ -413,7 +410,8 @@ struct HubHomeView: View {
                 homeTiles.reset()
                 briefingTopicsOpen = false
                 homePanel = nil
-                archivedChats = []
+                markets.reset()
+                forgetSaved()
             }
         }
     }

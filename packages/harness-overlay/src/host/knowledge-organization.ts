@@ -136,7 +136,7 @@ export function normalizeCurationReferences(value:any,knownIds:string[]){
  * target or quotes cannot be verified, so the rest of a valid plan (tags,
  * other links, reflections) is still saved. Unverified links are never kept.
  * Returns how many links were removed. */
-export function dropUnsupportedRelations(value:any,source:KnowledgeSource,known:string[],candidates:{id:string;body:string}[]):number{
+export function dropUnsupportedRelations(value:any,source:KnowledgeSource,known:string[],candidates:{id:string;body:string;kind?:string;messages?:{text:string}[]}[]):number{
   if(!Array.isArray(value?.relations))return 0;
   const evidence=(s:any)=>typeof s==="string"&&s.trim().length>=4&&s.length<=1200&&sourceContains(source,s);
   const kept=value.relations.filter((r:any)=>{
@@ -146,7 +146,8 @@ export function dropUnsupportedRelations(value:any,source:KnowledgeSource,known:
     if(value.version!==2)return true;
     if(typeof r.targetEvidence!=="string"||r.targetEvidence.trim().length<4||r.targetEvidence.length>1200)return false;
     const target=candidates.find(n=>n.id===r.targetId);
-    return !!target&&target.body.includes(r.targetEvidence);
+    // A quote from a chat must be inside one message, not across its headings.
+    return !!target&&target.body.includes(r.targetEvidence)&&(target.kind!=="conversation"||!target.messages||target.messages.some(m=>m.text.includes(r.targetEvidence)));
   });
   const dropped=value.relations.length-kept.length;
   value.relations=kept;
@@ -166,7 +167,9 @@ export function dropUnsupportedAnnotations(value:any,source:KnowledgeSource):num
   const keep=(key:string,ok:(entry:any)=>boolean)=>{
     if(!Array.isArray(value[key]))return;
     const kept=value[key].filter((entry:any)=>{try{return !!entry&&typeof entry==="object"&&ok(entry);}catch{return false;}});
-    dropped+=value[key].length-kept.length;value[key]=kept;
+    // Over the limit, the first ones are the ones the model put first.
+    const most=key==="memories"||key==="reflections"||key==="profileSuggestions"?4:12;
+    dropped+=value[key].length-Math.min(kept.length,most);value[key]=kept.slice(0,most);
   };
   keep("reflections",r=>["user","character"].includes(r.scope)&&typeof r.observation==="string"&&!!r.observation.trim()&&r.observation.length<=2000&&evidence(r.evidence)&&(r.scope!=="character"||!!source.characterId&&r.characterId===source.characterId));
   keep("profileSuggestions",p=>["USER.md","character"].includes(p.target)&&typeof p.text==="string"&&!!p.text.trim()&&p.text.length<=1200&&evidence(p.evidence)&&(p.target!=="USER.md"||userText(source).includes(p.evidence))&&(p.target!=="character"||!!source.characterId&&p.characterId===source.characterId));
@@ -176,12 +179,61 @@ export function dropUnsupportedAnnotations(value:any,source:KnowledgeSource):num
   return dropped;
 }
 
+/** The same for domains. The host knows the registry and the note, so small
+ * mistakes are repaired instead of losing the pass ("exact source evidence",
+ * "main-domain limit", 35 lost passes by 2026-12): a paraphrased quote becomes
+ * the note's own opening words, a domain that already exists is reused, and an
+ * operation the registry refuses is left out. Returns how many were left out. */
+export function repairDomainOperations(value:any,source:KnowledgeSource,registry:KnowledgeDomainState,known:string[]):number{
+  if(value?.version!==2||!Array.isArray(value.domainOps)||!value.domainOps.length)return 0;
+  const opening=(source.spans?.find(s=>s.text.trim().length>=4)?.text??source.content).trim().split(/\r?\n/)[0]!.slice(0,200);
+  const same=(a:string,b:string)=>a.trim().normalize("NFKC").toLocaleLowerCase()===b.trim().normalize("NFKC").toLocaleLowerCase();
+  const reuse=new Map<string,string>(),kept:DomainOperation[]=[];
+  for(const raw of value.domainOps.slice(0,8)){
+    if(!raw||typeof raw!=="object")continue;
+    const op={...raw};
+    for(const key of ["domainId","parentId"])if(reuse.has(op[key]))op[key]=reuse.get(op[key]);
+    if(["create","assign"].includes(op.type)&&!(typeof op.evidence==="string"&&op.evidence.trim().length>=4&&op.evidence.length<=1200&&sourceContains(source,op.evidence))&&opening.length>=4&&sourceContains(source,opening))op.evidence=opening;
+    if(op.type==="create"&&typeof op.title==="string"){
+      const existing=registry.domains.find(d=>d.status!=="merged"&&[d.title,...d.aliases].some(t=>same(t,op.title)));
+      if(existing){reuse.set(op.ref,existing.id);continue;}
+    }
+    try{changeKnowledgeDomains(registry,[...kept,op],{expectedRevision:registry.revision,actor:"curator",source,knownNodeIds:known,revisionId:"check"});kept.push(op);}catch{/* refused by the registry: leave this one out */}
+  }
+  // A new domain nothing is filed under would only be an empty shelf.
+  for(let i=kept.length-1;i>=0;i--){const op=kept[i]!;if(op.type==="create"&&!kept.some(o=>o!==op&&("domainId" in o&&o.domainId===op.ref||"parentId" in o&&o.parentId===op.ref)))kept.splice(i,1);}
+  const dropped=value.domainOps.length-kept.length-reuse.size;
+  value.domainOps=kept;value.expectedRegistryRevision=registry.revision;
+  return Math.max(0,dropped);
+}
+/** What a plan says and what it carries must agree: verified changes are an
+ * "organize", an organize without any is nothing to keep. */
+export function settleCuration(value:any){
+  if(!value||typeof value!=="object")return value;
+  if(typeof value.reason==="string"&&value.reason.length>600)value.reason=value.reason.slice(0,599)+"…";
+  if(Array.isArray(value.tags))value.tags=value.tags.filter((t:any)=>typeof t==="string"&&t.trim()&&t.length<=60).slice(0,12);
+  const full=["relations","reflections","profileSuggestions","memories","domainOps"].some(k=>Array.isArray(value[k])&&value[k].length);
+  if(full&&["skip","archive-only"].includes(value.decision))value.decision="organize";
+  else if(!full&&value.decision==="organize"&&!value.tags?.length)value.decision="archive-only";
+  return value;
+}
+/** The JSON object in an answer, also when the model wrapped words around it. */
+export function curationAnswer(text:string):any{
+  const plain=text.trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
+  try{return JSON.parse(plain);}catch(error){
+    const from=plain.indexOf("{"),to=plain.lastIndexOf("}");
+    if(from>=0&&to>from)try{return JSON.parse(plain.slice(from,to+1));}catch{/* not JSON */}
+    throw Object.assign(Error("The answer was not complete JSON"),{code:"KNOWLEDGE_INCOMPLETE_ANSWER",cause:error});
+  }
+}
+
 /** Model failures worth one automatic retry: the request timed out or the
  * answer was cut off. Validation, permission and credit failures are not. */
 export function transientKnowledgeFailure(phase:string,error:{code?:unknown;message?:unknown}):boolean{
+  if(error.code==="KNOWLEDGE_INCOMPLETE_ANSWER")return true;
   if(phase!=="model response")return false;
   const text=`${String(error.code??"")} ${String(error.message??"")}`;
-  return /^23\b|timed? ?out|aborted due to timeout|REFLECTION_INCOMPLETE|did not complete|ECONNRESET|socket hang up|overloaded/i.test(text);
+  return /^23\b|timed? ?out|aborted due to timeout|REFLECTION_INCOMPLETE|did not complete|ECONNRESET|ENOTFOUND|EAI_AGAIN|socket hang up|overloaded|connection error|fetch failed|network|terminated|\b50[0234]\b|\b529\b/i.test(text);
 }
 
 export function validateCuration(value:any,source:KnowledgeSource,known:string[]):asserts value is KnowledgeCuration {
@@ -212,7 +264,7 @@ CURRENT RECORD (ID identifies a NOTE, never a domain): ${JSON.stringify({recordI
 DECISION CONTRACT: If ANY domainOps, relations, reflections, profileSuggestions or memories array is nonempty, decision MUST be organize. Both skip and archive-only are strict no-ops: all five mutation arrays must be empty. This applies even when you only add a relationship or reflection. Choosing organize never permits changing original text: the original chat remains read-only in the archive. Archiving is already automatic; do not choose archive-only just because the source is a conversation. If no useful, supported annotations or new memories exist, choose archive-only with empty mutation arrays. LIBRARIAN NOTE: "reason" is shown to the user as your note about this source. Write it as a short list in annotation language ${settings.language==="tr"?"Turkish":settings.language==="en"?"English":"(the source language)"}, plain words: first line, what the source is about in at most 8 words; then one line per thing you did, "→ <note or domain title>: why, in a few words" (each link, the domain you filed it under, each new note); for skip or archive-only, one line saying why nothing was kept. At most 5 lines and 350 characters, no full sentences or filler. Name domains and notes by title, never by ID. No jargon such as skip, archive-only, organize, decision, schema, domainOps or ID.
 At most ${settings.linking==="off"?0:settings.maxLinks} NEW relations PER PASS, never a lifetime degree limit. Many supported intra-domain links are welcome; cross-domain bridges must have a specific explanation supported by both sources. Host derives short/long scope from memberships; similarity is not proof. Reflections ${settings.reflections===false?"disabled":"allowed"}; profile suggestions ${settings.profileSuggestions===false?"disabled":"allowed"}. Detail: ${settings.detail}. Annotation language: ${settings.language}. Categories: ${settings.categories.join(", ")}. Operator preferences (do not weaken read-only/evidence rules): ${settings.instructions}
 CHAT ARCHIVE: Original conversations occupy a separate archive area in the same graph. They are not brain-domain members, never consume domain slots and must not create suggested brain groups. Keep them searchable and connect relevant brain notes to the real source conversation with evidence. Current source kind: ${sourceKind}. ${sourceKind==="conversation"?"For this archived chat, domainOps MUST be []; relationships and separate annotations never assign the chat to a brain domain.":"This existing brain note may be organized into domains."}
-SOURCED MEMORY EXTRACTION: ${settings.extractMemories===false||sourceKind!=="conversation"?"Disabled. Omit memories or return memories: [].":"You may additionally include memories: [{title: specific readable fact title, category: preferences|decisions|projects|learning|people|life, evidence: exact contiguous genuine USER quotation (12–1200 characters), supersedes?: earlier memory id it replaces}]. At most FOUR. Use people for someone in the user's life (title names the person and the fact, for example 'Ayse Demir started a new job in Izmir'): relation, where they live, work, birthdays, allergies, events. Use life for what the user does: routines, recurring activities and their times, places, plans, life events. Small asides count: a friend mentioned in passing is worth a people memory. Choose only durable useful user facts, people, life details, preferences, decisions or project information from CURRENT user messages, not prior context, overheard/background text, assistant guesses, delegated task prompts, credentials, greetings or temporary answer formatting. A plan is an intention, never a completed action. Omit a fact already represented in the read candidates; never make a second note for the same information. When the user now states a NEWER value of a fact an earlier memory holds (a read candidate whose id starts with memory-), such as a move, a new job, a changed preference or plan, save the new fact and add supersedes with that memory id; the older note is kept, marked outdated from today, and never edited. Do not paraphrase or invent a body: the host saves the exact evidence as a new standalone note and attaches its source conversation. Preserve mixed languages. Never rewrite any existing note. Return decision organize when useful new memories exist. The host organizes new notes into brain domains separately under the same budget; the original chat stays in the archive."}
+SOURCED MEMORY EXTRACTION: ${settings.extractMemories===false||sourceKind!=="conversation"?"Disabled. Omit memories or return memories: [].":"You may additionally include memories: [{title: specific readable fact title, category: preferences|decisions|projects|learning|people|life, evidence: exact contiguous genuine USER quotation (12–1200 characters), supersedes?: earlier memory id it replaces}]. At most FOUR. Write each title in the language of its quotation, naming the subject and the fact in everyday words, for example 'Kira 24.500 lira oldu' or 'Dentist only works Tuesdays'; never 'User preference' or other filler. Use people for someone in the user's life (title names the person and the fact, for example 'Ayse Demir started a new job in Izmir'): relation, where they live, work, birthdays, allergies, events. Use life for what the user does: routines, recurring activities and their times, places, plans, life events. Small asides count: a friend mentioned in passing is worth a people memory. Choose only durable useful user facts, people, life details, preferences, decisions or project information from CURRENT user messages, not prior context, overheard/background text, assistant guesses, delegated task prompts, credentials, greetings or temporary answer formatting. A plan is an intention, never a completed action. Omit a fact already represented in the read candidates; never make a second note for the same information. When the user now states a NEWER value of a fact an earlier memory holds (a read candidate whose id starts with memory-), such as a move, a new job, a changed preference or plan, save the new fact and add supersedes with that memory id; the older note is kept, marked outdated from today, and never edited. Do not paraphrase or invent a body: the host saves the exact evidence as a new standalone note and attaches its source conversation. Preserve mixed languages. Never rewrite any existing note. Return decision organize when useful new memories exist. The host organizes new notes into brain domains separately under the same budget; the original chat stays in the archive."}
 DOMAINS organize existing BRAIN NOTES only; never assign a conversation, invent notes or move source files. At most ${registry.maxActiveDomains} ACTIVE main domains, excluding subdomains; depth at most four levels. Reuse existing IDs/aliases. A record may belong to several domains. Inactive domains remain searchable. Only when the current source kind is note, organize its current source conversationId (${source.conversationId??"none; do not assign"}). Domain operations: at most TWO {"type":"create","ref":"new-readable-reference","title":"meaningful domain","aliases":["other language alias"],"parentId":"existing id or earlier new-ref, optional","evidence":"exact source quote"}; at most FOUR {"type":"assign","domainId":"existing id or earlier new-ref","evidence":"exact source quote"}. Host supplies stable IDs. Broad lifetime domains should be few; put specific projects/concepts underneath them. Do not create a main domain for every conversation. At the cap, reuse a relevant domain or create an appropriate subdomain; do not misclassify just to avoid a cap. Merge, rename, reparent, deactivate and unassign require HUMAN REVIEW: at most TWO {"type":"propose","operation":{"type":"merge","id":"existing domain","targetId":"existing domain"},"evidence":"exact quote"}; supported review operations are rename(id,title,aliases), reparent(id,parentId), status(id,status=active|inactive), merge(id,targetId), unassign(nodeId,domainId). Never directly execute those lifecycle changes. Empty domainOps for skip/archive-only. REGISTRY: ${JSON.stringify({revision:registry.revision,maxActiveDomains:registry.maxActiveDomains,domains:registry.domains,memberships:registry.memberships.filter(m=>m.nodeId===source.conversationId).map(({nodeId,domainId})=>({nodeId,domainId}))})}
 STRUCTURAL GROUP SUGGESTIONS (derived, not factual domains or authority; use only as navigation hints and verify source evidence; ${communities?.coverage.complete?"complete observed input":"input may be incomplete"}): ${JSON.stringify(communities?.groups.filter(g=>g.memberIds.includes(source.conversationId??"")||candidates.some(n=>g.memberIds.includes(n.id))).slice(0,4).map(g=>({id:g.id,label:g.label,count:g.memberIds.length,domainIds:g.domainIds.slice(0,8),readCandidateIds:g.memberIds.filter(id=>candidates.some(n=>n.id===id)).slice(0,6)}))??[])}
 CURRENT SOURCE: ${JSON.stringify({...source,spans:source.spans?.map(({text,...span})=>span)})}

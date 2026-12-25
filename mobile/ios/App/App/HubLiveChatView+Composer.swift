@@ -8,27 +8,7 @@ import ImageIO
 
 // The message box, choices, queue and attachments.
 extension HubLiveChatView {
-    /// An old chat can be read, not answered: new messages go in its channel's thread.
-    @ViewBuilder var composer: some View {
-        if let thread, thread.readOnly {
-            HStack(spacing: 12) {
-                Text("An older chat, to read only.").font(.subheadline).foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                if let open = thread.openThread {
-                    Button("Continue in \(thread.name)", action: open)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 44)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .accessibilityIdentifier("hub.chat.readOnly")
-        } else {
-            composerBar
-        }
-    }
-
-    var composerBar: some View {
+    var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let choice = pendingChoice {
                 // Other keeps the question and its options in view while the
@@ -70,30 +50,14 @@ extension HubLiveChatView {
             if !queueAvailable && !connectionLost {
                 Button("Refresh message queue") { attempt += 1 }.font(.footnote)
             }
-            if !fileDrafts.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(fileDrafts, id: \.id) { file in
-                            HStack(spacing: 4) {
-                                Label(file.name, systemImage: "paperclip").lineLimit(1)
-                                Button {
-                                    Task { await removeFile(file) }
-                                } label: {
-                                    Image(systemName: "xmark").frame(width: 34, height: 44)
-                                }
-                                .accessibilityLabel("Remove \(file.name)")
-                                .disabled(sending || attachmentBusy || deliveryUncertain)
-                            }
-                            .font(.caption)
-                            .padding(.leading, 8)
-                            .background(panel, in: Capsule())
-                        }
-                    }
-                }
-            }
+            VStack(alignment: .leading, spacing: 0) {
+            HubAttachmentStrip(files: fileDrafts, context: attachments(), preparing: attachmentBusy,
+                               locked: sending || deliveryUncertain, dictating: dictation.isActive, draft: $draft,
+                               tools: .shared, remove: { file in Task { await removeFile(file) } },
+                               add: { items in Task { await stagePicked(items) } })
             VStack(alignment: .leading, spacing: 2) {
                 HubComposerField(text: $draft, focus: $composerFocused, identifier: "hub.chat.draft", live: dictation.isActive) {
-                    send(fromKeyboard: true)
+                    send()
                 }
                 .submitLabel(.send)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,12 +77,23 @@ extension HubLiveChatView {
                                 composerFocused = false
                                 filePickerOpen = true
                             } label: { Label("Files", systemImage: "paperclip") }
-                            .disabled(sending || connectionLost || attachmentBusy || deliveryUncertain)
+                            .disabled(sending || attachmentBusy || deliveryUncertain)
                             Button {
                                 composerFocused = false
                                 photoPickerOpen = true
                             } label: { Label("Photos", systemImage: "photo") }
-                            .disabled(sending || connectionLost || attachmentBusy || deliveryUncertain)
+                            .disabled(sending || attachmentBusy || deliveryUncertain)
+                            if HubCameraPicker.available {
+                                Button {
+                                    composerFocused = false
+                                    HubAttachmentTools.shared.cameraOpen = true
+                                } label: { Label("Take photo or video", systemImage: "camera") }
+                                .disabled(sending || attachmentBusy || deliveryUncertain)
+                                .accessibilityIdentifier("hub.chat.camera")
+                            }
+                            Button { HubAttachmentTools.shared.paste() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+                            .disabled(sending || attachmentBusy || deliveryUncertain)
+                            .accessibilityIdentifier("hub.chat.paste")
                             Button {
                                 composerFocused = false
                                 researchMode = .new
@@ -191,15 +166,24 @@ extension HubLiveChatView {
                                 .contentShape(Rectangle())
                                 .accessibilityElement(children: .ignore)
                         }
+                        // A call needs the chat to be there already.
+                        .disabled(snapshot == nil && HubNewChats.shared.isUnused(chat.sessionId))
                         .accessibilityLabel("Voice")
                         .accessibilityIdentifier("hub.chat.voice")
                     }
-                    if snapshot?.running == true || awaitingAfter != nil {
-                        Button(action: stop) {
+                    let working = snapshot?.running == true || awaitingAfter != nil
+                    // With something to send, the round button sends and Stop
+                    // stands apart, smaller: nobody stops the work by mistake.
+                    if working {
+                        Button {
+                            // The second tap of a quick double tap on Send lands here.
+                            if deliveredAt.map({ Date().timeIntervalSince($0) > 0.8 }) ?? true { stop() }
+                        } label: {
                             Image(systemName: "stop.fill")
-                                .foregroundColor(HubWorkspacePalette.onAccent)
-                                .frame(width: 40, height: 40)
-                                .background(Circle().fill(accent))
+                                .font(hasDraft ? .caption : .body)
+                                .foregroundColor(hasDraft ? HubWorkspacePalette.muted : HubWorkspacePalette.onAccent)
+                                .frame(width: hasDraft ? 30 : 40, height: hasDraft ? 30 : 40)
+                                .background(Circle().fill(hasDraft ? accent.opacity(0.14) : accent))
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                                 .accessibilityElement(children: .ignore)
@@ -207,27 +191,30 @@ extension HubLiveChatView {
                         .accessibilityLabel("Stop")
                         .accessibilityIdentifier("hub.chat.stop")
                         .disabled(stopRequest != nil)
-                    } else {
+                        .padding(.trailing, hasDraft ? 6 : 0)
+                    }
+                    if !working || hasDraft {
                         Button { send() } label: {
                             Image(systemName: "arrow.up")
                                 .font(.body.weight(.bold))
-                                .foregroundColor(canSend ? HubWorkspacePalette.onAccent : HubWorkspacePalette.muted)
+                                .foregroundColor(canSubmit ? HubWorkspacePalette.onAccent : HubWorkspacePalette.muted)
                                 .frame(width: 40, height: 40)
-                                .background(Circle().fill(canSend ? accent : accent.opacity(0.10)))
+                                .background(Circle().fill(canSubmit ? accent : accent.opacity(0.10)))
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                                 .accessibilityElement(children: .ignore)
-                                .animation(.easeOut(duration: 0.15), value: canSend)
+                                .animation(.easeOut(duration: 0.15), value: canSubmit)
                         }
                         .accessibilityLabel("Send")
                         .accessibilityIdentifier("hub.chat.send")
-                        .disabled(!canSend)
+                        .disabled(!canSubmit)
                     }
                 }
             }
             .buttonStyle(.plain)
             .padding(5)
             .hubGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            }
             if deliveryUncertain {
                 Button("I checked the conversation") {
                     deliveryUncertain = false
@@ -414,16 +401,21 @@ extension HubLiveChatView {
         }
     }
 
-    var canSend: Bool {
-        canSubmit && snapshot?.running == false
-    }
+    var hasDraft: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !fileDrafts.isEmpty }
 
+    /// Also while a reply is running: the message then waits or steers it, as set in Settings.
     var canSubmit: Bool {
-        snapshot != nil && !sending && !attachmentBusy && awaitingAfter == nil && stopRequest == nil && !deliveryUncertain && !connectionLost &&
-            (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !fileDrafts.isEmpty)
+        snapshot != nil && !sending && !attachmentBusy && awaitingAfter == nil && stopRequest == nil && !deliveryUncertain && !connectionLost && hasDraft
     }
 
     func loadFileDrafts() async {
+        // Shared and pasted things go to the chat that is open.
+        HubAttachmentTools.shared.receive = { items, words in
+            guard !sending, !attachmentBusy, attachments() != nil else { return false }
+            if !words.isEmpty { draft = HubDictationTranscript.join(draft, words) }
+            guard !items.isEmpty else { return !words.isEmpty }
+            return await stagePicked(items)
+        }
         guard let context = attachments() else { return }
         do {
             let values = try await context.store.recovery().drafts
@@ -438,27 +430,54 @@ extension HubLiveChatView {
     }
 
     func stageFiles(_ urls: [URL]) async {
-        guard !attachmentBusy, !sending, let context = attachments() else { return }
-        attachmentBusy = true
-        error = nil
-        defer { attachmentBusy = false }
-        for url in urls.prefix(max(0, 8 - fileDrafts.count)) {
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let file = try await context.store.stage(source: url, server: context.server,
-                                                         sessionID: chat.sessionId, callID: "text-composer")
-                fileDrafts.append(file)
-            } catch {
-                self.error = "Could not add \(url.lastPathComponent). Choose a nonempty file up to 25 MB."
+        await stagePicked(urls.map { .file($0) })
+    }
+
+    /// One file from Files, another app or the clipboard. Pictures the
+    /// assistant cannot see as they are (HEIC, very large ones) become JPEG.
+    private func stageFile(_ url: URL, context: HubChatAttachmentContext) async -> String? {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        // Copies made for a paste are not needed afterwards.
+        let folder = url.deletingLastPathComponent()
+        defer { if ["Pasted-", "Text-"].contains(where: folder.lastPathComponent.hasPrefix) { try? FileManager.default.removeItem(at: folder) } }
+        let name = url.lastPathComponent, type = UTType(filenameExtension: url.pathExtension)
+        do {
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            if type?.conforms(to: .movie) == true, size > HubAttachmentStore.maximumBytes {
+                let (video, shortened) = try await HubChatPhotoPicker.compressVideo(url, name: name)
+                defer { try? FileManager.default.removeItem(at: video.deletingLastPathComponent()) }
+                await keep(try await context.store.stage(source: video, server: context.server,
+                                                         sessionID: chat.sessionId, callID: "text-composer"), context: context)
+                return shortened ? "\(name) is very long: only its beginning fits (200 MB)." : nil
             }
+            let seen = ["image/png", "image/jpeg", "image/webp", "image/gif"].contains(type?.preferredMIMEType ?? "")
+            if type?.conforms(to: .image) == true, !seen || size > 8_000_000,
+               let data = await Task.detached(operation: { HubChatPhotoPicker.jpeg(contentsOf: url) }).value {
+                await keep(try await context.store.stage(data: data, name: (name as NSString).deletingPathExtension + ".jpg", server: context.server,
+                                                         sessionID: chat.sessionId, callID: "text-composer"), context: context)
+            } else {
+                await keep(try await context.store.stage(source: url, server: context.server,
+                                                         sessionID: chat.sessionId, callID: "text-composer"), context: context)
+            }
+            return nil
+        } catch HubAttachmentError.tooLarge {
+            return "\(name) is empty or larger than 200 MB."
+        } catch HubAttachmentError.full {
+            return "Too many files are waiting in other chats. Send or remove some first."
+        } catch {
+            return "Could not add \(name)."
         }
     }
 
+    /// Shows a new copy and starts sending it; the same file twice stays one.
+    private func keep(_ file: HubAttachmentDraft, context: HubChatAttachmentContext) async {
+        if fileDrafts.contains(where: { $0.sha256 == file.sha256 }) { try? await context.store.discard(file) } else { fileDrafts.append(file) }
+    }
+
     func removeFile(_ file: HubAttachmentDraft) async {
-        guard !sending, !attachmentBusy, let context = attachments() else { return }
-        attachmentBusy = true
-        defer { attachmentBusy = false }
+        guard !sending, let context = attachments() else { return }
+        HubUploadQueue.shared.forget(file.id)
         do {
             try await context.store.discard(file)
             fileDrafts.removeAll { $0.id == file.id }
@@ -467,58 +486,75 @@ extension HubLiveChatView {
         }
     }
 
-    /// A video from Photos, made small enough to send (the assistant watches it on the PC).
     /// Adds everything picked at once, in order, up to the 8-file draft limit.
-    func stagePicked(_ items: [HubChatPhotoPicker.Picked]) async {
+    /// Returns whether something was added.
+    @discardableResult
+    func stagePicked(_ items: [HubChatPhotoPicker.Picked]) async -> Bool {
         let room = max(0, 8 - fileDrafts.count)
-        for item in items.dropFirst(room) { if case .video(let url) = item { try? FileManager.default.removeItem(at: url) } }
+        for item in items.dropFirst(room) { item.discard() }
         guard !attachmentBusy, !sending, let context = attachments() else {
-            for item in items { if case .video(let url) = item { try? FileManager.default.removeItem(at: url) } }
-            return
+            for item in items { item.discard() }
+            return false
         }
         attachmentBusy = true
         defer { attachmentBusy = false }
         error = nil
-        var failed = 0
+        var problems: [String] = []
         for item in items.prefix(room) {
+            let problem: String?
             switch item {
-            case .photo(let data): if !(await stagePhoto(data, context: context)) { failed += 1 }
-            case .video(let url): await stageVideo(url, context: context)
+            case .photo(let data, let name): problem = await stagePhoto(data, name: name, context: context)
+            case .video(let url, let name): problem = await stageVideo(url, name: name, context: context)
+            case .file(let url): problem = await stageFile(url, context: context)
             }
+            if let problem { problems.append(problem) }
         }
-        if items.count > room { error = "A message holds up to 8 files; the first \(room) were added." }
-        else if failed > 0 { error = failed == 1 ? "One photo could not be added." : "\(failed) photos could not be added." }
+        if items.count > room { problems.append("A message holds up to 8 files; the first \(room) were added.") }
+        if !problems.isEmpty { error = problems.prefix(3).joined(separator: "\n") }
+        return problems.count < items.count
     }
 
-    func stageVideo(_ source: URL, context: HubChatAttachmentContext) async {
+    /// A video from Photos, made small enough to send (the assistant watches it on the PC).
+    private func stageVideo(_ source: URL, name: String, context: HubChatAttachmentContext) async -> String? {
         defer { try? FileManager.default.removeItem(at: source) }
         do {
-            let (video, shortened) = try await HubChatPhotoPicker.compressVideo(source)
-            defer { try? FileManager.default.removeItem(at: video) }
-            let file = try await context.store.stage(source: video, server: context.server,
-                                                     sessionID: chat.sessionId, callID: "text-composer")
-            fileDrafts.append(file)
-            error = shortened ? "This video is long, so only its beginning fits (25 MB). Send a shorter clip for the rest." : nil
+            let (video, shortened) = try await HubChatPhotoPicker.compressVideo(source, name: name)
+            defer { try? FileManager.default.removeItem(at: video.deletingLastPathComponent()) }
+            await keep(try await context.store.stage(source: video, server: context.server,
+                                                     sessionID: chat.sessionId, callID: "text-composer"), context: context)
+            return shortened ? "\(name) is very long: only its beginning fits (200 MB)." : nil
         } catch {
-            self.error = "Could not prepare this video. Try a shorter clip."
+            return "Could not prepare \(name)."
         }
     }
 
-    func stagePhoto(_ data: Data, context: HubChatAttachmentContext) async -> Bool {
+    private func stagePhoto(_ data: Data, name: String, context: HubChatAttachmentContext) async -> String? {
         do {
-            let file = try await context.store.stage(data: data, name: "Photo.jpg", server: context.server,
-                                                     sessionID: chat.sessionId, callID: "text-composer")
-            fileDrafts.append(file)
-            return true
+            await keep(try await context.store.stage(data: data, name: name, server: context.server,
+                                                     sessionID: chat.sessionId, callID: "text-composer"), context: context)
+            return nil
         } catch {
-            return false
+            return "Could not add \(name)."
         }
     }
 
     func prepareFiles(_ files: [HubAttachmentDraft], context: HubChatAttachmentContext) async throws -> ([String], [HubChatPhoto]) {
         var references: [String] = []
         var photos: [HubChatPhoto] = []
-        for file in files {
+        // Files are usually on HUB by now; Send waits only for the rest. A
+        // command takes its pictures along itself.
+        var remaining = files
+        if HubChatCommand.leadingName(in: draft) == nil {
+            remaining = []
+            for file in files {
+                switch await HubUploadQueue.shared.finish(file, context: context) {
+                case .stored: references.append(HubSentFiles.marker(file.id))
+                case .failed(let reason): throw HubSendFailure(reason: "\(file.name): \(reason). Your message is still here.")
+                default: remaining.append(file)
+                }
+            }
+        }
+        for file in remaining {
             let data = try await context.store.bytes(file, server: context.server, sessionID: chat.sessionId, callID: "text-composer")
             let fileType = UTType(filenameExtension: (file.name as NSString).pathExtension)
             let type = fileType?.preferredMIMEType

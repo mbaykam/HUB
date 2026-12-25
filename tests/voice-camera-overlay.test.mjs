@@ -68,7 +68,7 @@ test('a marks read costs no image; zoom crops the full frame; overlays land on t
   const marks=await view.execute({detail:'marks'},c.exec);
   assert.equal(c.saves(),0);assert.equal(marks.marks.length,2);assert.equal(marks.source,'camera');
   const overview=await view.execute({},c.exec);
-  assert.equal(c.crops[0].region,undefined);assert.equal(c.crops[0].max,768);assert.equal(overview.source,'camera');assert.equal(overview.marks.length,2);
+  assert.equal(c.crops[0].region,undefined);assert.equal(c.crops[0].max,1024);assert.equal(overview.source,'camera');assert.equal(overview.marks.length,2);
   const zoomed=await view.execute({zoom:'B3'},c.exec);
   assert.deepEqual(c.crops[1].region,{x:0.2,y:0.4,width:0.2,height:0.2,label:'B3'});assert.equal(c.crops[1].max,1024);assert.equal(zoomed.zoom.cell,'B3');
   const shown=await overlay.execute({items:[{x:0.5,y:0.5,style:'step',step:1,label:'Press'}],in_zoom:true,note:'Hold for 5 s'},c.exec);

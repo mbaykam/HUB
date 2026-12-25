@@ -7,6 +7,7 @@
  * there as Markdown. Every chat in the project sees the instructions and the
  * note in its system prompt and can update the note with hub_project_note.
  * Removing a project only removes the grouping: chats and the folder stay.
+ * A project holds any number of threads; see threads.ts for their list.
  */
 import {readFile,mkdir,writeFile,rename,stat} from "node:fs/promises";
 import {readFileSync} from "node:fs";
@@ -15,6 +16,7 @@ import {join} from "node:path";
 import {randomUUID,createHash} from "node:crypto";
 import type {IncomingMessage,ServerResponse} from "node:http";
 import {createUserMessage} from "@deepseek-ai/dsh-llm";
+import {installThreads,type Threads} from "./threads.ts";
 import {createBackgroundDelivery,createThreadOpener,channelFilesHandler,threadPrompt,readThreadState,writeThreadState,isBackgroundResultTurn,BACKGROUND_RESULT_PLUGIN,MAX_THREAD_STATE} from "./channels.ts";
 
 export interface HubProject {
@@ -30,10 +32,20 @@ export interface HubProject {
   /** The channel's one ongoing thread (a normal session id). */
   threadSessionId?: string;
   threadStartedAt?: number;
+  pinned?: boolean;
+  archived?: boolean;
 }
 /** Main is the channel every chat without a project belongs to. */
 export interface MainChannel { threadSessionId?: string; threadStartedAt?: number }
-export interface ProjectsFile { revision: number; projects: HubProject[]; main?: MainChannel }
+export interface ProjectsFile {
+  revision: number;
+  projects: HubProject[];
+  main?: MainChannel;
+  /** Former ongoing threads: their archive stays one record per day. */
+  dayThreads?: {sessionId: string; startedAt: number}[];
+  /** Taken out by the user: a copy does not follow its original into a project. */
+  loose?: string[];
+}
 export const MAIN_CHANNEL = "main";
 export const MAX_CHANNEL_DEPTH = 3;
 export type ProjectCommand =
@@ -44,7 +56,11 @@ export type ProjectCommand =
   | {action: "note"; id: string; content: string}
   | {action: "remove"; id: string}
   | {action: "add"; id: string; sessionId: string}
-  | {action: "detach"; sessionId: string};
+  | {action: "detach"; sessionId: string}
+  | {action: "forget"; sessionId: string}
+  | {action: "pin"; id: string; pinned: boolean}
+  | {action: "archive"; id: string; archived: boolean}
+  | {action: "order"; ids: string[]};
 
 export const NOTE_FILE = "Project note.md";
 export const MAX_NOTE = 20_000;
@@ -69,6 +85,8 @@ export function folderName(name: string): string {
 export class ProjectsStore {
   private state: ProjectsFile = {revision: 0, projects: []};
   private chain: Promise<unknown> = Promise.resolve();
+  /** New chats without a message yet, by project. Saved with the first message. */
+  private drafts = new Map<string, string>();
   constructor(readonly file: string, readonly root: string) {}
 
   async load(): Promise<void> {
@@ -78,7 +96,35 @@ export class ProjectsStore {
     } catch (error: any) { if (error?.code !== "ENOENT") throw error; }
   }
   snapshot(): ProjectsFile { return structuredClone(this.state); }
-  projectFor(sessionId: string): HubProject | undefined { return this.state.projects.find(p => p.threadSessionId === sessionId || p.sessionIds.includes(sessionId)); }
+  projectFor(sessionId: string): HubProject | undefined {
+    const draft = this.drafts.get(sessionId);
+    return this.state.projects.find(p => p.threadSessionId === sessionId || p.sessionIds.includes(sessionId)) ?? (draft ? this.state.projects.find(p => p.id === draft) : undefined);
+  }
+  /** Sub-agents and copies belong to their parent chat's project, until the user moves a copy. */
+  placeOf(header: {id?: string; parentSession?: string} | undefined): HubProject | undefined {
+    if (!header?.id) return undefined;
+    return this.projectFor(header.id) ?? (header.parentSession && !this.state.loose?.includes(header.id) ? this.projectFor(header.parentSession) : undefined);
+  }
+  /** The chat whose channel recall looks in first: a helper's or unmoved copy's is its parent's. */
+  scopeSession(header: {id?: string; parentSession?: string; origin?: string} | undefined): string | undefined {
+    const own = header?.id && header.origin !== "subagent" && (this.projectFor(header.id) || this.state.loose?.includes(header.id));
+    return own ? header!.id : header?.parentSession ?? header?.id;
+  }
+  draft(sessionId: string, projectId: string) {
+    if (!validSession(sessionId)) throw Error("Choose a conversation");
+    if (!this.state.projects.some(p => p.id === projectId)) throw Error("That project no longer exists; refresh and try again");
+    this.drafts.set(sessionId, projectId);
+  }
+  isDraft(sessionId: string) { return this.drafts.has(sessionId); }
+  dropDraft(sessionId: string) { this.drafts.delete(sessionId); }
+  async keepDraft(sessionId: string) {
+    const projectId = this.drafts.get(sessionId);
+    if (projectId) await this.change({action: "add", id: projectId, sessionId});
+    this.drafts.delete(sessionId);
+  }
+  /** The channel of a chat whose archive is one record per day: an ongoing thread, now or before. */
+  dayThreadOf(sessionId: string): string | undefined { return this.threadOf(sessionId) ?? (this.dayThread(sessionId) ? this.channelOf(sessionId) : undefined); }
+  dayThread(sessionId: string) { return this.state.dayThreads?.find(d => d.sessionId === sessionId); }
   /** The channel whose thread this session is ("main" for Main's), if any. */
   threadOf(sessionId: string): string | undefined {
     if (!sessionId) return undefined;
@@ -136,6 +182,21 @@ export class ProjectsStore {
       if (!project) throw Error("That project no longer exists; refresh and try again");
       return project;
     };
+    // A project's thread that leaves its place becomes an ordinary chat.
+    const release = (p: HubProject) => {
+      if (!p.threadSessionId) return;
+      state.dayThreads = [...(state.dayThreads ?? []).filter(d => d.sessionId !== p.threadSessionId), {sessionId: p.threadSessionId, startedAt: p.threadStartedAt ?? p.createdAt}];
+      delete p.threadSessionId;
+      delete p.threadStartedAt;
+    };
+    const takeOut = (sessionId: string) => {
+      if (state.main?.threadSessionId === sessionId) throw Error("The main thread stays in its channel");
+      for (const p of state.projects) {
+        if (p.threadSessionId === sessionId) { release(p); p.updatedAt = now; }
+        else if (p.sessionIds.includes(sessionId)) { p.sessionIds = p.sessionIds.filter(s => s !== sessionId); p.updatedAt = now; }
+      }
+      state.loose = state.loose?.filter(s => s !== sessionId);
+    };
     switch (command?.action) {
       case "create": {
         if (state.projects.length >= 200) throw Error("You already have 200 projects; remove one first");
@@ -162,6 +223,7 @@ export class ProjectsStore {
       case "remove": {
         // Sub-channels move up to the removed channel's parent; nothing is deleted.
         const p = find(command.id);
+        release(p);
         state.projects = state.projects.filter(x => x !== p);
         for (const child of state.projects) if (child.parentId === p.id) { if (p.parentId) child.parentId = p.parentId; else delete child.parentId; }
         break;
@@ -182,8 +244,8 @@ export class ProjectsStore {
       case "add": {
         const p = find(command.id);
         if (!validSession(command.sessionId)) throw Error("Choose a conversation");
-        if (state.main?.threadSessionId === command.sessionId || state.projects.some(x => x.threadSessionId === command.sessionId)) throw Error("A channel's thread stays in its channel");
-        for (const other of state.projects) other.sessionIds = other.sessionIds.filter(s => s !== command.sessionId);
+        if (p.threadSessionId === command.sessionId) break;
+        takeOut(command.sessionId);
         p.sessionIds.unshift(command.sessionId);
         if (p.sessionIds.length > 5000) p.sessionIds.length = 5000;
         p.updatedAt = now;
@@ -191,7 +253,22 @@ export class ProjectsStore {
       }
       case "detach": {
         if (!validSession(command.sessionId)) throw Error("Choose a conversation");
-        for (const p of state.projects) if (p.sessionIds.includes(command.sessionId)) { p.sessionIds = p.sessionIds.filter(s => s !== command.sessionId); p.updatedAt = now; }
+        takeOut(command.sessionId);
+        state.loose = [command.sessionId, ...(state.loose ?? [])].slice(0, 5000);
+        this.drafts.delete(command.sessionId);
+        break;
+      }
+      case "forget": {
+        if (!validSession(command.sessionId)) throw Error("Choose a conversation");
+        takeOut(command.sessionId);
+        break;
+      }
+      case "pin": { const p = find(command.id); if (command.pinned) p.pinned = true; else delete p.pinned; break; }
+      case "archive": { const p = find(command.id); if (command.archived) p.archived = true; else delete p.archived; break; }
+      case "order": {
+        if (!Array.isArray(command.ids) || command.ids.length > 200) throw Error("Give the projects in their new order");
+        const place = new Map(command.ids.map((id, n): [string, number] => [id, n]));
+        state.projects.sort((a, b) => (place.get(a.id) ?? 1000) - (place.get(b.id) ?? 1000));
         break;
       }
       default: throw Error("Unknown project action");
@@ -224,8 +301,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
   const store = new ProjectsStore(join(characters.store.root, "..", "hub-projects", "projects.json"), root), ready = store.load();
   void ready.catch(() => {});
   characters.projects = store;
-  /** Sub-agents and forks belong to their parent chat's project. */
-  const projectOf = (header: any): HubProject | undefined => store.projectFor(header?.id) ?? (header?.parentSession ? store.projectFor(header.parentSession) : undefined);
+  const projectOf = (header: any): HubProject | undefined => store.placeOf(header);
   const output = {schema: {type: "object"}, render: (_a: any, v: any) => [{type: "text", text: JSON.stringify(v)}]};
   // Prompt sections are synchronous; the note is a small local file the user
   // may also edit on the PC, so it is read fresh each time.
@@ -245,7 +321,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
     async execute(args: any, exec: any) {
       if (!exec.agent) throw Error("This tool needs an active conversation");
       await ready;
-      const header = exec.agent.session.header, thread = store.threadOf(header.id) ?? (header.parentSession ? store.threadOf(header.parentSession) : undefined);
+      const header = exec.agent.session.header, thread = store.threadOf(header.id) ?? (header.origin === "subagent" && header.parentSession ? store.threadOf(header.parentSession) : undefined);
       if (!thread) throw Error("This conversation is not a channel's thread.");
       if (args.action === "read") return {channel: store.channelName(thread), state: readThreadState(store, thread)};
       if (typeof args.content !== "string") throw Error("Give the new thread state");
@@ -259,7 +335,13 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
   const delivery = createBackgroundDelivery(store, {
     async agent(sessionId) { const found = await controller()?.resolveAgent?.(sessionId); return found?.agent ?? ctx.agents?.get?.(sessionId); },
     message: text => createUserMessage({source: {kind: "plugin", plugin: BACKGROUND_RESULT_PLUGIN}, content: [{type: "text", text}]}),
+    async past(sessionId) {
+      const query = ctx.get?.("sessionQuery") ?? ctx.sessionQuery; if (!query?.observeSession) return;
+      const observation = await query.observeSession(sessionId, {signal: AbortSignal.timeout(15_000), projectionMode: "none"});
+      try { const live = ctx.agents?.get?.(sessionId); return {events: [...observation.events], running: !!live && live.status !== "idle"}; } finally { observation[Symbol.dispose](); }
+    },
   });
+  const recovery = setTimeout(() => { void ready.then(() => delivery.recover()).catch(() => {}); }, 20_000); recovery.unref?.();
   // A thread answering a background result explains it; it starts no tools.
   const offGuard = ctx.tools.guard?.((exec: any) => isBackgroundResultTurn(exec.agent) ? "This is a background result. Explain it to the user; do not start tools or new work." : undefined) ?? (() => {});
   const offFinished = ctx.on?.("session/event", (session: any, event: any) => {
@@ -284,7 +366,8 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
       return {saved: true, project: project.name, characters: next.length};
     },
   });
-  const chatTools = installChatTools(ctx, characters, store, ready, projectOf, output, delivery);
+  const threads = installThreads(ctx, characters, store, ready);
+  const chatTools = installChatTools(ctx, characters, store, ready, projectOf, output, threads, delivery);
   const offFiles = ctx.webServer.register({kind: "exact", path: "/api/hub/channel-files", handler: channelFilesHandler(ctx, store, ready)});
   const offRoute = ctx.webServer.register({kind: "exact", path: "/api/hub/projects", async handler(req: IncomingMessage, res: ServerResponse) {
     const send = (code: number, data: unknown) => { res.writeHead(code, {"content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff"}); res.end(JSON.stringify(data)); };
@@ -298,20 +381,22 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
         for await (const chunk of req) { size += chunk.length; if (size > 64_000) throw Error("Project edit is too large"); chunks.push(chunk); }
         const command = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         // Threads are opened by HUB itself; the phone only asks for one.
-        if (command?.action === "thread") throw Error("Unknown project action");
+        if (command?.action === "thread" || command?.action === "forget") throw Error("Unknown project action");
         if (command?.action === "openThread") {
           const threadSessionId = await openThread(String(command.id ?? ""));
           const snapshot = store.snapshot();
           send(200, {revision: snapshot.revision, main: snapshot.main ?? {}, threadSessionId, projects: await Promise.all(snapshot.projects.map(async p => ({...p, note: await store.readNote(p).catch(() => "")})))});
           return;
         }
-        await store.change(command);
+        // An unused new thread leaves nothing in the project.
+        if (command?.action === "add" && threads.isBlank(command.sessionId)) store.draft(command.sessionId, command.id);
+        else await store.change(command);
       } else if (req.method !== "GET") { send(405, {error: "method-not-allowed"}); return; }
       const snapshot = store.snapshot();
       send(200, {revision: snapshot.revision, main: snapshot.main ?? {}, projects: await Promise.all(snapshot.projects.map(async p => ({...p, note: await store.readNote(p).catch(() => "")})))});
     } catch (error) { send(409, {error: "project-operation-failed", detail: (error as Error).message.slice(0, 300)}); }
   }});
-  return async () => { offRoute(); offFiles(); offTool(); offThreadState(); offGuard(); offFinished(); chatTools(); offPrompt(); await ready.catch(() => {}); };
+  return async () => { clearTimeout(recovery); offRoute(); offFiles(); offTool(); offThreadState(); offGuard(); offFinished(); chatTools(); threads.dispose(); offPrompt(); await ready.catch(() => {}); await threads.marks.settled(); };
 }
 
 /** True when the newest message in this chat came from the user, not a tool or automation. */
@@ -336,7 +421,7 @@ export function findProject(projects: HubProject[], ref: unknown): HubProject | 
  * Lets a chat open new chats and organise projects for the user. These act
  * only on the user's own request in the current turn, from a top-level chat.
  */
-function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready: Promise<void>, projectOf: (header: any) => HubProject | undefined, output: any, delivery?: {track(sessionId: string, thread: string, brief: string): void}) {
+function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready: Promise<void>, projectOf: (header: any) => HubProject | undefined, output: any, threads: Threads, delivery?: {track(sessionId: string, thread: string, brief: string): void}) {
   const controller = () => characters.host?.sessionController ?? ctx.sessionController;
   const topLevel = (exec: any) => {
     const header = exec.agent?.session?.header;
@@ -421,14 +506,38 @@ function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready
           archiveId: "conversation-" + createHash("sha256").update("hub:" + c.sessionId).digest("hex").slice(0, 32)}));
       return {matches, notice: matches.length ? "Open the one the user means with open and title." : "No earlier chat matched; ask the user for another detail."};
     },
-  });  const offProjects = ctx.tools.register({
+  });
+  const offManage = ctx.tools.register({
+    name: "hub_chat_manage",
+    description: "Manage a chat when the user asks: rename, archive (hides it, keeps everything), restore, pin, unpin, read, unread, copy (continue in a copy; the original stays), stop. sessionId comes from hub_find_chat; leave it out for this chat. HUB has no permanent delete: when the user says delete, ask once whether archiving is fine.",
+    parameters: {type: "object", properties: {action: {enum: ["rename", "archive", "restore", "pin", "unpin", "read", "unread", "copy", "stop"]}, sessionId: {type: "string"}, title: {type: "string", description: "The new name, for rename or copy."}}, required: ["action"], additionalProperties: false},
+    output,
+    async execute(args: any, exec: any) {
+      const header = topLevel(exec), id = typeof args.sessionId === "string" && args.sessionId.trim() ? args.sessionId.trim() : header.id;
+      const before = (await threads.list()).threads.find(t => t.sessionId === id);
+      if (!before) throw Error("No such chat; find it with hub_find_chat first.");
+      if (args.action === "stop" && id === header.id) throw Error("This chat is answering now; the user can stop it with the stop button.");
+      const {title} = before, act = (command: any) => threads.act({sessionId: id, ...command});
+      switch (args.action) {
+        case "rename": await act({action: "rename", title: args.title}); return {renamed: true, sessionId: id, from: title, to: args.title};
+        case "archive": await act({action: "archive", archived: true}); return {archived: true, sessionId: id, title, notice: "Everything is kept; restore brings it back."};
+        case "restore": await act({action: "archive", archived: false}); return {restored: true, sessionId: id, title};
+        case "pin": case "unpin": await act({action: "pin", pinned: args.action === "pin"}); return {pinned: args.action === "pin", sessionId: id, title};
+        case "read": case "unread": await act({action: "unread", unread: args.action === "unread"}); return {unread: args.action === "unread", sessionId: id, title};
+        case "copy": { const made = await act({action: "copy", ...(args.title ? {title: args.title} : {})}); return {copied: true, sessionId: made.sessionId, from: id}; }
+        case "stop": await act({action: "stop"}); return {stopped: true, sessionId: id, title};
+        default: throw Error("Unknown action");
+      }
+    },
+  });
+  const offProjects = ctx.tools.register({
     name: "hub_projects",
-    description: "Organise the user's projects (named groups of chats with shared instructions and a note), when the user asks. Actions: list; create (name, optional instructions; add_this_chat to put this chat in it); add (project, optional sessionId — default this chat — moves the chat into the project); detach (optional sessionId, default this chat — takes it out of its project); rename (project, name); instructions (project, instructions — replaces them). project is a name or id. Removing a whole project is left to the user in the app.",
-    parameters: {type: "object", properties: {action: {enum: ["list", "create", "add", "detach", "rename", "instructions"]}, project: {type: "string"}, name: {type: "string"}, instructions: {type: "string"}, sessionId: {type: "string"}, add_this_chat: {type: "boolean"}}, required: ["action"], additionalProperties: false},
+    description: "Organise the user's projects (named groups of chats with shared instructions and a note), when the user asks. Actions: list; create (name, optional instructions; add_this_chat to put this chat in it); add (project, optional sessionId — default this chat — moves the chat into the project); detach (optional sessionId, default this chat — takes it out of its project); rename (project, name); instructions (project, instructions — replaces them); pin, unpin, archive, restore (project). A project can hold many chats. project is a name or id. Removing a whole project is left to the user in the app.",
+    parameters: {type: "object", properties: {action: {enum: ["list", "create", "add", "detach", "rename", "instructions", "pin", "unpin", "archive", "restore"]}, project: {type: "string"}, name: {type: "string"}, instructions: {type: "string"}, sessionId: {type: "string"}, add_this_chat: {type: "boolean"}}, required: ["action"], additionalProperties: false},
     output,
     async execute(args: any, exec: any) {
       await ready;
-      const summary = () => store.snapshot().projects.map(p => ({id: p.id, name: p.name, chats: p.sessionIds.length, instructions: p.instructions.slice(0, 300)}));
+      const summary = () => store.snapshot().projects.map(p => ({id: p.id, name: p.name, chats: p.sessionIds.length + (p.threadSessionId ? 1 : 0), ...(p.pinned ? {pinned: true} : {}), ...(p.archived ? {archived: true} : {}), instructions: p.instructions.slice(0, 300)}));
       if (args.action === "list") return {projects: summary(), thisChatProject: exec.agent ? projectOf(exec.agent.session.header)?.name ?? null : null};
       const header = topLevel(exec);
       const need = () => { const p = findProject(store.snapshot().projects, args.project); if (!p) throw Error(`No project called "${args.project ?? ""}". Use list to see them.`); return p; };
@@ -443,10 +552,12 @@ function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready
         case "add": { const p = need(); await store.change({action: "add", id: p.id, sessionId: session}); return {added: true, project: p.name, sessionId: session}; }
         case "detach": { const was = store.projectFor(session); await store.change({action: "detach", sessionId: session}); return {detached: !!was, project: was?.name ?? null}; }
         case "rename": { const p = need(); await store.change({action: "rename", id: p.id, name: args.name}); return {renamed: true, from: p.name, to: cleanName(args.name)}; }
+        case "pin": case "unpin": { const p = need(); await store.change({action: "pin", id: p.id, pinned: args.action === "pin"}); return {saved: true, project: p.name, pinned: args.action === "pin"}; }
+        case "archive": case "restore": { const p = need(); await store.change({action: "archive", id: p.id, archived: args.action === "archive"}); return {saved: true, project: p.name, archived: args.action === "archive"}; }
         case "instructions": { const p = need(); await store.change({action: "instructions", id: p.id, instructions: args.instructions ?? ""}); return {saved: true, project: p.name}; }
         default: throw Error("Unknown action");
       }
     },
   });
-  return () => { offNew(); offFind(); offProjects(); };
+  return () => { offNew(); offFind(); offManage(); offProjects(); };
 }

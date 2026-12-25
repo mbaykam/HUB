@@ -1,7 +1,6 @@
 """Stock Pipecat CPU speech and SmallWebRTC, with HUB's native chat adapter."""
 from pathlib import Path
 
-from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker, ProcessorUnusablePolicy
@@ -23,6 +22,7 @@ from hub_native_llm import HubBridgeClient, HubNativeLLMService
 from speech_settings import DEFAULT_SPEECH, resolve_speech
 from whisper_auto import AutomaticWhisperSTTService
 from speech_health import SpeechHealth, SpeechHealthProbe, TranscriptionHealthProbe
+from wake_word import silero_vad
 from playback_guard import PlaybackGate, PlaybackInputGuard, PlaybackOutputProbe, SpokenReplyProbe
 from pipecat.frames.frames import InterruptionFrame
 from voice_attention import VoiceAttention, AttentionInputGate
@@ -51,22 +51,30 @@ def prepare_voice_models(speech=None):
     def synthesis():
         if speech['tts']['engine']=='supertonic':
             from supertonic_tts import SupertonicSynthesizer
-            SupertonicSynthesizer(speech['tts'])
+            # The first sentence after loading is slow; say it to nobody.
+            SupertonicSynthesizer(speech['tts']).synthesize('Hazır.')
         elif speech['tts']['engine']=='bilingual':
             from bilingual_tts import LocalSpeechSynthesizer
             LocalSpeechSynthesizer(speech['tts'])
+    def modules():
+        # Imported on first use otherwise: 4 to 5 s inside the first call.
+        import pipecat.adapters.services.open_ai_adapter  # noqa: F401
+        import websockets.asyncio.client  # noqa: F401
+        if speech['stt']['engine']=='soniox':
+            import soniox_stt  # noqa: F401
+        silero_vad(sample_rate=16000)
     # Independent offline weights can prepare together while ICE gathers.
     # One awaited startup owns these two bounded workers; no duplicate loads.
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures=[pool.submit(recognition),pool.submit(synthesis)]
+        futures=[pool.submit(modules),pool.submit(recognition),pool.submit(synthesis)]
         for future in futures:future.result()
 
 
 def voice_user_turn_params(cloud=False):
     """Keep a short thinking pause inside the caller's current utterance."""
     return LLMUserAggregatorParams(
-        vad_analyzer=SileroVADAnalyzer(params=VADParams(confidence=0.5, start_secs=0.08, stop_secs=0.8, min_volume=0.0)),
+        vad_analyzer=silero_vad(params=VADParams(confidence=0.5, start_secs=0.08, stop_secs=0.8, min_volume=0.0)),
         user_turn_strategies=ExternalUserTurnStrategies(enable_interruptions=True) if cloud else UserTurnStrategies(
             start=[MinWordsUserTurnStartStrategy(min_words=1, use_interim=False)],
             stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=.2)]),
@@ -129,8 +137,7 @@ def build_voice_worker(connection, bridge: HubBridgeClient, speech=None, *, tran
         context, user_params=voice_user_turn_params(speech['stt']['engine']=='soniox'),
     )
     post_stt_guard = PlaybackInputGuard(gate, mask_audio=False, health=health)
-    echo_vad=SileroVADAnalyzer(params=VADParams(confidence=.6,start_secs=.12,stop_secs=.2,min_volume=0.0))
-    echo_vad.set_sample_rate(16000)
+    echo_vad=silero_vad(sample_rate=16000,params=VADParams(confidence=.6,start_secs=.12,stop_secs=.2,min_volume=0.0))
     worker = PipelineWorker(
         Pipeline([transport.input(), SpeechHealthProbe(health), PlaybackInputGuard(gate,speech_vad=echo_vad), stt,
                   post_stt_guard, AttentionInputGate(attention, health), TranscriptionHealthProbe(health), user, llm,

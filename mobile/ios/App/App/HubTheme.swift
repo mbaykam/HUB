@@ -6,7 +6,6 @@ import UIKit
 /// (top buttons, composer, side panels, call bar) are glass. On iOS 26 and
 /// later these use the system Liquid Glass; earlier systems get a material.
 enum HubTheme {
-    static let cardRadius: CGFloat = 26
     static let tileRadius: CGFloat = 28
     static let controlRadius: CGFloat = 22
 }
@@ -48,17 +47,6 @@ extension View {
         } else {
             buttonStyle(HubFallbackGlassButtonStyle(prominent: prominent))
         }
-    }
-
-    /// A content card: an opaque-enough surface for reading, a hairline edge
-    /// lit from above, and a little of the backdrop's color showing through.
-    func hubCard(cornerRadius: CGFloat = HubTheme.cardRadius, padding: CGFloat = 16) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return self
-            .padding(padding)
-            .background(shape.fill(HubWorkspacePalette.card))
-            .overlay(shape.strokeBorder(LinearGradient(colors: [HubWorkspacePalette.border.opacity(0.14), HubWorkspacePalette.border.opacity(0.03)],
-                                                       startPoint: .top, endPoint: .bottom), lineWidth: 0.7))
     }
 
     /// Strikes through finished items (iOS 16+; earlier systems just dim them).

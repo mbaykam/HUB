@@ -71,3 +71,39 @@ test('a frozen Camofox is stopped and started again instead of failing every bro
  assert.deepEqual(await runtime.request('/tabs','POST',{userId:'u'},new AbortController().signal),{tabId:'t2'});
  assert.equal(stopped,1);assert.equal(spawned,1);
 });
+
+function shop(snapshot,answers={}){
+ const calls=[],tools=new Map(),events=[],runtime={request:async(path,method,body)=>{calls.push({path,method,body});if(path==='/tabs')return {tabId:'t'};if(path.includes('/snapshot'))return {url:'https://shop.example/cart',snapshot,truncated:answers.truncated===true};if(path.endsWith('/evaluate'))return {ok:true,result:body.expression.includes('activeElement')?answers.focus:answers.away??''};return {ok:true};}};
+ const off=installCamofoxTools({register(t){tools.set(t.name,t);return()=>{};}},runtime),user=text=>events.push({type:'user/message',seq:events.length+1,data:{source:{kind:'user'},content:[{type:'text',text}]}});user('please do it');
+ const exec={agent:{id:'shop',session:{snapshotEvents:()=>events}},signal:AbortSignal.timeout(5000)},run=(name,args={})=>tools.get('camofox_'+name).execute({tabId:'t',...args},exec),acted=()=>calls.filter(c=>c.method==='POST'&&/\/(click|type|press|navigate)$|^\/act$/.test(c.path));
+ return {calls,run,user,acted,off,open:async()=>{await tools.get('camofox_open').execute({url:'https://shop.example/cart'},exec);return run('snapshot');}};
+}
+test('Buy, Delete and a yes in a delete question wait for the user; other buttons do not',async()=>{
+ const s=shop('- button "Buy now" [e1]\n- button "Details" [e2]\n- dialog [e3]:\n  - heading "Delete this list?" [level=2]\n  - button "OK" [e4]\n- button "OK" [e5]');
+ try{await s.open();await assert.rejects(s.run('click',{ref:'e1'}),/user has to agree.*approved: true/s);await assert.rejects(s.run('click',{ref:'e1',approved:true}),/user has to agree/,'Not on the assistant\'s own word');await assert.rejects(s.run('click',{ref:'e4'}),/user has to agree/);assert.deepEqual(s.acted(),[]);
+ await s.run('click',{ref:'e5'});await s.run('click',{ref:'e2'});assert.equal(s.acted().length,2);
+ s.user('yes, buy it');await s.run('click',{ref:'e1',approved:true});assert.equal(s.acted().length,3);await assert.rejects(s.run('click',{ref:'e1',approved:true}),/user has to agree/,'One yes, one time');
+ s.user('no, stop');await assert.rejects(s.run('click',{ref:'e1',approved:true}),/reads as a no/);assert.equal(s.acted().length,3);}finally{s.off();}
+});
+test('Enter waits only where it signs in, buys or sends',async()=>{
+ for(const [focus,asks] of [[{kind:'edit',name:'',submit:'Log in',title:'Mail'},true],[{kind:'edit',name:'',submit:'',title:'WhatsApp'},true],[{kind:'button',name:'Place order',submit:'',title:'Cart'},true],[{kind:'edit',name:'',submit:'Search',title:'Shop'},false],[{kind:'document',name:'',submit:'',title:'News'},false]]){
+  const s=shop('- textbox "Field" [e1]',{focus});try{await s.open();if(asks)await assert.rejects(s.run('press',{key:'Enter'}),/user has to agree/);else await s.run('press',{key:'Enter'});assert.equal(s.acted().length,asks?0:1,focus.title);await s.run('press',{key:'Tab'});}finally{s.off();}
+ }
+});
+test('reading never asks, waits or makes an extra request, even while the owner has the PC',async()=>{
+ const {desktopLock}=await import('@minke/harness-overlay/host/desktop-lock.ts'),s=shop('- button "Buy now" [e1]\n- button "Update" ');
+ desktopLock.take(60000);try{await s.open();await s.run('scroll',{direction:'down'});await s.run('snapshot');assert.deepEqual(s.calls.map(c=>c.method+' '+c.path.replace(/\?.*/,'')).filter(c=>!c.includes('display')),['POST /tabs','GET /tabs/t/snapshot','POST /tabs/t/scroll','GET /tabs/t/snapshot']);
+ let page;const click=s.run('click',{ref:'e1'}).then(v=>{page=v;});await new Promise(r=>setTimeout(r,30));assert.equal(page,undefined,'Waits');desktopLock.giveBack();await click;
+ assert.equal(page.done,false);assert.match(page.snapshot,/Buy now/);assert.deepEqual(s.acted(),[],'What was planned before is not done');}finally{desktopLock.giveBack();s.off();}
+});
+test('buttons that Camofox mixes up or cannot address get an exact address',async()=>{
+ const s=shop('- button "Preview order" [e1]\n- button "Order" [e2]\n- button [e3]\n- button "Update"\n- \'button "Total: 5"\'\n- button "Say \\" [e4]hi\\""\n- button "Details" [e5]\n- combobox "Colour" [e6]:\n  - option "Red" [e7] [selected]\n  - option "Blue" [e8]\n- link "More" [e9]:\n  - /url: /more',{away:'https://shop.example/more'});
+ try{const page=await s.open();assert.match(page.snapshot,/button "Update" \[d1\]/);assert.match(page.snapshot,/\[d2\] 'button "Total: 5"'/);
+ const sent=async(name,args)=>{await s.run(name,args);const {userId,...body}=s.acted().at(-1).body;return body;};
+ assert.deepEqual(await sent('click',{ref:'e2'}),{selector:'role=button[name="Order"] >> nth=0'});assert.deepEqual(await sent('click',{ref:'e3'}),{selector:'role=button[name=""] >> nth=0'});
+ assert.deepEqual(await sent('click',{ref:'d1'}),{selector:'role=button[name="Update"] >> nth=0'});assert.deepEqual(await sent('click',{ref:'d2'}),{selector:'role=button[name="Total: 5"] >> nth=0'});
+ assert.deepEqual(await sent('click',{ref:'e4'}),{selector:'role=button[name="Say \\"hi\\""] >> nth=0'});assert.deepEqual(await sent('click',{ref:'e5'}),{ref:'e5'},'A clear one as before');
+ assert.deepEqual(await sent('type',{ref:'e6',text:'blue'}),{targetId:'t',kind:'select',ref:'e6',value:'Blue'});await assert.rejects(s.run('type',{ref:'e6',text:'Pink'}),/It offers: Red, Blue/);
+ assert.deepEqual(await sent('click',{ref:'e9'}),{url:'https://shop.example/more'},'A link to a new tab opens here');}finally{s.off();}
+ const long=shop('- button "Update"\n- button "Order" [e1]',{truncated:true});try{const page=await long.open();assert.ok(!page.snapshot.includes('[d'),'Half a page cannot be counted');}finally{long.off();}
+});

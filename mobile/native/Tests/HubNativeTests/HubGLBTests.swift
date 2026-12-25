@@ -78,6 +78,18 @@ final class HubGLBTests: XCTestCase {
         XCTAssertEqual(try HubGLB.meshes(data)[0].positions, [0, 5, 0, 1, 5, 0, 0, 6, 0])
     }
 
+    func testReadsPartNamesAndEdgeLines() throws {
+        let data = try rewrite(glb(node: ["mesh": 0, "name": "Lid", "translation": [10, 0, 0]])) { json in
+            let triangle = (json["meshes"] as? [[String: Any]])?.first?["primitives"] as? [[String: Any]] ?? []
+            json["meshes"] = [["primitives": triangle + [["attributes": ["POSITION": 0], "mode": 1]]]]
+        }
+        let drawing = try HubGLB.drawing(data)
+        XCTAssertEqual(drawing.meshes.map(\.name), ["Lid"])
+        // Three points give one whole line; the point left over is dropped.
+        XCTAssertEqual(drawing.lines, [HubGLBLines(positions: [10, 0, 0, 11, 0, 0], name: "Lid")])
+        XCTAssertEqual(try HubGLB.meshes(data).count, 1)
+    }
+
     func testRejectsFilesThatAreNotGLBOrPointOutsideTheMesh() throws {
         XCTAssertThrowsError(try HubGLB.meshes(Data("{\"asset\":{}}".utf8))) { XCTAssertEqual($0 as? HubGLBError, .notGLB) }
         XCTAssertThrowsError(try HubGLB.meshes(glb(indices: [0, 1, 7])))

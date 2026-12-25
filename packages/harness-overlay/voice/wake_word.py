@@ -37,6 +37,33 @@ def wake_prefix(text, phrases):
 
 
 @lru_cache(maxsize=1)
+def _vad_weights():
+    from pipecat.audio.vad.silero import SileroVADAnalyzer
+    return SileroVADAnalyzer()._model.session
+
+
+def silero_vad(*, sample_rate=None, params=None):
+    """A voice detector with its own state on weights loaded once.
+
+    Loading them again for each detector cost every call about 0.7 s while the
+    phone waited for its answer.
+    """
+    from pipecat.audio.vad.silero import SileroVADAnalyzer, SileroOnnxModel
+    from pipecat.audio.vad.vad_analyzer import VADAnalyzer
+    class SharedSileroVAD(SileroVADAnalyzer):
+        def __init__(self):
+            VADAnalyzer.__init__(self, sample_rate=sample_rate, params=params)
+            self._model = SileroOnnxModel.__new__(SileroOnnxModel)
+            self._model.session = _vad_weights()
+            self._model.sample_rates = [8000, 16000]
+            self._model.reset_states()
+            self._last_reset_time = 0
+    analyzer = SharedSileroVAD()
+    if sample_rate: analyzer.set_sample_rate(sample_rate)
+    return analyzer
+
+
+@lru_cache(maxsize=1)
 def wake_model():
     from faster_whisper import WhisperModel
     return WhisperModel(str(wake_path()),device='cpu',compute_type='int8',
@@ -48,9 +75,7 @@ class LocalWakeDetector:
         self.phrases = list(phrases)
         self.model = model or wake_model()
         if vad is None:
-            from pipecat.audio.vad.silero import SileroVADAnalyzer
-            vad = SileroVADAnalyzer(sample_rate=16000)
-            vad.set_sample_rate(16000)
+            vad = silero_vad(sample_rate=16000)
         self.vad = vad
         self.reset()
 

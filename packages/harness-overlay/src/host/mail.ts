@@ -117,12 +117,15 @@ export function installMail(ctx: any, characters: any, store = new MailStore()) 
   const ready = store.load();
   void ready.catch(() => {});
   const output = {schema: {type: "object"}, render: (_a: any, v: any) => [{type: "text", text: JSON.stringify(v)}]};
-  /** Only the Smart model in a chat with the user may touch mail. */
+  /** Only the Smart model in a chat with the user may touch mail, and a call
+   * whose voice model comes from the same provider. */
   const allowed = (exec: any) => {
     const header = exec.agent?.session?.header;
     if (!header || header.origin === "subagent" || typeof header.id !== "string" || header.id.startsWith("hub-")) throw Error("Mail is only available in a chat with the user, not in helpers.");
     const s = characters.store?.snapshot?.(), current = characters.effectiveCharacter?.(header.id);
-    if (!s || !current || current.id !== s.mainId) throw Error("Mail is only available with the Smart model. Ask the user to switch this chat to Smart.");
+    const inCall = s && current && current.id === s.voiceId && characters.voiceCalls?.has(header.id)
+      && current.route?.provider === s.characters.find((c: any) => c.id === s.mainId)?.route?.provider;
+    if (!s || !current || current.id !== s.mainId && !inCall) throw Error("Mail is only available with the Smart model. Ask the user to switch this chat to Smart.");
     if (!store.accounts.length) throw Error("No mail account is set up. The user can add Gmail in HUB → Settings → Email.");
     return header.id as string;
   };
