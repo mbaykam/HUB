@@ -60,6 +60,8 @@ final class HubWorkspaceUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         XCTAssertTrue(waitUntilHittable(stocks, timeout: 5))
+        // A hold that starts while the page before it still slides away counts as a tap.
+        sleep(1)
         stocks.press(forDuration: 2)
         XCTAssertTrue(app.buttons["Hide from Home"].waitForExistence(timeout: 15), "A long press shows the tile's options")
         capture("Tile options")
