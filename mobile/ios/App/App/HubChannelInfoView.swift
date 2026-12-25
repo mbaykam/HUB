@@ -9,8 +9,8 @@ enum HubChannelPages {
     static func key(_ api: HubConversationAPI, _ id: String) -> String { "\(ObjectIdentifier(api).hashValue)/\(id)" }
 }
 
-/// A project's page: all its threads, newest first, and a + for a new one. Its
-/// files, instructions and the projects inside it are one tap away.
+/// A project's page: all its threads, newest first, then the projects inside
+/// it, then its files and instructions. Its other controls are in the menu.
 @MainActor
 struct HubProjectPage: View {
     let channel: HubChannelRef
@@ -22,6 +22,8 @@ struct HubProjectPage: View {
     let connected: Bool
     @State private var naming: HubChannelNaming?
     @State private var visible = false
+    @State private var removing = false
+    @Environment(\.dismiss) private var dismiss
 
     private var project: HubProject? { channels.snapshot?.projects.first { $0.id == channel.id } }
     private var shelf: HubThreadShelf {
@@ -33,7 +35,6 @@ struct HubProjectPage: View {
         let shelf = self.shelf
         HubNavigation(pushed: pushed) {
             HubList {
-                about(shelf)
                 Section {
                     let threads = shelf.threads(in: channel.id)
                     if model.threads == nil {
@@ -49,9 +50,29 @@ struct HubProjectPage: View {
                     }
                     ForEach(threads) { row($0, shelf) }
                 } header: { Text("Threads") }
-                let away = shelf.threads(in: channel.id, archived: true)
-                if !away.isEmpty {
-                    Section {
+                let inner = shelf.inner(of: channel.id)
+                if !inner.isEmpty {
+                    Section("Projects inside") {
+                        ForEach(inner) { sub in
+                            NavigationLink {
+                                HubProjectPage(channel: HubChannelRef(sub), api: api, channels: channels, actions: actions, pushed: true, connected: connected)
+                            } label: { HubProjectRow(project: sub, shelf: shelf) }
+                            .modifier(HubProjectOptions(project: sub, actions: actions, full: false))
+                        }
+                    }
+                }
+                Section {
+                    NavigationLink { HubProjectFilesPage(channel: channel, api: api, channels: channels) } label: {
+                        Label("Files", systemImage: "folder").frame(minHeight: 44)
+                    }
+                    if let project {
+                        NavigationLink {
+                            HubProjectSettingsView(project: project, pushed: true, save: actions.change)
+                        } label: {
+                            Label("Instructions and note", systemImage: "text.alignleft").frame(minHeight: 44)
+                        }
+                    }
+                    if !shelf.threads(in: channel.id, archived: true).isEmpty {
                         NavigationLink {
                             HubList { ForEach(self.shelf.threads(in: channel.id, archived: true)) { row($0, self.shelf) } }
                                 .navigationTitle("Archived")
@@ -68,6 +89,16 @@ struct HubProjectPage: View {
                     if !pushed { Button("Done") { channels.info = nil } }
                 }
                 ToolbarItem(placement: .primaryAction) {
+                    if let project {
+                        Menu {
+                            HubProjectMenu(project: project, actions: actions, remove: { removing = true },
+                                           addInside: depth < 2 ? { naming = HubChannelNaming(parent: channel) } : nil)
+                        } label: { Image(systemName: "ellipsis") }
+                            .accessibilityLabel("Project options")
+                            .accessibilityIdentifier("hub.project.options")
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button { actions.newThread(channel.id) } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel("New thread")
                         .accessibilityIdentifier("hub.project.newThread")
@@ -75,6 +106,10 @@ struct HubProjectPage: View {
             }
         }
         .hubChannelNaming($naming, create: actions.create)
+        .alert("Remove project?", isPresented: $removing, presenting: project) { project in
+            Button("Remove", role: .destructive) { remove(project) }
+            Button("Cancel", role: .cancel) {}
+        } message: { project in Text(HubProjectMenu.removalWords(project)) }
         .onAppear { visible = true }
         .onDisappear { visible = false }
         .task(id: visible && connected) {
@@ -83,35 +118,10 @@ struct HubProjectPage: View {
         }
     }
 
-    @ViewBuilder private func about(_ shelf: HubThreadShelf) -> some View {
-        Section {
-            NavigationLink { HubProjectFilesPage(channel: channel, api: api, channels: channels) } label: {
-                Label("Files", systemImage: "folder").frame(minHeight: 44)
-            }
-            if let project {
-                NavigationLink {
-                    HubProjectSettingsView(project: project, pushed: true, save: actions.change)
-                } label: {
-                    Label("Instructions and note", systemImage: "text.alignleft").frame(minHeight: 44)
-                }
-            }
-        }
-        let inner = shelf.inner(of: channel.id)
-        // The first one is made from the project's menu; here only what exists shows.
-        if !inner.isEmpty {
-            Section("Projects inside") {
-                ForEach(inner) { sub in
-                    NavigationLink {
-                        HubProjectPage(channel: HubChannelRef(sub), api: api, channels: channels, actions: actions, pushed: true, connected: connected)
-                    } label: { HubProjectRow(project: sub, shelf: shelf) }
-                    .modifier(HubProjectOptions(project: sub, actions: actions, full: false))
-                }
-                if depth < 2 {
-                    Button { naming = HubChannelNaming(parent: channel) } label: {
-                        Label("New project inside", systemImage: "plus").frame(minHeight: 44, alignment: .leading)
-                    }
-                }
-            }
+    private func remove(_ project: HubProject) {
+        Task {
+            if (try? await actions.change(.remove(id: project.id))) != nil { dismiss() }
+            else { model.notice = String(localized: "That did not work. Check the connection and try again.") }
         }
     }
 

@@ -57,7 +57,7 @@ extension HubLiveChatView {
                                add: { items in Task { await stagePicked(items) } })
             VStack(alignment: .leading, spacing: 2) {
                 HubComposerField(text: $draft, focus: $composerFocused, identifier: "hub.chat.draft", live: dictation.isActive) {
-                    send(fromKeyboard: true)
+                    send()
                 }
                 .submitLabel(.send)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -171,12 +171,19 @@ extension HubLiveChatView {
                         .accessibilityLabel("Voice")
                         .accessibilityIdentifier("hub.chat.voice")
                     }
-                    if snapshot?.running == true || awaitingAfter != nil {
-                        Button(action: stop) {
+                    let working = snapshot?.running == true || awaitingAfter != nil
+                    // With something to send, the round button sends and Stop
+                    // stands apart, smaller: nobody stops the work by mistake.
+                    if working {
+                        Button {
+                            // The second tap of a quick double tap on Send lands here.
+                            if deliveredAt.map({ Date().timeIntervalSince($0) > 0.8 }) ?? true { stop() }
+                        } label: {
                             Image(systemName: "stop.fill")
-                                .foregroundColor(HubWorkspacePalette.onAccent)
-                                .frame(width: 40, height: 40)
-                                .background(Circle().fill(accent))
+                                .font(hasDraft ? .caption : .body)
+                                .foregroundColor(hasDraft ? HubWorkspacePalette.muted : HubWorkspacePalette.onAccent)
+                                .frame(width: hasDraft ? 30 : 40, height: hasDraft ? 30 : 40)
+                                .background(Circle().fill(hasDraft ? accent.opacity(0.14) : accent))
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                                 .accessibilityElement(children: .ignore)
@@ -184,21 +191,23 @@ extension HubLiveChatView {
                         .accessibilityLabel("Stop")
                         .accessibilityIdentifier("hub.chat.stop")
                         .disabled(stopRequest != nil)
-                    } else {
+                        .padding(.trailing, hasDraft ? 6 : 0)
+                    }
+                    if !working || hasDraft {
                         Button { send() } label: {
                             Image(systemName: "arrow.up")
                                 .font(.body.weight(.bold))
-                                .foregroundColor(canSend ? HubWorkspacePalette.onAccent : HubWorkspacePalette.muted)
+                                .foregroundColor(canSubmit ? HubWorkspacePalette.onAccent : HubWorkspacePalette.muted)
                                 .frame(width: 40, height: 40)
-                                .background(Circle().fill(canSend ? accent : accent.opacity(0.10)))
+                                .background(Circle().fill(canSubmit ? accent : accent.opacity(0.10)))
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                                 .accessibilityElement(children: .ignore)
-                                .animation(.easeOut(duration: 0.15), value: canSend)
+                                .animation(.easeOut(duration: 0.15), value: canSubmit)
                         }
                         .accessibilityLabel("Send")
                         .accessibilityIdentifier("hub.chat.send")
-                        .disabled(!canSend)
+                        .disabled(!canSubmit)
                     }
                 }
             }
@@ -392,13 +401,11 @@ extension HubLiveChatView {
         }
     }
 
-    var canSend: Bool {
-        canSubmit && snapshot?.running == false
-    }
+    var hasDraft: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !fileDrafts.isEmpty }
 
+    /// Also while a reply is running: the message then waits or steers it, as set in Settings.
     var canSubmit: Bool {
-        snapshot != nil && !sending && !attachmentBusy && awaitingAfter == nil && stopRequest == nil && !deliveryUncertain && !connectionLost &&
-            (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !fileDrafts.isEmpty)
+        snapshot != nil && !sending && !attachmentBusy && awaitingAfter == nil && stopRequest == nil && !deliveryUncertain && !connectionLost && hasDraft
     }
 
     func loadFileDrafts() async {

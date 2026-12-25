@@ -28,11 +28,15 @@ struct HubProjectsPanel: View {
             Group {
                 if searching { results(shelf) } else if archived { putAway(shelf) } else { active(shelf) }
             }
+            // Under an open chat VoiceOver would still read the rows: the list
+            // itself does not pass on that it is covered.
+            .accessibilityHidden(!visible)
             .listRowBackground(Color.clear)
             .listRowSeparatorTint(HubWorkspacePalette.border.opacity(0.1))
             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
         }
         .listStyle(.plain)
+        .accessibilityHidden(!visible)
         .hubClearList()
         .refreshable { await reload() }
         .safeAreaInset(edge: .bottom, spacing: 0) { HubThreadNotices(model: model) }
@@ -134,7 +138,8 @@ struct HubProjectsPanel: View {
     // MARK: - Pieces
 
     private func heading(_ title: LocalizedStringKey) -> some View {
-        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).textCase(nil).accessibilityAddTraits(.isHeader)
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
+            .accessibilityAddTraits(.isHeader).accessibilityHidden(!visible)
     }
 
     @ViewBuilder private func missing(_ error: String?) -> some View {
@@ -159,7 +164,7 @@ struct HubProjectsPanel: View {
     }
 
     private func threadRow(_ thread: HubThread, _ shelf: HubThreadShelf, names: Bool = false) -> some View {
-        HubThreadRow(thread: thread, shelf: shelf, namesProject: names, model: model, snapshot: channels.snapshot, open: actions.openThread)
+        HubThreadRow(thread: thread, shelf: shelf, namesProject: names, match: searching ? query : "", model: model, snapshot: channels.snapshot, open: actions.openThread)
     }
 }
 

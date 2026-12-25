@@ -100,6 +100,7 @@ extension View {
         let filled = text?.wrappedValue.isEmpty == false
         return HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             textFieldStyle(.plain)
             if let text, filled {
                 Button { text.wrappedValue = "" } label: {

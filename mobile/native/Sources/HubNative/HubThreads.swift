@@ -214,7 +214,12 @@ public struct HubThreadShelf {
             let text = Self.plain(text)
             return words.allSatisfy { text.contains($0) }
         }
-        var hits = threads.filter { matches($0.title) }
+        let inside = Dictionary(found.map { ($0.sessionId, $0.snippet) }, uniquingKeysWith: { first, _ in first })
+        var hits = threads.filter { matches($0.title) }.map { thread -> HubThread in
+            var hit = thread
+            hit.snippet = inside[thread.sessionId] ?? nil
+            return hit
+        }
         let named = Set(hits.map(\.sessionId))
         hits += found.filter { !named.contains($0.sessionId) }
         return (projects.filter { matches($0.name) }, hits)

@@ -122,13 +122,19 @@ public struct HubResearchProgress: Decodable, Equatable {
 
     public var running: Bool { endedAt == nil }
 
-    /// "12 pages read · 3 skipped · 5 claims checked · 2 min"
+    /// "12 pages read · 3 skipped · 5 claims checked · 2 min". What `text`
+    /// already counts in this phase is left out.
     public func summary(now: Date) -> String {
-        var parts = ["\(counts.read) \(counts.read == 1 ? "page" : "pages") read"]
+        var parts: [String] = []
+        if counts.read > 0, phase != "reading" { parts.append("\(counts.read) \(counts.read == 1 ? "page" : "pages") read") }
         if counts.skipped > 0 { parts.append("\(counts.skipped) skipped") }
-        if counts.claimsChecked > 0 { parts.append("\(counts.claimsChecked) \(counts.claimsChecked == 1 ? "claim" : "claims") checked") }
-        let seconds = max(0, Int((endedAt.map { $0 / 1_000 } ?? now.timeIntervalSince1970) - startedAt / 1_000))
-        parts.append(seconds < 60 ? "\(seconds) s" : "\(seconds / 60) min")
+        if counts.claimsChecked > 0, phase != "checking" { parts.append("\(counts.claimsChecked) \(counts.claimsChecked == 1 ? "claim" : "claims") checked") }
+        let end = endedAt.map { $0 / 1_000 } ?? now.timeIntervalSince1970, taken = end - startedAt / 1_000
+        // No start, or one that cannot be right, says nothing instead of nonsense.
+        if startedAt > 0, taken > -86_400, taken < 86_400 {
+            let seconds = max(0, Int(taken))
+            parts.append(seconds < 60 ? "\(seconds) s" : "\(seconds / 60) min")
+        }
         return parts.joined(separator: " · ")
     }
 

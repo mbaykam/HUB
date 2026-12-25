@@ -253,8 +253,8 @@ extension HubLiveChatView {
         }
     }
 
-    func send(fromKeyboard: Bool = false) {
-        guard (fromKeyboard ? canSubmit : canSend) else { return }
+    func send() {
+        guard canSubmit else { return }
         dictation.cancel()
         let delivery = snapshot?.running == true ? preferences.busyEnter : .queue
         let text = draft
@@ -325,6 +325,7 @@ extension HubLiveChatView {
                     delivered = true
                     HubNewChats.shared.used(chat.sessionId)
                 }
+                deliveredAt = Date()
                 if draft == text { draft = "" }
                 for file in files {
                     do {

@@ -53,7 +53,8 @@ struct HubBuildView: View {
             if let picked = selected, parts?.contains(where: { $0.name == picked }) != true { selected = nil }
         }
         .sheet(isPresented: $versions) { HubBuildVersions(page: page) }
-        .sheet(item: $shared) { HubBuildShareSheet(files: $0) }
+        // "Preparing file…" stays until the sheet is there.
+        .sheet(item: $shared, onDismiss: { exporting = false }) { files in HubBuildShareSheet(files: files).onAppear { exporting = false } }
         .alert("Rename build", isPresented: $renaming) {
             TextField("Name", text: $name)
             Button("Rename") { page.rename(name) }
@@ -105,7 +106,7 @@ struct HubBuildView: View {
 
     private var doing: String? {
         if page.working { return page.status }
-        if exporting { return String(localized: "Making the files") }
+        if exporting { return String(localized: "Preparing file…") }
         if page.rebuilding { return String(localized: "Rebuilding") }
         return page.busy ? String(localized: "Checking and saving") : nil
     }
@@ -204,12 +205,14 @@ struct HubBuildView: View {
         exporting = true
         page.problem = nil
         Task {
-            defer { exporting = false }
             do {
                 let files = try await page.api.exportBuild(page.id, version: version, format: format)
                 guard let ready = HubBuildFiles(files, title: page.build?.title ?? title) else { throw HubAttachmentError.unavailable }
                 shared = ready
-            } catch { page.problem = HubBuildsView.words(error) }
+            } catch {
+                exporting = false
+                page.problem = HubBuildsView.words(error)
+            }
         }
     }
 }

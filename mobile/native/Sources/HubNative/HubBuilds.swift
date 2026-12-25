@@ -173,6 +173,16 @@ public enum HubBuildSpace {
                 [Float(far[0] / 1_000), Float(far[2] / 1_000), Float(-low[1] / 1_000)])
     }
 
+    /// How far away a camera has to stand to see all of something this big,
+    /// from any side. `aspect` is the view's width over its height, and the
+    /// angle is the vertical one, in degrees.
+    public static func distance(size: [Float], angle: Double, aspect: Double, room: Double) -> Float {
+        let radius = max(0.001, Double(size.reduce(0) { $0 + $1 * $1 }.squareRoot()) / 2)
+        let half = angle / 2 * .pi / 180
+        // The narrow side of the view decides.
+        return Float(radius / sin(aspect > 0 && aspect < 1 ? atan(tan(half) * aspect) : half) * room)
+    }
+
     /// The corner and size around the whole build.
     public static func bounds(_ parts: [HubBuildReport.Part]) -> (low: [Double], size: [Double])? {
         let whole = parts.filter { $0.low.count == 3 && $0.size.count == 3 }

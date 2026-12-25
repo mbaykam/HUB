@@ -49,6 +49,10 @@ final class HubBuildsTests: XCTestCase {
         XCTAssertEqual(box.min, [-0.032, 0, -0.022])
         XCTAssertEqual(box.max, [0.032, 0.034, 0.022])
         XCTAssertNil(HubBuildSpace.bounds([]))
+        // Taken apart it is taller, so the camera stands farther away; a narrow view needs more.
+        let whole = HubBuildSpace.distance(size: [0.09, 0.034, 0.054], angle: 32, aspect: 1.1, room: 1.1)
+        XCTAssertGreaterThan(HubBuildSpace.distance(size: [0.09, 0.074, 0.054], angle: 32, aspect: 1.1, room: 1.1), whole)
+        XCTAssertGreaterThan(HubBuildSpace.distance(size: [0.09, 0.034, 0.054], angle: 32, aspect: 0.6, room: 1.1), whole)
     }
 
     func testTexts() {

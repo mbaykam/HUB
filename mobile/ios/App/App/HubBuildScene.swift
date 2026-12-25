@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneKit
+import simd
 import HubNative
 
 /// The meshes of a build, read once off the main thread.
@@ -75,10 +76,16 @@ struct HubBuildScene: UIViewRepresentable {
         private var shown: UUID?
         private var nodes: [String: SCNNode] = [:]
         private var span: Float = 0
-        /// How far from the build the camera has to stand to see all of it.
+        /// The middle of the build, and how far from it the camera has to stand to see all of it.
+        private var middle = simd_float3()
         private var away: Float = 0
+        /// What the picture is taken from. After a finger turned the build,
+        /// SceneKit looks through a camera of its own, not the one made here.
+        private var eye: SCNNode { view?.pointOfView ?? camera }
         private var taken = 0.0
         private var resets = 0
+        /// How much the camera sees from top to bottom, in degrees.
+        private static let angle = 32.0
         private var measured = ""
 
         func attach(_ view: SCNView) {
@@ -86,7 +93,7 @@ struct HubBuildScene: UIViewRepresentable {
             scene.rootNode.addChildNode(content)
             scene.rootNode.addChildNode(sizes)
             camera.camera = SCNCamera()
-            camera.camera?.fieldOfView = 32
+            camera.camera?.fieldOfView = CGFloat(Self.angle)
             camera.camera?.automaticallyAdjustsZRange = true
             scene.rootNode.addChildNode(camera)
             // A key light that stays with the eye, a soft fill and some sky.
@@ -136,8 +143,10 @@ struct HubBuildScene: UIViewRepresentable {
             let (low, high) = content.boundingBox
             let size = max(high.x - low.x, high.y - low.y, high.z - low.z)
             // A slider keeps the view where it is, unless the size changed a lot.
-            if first || size > span * 1.2 || size < span / 1.5 { fit() }
-            taken = 0
+            if first || size > span * 1.2 || size < span / 1.5 {
+                taken = 0
+                fit()
+            }
         }
 
         private func part(_ name: String?) -> SCNNode {
@@ -156,8 +165,9 @@ struct HubBuildScene: UIViewRepresentable {
                 nodes[part.name]?.position = SCNVector3(move[0], move[1], move[2])
             }
             guard taken != apart else { return }
+            let opening = apart > taken
             taken = apart
-            keepInView()
+            keepInView(opening: opening)
         }
 
         func mark(_ selected: String?) {
@@ -175,47 +185,52 @@ struct HubBuildScene: UIViewRepresentable {
 
         @objc private func showAll() { fit() }
 
-        /// The middle of the build and the distance that shows all of it.
-        private func reach(_ view: SCNView) -> (center: SCNVector3, distance: Float) {
-            let (low, high) = content.boundingBox
-            let center = SCNVector3((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2)
-            let dx = high.x - low.x, dy = high.y - low.y, dz = high.z - low.z
-            let radius = max(0.001, (dx * dx + dy * dy + dz * dz).squareRoot() / 2)
-            // The narrow side of the view decides how far away the camera stands.
-            let half = Float(32 / 2 * Double.pi / 180)
-            let shape = view.bounds.height > 0 ? Float(view.bounds.width / view.bounds.height) : 1
-            return (center, radius / sin(shape < 1 ? atan(tan(half) * shape) : half) * 1.12)
+        /// The corners around all parts where they stand now, each part's own
+        /// box moved along with it.
+        private func corners() -> (low: simd_float3, high: simd_float3) {
+            var low = simd_float3(repeating: .greatestFiniteMagnitude), high = -low
+            for node in nodes.values where !node.childNodes.isEmpty {
+                let box = node.boundingBox
+                low = simd_min(low, simd_float3(box.min) + node.simdPosition)
+                high = simd_max(high, simd_float3(box.max) + node.simdPosition)
+            }
+            return low.x <= high.x ? (low, high) : (simd_float3(), simd_float3())
         }
 
-        /// Parts that move apart stay on screen: the same side of the build and
-        /// the same zoom, from as much farther away as they need.
-        private func keepInView() {
+        /// The middle of the build and the distance that shows all of it, with
+        /// more room around it the farther it is taken apart.
+        private func reach(_ view: SCNView) -> (center: simd_float3, distance: Float) {
+            let (low, high) = corners(), size = high - low
+            let aspect = view.bounds.height > 0 ? Double(view.bounds.width / view.bounds.height) : 1
+            return ((low + high) / 2, HubBuildSpace.distance(size: [size.x, size.y, size.z], angle: Self.angle, aspect: aspect, room: 1.12 + 0.13 * taken))
+        }
+
+        /// Parts that move apart stay on screen, seen from the same side. While
+        /// they spread, the camera stands far enough away for all of them.
+        private func keepInView(opening: Bool) {
             guard let view, away > 0 else { return }
-            let (center, distance) = reach(view)
-            let eye = camera.position, old = view.defaultCameraController.target
-            let line = SCNVector3(eye.x - old.x, eye.y - old.y, eye.z - old.z)
-            let length = (line.x * line.x + line.y * line.y + line.z * line.z).squareRoot()
-            guard length > 0 else { return }
-            let step = distance / away
+            let (center, distance) = reach(view), eye = self.eye
+            let zoomed = simd_distance(eye.simdWorldPosition, middle) * distance / away
             view.defaultCameraController.stopInertia()
-            camera.position = SCNVector3(center.x + line.x * step, center.y + line.y * step, center.z + line.z * step)
-            view.defaultCameraController.target = center
+            eye.simdWorldPosition = center - eye.simdWorldFront * (opening ? max(zoomed, distance) : zoomed)
+            view.defaultCameraController.target = SCNVector3(center)
+            middle = center
             away = distance
         }
 
         /// The whole build from the front right, a little from above.
         private func fit() {
             guard let view else { return }
-            let (low, high) = content.boundingBox
-            span = max(high.x - low.x, high.y - low.y, high.z - low.z)
+            let (low, high) = corners()
+            span = (high - low).max()
             let (center, distance) = reach(view)
             away = distance
-            let side: (Float, Float, Float) = (0.55, 0.45, 0.70)
-            camera.position = SCNVector3(center.x + side.0 * distance, center.y + side.1 * distance, center.z + side.2 * distance)
-            camera.look(at: center, up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
+            middle = center
+            camera.simdPosition = center + simd_normalize(simd_float3(0.55, 0.45, 0.70)) * distance
+            camera.look(at: SCNVector3(center), up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
             view.defaultCameraController.stopInertia()
             view.pointOfView = camera
-            view.defaultCameraController.target = center
+            view.defaultCameraController.target = SCNVector3(center)
         }
 
         @objc private func pick(_ gesture: UITapGestureRecognizer) {

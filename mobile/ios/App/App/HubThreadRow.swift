@@ -55,11 +55,14 @@ struct HubThreadRow: View {
     let shelf: HubThreadShelf
     /// Names the project under the title, where chats of several are mixed.
     var namesProject = false
+    /// What was searched for: marked in the name and in the words around it.
+    var match = ""
     @ObservedObject var model: HubThreadsModel
     let snapshot: HubProjectsSnapshot?
     let open: (HubConversationChoice) -> Void
     @State private var renaming = false
     @State private var name = ""
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var title: String { thread.title.isEmpty ? String(localized: "New chat") : thread.title }
 
@@ -67,21 +70,22 @@ struct HubThreadRow: View {
         Button { open(HubConversationChoice(sessionId: thread.sessionId, title: title, updatedAt: thread.updatedAt)) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if thread.unread {
                             Circle().fill(HubWorkspacePalette.accent).frame(width: 8, height: 8).accessibilityLabel("Unread")
                         }
                         if thread.pinned {
                             Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Pinned")
+                                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         }
-                        Text(title).font(.body.weight(thread.unread ? .semibold : .regular)).lineLimit(1)
+                        Self.marked(HubSearchMatch.pieces(title, query: match))
+                            .font(.body.weight(thread.unread ? .semibold : .regular)).lineLimit(large ? 2 : 1).multilineTextAlignment(.leading)
                     }
-                    detail.font(.subheadline).lineLimit(1)
+                    detail.font(.subheadline).lineLimit(!match.isEmpty && thread.snippet != nil ? 2 : 1).multilineTextAlignment(.leading)
+                    if large { time }
                 }
-                Spacer(minLength: 8)
-                if thread.updatedAt > 0 {
-                    Text(HubThreadWords.time(thread.updatedAt)).font(.subheadline).foregroundStyle(.secondary).fixedSize()
-                }
+                Spacer(minLength: 0)
+                if !large { time }
             }
             .frame(minHeight: 48)
             .contentShape(Rectangle())
@@ -103,8 +107,27 @@ struct HubThreadRow: View {
         }
     }
 
+    /// Very large text: the date moves below, so the name keeps the width.
+    private var large: Bool { textSize.isAccessibilitySize }
+
+    @ViewBuilder private var time: some View {
+        if thread.updatedAt > 0 {
+            Text(HubThreadWords.time(thread.updatedAt)).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+        }
+    }
+
+    private static func marked(_ pieces: [HubSearchMatch.Piece]) -> Text {
+        pieces.reduce(Text(verbatim: "")) { text, piece in
+            text + (piece.hit ? Text(verbatim: piece.text).bold().foregroundColor(HubWorkspacePalette.accent) : Text(verbatim: piece.text))
+        }
+    }
+
     @ViewBuilder private var detail: some View {
-        if let state = HubThreadWords.state(thread.state) {
+        if !match.isEmpty, let found = thread.snippet, !found.isEmpty {
+            // The words around what was found come before anything else.
+            let place = shelf.project(of: thread).map { Text(verbatim: $0.name + " · ") } ?? Text(verbatim: "")
+            (place + Self.marked(HubSearchMatch.excerpt(found, query: match))).foregroundColor(.secondary)
+        } else if let state = HubThreadWords.state(thread.state) {
             Text(state.text).foregroundStyle(state.color)
         } else if namesProject, let project = shelf.project(of: thread) {
             Text(thread.snippet.map { "\(project.name) · \($0)" } ?? project.name).foregroundStyle(.secondary)
@@ -176,6 +199,7 @@ struct HubProjectRow: View {
     let shelf: HubThreadShelf
     /// Says which project it is inside, where that is not clear already.
     var namesParent = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     /// The same project always keeps its colour.
     private var tint: Color {
@@ -186,7 +210,7 @@ struct HubProjectRow: View {
     var body: some View {
         let summary = shelf.summary(of: project.id)
         HStack(spacing: 12) {
-            Image(systemName: "folder").font(.body).foregroundStyle(tint.opacity(0.85))
+            Image(systemName: "folder").font(.body).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(tint.opacity(0.85))
                 .frame(width: 36, height: 36)
                 .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
@@ -194,8 +218,9 @@ struct HubProjectRow: View {
                 HStack(spacing: 6) {
                     if project.pinned == true {
                         Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Pinned")
+                            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     }
-                    Text(project.name).font(.body.weight(.medium)).lineLimit(1)
+                    Text(project.name).font(.body.weight(.medium)).lineLimit(textSize.isAccessibilitySize ? 2 : 1).multilineTextAlignment(.leading)
                 }
                 if let state = HubThreadWords.state(summary.state) {
                     Text(state.text).font(.subheadline).foregroundStyle(state.color).lineLimit(1)
@@ -238,35 +263,55 @@ struct HubProjectOptions: ViewModifier {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("hub.channel.\(project.id)")
-            .swipeActions(edge: .trailing) { archive.tint(Color(uiColor: .systemGray)) }
-            .swipeActions(edge: .leading) { if project.archived != true { pin.tint(HubWorkspacePalette.accent) } }
+            .swipeActions(edge: .trailing) { menu.archive.tint(Color(uiColor: .systemGray)) }
+            .swipeActions(edge: .leading) { if project.archived != true { menu.pin.tint(HubWorkspacePalette.accent) } }
             .contextMenu { menu }
     }
 
-    private var archive: some View {
+    private var menu: HubProjectMenu {
+        HubProjectMenu(project: project, actions: actions, newThread: true, edit: full, remove: full ? { actions.remove(project) } : nil,
+                       order: full ? order : nil, addInside: full ? addInside : nil)
+    }
+}
+
+/// Everything that can be done with a project, for its row and its page.
+@MainActor
+struct HubProjectMenu: View {
+    let project: HubProject
+    let actions: HubProjectActions
+    /// The page has its own button and row for these two.
+    var newThread = false
+    var edit = false
+    var remove: (() -> Void)?
+    var order: (() -> Void)?
+    var addInside: (() -> Void)?
+
+    static func removalWords(_ project: HubProject) -> String {
+        String(localized: "\(project.name) leaves the list and its threads become quick chats. Projects inside it move up a level, and its folder, files and note stay on your PC.")
+    }
+
+    var archive: some View {
         Button { actions.apply(.archive(id: project.id, project.archived != true), name: project.name) } label: {
             Label(project.archived == true ? "Bring back" : "Archive", systemImage: project.archived == true ? "tray.and.arrow.up" : "archivebox")
         }
     }
 
-    private var pin: some View {
+    var pin: some View {
         Button { actions.apply(.pin(id: project.id, project.pinned != true)) } label: {
             Label(project.pinned == true ? "Unpin" : "Pin", systemImage: project.pinned == true ? "pin.slash" : "pin")
         }
     }
 
-    @ViewBuilder private var menu: some View {
+    @ViewBuilder var body: some View {
         if project.archived == true { archive } else {
-            Button { actions.newThread(project.id) } label: { Label("New thread", systemImage: "square.and.pencil") }
+            if newThread { Button { actions.newThread(project.id) } label: { Label("New thread", systemImage: "square.and.pencil") } }
             pin
-            if full {
-                Button { actions.edit(project) } label: { Label("Name, instructions and note", systemImage: "pencil") }
-                if let addInside { Button(action: addInside) { Label("New project inside", systemImage: "plus") } }
-                if let order { Button(action: order) { Label("Change the order", systemImage: "arrow.up.arrow.down") } }
-            }
+            if edit { Button { actions.edit(project) } label: { Label("Name, instructions and note", systemImage: "pencil") } }
+            if let addInside { Button(action: addInside) { Label("New project inside", systemImage: "plus") } }
+            if let order { Button(action: order) { Label("Change the order", systemImage: "arrow.up.arrow.down") } }
             Divider()
             archive
-            if full { HubDeleteAction(title: "Remove project") { actions.remove(project) } }
+            if let remove { HubDeleteAction(title: "Remove project", action: remove) }
         }
     }
 }

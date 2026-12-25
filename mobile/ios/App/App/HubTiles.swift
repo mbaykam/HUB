@@ -167,6 +167,8 @@ struct HubRoundIcon: View {
     let systemName: String
     var body: some View {
         Image(systemName: systemName).font(.body.weight(.semibold))
+            // The circle keeps its size, so its symbol may not outgrow it.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .frame(width: 44, height: 44)
             .hubGlassCircle()
             .contentShape(Circle())

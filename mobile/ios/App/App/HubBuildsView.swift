@@ -130,7 +130,7 @@ struct HubBuildsView: View {
                 HubBuildThumb(api: api, build: build)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(build.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-                    Text(line(build)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(line(build)).font(.subheadline).foregroundStyle(build.status.state == .waiting ? HubTint.warm : Color.secondary).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
                 if build.status.state == .working { ProgressView() }
@@ -187,26 +187,45 @@ private struct HubBuildThumb: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(image == nil ? 0.06 : 0.62))
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.06))
             if let image {
-                // The PC draws it on white; here it takes the calmer grey behind it.
-                Image(uiImage: image).resizable().scaledToFit().padding(4).blendMode(.multiply)
+                Image(uiImage: image).resizable().scaledToFit().padding(4)
             } else {
                 Image(systemName: "cube.transparent").font(.title2).foregroundStyle(.secondary)
             }
         }
         .frame(width: 72, height: 72)
-        .compositingGroup()
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityHidden(true)
         .task(id: "\(build.id)/\(build.current)") {
             guard build.current > 0 else { image = nil; return }
             let key = "\(build.id)/\(build.current)" as NSString
             if let kept = Self.cache.object(forKey: key) { image = kept; return }
-            guard let data = try? await api.buildFile(build.id, name: "thumb.png", version: build.current), let loaded = UIImage(data: data) else { return }
+            guard let data = try? await api.buildFile(build.id, name: "thumb.png", version: build.current), let drawn = UIImage(data: data) else { return }
+            let loaded = await Task.detached(priority: .utility) { Self.onDark(drawn) }.value
             Self.cache.setObject(loaded, forKey: key)
             image = loaded
         }
+    }
+
+    /// The PC draws a build on white. The darker a dot, the more of it stays,
+    /// so the white around the build is clear and its shape keeps its colours.
+    nonisolated private static func onDark(_ image: UIImage) -> UIImage {
+        guard let source = image.cgImage else { return image }
+        let side = 216, fit = min(CGFloat(side) / CGFloat(max(1, source.width)), CGFloat(side) / CGFloat(max(1, source.height)))
+        let width = max(1, Int(CGFloat(source.width) * fit)), height = max(1, Int(CGFloat(source.height) * fit))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let dots = context.data?.assumingMemoryBound(to: UInt8.self) else { return image }
+        for at in stride(from: 0, to: width * height * 4, by: 4) {
+            // Only close to white it fades, so light faces of the build stay.
+            let least = Int(min(dots[at], dots[at + 1], dots[at + 2]))
+            guard least > 232 else { continue }
+            let keep = (255 - least) * 255 / 23
+            for part in 0..<4 { dots[at + part] = UInt8(Int(dots[at + part]) * keep / 255) }
+        }
+        return context.makeImage().map { UIImage(cgImage: $0) } ?? image
     }
 }
 
@@ -258,7 +277,10 @@ struct HubNewBuildView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(sending) }
                 ToolbarItem(placement: .confirmationAction) {
-                    if sending { ProgressView() } else { Button("Build") { send() }.disabled(!ready).accessibilityIdentifier("hub.builds.send") }
+                    if sending { ProgressView() } else {
+                        Button { send() } label: { Text("Build").foregroundColor(ready ? HubWorkspacePalette.accent : Color.secondary.opacity(0.5)) }
+                            .disabled(!ready).accessibilityIdentifier("hub.builds.send")
+                    }
                 }
             }
         }

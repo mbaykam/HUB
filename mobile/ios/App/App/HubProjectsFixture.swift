@@ -33,13 +33,13 @@ final class HubProjectsFixture {
             return row
         }
         threads = [
-            thread("fixture-work", "Collect reading notes", 0.1, line: "Collecting fixture references…"),
+            thread("fixture-work", "Collect reading notes", 0.1, line: "Four of the notes still need a page number."),
             thread("fixture-thesis-thread", "Outline of chapter 2", 0.2, project: Self.thesis, unread: true, line: "The limitations section is at the end of the outline."),
             thread("fixture-chapter-thread", "Count the survey answers", 0.4, project: Self.chapter, state: "working", line: "Counting the answers per question"),
             thread("fixture-project-chat", "Literature review plan", 26, project: Self.thesis, state: "waiting", line: "Which of the two orders do you prefer?"),
             thread("fixture-sources", "Missing sources in the introduction", 50, project: Self.thesis, state: "failed", line: "Looking up the 2019 paper"),
             thread("fixture-boxes", "How many boxes for a two-room flat", 72, project: Self.move, line: "About forty, ten of them small for books."),
-            thread("fixture-soup", "Lentil soup for four", 1, pinned: true, line: "Simmer for 25 minutes, then add the lemon."),
+            thread("fixture-soup", "Lentil soup for four", 1, pinned: true, line: "Rinse the lentils, fry the onion, simmer for 25 minutes, then add the lemon."),
             thread("fixture-drill", "Which drill bit for birch plywood", 25, line: "A 3 mm brad point bit, slowly."),
             thread("fixture-train", "Train times to the coast and a place to stay near the harbour", 111, line: "Two trains fit: 8:12 and 10:40."),
             thread("fixture-old-trip", "Trip ideas for October", 960, archived: true, line: "Three fit a long weekend."),

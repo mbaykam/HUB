@@ -96,6 +96,18 @@ final class HubWorkspaceUITests: XCTestCase {
             XCTAssertTrue(float.waitForExistence(timeout: 30), kind)
             sleep(2)
             if kind != "control" { capture(name) }
+            if kind == "pc" {
+                // Smaller, larger again: both without having to know a gesture.
+                let size = app.buttons["hub.live.float.size"], tall = float.frame.height
+                XCTAssertTrue(size.exists && app.buttons["hub.live.float.close"].exists)
+                size.tap()
+                sleep(1)
+                XCTAssertLessThan(float.frame.height, tall / 2, "One line instead of the picture")
+                capture("Floating PC screen made small")
+                size.tap()
+                sleep(1)
+                XCTAssertEqual(float.frame.height, tall, accuracy: 2)
+            }
             float.tap()
             if kind == "research" {
                 XCTAssertTrue(app.navigationBars["Research"].waitForExistence(timeout: 15))
@@ -129,6 +141,9 @@ final class HubWorkspaceUITests: XCTestCase {
         sleep(2)
         capture("Floating PC screen over a chat")
         XCTAssertFalse(float.frame.intersects(draft.frame), "The message box stays free")
+        let words = app.staticTexts["Collecting fixture references…"].firstMatch
+        XCTAssertTrue(words.exists)
+        XCTAssertFalse(float.frame.intersects(words.frame), "The newest message stays free")
         draft.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
         draft.typeText("Şimdi kaydet")
@@ -136,6 +151,9 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Floating PC screen while writing")
         XCTAssertFalse(float.frame.intersects(draft.frame), "Also above the keyboard")
         XCTAssertFalse(float.frame.intersects(app.keyboards.firstMatch.frame))
+        app.buttons["hub.live.float.close"].tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["hub.live.float.close"])
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 8), .completed, "The cross sends it away")
     }
 
     /// What the assistant did on the PC: plain words in the chat, and under
@@ -144,8 +162,9 @@ final class HubWorkspaceUITests: XCTestCase {
     func testStepsOnThePCShowTheirPicture() {
         let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-pc-steps-fixture"])
         openMain(app)
-        XCTAssertTrue(app.staticTexts["Looking at the PC screen"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Using the PC"].exists)
+        XCTAssertTrue(app.staticTexts["Looked at the PC screen"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Clicked File"].exists)
+        XCTAssertTrue(app.staticTexts["Clicking Save"].exists, "A step that goes on says what it does")
         XCTAssertTrue(app.staticTexts["Failed: The page did not open"].exists)
         sleep(1)
         capture("PC steps in a chat")
@@ -153,7 +172,9 @@ final class HubWorkspaceUITests: XCTestCase {
         let steps = app.buttons["hub.chat.trajectory"].firstMatch
         XCTAssertTrue(steps.waitForExistence(timeout: 5))
         steps.tap()
-        XCTAssertTrue(app.images["Looked at the screen"].waitForExistence(timeout: 15), "The step shows what the PC looked like")
+        XCTAssertTrue(app.images["Looked at the PC screen"].waitForExistence(timeout: 15), "The step shows what the PC looked like")
+        XCTAssertTrue(app.staticTexts["The page did not open"].exists, "Why a step failed is in sight")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "hub_desktop")).firstMatch.exists)
         sleep(1)
         capture("PC steps with their pictures")
     }
@@ -175,6 +196,7 @@ final class HubWorkspaceUITests: XCTestCase {
         failed.swipeLeft()
         XCTAssertTrue(file("Workshop tour.mov", "Sending").waitForExistence(timeout: 5), "A long one shows how far it is")
         capture("File on its way")
+        // This finger starts at the edge of the screen: it moves the files, not the chat.
         failed.swipeRight()
         XCTAssertTrue(waitUntilHittable(failed, timeout: 5))
         failed.tap()
@@ -249,15 +271,12 @@ final class HubWorkspaceUITests: XCTestCase {
         sleep(1)
         capture("3D build options")
         print3MF.tap()
-        let sheet = app.otherElements["ActivityListView"].firstMatch
-        XCTAssertTrue(sheet.waitForExistence(timeout: 30), "The file is ready to share or save")
-        sleep(1)
+        XCTAssertTrue(waitForShareSheet(app), "The file is ready to share or save")
+        sleep(3)
         capture("3D build export")
-        let close = app.buttons["Close"].firstMatch
-        if close.exists, close.isHittable { close.tap() } else { sheet.swipeDown(velocity: .fast) }
+        XCTAssertTrue(closeShareSheet(app, until: app.buttons["hub.build.options"]), "The share sheet closes")
 
         let length = app.sliders["Inside length"]
-        XCTAssertTrue(waitUntilHittable(app.buttons["hub.build.options"], timeout: 8))
         for _ in 0..<5 where !length.isHittable { scrollPanels() }
         length.adjust(toNormalizedSliderPosition: 0.6)
         let keep = app.buttons["Keep these sizes"]
@@ -561,8 +580,18 @@ final class HubWorkspaceUITests: XCTestCase {
         let unread = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Unread"), object: review)
         XCTAssertEqual(XCTWaiter.wait(for: [unread], timeout: 8), .completed)
 
-        // Files and instructions are one tap away.
-        app.buttons["Files"].firstMatch.tap()
+        // The other controls of the project are in its menu.
+        app.buttons["hub.project.options"].tap()
+        XCTAssertTrue(app.buttons["New project inside"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Remove project"].exists)
+        capture("Project page options")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.92)).tap()
+
+        // Files and instructions are one tap away, below the threads.
+        let files = app.buttons["Files"].firstMatch
+        if !waitUntilHittable(files, timeout: 5) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(files, timeout: 5))
+        files.tap()
         let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Outline.txt")).firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 8), "Files of a project inside show too")
         capture("Project files")
@@ -574,6 +603,7 @@ final class HubWorkspaceUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         // A thread keeps its own name, with its project under it.
+        if !waitUntilHittable(outline, timeout: 5) { app.swipeDown() }
         XCTAssertTrue(waitUntilHittable(outline, timeout: 5))
         outline.tap()
         XCTAssertTrue(app.staticTexts["Add a short limitations section."].waitForExistence(timeout: 8))
@@ -613,9 +643,9 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertFalse(drill.exists)
         sleep(1)
         capture("Archived chats")
-        app.buttons["hub.projects.filter"].tap()
-        XCTAssertTrue(app.buttons["Active"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Active"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["hub.projects.new"].exists, "Nothing new is started from old chats")
+        app.buttons["hub.projects.back"].tap()
+        XCTAssertTrue(waitUntilHittable(drill, timeout: 5), "The arrow leads back to the projects")
 
         let search = app.textFields["hub.projects.search"]
         search.tap()
@@ -625,6 +655,7 @@ final class HubWorkspaceUITests: XCTestCase {
         app.buttons["Clear search"].tap()
         search.typeText("lemon")
         XCTAssertTrue(app.buttons["hub.chat.fixture-soup"].waitForExistence(timeout: 8), "Words inside a chat are found")
+        XCTAssertTrue(app.buttons["hub.chat.fixture-soup"].label.contains("lemon"), "The words around the match show")
         XCTAssertFalse(app.buttons["hub.channel.\(Self.thesis)"].exists)
         sleep(1)
         capture("Search in projects and chats")
@@ -722,7 +753,7 @@ final class HubWorkspaceUITests: XCTestCase {
     @MainActor
     private func openDrawer(_ app: XCUIApplication) {
         let assistant = app.buttons["hub.tab.assistant"]
-        XCTAssertTrue(waitUntilHittable(assistant, timeout: 20))
+        XCTAssertTrue(waitUntilOnScreen(assistant, timeout: 20))
         let start = assistant.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.2, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)))
         XCTAssertTrue(app.buttons["hub.drawer.close"].waitForExistence(timeout: 8), "Projects and chats come up")
@@ -733,8 +764,9 @@ final class HubWorkspaceUITests: XCTestCase {
     private func openMain(_ app: XCUIApplication) {
         openDrawer(app)
         let main = app.buttons["hub.chat.main"]
-        XCTAssertTrue(waitUntilHittable(main, timeout: 10))
-        main.tap()
+        XCTAssertTrue(waitUntilOnScreen(main, timeout: 10))
+        touch(main, app)
+        XCTAssertTrue(app.descendants(matching: .any)["hub.chat.home"].firstMatch.waitForExistence(timeout: 10), "The chat opens")
     }
 
     @MainActor
@@ -757,6 +789,11 @@ final class HubWorkspaceUITests: XCTestCase {
         let dismissKeyboard = app.buttons["Hide keyboard"]
         XCTAssertTrue(dismissKeyboard.waitForExistence(timeout: 15), "The keyboard opens")
         draft.typeText("Keep this draft")
+        // With something typed the round button sends; Stop stands apart.
+        let send = app.buttons["hub.chat.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5) && send.isEnabled, "A message can be sent while it works")
+        XCTAssertLessThanOrEqual(stop.frame.maxX, send.frame.minX)
+        capture("Writing while it works")
         stop.tap()
         XCTAssertTrue(app.staticTexts["Stopped"].waitForExistence(timeout: 8))
         XCTAssertFalse(stop.exists)
@@ -796,7 +833,9 @@ final class HubWorkspaceUITests: XCTestCase {
         let manage = app.buttons["Manage Knowledge"].firstMatch
         XCTAssertTrue(manage.waitForExistence(timeout: 5))
         manage.tap()
-        app.buttons["Skills"].tap()
+        let skills = app.buttons["Skills"].firstMatch
+        XCTAssertTrue(skills.waitForExistence(timeout: 8))
+        skills.tap()
         let search = app.textFields["Find a skill"]
         XCTAssertTrue(search.waitForExistence(timeout: 8))
         search.tap()
@@ -875,8 +914,12 @@ final class HubWorkspaceUITests: XCTestCase {
         }
         swipe(from: 0.995, to: 0.3)
         XCTAssertFalse(app.buttons["Close panel"].waitForExistence(timeout: 2), "The right edge opens no drawer")
+        // This chat was opened from the projects, so that is where back leads.
         swipe(from: 0.005, to: 0.8)
-        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tab.home"], timeout: 5))
+        let closeProjects = app.buttons["hub.drawer.close"]
+        XCTAssertTrue(waitUntilHittable(closeProjects, timeout: 8))
+        closeProjects.tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tab.home"], timeout: 8))
         sleep(1)
         capture("Home during a call")
     }
@@ -981,9 +1024,9 @@ final class HubWorkspaceUITests: XCTestCase {
     private func openKnowledge(_ app: XCUIApplication) {
         openTab("brain", app)
         let explore = app.buttons["hub.brain.search"]
-        XCTAssertTrue(waitUntilHittable(explore, timeout: 20))
-        explore.tap()
-        XCTAssertTrue(app.navigationBars["Knowledge"].waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntilOnScreen(explore, timeout: 20))
+        touch(explore, app)
+        XCTAssertTrue(app.navigationBars["Knowledge"].waitForExistence(timeout: 10))
         // The search opens ready to type; Return puts the keyboard away.
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "The search is ready to type in")
         app.textFields["Find records"].typeText("\n")
@@ -1040,6 +1083,54 @@ final class HubWorkspaceUITests: XCTestCase {
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         } while Date() < end
+        return false
+    }
+
+    /// There, enabled and at rest on the screen. The test tools can call a
+    /// visible button "not hittable" for a long time; what a finger on it does
+    /// is checked right after instead.
+    @MainActor
+    private func waitUntilOnScreen(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        var last = CGRect.null
+        repeat {
+            if element.exists, element.isEnabled {
+                let frame = element.frame
+                if !frame.isEmpty, frame == last, XCUIApplication().frame.contains(CGPoint(x: frame.midX, y: frame.midY)) { return true }
+                last = frame
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        } while Date() < end
+        return false
+    }
+
+    /// A finger on the middle of something, wherever it is.
+    @MainActor
+    private func touch(_ element: XCUIElement, _ app: XCUIApplication) {
+        let frame = element.frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+    }
+
+    /// The system's share sheet runs outside the app and names its parts
+    /// differently from one iOS to the next, so any of them counts.
+    @MainActor
+    private func waitForShareSheet(_ app: XCUIApplication) -> Bool {
+        let parts = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label IN %@ OR identifier IN %@", ["Save to Files", "Copy", "AirDrop"], ["ActivityListView", "header.closeButton"]))
+        return parts.firstMatch.waitForExistence(timeout: 30)
+    }
+
+    /// Closes it with its button, else with a finger where that button is, else by pulling it down.
+    @MainActor
+    private func closeShareSheet(_ app: XCUIApplication, until page: XCUIElement) -> Bool {
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        for step in 0..<4 {
+            let named = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "header.closeButton", "Close")).firstMatch
+            if named.exists, named.isHittable { named.tap() }
+            else if step % 2 == 0 { at(0.905, 0.126).tap() }
+            else { at(0.5, 0.11).press(forDuration: 0.05, thenDragTo: at(0.5, 0.95)) }
+            if waitUntilHittable(page, timeout: 6) { return true }
+        }
         return false
     }
 

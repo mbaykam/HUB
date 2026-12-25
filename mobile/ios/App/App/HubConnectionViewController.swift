@@ -265,6 +265,11 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     #if DEBUG && targetEnvironment(simulator)
     private func seedHomeFixture() {
+        // What an earlier test typed or moved does not belong to this one.
+        for key in UserDefaults.standard.dictionaryRepresentation().keys
+        where key.hasPrefix("hub.chat.draft.") || ["hub.chats.unused", "hub.live.small", "hub.live.corner"].contains(key) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         let decoder = JSONDecoder()
         let graph = """
             {"nodes":[{"id":"note-project","title":"Planning a coding project","kind":"note"},

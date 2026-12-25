@@ -30,7 +30,7 @@ enum HubLiveScreenSample {
     private static var research: HubLiveWork {
         let json = """
         {"id":"sample","sessionId":"sample","kind":"deep","question":"Which small heat pumps are quiet enough for a bedroom?",
-         "phase":"reading","text":"Reading, 6 pages so far","startedAt":0,"seq":9,
+         "phase":"reading","text":"Reading, 6 pages so far","startedAt":\(Int(Date().timeIntervalSince1970 - 100) * 1_000),"seq":9,
          "counts":{"found":14,"read":6,"used":3,"skipped":1,"claimsChecked":0},
          "pages":[{"title":"Noise levels compared","site":"example.com","url":"https://example.com/noise","state":"used"},
           {"title":"A page that needs an account to read","site":"example.org","url":"https://example.org/a","state":"skipped","reason":"needs an account"},
@@ -50,7 +50,7 @@ enum HubLiveScreenSample {
     }
     nonisolated static var photo: [String: Any] { ["attachment": attachment, "data": screenshot.base64EncodedString()] }
 
-    /// Two tools run at once here; the first of them fails.
+    /// Two tools run at once here and the first of them fails; the last one still runs.
     nonisolated static func steps(now: Int) -> Data {
         func event(_ sequence: Int, _ type: String, _ data: [String: Any]) -> [String: Any] {
             ["event": ["type": type, "seq": sequence, "time": now, "data": data] as [String: Any]]
@@ -59,7 +59,8 @@ enum HubLiveScreenSample {
             event(sequence, "tool/call", ["turn": 1, "callId": id, "name": name, "arguments": arguments])
         }
         func done(_ sequence: Int, _ id: String, _ words: String) -> [String: Any] {
-            let result: [String: Any] = ["type": "tool-result", "toolCallId": id, "isError": false, "content": [["type": "image", "attachment": attachment] as [String: Any]]]
+            let result: [String: Any] = ["type": "tool-result", "toolCallId": id, "isError": false, "content": [["type": "text", "text": #"{"controls":["c1 button \"File\" 246,140","c2 button \"Save\" 270,190"]}"#] as [String: Any],
+                                                                                                                 ["type": "image", "attachment": attachment] as [String: Any]]]
             return event(sequence, "tool/result", ["turn": 1, "meta": ["kind": "hub-desktop", "name": words], "message": ["content": [result]]])
         }
         let failed: [String: Any] = ["type": "tool-result", "toolCallId": "c2", "isError": true]
@@ -67,11 +68,12 @@ enum HubLiveScreenSample {
             event(1, "user/message", ["source": ["kind": "user"], "content": [["type": "text", "text": "Save the shopping list on my PC, and see when the library opens."]]]),
             event(2, "turn/start", [:]),
             call(3, "c1", "hub_desktop_look", "{}"),
-            done(4, "c1", "Looked at the screen"),
+            done(4, "c1", "Looked at the PC screen"),
             call(5, "c2", "web_fetch", #"{"url":"https://example.com/library"}"#),
-            call(6, "c3", "hub_desktop_act", #"{"action":"click","target":"Save"}"#),
+            call(6, "c3", "hub_desktop_act", #"{"action":"click","control":"c1"}"#),
             event(7, "tool/result", ["turn": 1, "error": ["name": "Error", "code": "The page did not open"], "message": ["content": [failed]]]),
-            done(8, "c3", "Clicked Save"),
+            done(8, "c3", #"Click button "File""#),
+            call(9, "c4", "hub_desktop_act", #"{"action":"click","control":"c2"}"#),
         ]
         return (try? JSONSerialization.data(withJSONObject: ["type": "snapshot", "records": records])) ?? Data()
     }

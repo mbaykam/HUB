@@ -1202,6 +1202,8 @@ public struct HubChatActivity: Identifiable, Codable {
     public var callID: String? = nil
     /// The picture the model got back, for example the PC screen after a step.
     public var photo: HubChatMessage.Photo? = nil
+    /// The names of the buttons and fields on that screen, by their id.
+    public var controls: [String: String]? = nil
     public var id: Int { sequence }
 
     /// The title of the entry holding what the model thought in one step.
@@ -1897,17 +1899,19 @@ struct HubChatStreamFrame: Decodable {
                     let isError: Bool?
                     let content: Inner?
                 }
-                /// What a tool gave back. Only its picture is used, and an
+                /// What a tool gave back: its picture and its words. An
                 /// unknown shape is skipped, never an error.
                 struct Inner: Decodable {
-                    private struct Item: Decodable { let type: String?; let attachment: HubChatMessage.Photo? }
+                    private struct Item: Decodable { let type: String?; let attachment: HubChatMessage.Photo?; let text: String? }
                     private struct Lenient: Decodable {
                         let item: Item?
                         init(from decoder: Decoder) throws { item = try? Item(from: decoder) }
                     }
                     let photo: HubChatMessage.Photo?
+                    let text: String?
                     init(from decoder: Decoder) throws {
                         let items = (try? [Lenient](from: decoder)) ?? []
+                        text = items.compactMap(\.item).first { $0.type == "text" }?.text
                         photo = items.compactMap(\.item).last { $0.type == "image" && $0.attachment != nil }?.attachment
                     }
                 }
@@ -2041,6 +2045,7 @@ struct HubChatStreamFrame: Decodable {
                 } else { sentFile = nil }
                 let activityTitle: String?
                 let detail: String?
+                let returned = type == "tool/result" ? payload?.message?.content?.first?.content : nil
                 switch type {
                 case "request/header":
                     activityTitle = payload?.header?.system?.isEmpty == false ? "System prompt" : nil
@@ -2050,7 +2055,11 @@ struct HubChatStreamFrame: Decodable {
                     detail = payload?.arguments
                 case "tool/result":
                     activityTitle = payload?.error == nil ? "Tool result" : "Tool failed"
-                    detail = payload?.error?.code ?? payload?.meta?.research?.summary
+                    detail = (payload?.error?.code).map { code -> String in
+                        // A bare code such as "TOOL_ERROR" is no reason; what the tool said is.
+                        guard !code.contains(" "), let said = returned?.text?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { return code }
+                        return String((said.hasPrefix("Error: ") ? String(said.dropFirst(7)) : said).prefix(300))
+                    } ?? payload?.meta?.research?.summary
                         ?? (payload?.meta?.kind == "hub-desktop" ? payload?.meta?.name : nil)
                 case "request/context":
                     activityTitle = "Context updated"
@@ -2090,7 +2099,8 @@ struct HubChatStreamFrame: Decodable {
                                                 (type == "command/done" && payload?.kind == "error"),
                                                web: type == "tool/result" && payload?.error == nil ? payload?.meta?.research : nil,
                                                callID: type == "tool/call" ? payload?.callId : type == "tool/result" ? payload?.message?.content?.first?.toolCallId : nil,
-                                               photo: type == "tool/result" ? payload?.message?.content?.first?.content?.photo : nil)
+                                               photo: returned?.photo,
+                                               controls: payload?.meta?.kind == "hub-desktop" ? returned?.text.flatMap(HubComputerWords.controls) : nil)
                 } else {
                     activity = nil
                 }

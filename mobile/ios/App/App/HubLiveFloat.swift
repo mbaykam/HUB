@@ -8,6 +8,8 @@ import HubNative
 struct HubLiveScreenAnchor: UIViewRepresentable {
     let api: HubConversationAPI?
     let calling: Bool
+    /// A chat is what the window lies over.
+    let overChat: Bool
 
     func makeUIView(context: Context) -> HubLiveAnchorView { HubLiveAnchorView() }
     func updateUIView(_ view: HubLiveAnchorView, context: Context) {
@@ -15,19 +17,21 @@ struct HubLiveScreenAnchor: UIViewRepresentable {
         DispatchQueue.main.async {
             HubLiveScreenLink.shared.use(api)
             view.calling = calling
+            view.overChat = overChat
         }
     }
 }
 
 final class HubLiveAnchorView: UIView {
     var calling = false { didSet { float?.calling = calling } }
+    var overChat = false { didSet { float?.overChat = overChat } }
     private var float: HubLiveFloatWindow?
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
         isUserInteractionEnabled = false
         guard let scene = window?.windowScene else { float?.isHidden = true; float = nil; return }
-        if float == nil { float = HubLiveFloatWindow(scene: scene, under: self); float?.calling = calling }
+        if float == nil { float = HubLiveFloatWindow(scene: scene, under: self); float?.calling = calling; float?.overChat = overChat }
         #if DEBUG && targetEnvironment(simulator)
         HubLiveScreenSample.startIfAsked()
         #endif
@@ -39,6 +43,13 @@ final class HubLiveAnchorView: UIView {
 @MainActor
 final class HubLiveFloatWindow: UIWindow {
     var calling = false { didSet { if calling != oldValue { place(animated: true) } } }
+    var overChat = false {
+        didSet {
+            guard overChat != oldValue else { return }
+            // Not in the middle of a view update, since the chat makes room for it.
+            DispatchQueue.main.async { [weak self] in self?.place(animated: true) }
+        }
+    }
     private let link = HubLiveScreenLink.shared
     private let shape = HubLiveFloatShape()
     private let panel: UIView
@@ -75,6 +86,10 @@ final class HubLiveFloatWindow: UIWindow {
         drag.maximumNumberOfTouches = 1
         panel.addGestureRecognizer(drag)
         isHidden = true
+        shape.toggle = { [weak self] in
+            self?.shape.small.toggle()
+            self?.place(animated: true)
+        }
 
         // After the change, when the new value can be read.
         link.$floating.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
@@ -114,6 +129,7 @@ final class HubLiveFloatWindow: UIWindow {
             self.panel.alpha = self.shown ? 1 : 0
             self.panel.transform = .identity
         } completion: { _ in if !self.shown { self.isHidden = true } }
+        if !shown { HubLiveFloatEdge.shared.set(0) }
     }
 
     /// Below the page's own buttons and above everything at the bottom.
@@ -144,11 +160,18 @@ final class HubLiveFloatWindow: UIWindow {
     private func place(animated: Bool) {
         guard shown, !moving else { return }
         let area = free, taken = avoid, research = link.floating.shown?.kind == .research
-        let full = CGSize(width: research ? 220 : 192, height: research ? 132 : 150)
-        let line = HubFloatingPlace.needsPill(height: full.height, area: area, avoid: taken)
-        let size = line ? CGSize(width: 220, height: 44) : full
-        let frame = HubFloatingPlace.frame(corner, size: size, area: area, avoid: taken)
+        let full = CGSize(width: research ? 240 : 184, height: research ? 164 : 144)
+        // Over a chat a few lines of it must fit next to the picture as well.
+        let cramped = HubFloatingPlace.needsPill(height: full.height + (overChat ? 130 : 0), area: area, avoid: taken)
+        let line = cramped || shape.small
+        let size = line ? CGSize(width: min(340, area.width - HubFloatingPlace.margin * 2), height: 48) : full
+        // The newest messages are at the bottom of a chat, so there it stays at the top.
+        let spot: HubFloatingPlace.Corner = !overChat ? corner : corner == .bottomLeft ? .topLeft : corner == .bottomRight ? .topRight : corner
+        let frame = HubFloatingPlace.frame(spot, size: size, area: area, avoid: taken)
         if shape.line != line { shape.line = line }
+        if shape.cramped != cramped { shape.cramped = cramped }
+        // A chat keeps this much of its top free, so no message lies under it.
+        HubLiveFloatEdge.shared.set(frame.midY < area.midY ? frame.maxY : 0)
         guard panel.frame != frame else { return }
         let move = { self.panel.bounds.size = frame.size; self.panel.center = CGPoint(x: frame.midX, y: frame.midY) }
         guard animated else { move(); return }
@@ -185,8 +208,34 @@ final class HubLiveFloatWindow: UIWindow {
 
 @MainActor
 final class HubLiveFloatShape: ObservableObject {
-    /// One line of text, where there is no room for a picture.
+    private static let smallKey = "hub.live.small"
+    /// One line of text instead of a picture.
     @Published var line = false
+    /// There is no room for the picture now.
+    @Published var cramped = false
+    /// Made small by the owner; it stays that way.
+    @Published var small = UserDefaults.standard.bool(forKey: HubLiveFloatShape.smallKey) {
+        didSet { UserDefaults.standard.set(small, forKey: Self.smallKey) }
+    }
+    var toggle: () -> Void = {}
+}
+
+/// How far down the small window reaches while it rests at the top, on the screen.
+@MainActor
+final class HubLiveFloatEdge: ObservableObject {
+    static let shared = HubLiveFloatEdge()
+    @Published private(set) var bottom: CGFloat = 0
+    func set(_ value: CGFloat) { if value != bottom { bottom = value } }
+}
+
+/// Room at the top of a chat for the small window, so it covers no message.
+@MainActor
+struct HubLiveFloatRoom: ViewModifier {
+    /// Where the chat begins on the screen.
+    let top: CGFloat
+    @ObservedObject private var edge = HubLiveFloatEdge.shared
+
+    func body(content: Content) -> some View { content.padding(.top, edge.bottom > top ? edge.bottom - top : 0) }
 }
 
 /// What is happening, small: the live picture and the step, or the pages read.
@@ -197,12 +246,19 @@ struct HubLiveFloatView: View {
     var body: some View {
         if let work = link.floating.shown {
             VStack(alignment: .leading, spacing: 0) {
+                if !shape.line, work.kind == .research {
+                    HStack(spacing: 0) {
+                        Text("Research").font(.footnote.weight(.semibold)).padding(.leading, 12)
+                        Spacer(minLength: 0)
+                        buttons
+                    }
+                }
                 if !shape.line {
                     if work.kind == .research { research(work) } else { picture(work) }
                 }
                 HStack(spacing: 6) {
                     Image(systemName: work.ended ? "checkmark" : symbol(work.kind)).foregroundStyle(HubWorkspacePalette.accent)
-                    Text(work.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(work.text).lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity, alignment: .leading)
                     if link.floating.choices.count > 1 {
                         Button { link.pickNext() } label: {
                             Text(verbatim: "+\(link.floating.choices.count - 1)").font(.footnote.weight(.semibold))
@@ -212,13 +268,15 @@ struct HubLiveFloatView: View {
                         .foregroundStyle(HubWorkspacePalette.accent)
                         .accessibilityLabel("Show what else is running")
                     }
+                    if shape.line { buttons }
                 }
                 .font(.footnote)
                 .padding(.leading, 12)
-                .padding(.trailing, link.floating.choices.count > 1 ? 0 : 12)
-                .frame(height: shape.line ? 44 : 40)
+                .padding(.trailing, shape.line || link.floating.choices.count > 1 ? 0 : 12)
+                .frame(height: shape.line ? 48 : 40)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) { if !shape.line, work.kind != .research { buttons } }
             .background(HubWorkspacePalette.panel)
             .clipShape(RoundedRectangle(cornerRadius: shape.line ? 22 : 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: shape.line ? 22 : 18, style: .continuous).strokeBorder(HubWorkspacePalette.border.opacity(0.14)))
@@ -230,6 +288,28 @@ struct HubLiveFloatView: View {
             .accessibilityAction(named: "Send away") { link.sendFloatingAway() }
             .accessibilityIdentifier("hub.live.float")
         }
+    }
+
+    /// Smaller (or larger again) and away, always in sight.
+    private var buttons: some View {
+        HStack(spacing: 0) {
+            if !shape.cramped {
+                button(shape.line ? "arrow.up.left.and.arrow.down.right" : "minus", action: shape.toggle)
+                    .accessibilityLabel(shape.line ? Text("Show the picture") : Text("Make smaller"))
+                    .accessibilityIdentifier("hub.live.float.size")
+            }
+            button("xmark") { link.sendFloatingAway() }
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("hub.live.float.close")
+        }
+    }
+    private func button(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.caption.weight(.bold)).foregroundStyle(Color.white)
+                .frame(width: 26, height: 26).background(Color.black.opacity(0.6), in: Circle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// Which picture belongs to this work; research has pages instead.
@@ -275,7 +355,6 @@ struct HubLiveFloatView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -307,8 +386,8 @@ struct HubLiveResearchView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if let question = now.research?.question, !question.isEmpty { Text(question).font(.headline) }
                         Text(now.text)
-                        if let research = now.research {
-                            Text(research.summary(now: Date())).font(.subheadline).foregroundStyle(.secondary)
+                        if let line = now.research?.summary(now: Date()), !line.isEmpty {
+                            Text(line).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
@@ -336,7 +415,8 @@ struct HubLiveResearchView: View {
             HubLivePageMark(state: page.state)
             VStack(alignment: .leading, spacing: 2) {
                 Text(page.title.isEmpty ? page.site : page.title).lineLimit(2).foregroundStyle(Color.primary)
-                Text("\(page.site) · \(page.note)").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                // Inside a link `.secondary` would be a dim accent, too dark to read.
+                Text("\(page.site) · \(page.note)").font(.subheadline).foregroundStyle(Color.secondary).lineLimit(2)
             }
         }
         if let url = page.link { Link(destination: url) { label } } else { label }

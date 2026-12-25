@@ -8,6 +8,9 @@ import HubNative
 final class HubChatSwipe: ObservableObject {
     @Published var offset: CGFloat = 0
     var leaving = false
+    /// Where a row in the chat scrolls sideways, on the screen. A finger that
+    /// starts there moves the row, also close to the edge.
+    static var keepOut: CGRect?
 }
 
 /// The chat on top: it follows the finger.
@@ -46,12 +49,13 @@ struct HubChatSwipeGesture: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .simultaneousGesture(DragGesture(minimumDistance: 10)
+            .simultaneousGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
                 .updating($dragging) { _, state, _ in state = true }
                 .onChanged { value in
                     touched()
                     let dx = value.translation.width
                     if swipe.leaving { swipe.offset = max(0, dx); return }
+                    guard HubChatSwipe.keepOut?.contains(value.startLocation) != true else { return }
                     guard HubEdgeSwipe.begins(at: value.startLocation.x, dx: dx, dy: value.translation.height), enabled() else { return }
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     swipe.leaving = true

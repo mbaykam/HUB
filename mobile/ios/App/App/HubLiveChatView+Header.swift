@@ -370,10 +370,12 @@ extension HubLiveChatView {
         }
     }
 
-    func activityRow(_ item: HubChatActivity) -> some View {
+    func activityRow(_ item: HubTrajectory.Step) -> some View {
         let title = Text(item.title).foregroundStyle(item.failed ? HubTint.down : Color.primary)
+        // Why it failed first, else what it worked on.
+        let detail = (item.failed ? item.result : nil) ?? item.detail ?? item.result
         return Group {
-            if let detail = item.detail, !detail.isEmpty {
+            if let detail, !detail.isEmpty, detail != "Done" {
                 DisclosureGroup {
                     Text(detail).font(.footnote.monospaced()).textSelection(.enabled)
                 } label: { title }
@@ -385,14 +387,15 @@ extension HubLiveChatView {
 
     @ViewBuilder
     func transcriptActivity(_ entries: [HubChatActivity]) -> some View {
+        let steps = HubTrajectory.steps(entries)
         if preferences.transcript == .compact {
-            DisclosureGroup("Activity · \(entries.count)") {
-                ForEach(entries) { activityRow($0) }
+            DisclosureGroup("Steps · \(steps.count)") {
+                ForEach(steps) { activityRow($0) }
             }
             .font(.footnote)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(entries) { activityRow($0) }
+                ForEach(steps) { activityRow($0) }
             }
             .font(.footnote)
         }

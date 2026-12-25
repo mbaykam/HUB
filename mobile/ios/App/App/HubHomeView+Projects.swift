@@ -41,32 +41,46 @@ extension HubHomeView {
                     Button("Remove", role: .destructive) { Task { _ = try? await changeProjects(.remove(id: project.id)) } }
                     Button("Cancel", role: .cancel) {}
                 } message: { project in
-                    Text("\(project.name) leaves the list and its threads become quick chats. Projects inside it move up a level, and its folder, files and note stay on your PC.")
+                    Text(HubProjectMenu.removalWords(project))
                 }
         } actions: {
-            drawerActions
+            // Nothing new is started from old chats or from a search.
+            if !channels.showsArchived, channels.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { drawerActions }
         }
     }
 
     var drawerHeader: some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
+                if channels.showsArchived {
+                    Button {
+                        hideKeyboard()
+                        channels.query = ""
+                        channels.showsArchived = false
+                    } label: { HubRoundIcon(systemName: "chevron.left") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Back to projects")
+                        .accessibilityIdentifier("hub.projects.back")
+                }
                 Text(channels.showsArchived ? "Archived" : "Projects").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Menu {
-                    Picker("Show", selection: $channels.showsArchived) {
-                        Label("Active", systemImage: "tray").tag(false)
-                        Label("Archived", systemImage: "archivebox").tag(true)
-                    }
-                } label: { HubRoundIcon(systemName: "line.3.horizontal.decrease") }
-                    .accessibilityLabel("Show active or archived")
-                    .accessibilityIdentifier("hub.projects.filter")
-                Button { naming = HubChannelNaming(parent: nil) } label: { HubRoundIcon(systemName: "plus") }
-                    .buttonStyle(.plain)
-                    .disabled(model.connection != .connected)
-                    .accessibilityLabel("New project")
-                    .accessibilityIdentifier("hub.projects.new")
+                if !channels.showsArchived {
+                    Menu {
+                        Picker("Show", selection: $channels.showsArchived) {
+                            Label("Active", systemImage: "tray").tag(false)
+                            Label("Archived", systemImage: "archivebox").tag(true)
+                        }
+                    } label: { HubRoundIcon(systemName: "line.3.horizontal.decrease") }
+                        .accessibilityLabel("Show active or archived")
+                        .accessibilityIdentifier("hub.projects.filter")
+                    Button { naming = HubChannelNaming(parent: nil) } label: { HubRoundIcon(systemName: "plus") }
+                        .buttonStyle(.plain)
+                        .disabled(model.connection != .connected)
+                        .accessibilityLabel("New project")
+                        .accessibilityIdentifier("hub.projects.new")
+                }
             }
+            .frame(minHeight: 44)
             TextField("Search projects and chats", text: $channels.query)
                 .submitLabel(.search)
                 .disableAutocorrection(true)

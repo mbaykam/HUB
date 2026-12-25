@@ -87,6 +87,8 @@ struct HubLiveChatView: View {
     /// Emails the assistant wrote for the user to send from their mail app.
     @State var mailDrafts: [HubMailState.Draft] = []
     @State var speedSentAt: Date?
+    /// When the last message arrived, so a quick second tap does not stop the reply.
+    @State var deliveredAt: Date?
     @State var speedFirstAt: Date?
     @State var speedModel: String?
     @State var speedOpen = false

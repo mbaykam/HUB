@@ -61,6 +61,13 @@ final class HubThreadsTests: XCTestCase {
         let found = [HubThread(sessionId: "old", title: "Old bike", updatedAt: 60), HubThread(sessionId: "soup", title: "Lentil soup", updatedAt: 40, snippet: "fix the bike first")]
         XCTAssertEqual(shelf.search("bike", found: found).threads.map(\.sessionId), ["old", "soup"])
         XCTAssertTrue(shelf.search("  ").threads.isEmpty)
+        let words = "At the end add the rest of the salt, stir well and squeeze a lemon over it."
+        let cut = HubSearchMatch.excerpt(words, query: "LEMON")
+        XCTAssertEqual(cut.first { $0.hit }?.text, "lemon")
+        XCTAssertTrue(cut[0].text.hasPrefix("…"), "It starts just before the word that was found")
+        XCTAssertLessThan(cut[0].text.count, 30)
+        XCTAssertEqual(HubSearchMatch.pieces("Kısa Çalışma", query: "calisma kisa").filter(\.hit).map(\.text), ["Kısa", "Çalışma"])
+        XCTAssertEqual(HubSearchMatch.excerpt("Nothing here", query: "x"), [HubSearchMatch.Piece(text: "Nothing here", hit: false)])
         let turkish = HubThreadShelf(threads: [HubThread(sessionId: "a", title: "Çalışma ISLAKLIĞI", updatedAt: 1)], projects: [], mainID: nil)
         XCTAssertEqual(turkish.search("calisma").threads.count, 1)
     }

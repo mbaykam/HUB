@@ -17,7 +17,9 @@ final class HubResearchProgressTests: XCTestCase {
     func testProgressReadsAndIgnoresWhatItDoesNotKnow() throws {
         let value = try XCTUnwrap(try live(",\"later\":{\"x\":1}"))
         XCTAssertTrue(value.running)
-        XCTAssertEqual(value.summary(now: Date(timeIntervalSince1970: 1_042)), "2 pages read · 1 skipped · 1 claim checked · 42 s")
+        XCTAssertEqual(value.summary(now: Date(timeIntervalSince1970: 1_042)), "1 skipped · 1 claim checked · 42 s",
+                       "The line above already says how many pages were read")
+        XCTAssertEqual(value.summary(now: Date(timeIntervalSince1970: 900_000_000)), "1 skipped · 1 claim checked", "Never an impossible time")
         XCTAssertEqual(value.pages[0].link?.host, "a.example")
         XCTAssertNil(value.pages[1].link, "Only web addresses may be opened")
         XCTAssertEqual(value.pages[1].note, "Skipped: asks for a human check")

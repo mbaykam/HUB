@@ -134,8 +134,9 @@ struct HubAttachmentStrip: View {
                                 .accessibilityLabel("Preparing files")
                         }
                     }
-                    .padding(.top, 6)
+                    .background { GeometryReader { space in Color.clear.preference(key: HubStripWidth.self, value: space.size.width) } }
                 }
+                .modifier(HubStripKeepsItsSwipes())
                 .onChange(of: failures) { ids in
                     if let first = ids.first { withAnimation { strip.scrollTo(first, anchor: .leading) } }
                 }
@@ -188,13 +189,15 @@ private struct HubAttachmentChip: View {
     private var isPicture: Bool { type?.conforms(to: .image) == true || type?.conforms(to: .movie) == true }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Group {
-                // A failure needs its words, also for a picture.
-                if isPicture, !failed, let thumbnail {
-                    Image(uiImage: thumbnail).resizable().scaledToFill().frame(width: 72, height: 72)
-                        .overlay { progress(onPicture: true) }
-                } else {
+        Group {
+            // A failure needs its words, also for a picture.
+            if isPicture, !failed, let thumbnail {
+                Image(uiImage: thumbnail).resizable().scaledToFill().frame(width: 84, height: 72).clipped()
+                    .overlay { progress(onPicture: true) }
+                    .modifier(HubChipContent(label: label, retry: nil))
+                    .overlay(alignment: .topTrailing) { removeButton(alignment: .topTrailing) }
+            } else {
+                HStack(spacing: 0) {
                     HStack(spacing: 8) {
                         ZStack {
                             if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous)) }
@@ -209,28 +212,32 @@ private struct HubAttachmentChip: View {
                         }
                         .frame(maxWidth: 150, alignment: .leading)
                     }
-                    .padding(.leading, 10).padding(.trailing, 28)
+                    .padding(.leading, 10)
                     .frame(height: 72)
+                    // All of this side tries again, not only the words.
+                    .modifier(HubChipContent(label: label, retry: failed ? retry : nil))
+                    removeButton(alignment: .center)
                 }
             }
-            .background(HubWorkspacePalette.panel)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(Rectangle())
-            .onTapGesture { if failed { retry() } }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(file.name), \(detail)" + (failed ? ". Try again" : ""))
-            .accessibilityAddTraits(failed ? .isButton : [])
-            Button(action: remove) {
-                Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.white)
-                    .frame(width: 22, height: 22).background(Color.black.opacity(0.65), in: Circle())
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .offset(x: 11, y: -11)
-            .disabled(locked)
-            .accessibilityLabel("Remove \(file.name)")
         }
+        .background(HubWorkspacePalette.panel)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .task(id: file.id) { thumbnail = await loadThumbnail() }
+    }
+
+    private var label: String { "\(file.name), \(detail)" + (failed ? ". Try again" : "") }
+
+    /// A small cross with a full-size place to touch, beside the name.
+    private func removeButton(alignment: Alignment) -> some View {
+        Button(action: remove) {
+            Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.white)
+                .frame(width: 24, height: 24).background(Color.black.opacity(0.65), in: Circle())
+                .padding(alignment == .center ? 0 : 4)
+                .frame(width: 44, height: alignment == .center ? 72 : 44, alignment: alignment).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(locked)
+        .accessibilityLabel("Remove \(file.name)")
     }
 
     private var failed: Bool { if case .failed = state { return true } else { return false } }
@@ -268,6 +275,48 @@ private struct HubAttachmentChip: View {
         // The private copy has no extension of its own.
         request.contentType = type
         return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).uiImage
+    }
+}
+
+/// The part of a chip that says what it is; it tries again when that is needed.
+@MainActor
+private struct HubChipContent: ViewModifier {
+    let label: String
+    let retry: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onTapGesture { retry?() }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(retry == nil ? [] : .isButton)
+    }
+}
+
+private struct HubStripWidth: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// While there is more to scroll to, a sideways finger on the strip belongs to
+/// the strip and does not leave the chat.
+@MainActor
+private struct HubStripKeepsItsSwipes: ViewModifier {
+    @State private var width: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .onPreferenceChange(HubStripWidth.self) { width = $0 }
+            .background {
+                GeometryReader { space in
+                    let frame = space.frame(in: .global), own = width > space.size.width + 1 ? frame : nil
+                    Color.clear
+                        .onAppear { HubChatSwipe.keepOut = own }
+                        .onChange(of: own) { HubChatSwipe.keepOut = $0 }
+                }
+            }
+            .onDisappear { HubChatSwipe.keepOut = nil }
     }
 }
 

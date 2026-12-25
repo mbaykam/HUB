@@ -16,15 +16,23 @@ enum HubLiveSteps {
         let failed: Bool
         var thought = false
         var callID: String? = nil
+        /// A step on the PC, which says itself what it did.
+        var onPC = false
     }
 
     static let shown = 8
 
     static func steps(_ entries: [HubChatActivity]) -> [Step] {
         var result: [Step] = []
+        var controls: [String: String] = [:]
         for entry in entries {
+            if let seen = entry.controls { controls = seen }
             switch entry.title {
-            case "System prompt", "Context updated", "Tool result", "Command finished", "This turn failed": continue
+            case "System prompt", "Context updated", "Command finished", "This turn failed": continue
+            case "Tool result":
+                if let id = entry.callID, let words = entry.detail, let index = result.lastIndex(where: { $0.onPC && $0.callID == id }) {
+                    result[index] = Step(id: result[index].id, title: HubComputerWords.done(words), detail: nil, failed: false, callID: id, onPC: true)
+                }
             case "Tool failed":
                 // Several tools can run at once, so the failure goes to the call it names.
                 let named = entry.callID.flatMap { id in result.lastIndex { $0.callID == id } }
@@ -42,8 +50,9 @@ enum HubLiveSteps {
             case HubChatActivity.thinkingTitle:
                 result.append(Step(id: entry.sequence, title: "Thought it through", detail: short(entry.detail, limit: 4_000), failed: false, thought: true))
             default:
-                result.append(Step(id: entry.sequence, title: describe(tool: entry.title),
-                                   detail: subject(of: entry.detail), failed: entry.failed, callID: entry.callID))
+                let doing = HubComputerWords.doing(entry.title, arguments: entry.detail, controls: controls)
+                result.append(Step(id: entry.sequence, title: doing ?? describe(tool: entry.title),
+                                   detail: doing == nil ? subject(of: entry.detail) : nil, failed: entry.failed, callID: entry.callID, onPC: doing != nil))
             }
         }
         return result

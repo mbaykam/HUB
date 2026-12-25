@@ -219,6 +219,7 @@ extension HubLiveChatView {
                     .font(.system(size: CGFloat(preferences.fontSize) * transcriptScale))
                     .foregroundStyle(HubChatPalette.text)
                     .padding(16)
+                    .modifier(HubLiveFloatRoom(top: viewport.frame(in: .global).minY))
                     .background {
                         ChatScrollProbe(access: scrollAccess)
                         GeometryReader { geometry in
