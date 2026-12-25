@@ -26,7 +26,9 @@ extension HubHomeView {
     var projectActions: HubProjectActions {
         HubProjectActions(openThread: { showChat(HubNativeChatRequest(choice: $0), keepingDrawer: channels.drawerOpen) },
                           openMain: { openChannel(.main) },
-                          openProject: { channels.info = $0 },
+                          openProject: { openChannel($0) },
+                          showProject: { channels.info = $0 },
+                          ask: { openChannel($0, start: $1) },
                           newThread: { newChat(projectID: $0) },
                           edit: { projectToEdit = $0 },
                           create: { await createChannel($0, parent: $1) },

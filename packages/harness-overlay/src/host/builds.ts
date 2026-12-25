@@ -189,7 +189,7 @@ export function buildStatus(build: Build, live: Live | undefined, agent: any): {
 }
 
 /** The builds of the running HUB, for a project's page. */
-let shownBuilds: () => { id: string; title: string; updatedAt: number; sessionId?: string }[] = () => [];
+let shownBuilds: () => { id: string; title: string; updatedAt: number; sessionId?: string; current: number }[] = () => [];
 export const listedBuilds = () => shownBuilds();
 
 export function installBuilds(ctx: any, options: { root?: string; engine?: BuildEngine } = {}): () => Promise<void> {

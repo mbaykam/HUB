@@ -120,6 +120,7 @@ extension HubHomeView {
             settingsOpen = false
             plannerEditor = nil
             knowledgeActivityOpen = false
+            channels.behind = channels.lead(behind: request.choice.sessionId, now: selectedChat?.request.choice.sessionId)
             selectedChat = (request, api)
         }
     }

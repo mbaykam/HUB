@@ -166,7 +166,7 @@ struct HubBuildsView: View {
 }
 
 /// The small picture of a build, kept for the next visit.
-private struct HubBuildThumb: View {
+struct HubBuildThumb: View {
     let api: HubConversationAPI
     let build: HubBuildSummary
     @State private var image: UIImage?
@@ -197,7 +197,7 @@ private struct HubBuildThumb: View {
 
     /// The PC draws a build on white. The darker a dot, the more of it stays,
     /// so the white around the build is clear and its shape keeps its colours.
-    nonisolated private static func onDark(_ image: UIImage) -> UIImage {
+    nonisolated static func onDark(_ image: UIImage) -> UIImage {
         guard let source = image.cgImage else { return image }
         let side = 216, fit = min(CGFloat(side) / CGFloat(max(1, source.width)), CGFloat(side) / CGFloat(max(1, source.height)))
         let width = max(1, Int(CGFloat(source.width) * fit)), height = max(1, Int(CGFloat(source.height) * fit))

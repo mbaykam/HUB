@@ -15,16 +15,17 @@ extension HubHomeView {
         homePanel = nil
     }
 
-    /// Opens a project's page, or the ongoing conversation (Main). A known
-    /// conversation opens at once; HUB makes it the first time.
-    func openChannel(_ channel: HubChannelRef) {
-        guard channel.isMain else { channels.info = channel; return }
+    /// Opens the main chat of a project, or the ongoing conversation (Main).
+    /// A known one opens at once; HUB makes it the first time.
+    func openChannel(_ channel: HubChannelRef, start: HubLeadStart? = nil) {
         guard channels.opening == nil, let api = chatAPI() else { return }
-        if let known = channels.mainID {
-            showChat(HubNativeChatRequest(choice: HubConversationChoice(sessionId: known, title: HubAssistantName.current, updatedAt: 0)),
-                     keepingDrawer: channels.drawerOpen)
-            return
+        func show(_ id: String) {
+            let name = channel.isMain ? HubAssistantName.current : channel.name
+            showChat(HubNativeChatRequest(choice: HubConversationChoice(sessionId: id, title: name, updatedAt: 0),
+                                          composerAction: start == .type ? .type : nil), keepingDrawer: channels.drawerOpen)
+            if start == .talk { voiceInChat(id, nil) }
         }
+        if let known = channel.isMain ? channels.mainID : channels.leadID(of: channel.id) { show(known); return }
         channels.opening = channel.id
         Task {
             defer { channels.opening = nil }
@@ -33,8 +34,7 @@ extension HubHomeView {
                 guard chatAPI() === api else { return }
                 channels.snapshot = snapshot
                 projects = snapshot.projects
-                let request = HubNativeChatRequest(choice: HubConversationChoice(sessionId: sessionID, title: channel.name, updatedAt: 0))
-                withAnimation(Self.channelSpring) { showChat(request, keepingDrawer: channels.drawerOpen) }
+                withAnimation(Self.channelSpring) { show(sessionID) }
             } catch {
                 guard chatAPI() === api else { return }
                 let message = String(localized: "Could not open the conversation. Check the connection, and that HUB on your PC is up to date.")
@@ -43,16 +43,23 @@ extension HubHomeView {
         }
     }
 
-    /// Leaves the chat, back to the tab or the drawer it was opened from.
+    /// Leaves the chat: from a thread to the main chat of its project, else to
+    /// the tab or the drawer it was opened from.
     func goHome() {
         hideKeyboard()
+        if let lead = channels.behind {
+            channels.behind = nil
+            showChat(HubNativeChatRequest(choice: lead), keepingDrawer: channels.drawerOpen)
+            return
+        }
         withAnimation(Self.channelSpring) { selectedChat = nil }
     }
 
     func threadContext(for sessionID: String) -> HubThreadContext? {
         let channels = self.channels
         guard let channel = channels.channel(for: sessionID) else { return nil }
-        var context = HubThreadContext(channelID: channel.id, name: channel.isMain ? HubAssistantName.current : channel.name, isMain: channel.isMain)
+        var context = HubThreadContext(channelID: channel.id, name: channel.isMain ? HubAssistantName.current : channel.name, isMain: channel.isMain,
+                                       isLead: !channel.isMain && channels.leadID(of: channel.id) == sessionID)
         let info: () -> Void = { channels.info = channel }
         context.info = info
         return context
@@ -101,6 +108,7 @@ extension HubHomeView {
         knowledgeActivityOpen = false
         closePlan()
         noteOpen = nil
+        channels.behind = nil
         selectedChat = nil
         tab = .home
     }

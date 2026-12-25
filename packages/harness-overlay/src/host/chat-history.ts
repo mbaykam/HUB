@@ -22,7 +22,7 @@ function pictures(content: unknown) {
 }
 /** Sources and result cards stay under their reply in older messages too. */
 function shownMeta(meta: any) {
-  if (meta.kind === "hub-research" || meta.kind === "hub-results") return JSON.stringify(meta).length <= 24_000 ? meta : { kind: meta.kind };
+  if (meta.kind === "hub-research" || meta.kind === "hub-results" || meta.kind === "hub-thread") return JSON.stringify(meta).length <= 24_000 ? meta : { kind: meta.kind };
   return { kind: meta.kind, name: meta.name, bytes: meta.bytes, sha256: meta.sha256 };
 }
 function messageContent(content: unknown) {

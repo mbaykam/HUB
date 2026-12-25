@@ -1203,6 +1203,8 @@ public struct HubChatActivity: Identifiable, Codable {
     public var web: HubWebSources? = nil
     /// Things the assistant put on cards.
     public var results: [HubResultCard]? = nil
+    /// A thread this step started for a piece of work.
+    public var started: HubStartedThread? = nil
     /// Joins a tool's result to its call when several run at once.
     public var callID: String? = nil
     /// The picture the model got back, for example the PC screen after a step.
@@ -1916,7 +1918,7 @@ struct HubChatStreamFrame: Decodable {
                     }
                 }
                 struct Message: Decodable { let content: [Block]? }
-                struct Source: Decodable { let kind: String }
+                struct Source: Decodable { let kind: String; let plugin: String? }
                 struct Metadata: Decodable {
                     let kind: String?
                     let name: String?
@@ -1926,6 +1928,7 @@ struct HubChatStreamFrame: Decodable {
                     /// leniently: a malformed one is dropped, never the event.
                     let research: HubWebSources?
                     let results: [HubResultCard]?
+                    let started: HubStartedThread?
                     private enum Keys: String, CodingKey { case kind, name, bytes, sha256 }
                     init(from decoder: Decoder) throws {
                         let container = try decoder.container(keyedBy: Keys.self)
@@ -1934,6 +1937,7 @@ struct HubChatStreamFrame: Decodable {
                         bytes = try? container.decodeIfPresent(Int.self, forKey: .bytes)
                         sha256 = try? container.decodeIfPresent(String.self, forKey: .sha256)
                         research = kind == "hub-research" ? (try? HubWebSources(from: decoder))?.validated : nil
+                        started = kind == "hub-thread" ? (try? HubStartedThread(from: decoder))?.valid : nil
                         results = kind == "hub-results" ? (try? HubResultCard.List(from: decoder))?.cards : nil
                     }
                 }
@@ -2101,6 +2105,7 @@ struct HubChatStreamFrame: Decodable {
                                                 (type == "command/done" && payload?.kind == "error"),
                                                web: type == "tool/result" && payload?.error == nil ? payload?.meta?.research : nil,
                                                results: type == "tool/result" && payload?.error == nil ? payload?.meta?.results : nil,
+                                               started: type == "tool/result" && payload?.error == nil ? payload?.meta?.started : nil,
                                                callID: type == "tool/call" ? payload?.callId : type == "tool/result" ? payload?.message?.content?.first?.toolCallId : nil,
                                                photo: returned?.photo,
                                                controls: payload?.meta?.kind == "hub-desktop" ? returned?.text.flatMap(HubComputerWords.controls) : nil)
@@ -2111,6 +2116,11 @@ struct HubChatStreamFrame: Decodable {
                     let role = payload?.kind == "error" ? "command-error" : "command"
                     message = HubChatMessage(id: String(seq), role: role,
                                              text: detail ?? (activityTitle ?? ""), turn: nil, photos: [])
+                    return
+                }
+                if type == "user/message", payload?.source?.kind == "plugin", payload?.source?.plugin == HubThreadOrigins.plugin {
+                    let note = (payload?.content ?? payload?.message?.content ?? []).first { $0.type == "text" }?.text ?? ""
+                    message = HubThreadOrigins.sessionID(in: note).map { HubChatMessage(id: String(seq), role: HubThreadOrigins.role, text: $0, turn: nil, photos: []) }
                     return
                 }
                 guard type == "user/message" || type == "assistant/message",

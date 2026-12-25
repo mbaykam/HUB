@@ -63,7 +63,10 @@ struct HubProjectsPanel: View {
                 Text("Make a project for each part of your life or work. Each one keeps its own threads, files and notes.")
                     .font(.body).foregroundStyle(.secondary)
             }
-            ForEach(shelf.topProjects) { projectRow($0, shelf) }
+            ForEach(shelf.topProjects) { top in
+                projectRow(top, shelf)
+                ForEach(shelf.below(top.id)) { projectRow($0.project, shelf, depth: $0.depth) }
+            }
         } header: { heading("Projects") }
         Section {
             let chats = shelf.quickChats()
@@ -100,7 +103,7 @@ struct HubProjectsPanel: View {
         .accessibilityIdentifier("hub.chat.main")
         .listRowSeparator(.hidden)
         .contextMenu {
-            Button { actions.openProject(.main) } label: { Label("Files", systemImage: "folder") }
+            Button { actions.showProject(.main) } label: { Label("Files", systemImage: "folder") }
             if let main, model.complete {
                 Button { Task { await model.change(.unread(main.sessionId, !main.unread)) } } label: {
                     Label(main.unread ? "Mark as read" : "Mark as unread", systemImage: main.unread ? "envelope.open" : "envelope.badge")
@@ -153,9 +156,9 @@ struct HubProjectsPanel: View {
         }
     }
 
-    private func projectRow(_ project: HubProject, _ shelf: HubThreadShelf) -> some View {
+    private func projectRow(_ project: HubProject, _ shelf: HubThreadShelf, depth: Int = 0) -> some View {
         Button { actions.openProject(HubChannelRef(project)) } label: {
-            HubProjectRow(project: project, shelf: shelf, namesParent: true)
+            HubProjectRow(project: project, shelf: shelf, namesParent: depth == 0, depth: depth)
         }
         .buttonStyle(.hub)
         .modifier(HubProjectOptions(project: project, actions: actions,

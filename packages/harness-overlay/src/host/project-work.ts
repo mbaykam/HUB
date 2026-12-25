@@ -9,7 +9,7 @@ import { listedBuilds } from "./builds.ts";
 import type { ProjectsStore } from "./projects.ts";
 import type { Threads } from "./threads.ts";
 
-export interface ProjectMade { id: string; kind: "app" | "model" | "file"; title: string; at: number; sessionId?: string; path?: string; channelId?: string; bytes?: number }
+export interface ProjectMade { id: string; kind: "app" | "model" | "file"; title: string; at: number; sessionId?: string; path?: string; channelId?: string; bytes?: number; version?: number; icon?: string; color?: string }
 export interface ProjectFind { title: string; url: string; site: string; at: number; sessionId: string; image?: string; price?: string }
 export interface ProjectWork { made: ProjectMade[]; found: ProjectFind[]; files: number }
 
@@ -37,8 +37,8 @@ export function foundOnline(events: readonly any[], sessionId: string): ProjectF
 }
 
 export interface ProjectWorkPorts {
-  apps(): { id: string; title: string; updatedAt: number; sourceSessionId?: string }[];
-  builds(): { id: string; title: string; updatedAt: number; sessionId?: string }[];
+  apps(): { id: string; title: string; updatedAt: number; sourceSessionId?: string; icon?: string; color?: string }[];
+  builds(): { id: string; title: string; updatedAt: number; sessionId?: string; current?: number }[];
   events(sessionId: string): Promise<readonly any[] | undefined>;
 }
 
@@ -64,8 +64,8 @@ export function createProjectWork(store: ProjectsStore, threads: Pick<Threads, "
     }
     const seen = new Set<string>(), files = await listChannelFiles(store, projectId);
     const made: ProjectMade[] = [
-      ...ports.apps().filter(a => a.sourceSessionId && ids.has(a.sourceSessionId)).map(a => ({ id: a.id, kind: "app" as const, title: a.title, at: a.updatedAt, sessionId: a.sourceSessionId })),
-      ...ports.builds().filter(b => b.sessionId && ids.has(b.sessionId)).map(b => ({ id: b.id, kind: "model" as const, title: b.title, at: b.updatedAt, sessionId: b.sessionId })),
+      ...ports.apps().filter(a => a.sourceSessionId && ids.has(a.sourceSessionId)).map(a => ({ id: a.id, kind: "app" as const, title: a.title, at: a.updatedAt, sessionId: a.sourceSessionId, icon: a.icon, color: a.color })),
+      ...ports.builds().filter(b => b.sessionId && ids.has(b.sessionId)).map(b => ({ id: b.id, kind: "model" as const, title: b.title, at: b.updatedAt, sessionId: b.sessionId, version: b.current })),
       // What the user attached is a file of the project, but not made here.
       ...files.filter(f => !/(^|\/)Attachments\//.test(f.path)).map(f => ({ id: `${f.channelId}/${f.path}`, kind: "file" as const, title: f.name, at: f.modifiedAt, path: f.path, channelId: projectId, bytes: f.bytes })),
     ];

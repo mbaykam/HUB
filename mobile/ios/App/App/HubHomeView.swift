@@ -178,7 +178,7 @@ struct HubHomeView: View {
             mainLayers
                 .modifier(HubChatSwipeGesture(swipe: chatSwipe, width: geometry.size.width,
                                               enabled: { !pageOpen && selectedChat != nil },
-                                              leave: { selectedChat = nil }))
+                                              leave: { selectedChat = nil; if channels.behind != nil { goHome() } }))
         }
         .background(HubLiveScreenAnchor(api: chatAPI(), calling: model.voiceCall != nil, overChat: selectedChat != nil && !pageOpen))
         .foregroundStyle(.primary)

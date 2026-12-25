@@ -438,7 +438,8 @@ function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready
     name: "hub_new_chat",
     description: "From the main chat or a project's main chat: start a piece of work in its own thread; its result comes back here. From any other chat: open a new, separate chat, only when the user asks for one. message is the whole brief, because the new thread cannot see this chat. title: 2 to 6 words in the user's language, what it is about. thread: the sessionId of an earlier thread of this project, to change or continue that work instead of starting anew. project: a name or id to put it in, \"same\" (default) or \"none\". It starts at once; do not do its work here too.",
     parameters: {type: "object", properties: {message: {type: "string"}, title: {type: "string"}, thread: {type: "string"}, project: {type: "string"}}, required: ["message"], additionalProperties: false},
-    output,
+    // The phone shows work that was handed out as a card with its state.
+    output: {...output, presentationMeta: (_a: any, v: any) => v?.background ? {kind: "hub-thread", sessionId: v.sessionId, ...(v.title ? {title: v.title} : {})} : undefined},
     async execute(args: any, exec: any) {
       const header = topLevel(exec);
       const brief = cleanText(args.message, 12_000, "The message").trim();

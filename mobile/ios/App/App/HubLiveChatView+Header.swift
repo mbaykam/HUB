@@ -48,7 +48,11 @@ extension HubLiveChatView {
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("hub.chat.home")
                 // The name opens the project's page, or the files of the ongoing conversation.
-                Button { thread?.info?() } label: {
+                Button { composerFocused = false; thread?.info?() } label: {
+                if let thread, thread.isLead, tab == .chat {
+                    HubLeadTitle(api: api, projectID: thread.channelID, sessionID: chat.sessionId, name: thread.name, answering: snapshot?.running == true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(thread?.isMain == true ? HubAssistantName.current : renamedTitle ?? snapshot?.title ?? chat.title)
                         .font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -61,6 +65,7 @@ extension HubLiveChatView {
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
+                }
                 }
                 .disabled(thread?.info == nil)
                 .accessibilityHint(thread?.info == nil ? "" : thread?.isMain == true ? "Shows its files." : "Opens the project.")

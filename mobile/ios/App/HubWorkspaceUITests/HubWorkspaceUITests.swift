@@ -557,7 +557,10 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(thesis.waitForExistence(timeout: 8))
         XCTAssertLessThan(main.frame.minY, thesis.frame.minY)
         XCTAssertTrue(app.buttons["hub.chat.fixture-soup"].waitForExistence(timeout: 5), "Quick chats follow the projects")
-        XCTAssertFalse(app.buttons["hub.channel.\(Self.chapter)"].exists, "A project inside another shows on its page")
+        let chapter = app.buttons["hub.channel.\(Self.chapter)"]
+        XCTAssertTrue(chapter.exists, "A project inside another shows right under it")
+        XCTAssertGreaterThan(chapter.frame.minY, thesis.frame.minY)
+        XCTAssertTrue(chapter.label.contains("Working"))
         XCTAssertFalse(app.buttons["hub.chat.fixture-old-trip"].exists, "Archived chats are not in the way")
         sleep(1)
         capture("Projects and quick chats")
@@ -572,16 +575,29 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Order of projects")
         app.navigationBars.buttons.firstMatch.tap()
 
-        // A project's page: every thread with its state.
+        // A project opens its main chat, which hands out work and presents it.
         XCTAssertTrue(waitUntilHittable(thesis, timeout: 5))
         thesis.tap()
+        let title = app.buttons["hub.chat.channelInfo"]
+        XCTAssertTrue(app.buttons["hub.chat.started.fixture-count"].waitForExistence(timeout: 10), "Work it handed out has a card")
+        XCTAssertTrue(title.label.contains("Thesis"))
+        sleep(2)
+        capture("Main chat of a project")
+        let origin = app.buttons["hub.chat.origin"]
+        for _ in 0..<4 where !origin.isHittable { app.swipeDown() }
+        XCTAssertTrue(waitUntilHittable(origin, timeout: 5), "A result says which thread it came from")
+        XCTAssertTrue(origin.label.contains("Outline of chapter 2"))
+        capture("Work that came back from a thread")
+
+        // Its name opens everything about the project: tasks by how they stand.
+        title.tap()
         XCTAssertTrue(app.navigationBars["Thesis"].waitForExistence(timeout: 5))
-        let outline = app.buttons["hub.chat.fixture-thesis-thread"], review = app.buttons["hub.chat.fixture-project-chat"]
-        XCTAssertTrue(outline.waitForExistence(timeout: 8))
+        let outline = app.buttons["hub.chat.fixture-outline"], review = app.buttons["hub.chat.fixture-project-chat"]
+        XCTAssertTrue(review.waitForExistence(timeout: 8))
         XCTAssertTrue(review.label.contains("Waiting for you"))
-        XCTAssertTrue(app.buttons["hub.channel.\(Self.chapter)"].label.contains("Working"))
+        XCTAssertFalse(app.buttons["hub.chat.fixture-thesis-thread"].exists, "The main chat is not a task")
         sleep(1)
-        capture("Project with its threads")
+        capture("Project page")
         review.press(forDuration: 1.5)
         XCTAssertTrue(app.buttons["Continue in a copy"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Mark as unread"].exists && app.buttons["Move to project"].exists)
@@ -598,9 +614,14 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Project page options")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.92)).tap()
 
-        // Files and instructions are one tap away, below the threads.
-        let files = app.buttons["Files"].firstMatch
-        if !waitUntilHittable(files, timeout: 5) { app.swipeUp() }
+        // What was made and found, then files and instructions, below the tasks.
+        let made = app.buttons["hub.made.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a03"]
+        for _ in 0..<3 where !waitUntilHittable(made, timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(made.exists, "What was made here is on the page")
+        sleep(1)
+        capture("Project page, made and found")
+        let files = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Files")).firstMatch
+        for _ in 0..<4 where !waitUntilHittable(files, timeout: 2) { app.swipeUp() }
         XCTAssertTrue(waitUntilHittable(files, timeout: 5))
         files.tap()
         let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Outline.txt")).firstMatch
@@ -614,7 +635,7 @@ final class HubWorkspaceUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         // A thread keeps its own name, with its project under it.
-        if !waitUntilHittable(outline, timeout: 5) { app.swipeDown() }
+        for _ in 0..<5 where !waitUntilHittable(outline, timeout: 2) { app.swipeDown() }
         XCTAssertTrue(waitUntilHittable(outline, timeout: 5))
         outline.tap()
         XCTAssertTrue(app.staticTexts["Add a short limitations section."].waitForExistence(timeout: 8))
@@ -623,7 +644,18 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["hub.chat.draft"].firstMatch.exists, "Every thread takes new messages")
         capture("Thread with day dividers")
         app.buttons["hub.chat.home"].tap()
-        XCTAssertTrue(waitUntilHittable(move, timeout: 5), "Back leads to the projects it was opened from")
+        XCTAssertTrue(app.buttons["hub.chat.started.fixture-count"].waitForExistence(timeout: 8), "Back leads to the main chat of the project")
+        sleep(1)
+        app.buttons["hub.chat.home"].tap()
+        XCTAssertTrue(waitUntilHittable(move, timeout: 5), "And from there to the projects")
+
+        // A project nobody talked in yet says what its main chat is for.
+        move.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["hub.chat.leadWelcome"].firstMatch.waitForExistence(timeout: 10))
+        sleep(1)
+        capture("New project's main chat")
+        app.buttons["hub.chat.home"].tap()
+        XCTAssertTrue(waitUntilHittable(move, timeout: 5))
         app.buttons["hub.drawer.close"].tap()
         XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.stocks"], timeout: 5))
     }

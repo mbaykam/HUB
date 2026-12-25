@@ -1862,7 +1862,7 @@ private actor HubWorkspaceChatFixture {
 
     nonisolated func frames(_ session: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
-            guard session.hasPrefix("session-") || ["fixture-work", "fixture-thesis-thread", "fixture-old-trip"].contains(session) else {
+            guard session.hasPrefix("session-") || ["fixture-work", "fixture-thesis-thread", "fixture-outline", "fixture-old-trip"].contains(session) else {
                 continuation.finish(throwing: URLError(.resourceUnavailable))
                 return
             }
@@ -1884,8 +1884,13 @@ private actor HubWorkspaceChatFixture {
             return
         }
         let now = Int(Date().timeIntervalSince1970 * 1000), day = 86_400_000
-        if session == "fixture-thesis-thread" {
-            // A channel's thread over two days, for its day dividers.
+        if session == "fixture-thesis-thread", let lead = HubProjectsFixture.leadChat(now: now) {
+            if case .terminated = continuation.yield(lead) { return }
+            observers[id] = continuation
+            return
+        }
+        if session == "fixture-outline" {
+            // A project's thread over two days, for its day dividers.
             let thread = #"""
             {"type":"snapshot","records":[
              {"event":{"type":"user/message","seq":1,"time":\#(now - day),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Can you outline chapter 2 from the survey results?"}]}}},

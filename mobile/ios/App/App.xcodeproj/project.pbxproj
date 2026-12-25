@@ -75,6 +75,10 @@
 		A3E100000000000000000105 /* HubLiveScreenCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E100000000000000000104 /* HubLiveScreenCanvas.swift */; };
 		A3E100000000000000000107 /* HubLiveControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E100000000000000000106 /* HubLiveControlView.swift */; };
 		A3E100000000000000000109 /* HubLiveFloat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E100000000000000000108 /* HubLiveFloat.swift */; };
+		A2000000000000000000002E /* HubResultCardsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002F /* HubResultCardsView.swift */; };
+		A2000000000000000000002C /* HubProjectPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002D /* HubProjectPage.swift */; };
+		A2000000000000000000002A /* HubProjectMade.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002B /* HubProjectMade.swift */; };
+		A20000000000000000000028 /* HubProjectChatViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000029 /* HubProjectChatViews.swift */; };
 		A20000000000000000000026 /* HubAddMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000027 /* HubAddMenu.swift */; };
 		A20000000000000000000024 /* HubDataView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000025 /* HubDataView.swift */; };
 		A20000000000000000000022 /* HubPCTransfers.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000023 /* HubPCTransfers.swift */; };
@@ -208,6 +212,10 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A3E100000000000000000104 /* HubLiveScreenCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveScreenCanvas.swift; sourceTree = "<group>"; };
 		A3E100000000000000000106 /* HubLiveControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveControlView.swift; sourceTree = "<group>"; };
 		A3E100000000000000000108 /* HubLiveFloat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveFloat.swift; sourceTree = "<group>"; };
+		A2000000000000000000002F /* HubResultCardsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubResultCardsView.swift; sourceTree = "<group>"; };
+		A2000000000000000000002D /* HubProjectPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubProjectPage.swift; sourceTree = "<group>"; };
+		A2000000000000000000002B /* HubProjectMade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubProjectMade.swift; sourceTree = "<group>"; };
+		A20000000000000000000029 /* HubProjectChatViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubProjectChatViews.swift; sourceTree = "<group>"; };
 		A20000000000000000000027 /* HubAddMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubAddMenu.swift; sourceTree = "<group>"; };
 		A20000000000000000000025 /* HubDataView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubDataView.swift; sourceTree = "<group>"; };
 		A20000000000000000000023 /* HubPCTransfers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubPCTransfers.swift; sourceTree = "<group>"; };
@@ -386,6 +394,10 @@ A17000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A3E100000000000000000104 /* HubLiveScreenCanvas.swift */,
 				A3E100000000000000000106 /* HubLiveControlView.swift */,
 				A3E100000000000000000108 /* HubLiveFloat.swift */,
+				A2000000000000000000002F /* HubResultCardsView.swift */,
+				A2000000000000000000002D /* HubProjectPage.swift */,
+				A2000000000000000000002B /* HubProjectMade.swift */,
+				A20000000000000000000029 /* HubProjectChatViews.swift */,
 				A20000000000000000000027 /* HubAddMenu.swift */,
 				A20000000000000000000025 /* HubDataView.swift */,
 				A20000000000000000000023 /* HubPCTransfers.swift */,
@@ -645,6 +657,10 @@ A17000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 				A3E100000000000000000105 /* HubLiveScreenCanvas.swift in Sources */,
 				A3E100000000000000000107 /* HubLiveControlView.swift in Sources */,
 				A3E100000000000000000109 /* HubLiveFloat.swift in Sources */,
+				A2000000000000000000002E /* HubResultCardsView.swift in Sources */,
+				A2000000000000000000002C /* HubProjectPage.swift in Sources */,
+				A2000000000000000000002A /* HubProjectMade.swift in Sources */,
+				A20000000000000000000028 /* HubProjectChatViews.swift in Sources */,
 				A20000000000000000000026 /* HubAddMenu.swift in Sources */,
 				A20000000000000000000024 /* HubDataView.swift in Sources */,
 				A20000000000000000000022 /* HubPCTransfers.swift in Sources */,
