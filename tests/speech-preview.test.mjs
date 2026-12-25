@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { speechSampleName } from "@minke/harness-overlay/host/speech-preview.ts";
+import { exactSampleName, speechSampleName } from "@minke/harness-overlay/host/speech-preview.ts";
 import { createSpeechPreviewHandler } from "@minke/harness-overlay/host/speech-preview.ts";
 
 test("audition reads durable fixed recordings without spawning inference; rejects untrusted requests", async () => {
@@ -64,4 +64,31 @@ test("multilingual speaker auditions use prepared audio in both languages withou
       assert.equal(response.status, 200); assert.deepEqual(Buffer.from(await response.arrayBuffer()), wav);
     }
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await rm(sampleDir,{recursive:true,force:true}); }
+});
+
+test("a sample with the user's own speed and rests is made once, with exactly those settings", async () => {
+  const sampleDir = await mkdtemp(join(tmpdir(), "hub-speech-samples-")), spawned = [];
+  const wav = Buffer.alloc(48); wav.write("RIFF"); wav.write("WAVE", 8);
+  const tts = { engine: "supertonic", model: "supertonic-3", voice: "F1", language: "auto", steps: 8, speed: 1.2, pauses: 0.8, turkishVoice: "M2" };
+  let exitCode = 0;
+  const handler = createSpeechPreviewHandler({ sampleDir, python: "C:/fixed/python.exe", script: "C:/fixed/speech_preview.py", signal: new AbortController().signal, reject: () => undefined,
+    catalog: async () => ({ stt: [], tts: [{ engine: tts.engine, model: tts.model, available: true, voices: ["F1", "M2"], reason: null }] }),
+    subprocess: { async resolveExecutable(python) { return python; }, spawn(spec) {
+      spawned.push(JSON.parse(Buffer.from(spec.argv[3], "base64url").toString()));
+      return { stdout: Readable.from([wav]), done: Promise.resolve({ exitCode, signal: null }), terminate() {}, async waitForExit() { return true; } };
+    } } });
+  const server = createServer((request, response) => void handler(request, response)); server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const ask = body => fetch(`http://127.0.0.1:${server.address().port}/preview`, { method: "POST", headers: { "content-type": "application/json", "x-hub-speech-preview": "1" }, body: JSON.stringify(body) }).then(r => r.status);
+  try {
+    assert.deepEqual(await Promise.all([ask({ tts, language: "en", exact: true }), ask({ tts, language: "en", exact: true })]), [200, 200]);
+    assert.deepEqual(spawned, [{ tts, language: "en" }]);
+    assert.equal(await ask({ tts: { ...tts, speed: 3 }, language: "en", exact: true }), 400);
+    assert.equal(await ask({ tts, language: "en", exact: "yes" }), 400);
+    exitCode = 1;
+    assert.equal(await ask({ tts: { ...tts, speed: 1 }, language: "en", exact: true }), 503);
+    exitCode = 0;
+    assert.equal(await ask({ tts: { ...tts, speed: 1 }, language: "en", exact: true }), 200, "A failed one is tried again");
+    assert.notEqual(exactSampleName(tts, "tr"), exactSampleName({ ...tts, turkishVoice: undefined }, "tr"));
+    assert.equal(exactSampleName(tts, "en"), exactSampleName({ ...tts, turkishVoice: undefined }, "en"));
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await rm(sampleDir, { recursive: true, force: true }); }
 });

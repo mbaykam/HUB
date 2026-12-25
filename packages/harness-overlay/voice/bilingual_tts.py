@@ -53,7 +53,7 @@ def spoken_pause(text):
     end = text.rstrip().rstrip('"\'”’)»')[-1:]
     return .38 if end in ('.', '!', '?', '…') else .25 if end in (';', ':') else .16 if end == ',' else .05
 
-def natural_pause(audio, rate, text):
+def natural_pause(audio, rate, text, pauses=1.):
     """The voices put about half a second of silence on both sides of every
     piece, so each comma became a full second of nothing. Keep the words with
     their soft edges and rest as long as a person would."""
@@ -68,7 +68,7 @@ def natural_pause(audio, rate, text):
     # The last incomplete window belongs to the end when the sound reaches it.
     last = int(heard[-1]) + 5
     end = len(samples) if last >= count else last * window
-    rest = np.zeros(max(0, int(rate * spoken_pause(text)) - (end - (int(heard[-1]) + 1) * window)), dtype='<i2')
+    rest = np.zeros(max(0, int(rate * spoken_pause(text) * pauses) - (end - (int(heard[-1]) + 1) * window)), dtype='<i2')
     return np.concatenate([samples[start:end], rest]).astype('<i2').tobytes()
 
 class LocalSpeechSynthesizer:
@@ -107,6 +107,7 @@ class BilingualTTSService(TTSService):
                          settings=TTSSettings(model=speech['model'], voice=speech["voice"], language=None), **kwargs)
         from speech_segments import SpeechSegmentAggregator
         self._text_aggregator = SpeechSegmentAggregator()
+        self.pauses = speech.get('pauses', 1.)
         if speech['engine'] == 'supertonic':
             from supertonic_tts import SupertonicSynthesizer
             self.synthesizer = SupertonicSynthesizer(speech)
@@ -118,7 +119,7 @@ class BilingualTTSService(TTSService):
     async def run_tts(self, text, context_id):
         def synthesize_call_audio():
             audio, rate = self.synthesizer.synthesize(text)
-            audio = natural_pause(phone_loudness(audio, rate), rate, text)
+            audio = natural_pause(phone_loudness(audio, rate), rate, text, self.pauses)
             # Pipecat keeps one streaming resampler for this TTS service. Piper
             # returns 22050 Hz, Kokoro 24000 Hz: changing its input rate on a
             # language switch makes later sentences fail silently. Normalize

@@ -2642,12 +2642,13 @@ public final class HubConversationAPI {
         return try JSONDecoder().decode(Status.self, from: data).download
     }
 
-    public func speechPreview(_ voice: HubCharacterSettings.Character.Speech.Engine, language: String) async throws -> Data {
-        struct Sample: Encodable { let tts: HubCharacterSettings.Character.Speech.Engine; let language: String }
+    /// A recording of the voice, or with `exact` a new one with its speed, rests and quality.
+    public func speechPreview(_ voice: HubCharacterSettings.Character.Speech.Engine, language: String, exact: Bool = false) async throws -> Data {
+        struct Sample: Encodable { let tts: HubCharacterSettings.Character.Speech.Engine; let language: String; let exact: Bool? }
         guard ["en", "tr"].contains(language) else { throw HubAttachmentError.invalidResponse }
         return try await requestData("api/hub/voice/preview", headers: ["x-hub-speech-preview": "1"],
-                                     body: JSONEncoder().encode(Sample(tts: voice, language: language)),
-                                     mediaTypes: ["audio/wav"], maxBytes: 4_194_304)
+                                     body: JSONEncoder().encode(Sample(tts: voice, language: language, exact: exact ? true : nil)),
+                                     mediaTypes: ["audio/wav"], maxBytes: 4_194_304, operationTimeout: exact ? 60 : nil)
     }
 
     public func sonioxConnection(key: String? = nil) async throws -> Bool {

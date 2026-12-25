@@ -212,8 +212,13 @@ def resolve_speech(value):
     else:
         stt_path = nemotron_path() if stt['engine']=='nemotron' else whisper_path(stt['model'])
     if tts.get('engine') == 'supertonic':
-        if (set(tts) - {'engine','model','voice','language','steps'} or tts.get('model') != 'supertonic-3'
+        def within(name, low, high):
+            value = tts.get(name, 1)
+            return type(value) in (int, float) and low <= value <= high
+        if (set(tts) - {'engine','model','voice','language','steps','speed','pauses','turkishVoice'} or tts.get('model') != 'supertonic-3'
                 or tts.get('voice') not in SUPERTONIC_VOICES
+                or tts.get('turkishVoice', tts.get('voice')) not in SUPERTONIC_VOICES
+                or not within('speed', .8, 1.4) or not within('pauses', .5, 2)
                 or tts.get('language','auto') not in ('auto','en','tr')
                 or type(tts.get('steps',6)) is not int or not 4 <= tts.get('steps',6) <= 8):
             raise ValueError('Invalid multilingual speech settings')

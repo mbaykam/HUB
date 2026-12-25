@@ -29,7 +29,9 @@ export const localSpeechSchema = z.object({
     z.object({ engine: z.literal("nemotron"), model: nemotronModelSchema, language: z.enum(["auto","en-tr","en","tr"]).optional() }).strict(),
   ]),
   tts: z.discriminatedUnion("engine", [
-    z.object({ engine: z.literal("supertonic"), model: z.literal("supertonic-3"), voice: multilingualVoice, language: speechLanguageSchema.optional(), steps: z.number().int().min(4).max(8).optional() }).strict(),
+    z.object({ engine: z.literal("supertonic"), model: z.literal("supertonic-3"), voice: multilingualVoice, language: speechLanguageSchema.optional(), steps: z.number().int().min(4).max(8).optional(),
+      // How fast it talks, how long it rests between parts, and another voice for Turkish.
+      speed: z.number().min(0.8).max(1.4).optional(), pauses: z.number().min(0.5).max(2).optional(), turkishVoice: multilingualVoice.optional() }).strict(),
     z.object({ engine: z.literal("kokoro"), model: z.literal("82m"), voice: kokoroVoice }).strict(),
     z.object({ engine: z.literal("piper"), model: piperModel, voice: piperModel }).strict(),
     z.object({ engine: z.literal("bilingual"), model: z.literal("kokoro-piper"), voice: kokoroVoice, turkishVoice: z.literal("tr_TR-dfki-medium"), language: speechLanguageSchema.optional() }).strict(),

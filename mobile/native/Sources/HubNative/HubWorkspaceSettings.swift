@@ -172,16 +172,21 @@ public struct HubCharacterSettings: Decodable {
                 public var language: String?
                 public let steps: Int?
                 public let turkishVoice: String?
+                /// Speed and length of the rests; nil is the engine's own (HUB 1.10.62+).
+                public var speed: Double?
+                public var pauses: Double?
                 public var id: String { engine + ":" + model }
 
                 public init(engine: String, model: String, voice: String? = nil, language: String? = nil,
-                            steps: Int? = nil, turkishVoice: String? = nil) {
+                            steps: Int? = nil, turkishVoice: String? = nil, speed: Double? = nil, pauses: Double? = nil) {
                     self.engine = engine
                     self.model = model
                     self.voice = voice
                     self.language = language
                     self.steps = steps
                     self.turkishVoice = turkishVoice
+                    self.speed = speed
+                    self.pauses = pauses
                 }
             }
             public struct Attention: Codable {
