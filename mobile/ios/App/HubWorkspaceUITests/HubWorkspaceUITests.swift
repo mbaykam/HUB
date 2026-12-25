@@ -60,6 +60,8 @@ final class HubWorkspaceUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         XCTAssertTrue(waitUntilHittable(stocks, timeout: 5))
+        // A hold that starts while the page before it still slides away counts as a tap.
+        sleep(1)
         stocks.press(forDuration: 2)
         XCTAssertTrue(app.buttons["Hide from Home"].waitForExistence(timeout: 15), "A long press shows the tile's options")
         capture("Tile options")
@@ -196,10 +198,10 @@ final class HubWorkspaceUITests: XCTestCase {
         failed.swipeLeft()
         XCTAssertTrue(file("Workshop tour.mov", "Sending").waitForExistence(timeout: 5), "A long one shows how far it is")
         capture("File on its way")
-        // This finger starts at the edge of the screen: it moves the files, not the chat.
+        // On the row (from 16) but still where a swipe can go back (up to 30): it moves the files, not the chat.
         // The failed one is out of sight now, so the finger goes where the row is.
         let row = app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: 6, dy: file("Workshop tour.mov", "Sending").frame.midY))
+            .withOffset(CGVector(dx: 23, dy: file("Workshop tour.mov", "Sending").frame.midY))
         row.press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: app.frame.width * 0.85, dy: 0)))
         XCTAssertTrue(app.descendants(matching: .any)["hub.chat.draft"].firstMatch.exists, "The chat stays open")
         XCTAssertTrue(waitUntilOnScreen(failed, timeout: 8))

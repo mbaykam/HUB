@@ -156,15 +156,19 @@ test('a crashing CLI ends the turn with a readable error',async()=>{
  }finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
 });
 
-test('models, reasoning levels and CLI discovery',async()=>{
+test('models and reasoning levels',async()=>{
  const adapter=new ClaudeCodeAdapter('claude');
  assert.deepEqual((await adapter.listModels('claude-code')).map(m=>m.id),CLAUDE_CODE_MODELS.map(m=>m.id));
  const info=await adapter.resolveModel('claude-code','opus');
  assert.equal(info.context.contextWindow,200000);assert.ok(info.reasoning.efforts.some(e=>e.id==='max'));
+ adapter.dispose();
+});
+
+// Windows paths are joined and split by the system the code runs on.
+test('the CLI is found on Windows',{skip:process.platform!=='win32'&&'needs Windows paths'},()=>{
  assert.equal(findClaude({USERPROFILE:'C:\\Users\\x',PATH:''},p=>p==='C:\\Users\\x\\.local\\bin\\claude.exe','win32'),'C:\\Users\\x\\.local\\bin\\claude.exe');
  assert.equal(findClaude({USERPROFILE:'C:\\Users\\x',PATH:'C:\\tools'},p=>p==='C:\\tools\\claude.exe','win32'),'C:\\tools\\claude.exe');
  assert.equal(findClaude({USERPROFILE:'C:\\Users\\x',PATH:''},()=>false,'win32'),undefined);
- adapter.dispose();
 });
 
 test('earlier turns become one prompt; trailing tool results are found',()=>{
