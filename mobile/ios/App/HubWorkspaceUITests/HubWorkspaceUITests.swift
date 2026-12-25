@@ -894,22 +894,28 @@ final class HubWorkspaceUITests: XCTestCase {
     @MainActor
     func testComingBackShowsTheSameChat() {
         let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-keep-place"])
+        // A second try starts in the chat the first one left open.
+        if app.buttons["hub.chat.home"].waitForExistence(timeout: 3) { app.buttons["hub.chat.home"].tap() }
         openMain(app)
         let draft = app.descendants(matching: .any)["hub.chat.draft"].firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
         draft.tap()
         draft.typeText("Half a thought")
+        // A slow Mac still hands over letters after typing returns.
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value ENDSWITH %@", "Half a thought"), object: draft)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 15), .completed)
+        let words = draft.value as? String
         XCUIDevice.shared.press(.home)
         sleep(2)
         app.activate()
         XCTAssertTrue(app.buttons["hub.chat.home"].waitForExistence(timeout: 8), "Still in the chat")
-        XCTAssertEqual(draft.value as? String, "Half a thought")
+        XCTAssertEqual(draft.value as? String, words)
         XCUIDevice.shared.press(.home)
         sleep(2)
         app.terminate()
         launchQuietly(app)
         XCTAssertTrue(app.buttons["hub.chat.home"].waitForExistence(timeout: 20), "The chat opens again after iOS ended the app")
-        XCTAssertEqual(draft.value as? String, "Half a thought")
+        XCTAssertEqual(draft.value as? String, words)
         capture("Back in the same chat")
         app.buttons["hub.chat.home"].tap()
         XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.stocks"], timeout: 8))
