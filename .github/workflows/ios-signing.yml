@@ -17,10 +17,10 @@ on:
         required: true
         type: string
       mac:
-        description: xcode-27 includes iPhone screen sharing; macos-26 leaves it out but is free sooner
+        description: xcode-27 includes iPhone screen sharing; the others leave it out. macos-26-intel starts at once, macos-26 often waits an hour or more
         type: choice
         default: xcode-27
-        options: [xcode-27, macos-26]
+        options: [xcode-27, macos-26, macos-26-intel]
 
 permissions:
   contents: read
