@@ -16,6 +16,8 @@ export const HOME_BUILT_IN=Object.keys(BUILT_IN),HOME_HIDDEN_AT_FIRST=["pc","ste
 const KINDS=["number","countdown","list","progress","chart","shortcut"] as const,TINTS=["warm","lilac","blue","teal","green","red"] as const;
 const ICONS=["star","heart","bell","calendar","clock","flag","book","cart","box","hammer","car","plane","house","person","money","chart","bolt","leaf","music","game","link","app","folder","note"];
 const KIND_ICON:Record<HomeTileKind,string>={number:"star",countdown:"calendar",list:"note",progress:"flag",chart:"chart",shortcut:"link"};
+/** Half a row, a whole row, or a whole row with more in it. */
+const SIZES=["small","wide","large"] as const;
 const OPENS=["app","project","calendar","notes","link"] as const;
 const FIELDS=["kind","title","tint","icon","wide","value","detail","date","items","progress","points","open"] as const;
 
@@ -24,7 +26,10 @@ export interface HomeTileOpen {type:typeof OPENS[number];id?:string;url?:string}
 export interface HomeTileContent {kind:HomeTileKind;title:string;tint:typeof TINTS[number];icon:string;wide:boolean;
   value?:string;detail?:string;date?:string;items?:string[];progress?:number;points?:number[];open?:HomeTileOpen}
 export interface HomeTile extends HomeTileContent {id:string;by:"user"|"assistant";createdAt:number;updatedAt:number}
-interface Layout {order:string[];hidden:string[];tiles:HomeTile[];removed:HomeTile[]}
+export type HomeTileSize=typeof SIZES[number];
+interface Layout {order:string[];hidden:string[];tiles:HomeTile[];removed:HomeTile[];
+  /** Only the sizes the user chose; every other tile has its own. */
+  sizes:Record<string,HomeTileSize>}
 interface State extends Layout {revision:number;undo:Layout[]}
 export interface HomeTilesView extends Layout {revision:number;canUndo:boolean}
 
@@ -92,7 +97,9 @@ function arrange(order:unknown[],hidden:unknown[],tiles:HomeTile[]){
   return {order:[...new Set([...only(order),...known])],hidden:only(hidden)};
 }
 const unique=(tiles:HomeTile[],except:HomeTile[]=[])=>tiles.filter((t,i)=>tiles.findIndex(o=>o.id===t.id)===i&&!except.some(o=>o.id===t.id));
-const layoutOf=(s:Layout):Layout=>({order:s.order,hidden:s.hidden,tiles:s.tiles,removed:s.removed});
+const layoutOf=(s:Layout):Layout=>({order:s.order,hidden:s.hidden,tiles:s.tiles,removed:s.removed,sizes:s.sizes});
+const knownSizes=(sizes:unknown,tiles:HomeTile[]):Record<string,HomeTileSize>=>Object.fromEntries(Object.entries(sizes&&typeof sizes==="object"?sizes:{})
+  .filter(([id,size])=>(HOME_BUILT_IN.includes(id)||tiles.some(t=>t.id===id))&&SIZES.includes(size as HomeTileSize)));
 function storedTile(value:any):HomeTile{
   if(typeof value?.id!=="string"||!/^c-[0-9a-f]{8}$/.test(value.id)||!Number.isFinite(value.createdAt)||!Number.isFinite(value.updatedAt))throw Error("bad tile");
   return {id:value.id,...homeTileContent(value),by:value.by==="user"?"user":"assistant",createdAt:value.createdAt,updatedAt:value.updatedAt};
@@ -100,7 +107,7 @@ function storedTile(value:any):HomeTile{
 function storedLayout(value:any):Layout{
   if(![value?.order,value?.hidden,value?.tiles,value?.removed].every(Array.isArray))throw Error("bad layout");
   const tiles=unique(value.tiles.map(storedTile));
-  return {...arrange(value.order,value.hidden,tiles),tiles,removed:unique(value.removed.map(storedTile),tiles).slice(0,HOME_TILES_REMOVED_MAX)};
+  return {...arrange(value.order,value.hidden,tiles),tiles,removed:unique(value.removed.map(storedTile),tiles).slice(0,HOME_TILES_REMOVED_MAX),sizes:knownSizes(value.sizes,tiles)};
 }
 function storedState(raw:string):State{
   try{
@@ -117,7 +124,7 @@ export class HomeTilesService {
     if(this.#state)return this.#state;
     this.#loading??=readFile(join(this.root,"tiles.json"),"utf8").then(storedState,(error:any)=>{
       if(error?.code!=="ENOENT")throw error;
-      return {revision:0,order:[...HOME_BUILT_IN],hidden:[...this.hiddenAtFirst],tiles:[],removed:[],undo:[]};
+      return {revision:0,order:[...HOME_BUILT_IN],hidden:[...this.hiddenAtFirst],tiles:[],removed:[],sizes:{},undo:[]};
     }).then(state=>this.#state=state).finally(()=>{this.#loading=undefined;});
     return this.#loading;
   }
@@ -159,7 +166,7 @@ export class HomeTilesService {
     const at=state.tiles.findIndex(t=>t.id===id);
     if(at<0){if(!state.hidden.includes(id))state.hidden.push(id);return;}
     state.removed=[...state.tiles.splice(at,1),...state.removed].slice(0,HOME_TILES_REMOVED_MAX);
-    state.order=state.order.filter(o=>o!==id);state.hidden=state.hidden.filter(o=>o!==id);
+    state.order=state.order.filter(o=>o!==id);state.hidden=state.hidden.filter(o=>o!==id);delete state.sizes[id];
   }
   hide(id:unknown){return this.#change("layout",s=>{const known=this.#need(s,id);if(!s.hidden.includes(known))s.hidden.push(known);return known;});}
   show(id:unknown){return this.#change("layout",s=>{const known=this.#need(s,id);s.hidden=s.hidden.filter(o=>o!==known);return known;});}
@@ -168,6 +175,7 @@ export class HomeTilesService {
     const at=s.removed.findIndex(t=>t.id===id);if(at<0)throw fail("There is no removed tile with that id.",404);
     this.#room(s);const [tile]=s.removed.splice(at,1);s.tiles.push(tile!);s.order.push(tile!.id);return tile!.id;
   });}
+  resize(id:unknown,size:unknown){return this.#change("layout",s=>{const known=this.#need(s,id);s.sizes[known]=oneOf(size,SIZES,"A tile's size");return known;});}
   /** `to` is the place in the whole order after the move, hidden tiles counted. */
   move(id:unknown,to:unknown){return this.#change("layout",s=>{
     const known=this.#need(s,id);if(typeof to!=="number"||!Number.isInteger(to))throw fail("Say where the tile goes, as a whole number.");
@@ -212,7 +220,7 @@ export class HomeTilesService {
     const back=s.undo.pop();if(!back)throw fail("There is nothing to undo.",409);
     const newest=[...s.tiles,...s.removed],tiles=back.tiles.map(t=>newest.find(o=>o.id===t.id)??t);
     s.removed=unique([...s.tiles,...s.removed,...back.removed],tiles).slice(0,HOME_TILES_REMOVED_MAX);
-    Object.assign(s,{tiles,...arrange(back.order,back.hidden,tiles)});
+    Object.assign(s,{tiles,...arrange(back.order,back.hidden,tiles),sizes:knownSizes(back.sizes,tiles)});
   });}
   /** The layout the phone kept before the PC did; ignored once anything is saved. */
   import(order:unknown,hidden:unknown){return this.#change("import",s=>{
@@ -251,6 +259,7 @@ export function installHomeTiles(ctx:any,service=new HomeTilesService()){
         case "hide":await service.hide(input.id);break;
         case "show":await service.show(input.id);break;
         case "move":await service.move(input.id,input.to);break;
+        case "size":await service.resize(input.id,input.size);break;
         case "remove":await service.remove(input.id);break;
         case "restore":await service.restore(input.id);break;
         case "undo":await service.undo();break;
@@ -262,8 +271,8 @@ export function installHomeTiles(ctx:any,service=new HomeTilesService()){
   }});
   const string={type:"string"};
   const offTool=ctx.tools?.register?.({name:"hub_home_tiles",
-    description:"The tiles on the user's iPhone Home screen; they see changes live. Add, remove, move, hide or show only when the user asks (suggesting is fine). Updating the content of an existing custom tile, for example from a scheduled job (put the tile's id in the job), needs no asking. Start with list for ids. Built-in tiles can only be hidden, shown and moved; Work appears only while something runs, failed or just finished. add makes a custom tile: number (value), countdown (date), list (items), progress (progress 0-1), chart (points) or shortcut (open); replace puts it in another tile's place. update changes only the given fields. move takes to: top, bottom, before:<id> or after:<id>. restore brings back a removed tile; undo reverts the last layout change. open: app id from hub_app_list, project id from hub_projects list, an https url for link; calendar and notes need nothing. Show only real data.",
-    parameters:{type:"object",properties:{action:{type:"string",enum:["list","add","update","remove","show","hide","move","restore","undo"]},id:string,to:string,replace:{type:"string",description:"add: id of the tile to replace"},
+    description:"The tiles on the user's iPhone Home screen; they see changes live. Add, remove, move, resize, hide or show only when the user asks (suggesting is fine). Updating the content of an existing custom tile, for example from a scheduled job (put the tile's id in the job), needs no asking. Start with list for ids. Built-in tiles can only be hidden, shown, moved and resized; Work appears only while something runs, failed or just finished. add makes a custom tile: number (value), countdown (date), list (items), progress (progress 0-1), chart (points) or shortcut (open); replace puts it in another tile's place. update changes only the given fields. resize takes size: small (half a row), wide (a row) or large (a row with more in it). move takes to: top, bottom, before:<id> or after:<id>. restore brings back a removed tile; undo reverts the last layout change. open: app id from hub_app_list, project id from hub_projects list, an https url for link; calendar and notes need nothing. Show only real data.",
+    parameters:{type:"object",properties:{action:{type:"string",enum:["list","add","update","remove","show","hide","move","resize","restore","undo"]},id:string,to:string,size:{type:"string",enum:[...SIZES]},replace:{type:"string",description:"add: id of the tile to replace"},
       kind:{type:"string",enum:[...KINDS]},title:{type:"string",maxLength:40},value:{type:"string",maxLength:16},detail:{type:"string",maxLength:80},date:{type:"string",description:"YYYY-MM-DD"},
       items:{type:"array",items:{type:"string",maxLength:60},maxItems:4},progress:{type:"number"},points:{type:"array",items:{type:"number"},maxItems:40},
       open:{type:"object",properties:{type:{type:"string",enum:[...OPENS]},id:string,url:string},required:["type"],additionalProperties:false},
@@ -272,7 +281,7 @@ export function installHomeTiles(ctx:any,service=new HomeTilesService()){
     async execute(args:any,exec?:any){
       // A saved job reads web pages, so it may only refresh what a tile says.
       if(/^hub-automation-/.test(String(exec?.agent?.id??""))&&(!["list","update"].includes(args.action)||args.open!==undefined))throw fail("A scheduled job can only update the content of an existing tile, not the layout or what it opens.",403);
-      const label=(view:HomeTilesView,id:string)=>{const tile=view.tiles.find(t=>t.id===id);return tile?{id,title:tile.title,kind:tile.kind}:{id,title:BUILT_IN[id]};};
+      const label=(view:HomeTilesView,id:string)=>{const tile=view.tiles.find(t=>t.id===id);const size=view.sizes[id]?{size:view.sizes[id]}:{};return tile?{id,title:tile.title,kind:tile.kind,...size}:{id,title:BUILT_IN[id],...size};};
       const shown=(view:HomeTilesView)=>view.order.filter(id=>!view.hidden.includes(id));
       if(args.action==="list"){
         const view=await service.view();
@@ -285,6 +294,7 @@ export function installHomeTiles(ctx:any,service=new HomeTilesService()){
         case "show":return service.show(args.id);
         case "hide":return service.hide(args.id);
         case "move":return service.place(args.id,args.to);
+        case "resize":return service.resize(args.id,args.size);
         case "restore":return service.restore(args.id);
         case "undo":return service.undo();
         default:throw fail("Unknown action.");

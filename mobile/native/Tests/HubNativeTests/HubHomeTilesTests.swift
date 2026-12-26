@@ -36,6 +36,17 @@ final class HubHomeTilesTests: XCTestCase {
         XCTAssertEqual(value.hidden, [])
     }
 
+    func testKeepsTheSizeTheUserChose() throws {
+        var value = HubHomeTiles()
+        XCTAssertNil(value.size("stocks"), "A tile has its own size until one is chosen")
+        value.resize("stocks", .large)
+        XCTAssertEqual(value.size("stocks"), .large)
+        XCTAssertEqual(try JSONDecoder().decode(HubHomeTiles.self, from: JSONEncoder().encode(value)).size("stocks"), .large)
+        value.sizes?["todo"] = "enormous"
+        XCTAssertNil(value.size("todo"))
+        XCTAssertEqual(HubHomeTilesChange.size("todo", .wide).command as? [String: String], ["action": "size", "id": "todo", "size": "wide"])
+    }
+
     func testRowsKeepWideTilesAlone() {
         XCTAssertEqual(HubHomeTiles.rows(["a", "W", "b", "c", "d"]) { $0 == "W" }, [["a"], ["W"], ["b", "c"], ["d"]])
     }

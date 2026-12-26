@@ -95,6 +95,12 @@ final class HubHomeTilesModel: ObservableObject {
         send(visible ? .show(id) : .hide(id))
     }
 
+    func resize(_ id: String, _ size: HubHomeTiles.Size) {
+        finishMove()
+        value.resize(id, size)
+        send(.size(id, size))
+    }
+
     func remove(_ id: String) {
         finishMove()
         value.order.removeAll { $0 == id }

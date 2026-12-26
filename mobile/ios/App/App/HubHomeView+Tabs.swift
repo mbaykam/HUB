@@ -108,12 +108,13 @@ extension HubHomeView {
 
     /// What opens over Home from a tile.
     enum HomePanel: String, Identifiable {
-        case stocks, work
+        case stocks, work, limits
         var id: String { rawValue }
         var title: LocalizedStringKey {
             switch self {
             case .stocks: return "Stocks"
             case .work: return "Work"
+            case .limits: return "Limits on Home"
             }
         }
     }
@@ -138,6 +139,7 @@ extension HubHomeView {
     @ViewBuilder func homePanelContent(_ panel: HomePanel) -> some View {
         switch panel {
         case .stocks: HubMarketsPanel(model: markets)
+        case .limits: HubUsageChoice(api: chatAPI(), saved: saved.usage)
         case .work:
             if let work = model.work { workSummary(work) }
             else { Text("Could not load the work on your PC.").foregroundStyle(.secondary) }

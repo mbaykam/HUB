@@ -8,7 +8,16 @@ import UniformTypeIdentifiers
 enum HomeTile: String, CaseIterable, Hashable {
     case stocks, coming, todo, usage, work, pc, steps, notes
 
-    var wide: Bool { self == .todo || self == .usage || self == .work || self == .notes }
+    /// Until another size is chosen.
+    var size: HubHomeTiles.Size { self == .todo || self == .usage || self == .work || self == .notes ? .wide : .small }
+    /// The sizes that show something different.
+    var sizes: [HubHomeTiles.Size] {
+        switch self {
+        case .work: return [.wide, .large]
+        case .pc, .steps: return [.small, .wide]
+        default: return HubHomeTiles.Size.allCases
+        }
+    }
 
     var name: String {
         switch self {
@@ -136,7 +145,7 @@ extension HubHomeView {
 
     /// With very large text each tile gets the whole row, so words stay whole.
     func isWide(_ id: String) -> Bool {
-        textSize.isAccessibilitySize || (HomeTile(rawValue: id)?.wide ?? homeTiles.value.tile(id)?.wide ?? false)
+        textSize.isAccessibilitySize || tileSize(id) != .small
     }
 
     func moveTile(_ tile: String, to target: String) {
@@ -171,6 +180,7 @@ extension HubHomeView {
         case .stocks:
             Button { homePanel = .stocks } label: { Label("Add or remove prices", systemImage: "plus") }
         case .usage:
+            Button { homePanel = .limits } label: { Label("Choose limits", systemImage: "checklist") }
             Button { usageOpen = true } label: { Label("All limits and costs", systemImage: "list.bullet") }
         case .work:
             Button { tasksOpen = true } label: { Label("Schedule", systemImage: "calendar.badge.clock") }
@@ -186,6 +196,7 @@ extension HubHomeView {
             Button { noteOpen = .new() } label: { Label("New note", systemImage: "square.and.pencil") }
         case nil: EmptyView()
         }
+        sizeMenu(id)
         Button { askToChange(id) } label: { Label("Ask \(HubAssistantName.current) to change it", systemImage: "wand.and.stars") }
             .disabled(model.connection != .connected)
         Divider()
@@ -236,8 +247,11 @@ extension HubHomeView {
     // MARK: - Tiles
 
     var stocksTile: some View {
-        tile(.stocks, height: 162, action: { homePanel = .stocks }) {
-            if let entry = markets.value?.entries.first {
+        let size = tileSize(.stocks)
+        return tile(.stocks, height: size == .small ? 162 : 104, action: { homePanel = .stocks }) {
+            if size != .small, let entries = markets.value?.entries, !entries.isEmpty {
+                stocksRows(entries, count: size == .large ? 7 : 3)
+            } else if let entry = markets.value?.entries.first {
                 VStack(alignment: .leading, spacing: 4) {
                     HubTileLabel(title: "Stocks")
                     if let quote = entry.quote {
@@ -259,7 +273,7 @@ extension HubHomeView {
 
     var usageTile: some View {
         tile(.usage, height: 112, action: { usageOpen = true }) {
-            HubUsageSummary(api: model.connection == .connected ? chatAPI() : nil, saved: saved.usage, visible: homeVisible)
+            HubUsageSummary(api: model.connection == .connected ? chatAPI() : nil, saved: saved.usage, visible: homeVisible, size: tileSize(.usage))
         }
     }
 
@@ -287,7 +301,7 @@ extension HubHomeView {
     }
 
     var workTile: some View {
-        let line = workLine
+        let line = workLine, more = tileSize(.work) == .large ? moreWork(than: line.id) : []
         return tile(.work, height: 88, action: { homePanel = .work }) {
             VStack(alignment: .leading, spacing: 4) {
                 HubTileLabel(title: line.state == .running ? "Working on" : "Work")
@@ -299,18 +313,21 @@ extension HubHomeView {
                 if !line.detail.isEmpty {
                     Text(line.detail).font(.subheadline).foregroundStyle(line.state == .failed ? HubTint.down : Color.secondary).lineLimit(1)
                 }
+                ForEach(more, id: \.id) { HubTileRow(title: $0.title, value: $0.detail) }
             }
         }
     }
 
     var comingTile: some View {
         let events = model.planner?.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "event" } ?? []
-        let next = HubSpecialDays.upcoming(events, within: 90).first
-        return tile(.coming, height: 162, action: {
+        let size = tileSize(.coming), all = HubSpecialDays.upcoming(events, within: size == .small ? 90 : 365), next = all.first
+        return tile(.coming, height: size == .small ? 162 : 104, action: {
             if let next { agendaDate = next.date }
             planOpen = true
         }) {
-            if let next {
+            if size != .small, next != nil {
+                comingRows(all, count: size == .large ? 7 : 3)
+            } else if let next {
                 let calendar = Calendar.current
                 let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: next.date)).day ?? 0
                 VStack(alignment: .leading, spacing: 4) {
@@ -338,6 +355,7 @@ extension HubHomeView {
         let todos = (model.planner?.items ?? []).filter {
             !$0.deleted && $0.state == "open" && $0.kind == "todo" && ($0.horizon ?? "near") == "near"
         }.sorted { ($0.date ?? "9999") < ($1.date ?? "9999") }
+        let size = tileSize(.todo), count = size == .large ? 8 : size == .wide ? 3 : 2
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Button { planOpen = true } label: { HubTileLabel(title: "To do").frame(minHeight: 36) }
@@ -355,10 +373,10 @@ extension HubHomeView {
                 if model.planner != nil { Text("All clear").font(.subheadline).foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
             }
-            ForEach(todos.prefix(3)) { compactTodo($0) }
-            if todos.count > 3 {
+            ForEach(todos.prefix(count)) { compactTodo($0) }
+            if todos.count > count {
                 Button { planOpen = true } label: {
-                    Text("\(todos.count - 3) more").font(.footnote).foregroundStyle(.secondary).frame(minHeight: 24)
+                    Text("\(todos.count - count) more").font(.footnote).foregroundStyle(.secondary).frame(minHeight: 24)
                 }
             }
             Spacer(minLength: 0)
@@ -424,9 +442,13 @@ extension HubHomeView {
         return tile(.notes, height: 88, action: { noteOpen = note.map { HubOpenNote(id: $0.id, isNew: false) } ?? .new() }) {
             VStack(alignment: .leading, spacing: 4) {
                 HubTileLabel(title: "Notes", icon: note?.pinned == true ? "pin.fill" : nil)
-                Text(note?.title ?? String(localized: "Write a note")).font(.title3).lineLimit(1)
-                Text(note.map { $0.snippet.isEmpty ? HubNotesView.when($0.updatedAt) : $0.snippet } ?? String(localized: "Your notes are kept here"))
-                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                if tileSize(.notes) == .large {
+                    ForEach(notesModel.index.notes.prefix(6)) { HubTileRow(title: $0.title, value: HubNotesView.when($0.updatedAt)) }
+                } else {
+                    Text(note?.title ?? String(localized: "Write a note")).font(.title3).lineLimit(1)
+                    Text(note.map { $0.snippet.isEmpty ? HubNotesView.when($0.updatedAt) : $0.snippet } ?? String(localized: "Your notes are kept here"))
+                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
         }
     }

@@ -67,6 +67,50 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Home without Stocks")
     }
 
+    /// A larger tile shows more, and the Usage tile shows the limits you choose.
+    @MainActor
+    func testTilesGrowAndLimitsAreChosen() {
+        let app = readFixtureApp()
+        let stocks = app.buttons["hub.tile.stocks"], usage = app.buttons["hub.tile.usage"]
+        XCTAssertTrue(stocks.waitForExistence(timeout: 20))
+        let before = stocks.frame.width
+        sleep(1)
+        for tile in ["stocks", "coming"] {
+            app.buttons["hub.tile.\(tile)"].press(forDuration: 2)
+            XCTAssertTrue(app.buttons["Size"].waitForExistence(timeout: 15))
+            app.buttons["Size"].tap()
+            XCTAssertTrue(app.buttons["Large"].waitForExistence(timeout: 8))
+            if tile == "stocks" { capture("Tile sizes") }
+            app.buttons["Large"].tap()
+            sleep(2)
+        }
+        XCTAssertGreaterThan(stocks.frame.width, before * 1.5, "A large tile takes the whole row")
+        capture("Home with large tiles")
+
+        if !waitUntilHittable(usage, timeout: 3) { app.swipeUp() }
+        usage.press(forDuration: 2)
+        XCTAssertTrue(app.buttons["Choose limits"].waitForExistence(timeout: 15))
+        app.buttons["Choose limits"].tap()
+        let fiveHours = app.switches["hub.usage.choose.claude:five_hour"]
+        XCTAssertTrue(fiveHours.waitForExistence(timeout: 10))
+        // The switch itself is at the end of the row.
+        fiveHours.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        sleep(1)
+        capture("Choosing limits")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "hub.tile.usage", "34 percent")).firstMatch
+            .waitForExistence(timeout: 8), "The tile shows the chosen limit")
+        capture("Usage with a chosen limit")
+        usage.press(forDuration: 2)
+        XCTAssertTrue(app.buttons["Choose limits"].waitForExistence(timeout: 15))
+        app.buttons["Choose limits"].tap()
+        XCTAssertTrue(app.buttons["Let the tile choose"].waitForExistence(timeout: 10))
+        app.buttons["Let the tile choose"].tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "hub.tile.usage", "86 percent")).firstMatch
+            .waitForExistence(timeout: 8))
+    }
+
     /// Tiles the assistant made, and one it swaps while Home is open.
     @MainActor
     func testAssistantChangesHomeLive() {
@@ -971,6 +1015,11 @@ final class HubWorkspaceUITests: XCTestCase {
         }
         sleep(1)
         capture("Files in Data")
+        // A swipe goes to the part beside it.
+        app.swipeRight()
+        let models = app.buttons["hub.data.models"]
+        let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: models)
+        XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 5), .completed, "Swiping back from Files opens 3D models")
     }
 
     /// A real finger lands beside the symbol and slides a little. Every such

@@ -72,7 +72,7 @@ test("what a tile opens is checked", () => {
 
 test("a new Home has the built-in tiles and saves nothing until a change", async t => {
   const f = await fixture(t);
-  assert.deepEqual(await f.service.view(), {revision: 0, order: ["stocks", "coming", "todo", "usage", "work", "pc", "steps", "notes"], hidden: [], tiles: [], removed: [], canUndo: false});
+  assert.deepEqual(await f.service.view(), {revision: 0, order: ["stocks", "coming", "todo", "usage", "work", "pc", "steps", "notes"], hidden: [], tiles: [], removed: [], sizes: {}, canUndo: false});
   const real = new HomeTilesService(f.root);
   assert.deepEqual(shown(await real.view()), ["stocks", "coming", "todo", "usage", "work"], "the rest waits in the menu");
   assert.deepEqual(await readdir(f.root), []);
@@ -102,6 +102,23 @@ test("hide, show, move, remove and restore, and they survive a restart", async t
   assert.equal(view.tiles[0].createdAt, NOW);
   for (const work of [() => f.service.hide("nope"), () => f.service.restore("nope"), () => f.service.move(undefined, 1)]) await assert.rejects(work(), error => error.status === 404);
   await assert.rejects(f.service.move("usage", "2"), error => error.status === 400);
+});
+
+test("a tile keeps the size it was given", async t => {
+  const f = await fixture(t), s = await served(t, f);
+  assert.deepEqual((await s.call("POST", {action: "size", id: "stocks", size: "large"})).body.sizes, {stocks: "large"});
+  for (const [id, size, code] of [["stocks", "huge", 400], ["stocks", undefined, 400], ["nope", "wide", 404]]) assert.equal((await s.call("POST", {action: "size", id, size})).code, code);
+  const {id} = await s.use({action: "add", ...SAMPLES.chart});
+  await s.use({action: "resize", id, size: "wide"});
+  assert.deepEqual((await f.make().view()).sizes, {stocks: "large", [id]: "wide"}, "a restart keeps them");
+  assert.deepEqual((await s.use({action: "list"})).shown[0], {id: "stocks", title: "Stocks", size: "large"});
+  await f.service.remove(id);
+  assert.deepEqual((await f.service.view()).sizes, {stocks: "large"});
+  assert.deepEqual((await f.service.undo()).view.sizes, {stocks: "large", [id]: "wide"});
+  await f.service.undo(); await f.service.undo();
+  assert.deepEqual((await f.service.undo()).view.sizes, {});
+  await writeFile(f.file, JSON.stringify({revision: 3, order: [], hidden: [], tiles: [], removed: [], undo: [], sizes: {todo: "large", usage: "huge", "c-00000000": "wide"}}));
+  assert.deepEqual((await f.make().view()).sizes, {todo: "large"}, "what is not known is left out");
 });
 
 test("at most twelve custom tiles, and the last ten removed are kept", async t => {
@@ -172,7 +189,7 @@ test("a file from another version is repaired; a broken one is never overwritten
   await writeFile(f.file, JSON.stringify({revision: 7, order: ["notes", "weather", "c-0a1b2c3d", "notes", "stocks", "c-ffffffff"], hidden: ["weather", "stocks", "stocks"], tiles: [tile, tile], removed: [tile],
     undo: [{order: ["weather"], hidden: ["weather"], tiles: [], removed: []}]}));
   const view = await f.service.view();
-  assert.deepEqual(view, {revision: 7, order: ["notes", "c-0a1b2c3d", "stocks", "coming", "todo", "usage", "work", "pc", "steps"], hidden: ["stocks"], tiles: [tile], removed: [], canUndo: true});
+  assert.deepEqual(view, {revision: 7, order: ["notes", "c-0a1b2c3d", "stocks", "coming", "todo", "usage", "work", "pc", "steps"], hidden: ["stocks"], tiles: [tile], removed: [], sizes: {}, canUndo: true});
   assert.deepEqual((await f.service.undo()).view.order, HOME_BUILT_IN);
   for (const broken of ["{not json", "", "[]", "null", JSON.stringify({revision: 1}), JSON.stringify({revision: 1, order: [], hidden: [], tiles: [{id: "c-0a1b2c3d", kind: "?"}], removed: []})]) {
     await writeFile(f.file, broken);
@@ -210,7 +227,7 @@ test("the phone's old layout is taken over once", async t => {
   const f = await fixture(t), s = await served(t, f);
   assert.equal((await s.call("POST", {action: "import", order: "stocks"})).code, 400);
   const first = await s.call("POST", {action: "import", order: ["notes", "old", "stocks"], hidden: ["pc", "old"]});
-  assert.deepEqual(first, {code: 200, body: {revision: 1, order: ["notes", "stocks", "coming", "todo", "usage", "work", "pc", "steps"], hidden: ["pc"], tiles: [], removed: [], canUndo: false}});
+  assert.deepEqual(first, {code: 200, body: {revision: 1, order: ["notes", "stocks", "coming", "todo", "usage", "work", "pc", "steps"], hidden: ["pc"], tiles: [], removed: [], sizes: {}, canUndo: false}});
   assert.deepEqual((await s.call("POST", {action: "import", order: ["steps"], hidden: []})).body, first.body);
   const other = await fixture(t);
   const [, view] = await Promise.all([other.service.hide("usage"), other.service.import(["notes"], [])]);
@@ -302,7 +319,7 @@ test("a scheduled job may refresh a tile but not change Home", async t => {
   assert.deepEqual(JSON.parse(await s.tool.execute({action: "update", id, value: "5 left"}, job)), {done: "update", id});
   assert.equal(JSON.parse(await s.tool.execute({action: "list"}, job)).shown.at(-1).id, id);
   const before = await f.service.view();
-  for (const args of [{action: "remove", id}, {action: "hide", id: "usage"}, {action: "add", ...SAMPLES.number}, {action: "undo"}, {action: "move", id, to: "top"},
+  for (const args of [{action: "remove", id}, {action: "hide", id: "usage"}, {action: "add", ...SAMPLES.number}, {action: "undo"}, {action: "move", id, to: "top"}, {action: "resize", id, size: "large"},
     {action: "update", id, open: {type: "link", url: "https://example.com"}}]) await assert.rejects(s.tool.execute(args, job), error => error.status === 403, args.action);
   assert.deepEqual(await f.service.view(), before);
 });

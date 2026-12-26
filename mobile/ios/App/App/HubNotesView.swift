@@ -288,16 +288,7 @@ struct HubNotesView: View {
             .padding(.vertical, 2)
         }
         .accessibilityIdentifier("hub.notes.row.\(note.id)")
-        .swipeActions(edge: .leading) {
-            Button { Task { await model.setPinned(note, !note.pinned) } } label: {
-                Label(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash.fill" : "pin.fill")
-            }
-            .tint(HubWorkspacePalette.accent)
-        }
-        .swipeActions(edge: .trailing) {
-            Button(role: .destructive) { Task { await model.delete(note.id) } } label: { Label("Delete", systemImage: "trash") }
-            Button { movingNote = note } label: { Label("Move", systemImage: "folder") }.tint(.gray)
-        }
+        // Swiping sideways goes to the next part of Data, so these are under a hold.
         .contextMenu {
             Button { Task { await model.setPinned(note, !note.pinned) } } label: { Label(note.pinned ? "Unpin Note" : "Pin Note", systemImage: "pin") }
             Button { movingNote = note } label: { Label("Move", systemImage: "folder") }
@@ -323,7 +314,6 @@ struct HubNotesView: View {
                         Text(note.title).font(.headline)
                         Text(note.snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    .swipeActions { Button { recover(note) } label: { Label("Recover", systemImage: "arrow.uturn.backward") }.tint(.green) }
                     .contextMenu { Button { recover(note) } label: { Label("Recover", systemImage: "arrow.uturn.backward") } }
                 }
             } footer: {

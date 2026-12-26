@@ -9,6 +9,9 @@ public struct HubHomeTiles: Codable, Equatable, Sendable {
     /// Tiles that wait in the menu until they are asked for.
     public static let hiddenAtFirst = ["pc", "steps", "notes"]
 
+    /// Half a row, a whole row, or a whole row with more in it.
+    public enum Size: String, CaseIterable, Sendable { case small, wide, large }
+
     /// A tile made for the user, filled in by the assistant.
     public struct Tile: Codable, Equatable, Identifiable, Sendable {
         public struct Open: Codable, Equatable, Sendable {
@@ -56,6 +59,12 @@ public struct HubHomeTiles: Codable, Equatable, Sendable {
     /// Tiles taken away lately, newest first; each can come back.
     public var removed: [Tile]
     public var canUndo: Bool
+    /// The sizes the user chose. Missing from an older HUB.
+    public var sizes: [String: String]?
+
+    /// Nil while the tile keeps its own size.
+    public func size(_ id: String) -> Size? { sizes?[id].flatMap(Size.init(rawValue:)) }
+    public mutating func resize(_ id: String, _ size: Size) { sizes = (sizes ?? [:]).merging([id: size.rawValue]) { $1 } }
 
     public init(revision: Int = 0, order: [String] = HubHomeTiles.builtIn, hidden: [String] = HubHomeTiles.hiddenAtFirst, tiles: [Tile] = [],
                 removed: [Tile] = [], canUndo: Bool = false) {
@@ -115,6 +124,7 @@ public struct HubHomeTiles: Codable, Equatable, Sendable {
 public enum HubHomeTilesChange: Equatable, Sendable {
     case hide(String), show(String), remove(String), restore(String), undo
     case move(String, to: Int)
+    case size(String, HubHomeTiles.Size)
     /// The layout this phone kept by itself before HUB did.
     case carryOver(order: [String], hidden: [String])
 
@@ -126,6 +136,7 @@ public enum HubHomeTilesChange: Equatable, Sendable {
         case .restore(let id): return ["action": "restore", "id": id]
         case .undo: return ["action": "undo"]
         case .move(let id, let index): return ["action": "move", "id": id, "to": index]
+        case .size(let id, let size): return ["action": "size", "id": id, "size": size.rawValue]
         case .carryOver(let order, let hidden): return ["action": "import", "order": order, "hidden": hidden]
         }
     }

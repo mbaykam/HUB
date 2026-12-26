@@ -6,6 +6,7 @@ import HubNative
 /// fills it in; the look is always the app's own.
 struct HubCustomTile: View {
     let tile: HubHomeTiles.Tile
+    var size = HubHomeTiles.Size.small
 
     static func tint(_ name: String) -> Color {
         switch name {
@@ -25,7 +26,8 @@ struct HubCustomTile: View {
         "game": "gamecontroller", "link": "link", "app": "square.grid.2x2", "folder": "folder", "note": "note.text",
     ]
 
-    static func height(_ kind: String) -> CGFloat {
+    static func height(_ kind: String, _ size: HubHomeTiles.Size) -> CGFloat {
+        if size == .large { return kind == "chart" ? 280 : 200 }
         switch kind {
         case "countdown", "list", "chart": return 162
         default: return 104
@@ -51,7 +53,7 @@ struct HubCustomTile: View {
         case "list":
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array((tile.items ?? []).prefix(4).enumerated()), id: \.offset) { item in
-                    Text(item.element).font(.subheadline).lineLimit(1)
+                    Text(item.element).font(size == .large ? .title3 : size == .wide ? .body : .subheadline).lineLimit(size == .large ? 2 : 1)
                 }
             }
             .padding(.top, 6)
@@ -106,8 +108,8 @@ struct HubCustomTile: View {
 
 extension HubHomeView {
     func customTile(_ tile: HubHomeTiles.Tile) -> some View {
-        self.tile(tile.id, height: HubCustomTile.height(tile.kind), action: { openTile(tile) }) {
-            HubCustomTile(tile: tile)
+        self.tile(tile.id, height: HubCustomTile.height(tile.kind, tileSize(tile.id)), action: { openTile(tile) }) {
+            HubCustomTile(tile: tile, size: tileSize(tile.id))
         }
         .overlay { if openingTile == tile.id { ProgressView() } }
     }

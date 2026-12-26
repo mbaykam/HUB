@@ -1424,6 +1424,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
 
     private static let tilesLock = NSLock()
     private static var tilesRevision = 1, tilesHidden = HubHomeTiles.hiddenAtFirst, tilesOrder = HubHomeTiles.builtIn
+    private static var tilesSizes: [String: String] = [:]
     /// With this argument Home has tiles the assistant made, and a few seconds
     /// later the assistant swaps Stocks for another one.
     private static let madeTiles = ProcessInfo.processInfo.arguments.contains("--hub-native-tiles-fixture")
@@ -1446,7 +1447,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if madeTiles { order = [swapped ? "c-0000000e" : "stocks", "c-0000000a", "c-0000000b", "c-0000000c", "c-0000000d"] + order.filter { $0 != "stocks" } + (swapped ? ["stocks"] : []) }
         let value: [String: Any] = ["revision": tilesRevision, "order": order, "hidden": tilesHidden + (swapped ? ["stocks"] : []),
                                     "tiles": tiles.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) },
-                                    "removed": [Any](), "canUndo": tilesRevision > 1]
+                                    "removed": [Any](), "sizes": tilesSizes, "canUndo": tilesRevision > 1]
         return (try? JSONSerialization.data(withJSONObject: value)) ?? Data()
     }
 
@@ -1454,6 +1455,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if request.httpMethod == "POST" {
             guard let command = requestJSON(), let id = command["id"] as? String else { respond(with: nil); return }
             Self.tilesLock.lock()
+            if let size = command["size"] as? String { Self.tilesSizes[id] = size }
             Self.tilesHidden.removeAll { $0 == id }
             if command["action"] as? String == "hide" { Self.tilesHidden.append(id) }
             if command["action"] as? String == "move", let to = command["to"] as? Int, Self.tilesOrder.contains(id) {
