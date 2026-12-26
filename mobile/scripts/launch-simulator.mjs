@@ -1,5 +1,6 @@
 import {execFileSync,spawn} from 'node:child_process';
 import {copyFile,mkdir,readFile,readdir,writeFile,lstat,realpath} from 'node:fs/promises';
+import {cpus,loadavg} from 'node:os';
 import {resolve,sep} from 'node:path';
 import {selectSimulatorSeed,uiTestsToRetry} from './simulator-source.mjs';
 import {shardTests,uiTestNames} from './ui-test-shards.mjs';
@@ -160,6 +161,20 @@ try{
   stage='bootstatus';console.log('Waiting for native simulator startup');
   run('xcrun',['simctl','bootstatus',device,'-b'],480000);
   if(workspaceUITest){
+    if(screensOnly){
+      // The first launch on a new iPhone takes a minute, and its own start-up work
+      // left the app almost no time: the first test failed for that alone. So it is
+      // launched once before, and the Mac gets a few minutes to become quiet.
+      stage='settle';
+      try{
+        run('xcrun',['simctl','install',device,app],180000);
+        run('xcrun',['simctl','launch',device,'com.mbaykam.hub','--hub-native-home-fixture'],180000);
+      }catch(error){console.warn('No first launch before the tests: '+String(error.stderr||error.message).slice(0,200));}
+      const begin=Date.now(),calm=cpus().length*1.5;
+      while(Date.now()-begin<240000&&(Date.now()-begin<20000||loadavg()[0]>calm))await new Promise(done=>setTimeout(done,10000));
+      console.log('Settled for '+Math.round((Date.now()-begin)/1000)+' s, load '+loadavg()[0].toFixed(1)+' on '+cpus().length+' cores');
+      try{sim('terminate',device,'com.mbaykam.hub');}catch{}
+    }
     stage='xctest';
     console.log('Exercising the HUB workspace with XCUITest');
     await mkdir(resolve(folder,'screens'),{recursive:true});

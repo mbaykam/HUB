@@ -111,8 +111,12 @@ final class HubWorkspaceUITests: XCTestCase {
         let fiveHours = app.switches["hub.usage.choose.claude:five_hour"]
         XCTAssertTrue(fiveHours.waitForExistence(timeout: 10))
         // The switch itself is at the end of the row.
-        fiveHours.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let knob = fiveHours.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5))
+        knob.tap()
         sleep(1)
+        // An overloaded Mac can lose one tap; a switch that does not work fails this too.
+        if fiveHours.value as? String != "1" { print("SECOND TAP on the limit switch"); knob.tap(); sleep(2) }
+        XCTAssertEqual(fiveHours.value as? String, "1", "The switch turns on")
         capture("Choosing limits")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "hub.tile.usage", "34 percent")).firstMatch
