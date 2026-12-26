@@ -77,13 +77,14 @@ struct HubModeEditor: View {
                     NavigationLink("What the model is told", destination: HubCharacterRequestView(api: api, characterID: mode.id))
                         .accessibilityIdentifier("hub.mode.told")
                     if !isMain {
-                        Button("Delete mode", role: .destructive) { deleting = true }.accessibilityIdentifier("hub.mode.delete")
+                        Button("Delete mode", role: .destructive) { deleting = true }.foregroundColor(.red).accessibilityIdentifier("hub.mode.delete")
                     }
                 }
             }
         }
         .disabled(busy)
         .navigationTitle(mode?.title ?? String(localized: "New mode"))
+        .onChange(of: title) { _ in notice = nil }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

@@ -38,7 +38,7 @@ private final class HubLiveClickControl: UIControl {
         super.init(frame: .zero)
         words.text = title
         words.font = .systemFont(ofSize: 13, weight: .semibold)
-        words.textColor = UIColor.white.withAlphaComponent(0.85)
+        words.textColor = UIColor.white
         words.textAlignment = .center
         words.layer.shadowOpacity = 0.8
         words.layer.shadowRadius = 2
@@ -75,5 +75,6 @@ private final class HubLiveClickControl: UIControl {
         down = false; paint()
         press(false)
     }
-    private func paint() { backgroundColor = UIColor.white.withAlphaComponent(down ? 0.38 : 0.12) }
+    /// Grey glass: it shows on a white page as well as on the black edges.
+    private func paint() { backgroundColor = UIColor(white: down ? 0.75 : 0.3, alpha: down ? 0.6 : 0.45) }
 }
