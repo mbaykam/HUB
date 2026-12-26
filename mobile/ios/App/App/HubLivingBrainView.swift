@@ -185,18 +185,31 @@ final class HubBrainSimulation: @unchecked Sendable {
             let notes = Set(project.sessionIds.flatMap { derived[Self.conversationID(sessionID: $0)] ?? [] })
             for note in notes.sorted() { link(at, note, length: 60, strength: 0.03) }
         }
-        // Pictures and files from chats: small tiles next to the chat they came from.
+        // Pictures and files: small tiles in the domain they are filed in, or next to the chat they came from.
         for asset in (graph.assets ?? []).prefix(60) {
             let anchors = asset.conversationIds.compactMap { index[$0] }
-            guard let first = anchors.first else { continue }
+            let path = notes.isEmpty ? [] : graph.domainPath(of: asset)
+            var home = path.compactMap { hubIndex[$0.id] }.first
+            if home == nil, let domain = path.first, let top = path.last {
+                // No note on screen is in this domain, so it has no point yet.
+                home = nodes.count
+                hubIndex[domain.id] = nodes.count
+                nodes.append(Node(id: "hub:" + domain.id, title: domain.title,
+                                  tone: HubKnowledgeGraphView.tone(HubKnowledgeLayout.hue(top.id), id: top.id),
+                                  radius: 5.2, mass: 3, gravity: 0.015, kind: .hub, phase: Self.unit(domain.id) * 6.28, hub: nil))
+                x.append(anchors.first.map { x[$0] } ?? Self.unit(domain.id + "x") * 160 - 80)
+                y.append(anchors.first.map { y[$0] } ?? Self.unit(domain.id + "y") * 160 - 80)
+            }
+            guard let first = home ?? anchors.first else { continue }
             let at = nodes.count
             let image = asset.kind == "image"
             nodes.append(Node(id: asset.id, title: asset.title,
                               tone: image ? Color(red: 0.36, green: 0.80, blue: 0.74) : Color(red: 0.80, green: 0.72, blue: 0.52),
                               radius: 3.4, mass: 0.5, gravity: 0.012, kind: image ? .image : .file,
-                              phase: Self.unit(asset.id) * 6.28, hub: nodes[first].hub))
+                              phase: Self.unit(asset.id) * 6.28, hub: home ?? nodes[first].hub))
             x.append(x[first] + Self.unit(asset.id + "x") * 16 - 8); y.append(y[first] + Self.unit(asset.id + "y") * 16 - 8)
-            for anchor in anchors.prefix(4) { link(at, anchor, length: 16, strength: 0.1) }
+            if let home { link(at, home, length: 26 + Self.unit(asset.id + "l") * 16, strength: 0.09) }
+            for anchor in anchors.prefix(4) { link(at, anchor, length: home == nil ? 16 : 60, strength: home == nil ? 0.1 : 0.015) }
         }
         var similar: [Int: Int] = [:]
         for item in (graph.similarities ?? []).sorted(by: { $0.score > $1.score }) where item.score >= 0.62 {
@@ -394,6 +407,8 @@ private final class HubBrainHolder: ObservableObject {
 struct HubLivingBrainView: View {
     let graph: HubHomeKnowledge
     var height: CGFloat = 300
+    /// Space at the top that controls cover; the graph frames itself below it.
+    var topInset: CGFloat = 0
     /// Drag notes around and pinch to zoom. Off: the graph only takes taps.
     var interactive = false
     var scope = HubKnowledgeGraphView.Scope.all
@@ -421,7 +436,7 @@ struct HubLivingBrainView: View {
                 HubBrainSurface(simulation: simulation, interactive: interactive, allowsPan: allowsPan,
                                 // Not scenePhase: in this UIKit-hosted app it never reads .active.
                                 // The display link stops by itself in the background.
-                                running: active, padding: interactive ? 36 : 22,
+                                running: active, padding: interactive ? 36 : 22, topInset: topInset,
                                 selectedID: selected, refit: refit, tap: tap)
                 if let selected, let node = simulation.nodes.first(where: { $0.id == selected }) {
                     selectionChip(node)
@@ -449,6 +464,7 @@ struct HubLivingBrainView: View {
         for node in graph.nodes.prefix(600) { hasher.combine(node.id) }
         for domain in graph.domains ?? [] { hasher.combine(domain.id); hasher.combine(domain.title); hasher.combine(domain.status) }
         for member in (graph.memberships ?? []).prefix(2_000) { hasher.combine(member.nodeId); hasher.combine(member.domainId) }
+        for asset in (graph.assets ?? []).prefix(60) { hasher.combine(asset.id); hasher.combine(asset.domainId) }
         for project in projects { hasher.combine(project.id); hasher.combine(project.name); hasher.combine(project.sessionIds) }
         return hasher.finalize()
     }
@@ -496,9 +512,8 @@ struct HubLivingBrainView: View {
             openProject?(String(node.id.dropFirst(8)))
         } else if node.kind == .image || node.kind == .file {
             // A picture or file opens the chat it came from.
-            guard let simulation = holder.simulation, let index = simulation.nodes.firstIndex(where: { $0.id == node.id }),
-                  let chat = simulation.neighbors[index].first(where: { simulation.kinds[$0] == .chat }) else { return }
-            openRecord(simulation.nodes[chat].id)
+            guard let chat = graph.assets?.first(where: { $0.id == node.id })?.conversationIds.first else { return }
+            openRecord(chat)
         } else {
             openRecord(node.id)
         }
@@ -538,6 +553,7 @@ private struct HubBrainSurface: UIViewRepresentable {
     let allowsPan: Bool
     let running: Bool
     let padding: CGFloat
+    let topInset: CGFloat
     let selectedID: String?
     let refit: Int
     let tap: (String?) -> Void
@@ -547,6 +563,7 @@ private struct HubBrainSurface: UIViewRepresentable {
     func updateUIView(_ view: HubBrainLayerView, context: Context) {
         view.tap = tap
         view.padding = padding
+        view.topInset = topInset
         view.configure(simulation: simulation, interactive: interactive, allowsPan: allowsPan)
         view.selectedID = selectedID
         view.refit(token: refit)
@@ -562,6 +579,10 @@ private struct HubBrainSurface: UIViewRepresentable {
 final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
     var tap: ((String?) -> Void)?
     var padding: CGFloat = 22
+    var topInset: CGFloat = 0 { didSet { if topInset != oldValue { setNeedsLayout() } } }
+    /// The part of the view nothing covers, and its middle.
+    private var openSize: CGSize { CGSize(width: bounds.width, height: max(bounds.height * 0.4, bounds.height - topInset)) }
+    private var middleY: CGFloat { bounds.height - openSize.height / 2 }
     var running = false { didSet { if running != oldValue { running ? wake() : sleep() } } }
     var selectedID: String? {
         didSet {
@@ -574,6 +595,8 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
     }
     /// Names in the order they claim space: the selected dot, domains, projects, the rest.
     private var labelOrder: [Int] = []
+    /// Which side of its dot each name stands on.
+    private var labelSpots: [Int: HubLabelPlacer.Spot] = [:]
 
     private var simulation: HubBrainSimulation?
     private var interactive = false
@@ -688,7 +711,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
     /// Places every layer once, so the graph shows even before (or without) animation.
     private func drawStill() {
         guard let simulation, bounds.width > 0, bounds.height > 0 else { return }
-        if !userMoved { simulation.fit(bounds.size, padding: padding, immediate: simulation.scale == 0) }
+        if !userMoved { simulation.fit(openSize, padding: padding, immediate: simulation.scale == 0) }
         _ = render(simulation)
     }
 
@@ -760,7 +783,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
             if hypot(glide.x, glide.y) < 8 { glide = .zero } else { gliding = true }
         }
         var framing = false
-        if !userMoved { framing = simulation.fit(bounds.size, padding: padding, immediate: false) }
+        if !userMoved { framing = simulation.fit(openSize, padding: padding, immediate: false) }
         let fading = render(simulation)
         if !moving && !gliding && !framing && !fading && now > awakeUntil {
             sleep()
@@ -773,7 +796,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
         for layer in dots { layer.removeFromSuperlayer() }
         for layer in labels { layer?.removeFromSuperlayer() }
         for layer in spokes.values { layer.removeFromSuperlayer() }
-        dots = []; labels = []; spokes = [:]; lastGrow = 0; labelOrder = []
+        dots = []; labels = []; spokes = [:]; lastGrow = 0; labelOrder = []; labelSpots = [:]
         guard let simulation else { return }
         let border = UIColor(HubWorkspacePalette.border).resolvedColor(with: traitCollection)
         mesh.strokeColor = border.cgColor
@@ -803,13 +826,10 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
                 case .chat:
                     dot.addSublayer(Self.circle(node.radius, tone.withAlphaComponent(0.55)))
                 case .note:
-                    dot.addSublayer(Self.circle(node.radius * 2.2, tone.withAlphaComponent(0.10)))
                     dot.addSublayer(Self.circle(node.radius, tone.withAlphaComponent(0.95)))
                 case .hub:
-                    dot.addSublayer(Self.circle(node.radius * 3.6, tone.withAlphaComponent(0.07)))
-                    dot.addSublayer(Self.circle(node.radius * 2.2, tone.withAlphaComponent(0.14)))
+                    dot.addSublayer(Self.circle(node.radius * 1.7, tone.withAlphaComponent(0.14)))
                     dot.addSublayer(Self.circle(node.radius, tone))
-                    dot.addSublayer(Self.circle(node.radius * 0.4, UIColor.white.withAlphaComponent(0.75)))
                 case .image:
                     // A picture: a small photo tile with a light frame.
                     let tile = CALayer()
@@ -929,7 +949,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
         for i in nodes.indices {
             let p = simulation.position(i)
             points[i] = CGPoint(x: size.width / 2 + pan.x + (CGFloat(p.0) - simulation.center.x) * scale,
-                                y: size.height / 2 + pan.y + (CGFloat(p.1) - simulation.center.y) * scale)
+                                y: middleY + pan.y + (CGFloat(p.1) - simulation.center.y) * scale)
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -992,7 +1012,8 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
         // Names: domains and projects always; notes fade in as you zoom, like
         // Obsidian's text fade, and around the selected dot. No two overlap.
         let noteNames: Float = few ? 1 : (interactive ? Float(min(1, max(0, (zoom - 1.35) / 0.5))) : 0)
-        var taken: [CGRect] = []
+        var placer = HubLabelPlacer(bounds: bounds)
+        for i in nodes.indices where !dots[i].isHidden && dotShown[i] > 0.3 { placer.add(dot: points[i], radius: nodes[i].radius * lastGrow) }
         if labelOrder.count != nodes.count {
             labelOrder = nodes.indices.sorted { rank(kinds[$0], $0) < rank(kinds[$1], $1) }
         }
@@ -1009,17 +1030,21 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
             let node = nodes[i]
             guard let layer = label(i, node) else { continue }
             let below = node.radius * lastGrow * (node.kind == .project ? 1.9 : 1) * (i == focus ? 1.8 : 1) + 4
-            let box = CGRect(x: points[i].x - layer.bounds.width / 2, y: points[i].y + below,
-                             width: layer.bounds.width, height: layer.bounds.height)
+            var box: CGRect?
             if target > 0 {
-                if taken.contains(where: { $0.insetBy(dx: -2, dy: -1).intersects(box) }) { target = 0 } else { taken.append(box) }
+                let needed = i == focus || kinds[i] == .hub || kinds[i] == .project
+                if let place = placer.place(layer.bounds.size, at: points[i], gap: below, last: labelSpots[i], needed: needed) {
+                    box = place.box
+                    labelSpots[i] = place.spot
+                } else { target = 0 }
             }
             if shown != target {
                 shown += (target - shown) * 0.22
                 if abs(shown - target) < 0.02 { shown = target } else { fading = true }
                 labelShown[i] = shown
             }
-            layer.position = CGPoint(x: box.midX, y: box.midY)
+            // One without a place fades where it is.
+            if let box { layer.position = CGPoint(x: box.midX, y: box.midY) }
             layer.opacity = shown
         }
         return fading
@@ -1053,7 +1078,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
         guard let simulation else { return (0, 0) }
         let s = max(0.0001, (simulation.scale > 0 ? simulation.scale : 1) * zoom)
         return (Double(simulation.center.x + (point.x - bounds.width / 2 - pan.x) / s),
-                Double(simulation.center.y + (point.y - bounds.height / 2 - pan.y) / s))
+                Double(simulation.center.y + (point.y - middleY - pan.y) / s))
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -1167,7 +1192,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
                 // Zoom around the fingers: the point under them stays put.
                 let anchor = recognizer.location(in: self)
                 let ratio = next / zoom
-                let fromCenter = CGPoint(x: anchor.x - bounds.width / 2 - pan.x, y: anchor.y - bounds.height / 2 - pan.y)
+                let fromCenter = CGPoint(x: anchor.x - bounds.width / 2 - pan.x, y: anchor.y - middleY - pan.y)
                 pan.x -= fromCenter.x * (ratio - 1)
                 pan.y -= fromCenter.y * (ratio - 1)
                 panStart = pan

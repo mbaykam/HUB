@@ -18,6 +18,8 @@ struct HubResearchView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var confirmStop = false
+    @State private var progress: HubResearchProgress?
+    @State private var guidance = ""
 
     init(sessionID: String, api: HubConversationAPI, question: String, showJobs: Bool,
          didStart: @escaping (String) -> Void, openChat: @escaping (HubConversationChoice) -> Void, pushed: Bool = false) {
@@ -41,7 +43,7 @@ struct HubResearchView: View {
                     } else if let catalog {
                         if showJobs { jobList(catalog) } else { form(catalog) }
                     } else if !busy {
-                        Button("Retry") { Task { await loadCatalog() } }
+                        HubActionButton("Retry") { Task { await loadCatalog() } }
                     }
                 }
                 .padding(18)
@@ -49,7 +51,7 @@ struct HubResearchView: View {
                 .disabled(busy)
             }
             .hubBackdrop()
-            .navigationTitle(job != nil ? "Research progress" : (showJobs ? "Research tasks" : "Research"))
+            .navigationTitle(job != nil ? "Research progress" : (showJobs ? "Your research" : "Research"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { if !pushed { Button("Done") { dismiss() }.disabled(busy) } }
@@ -57,6 +59,7 @@ struct HubResearchView: View {
         }
         .interactiveDismissDisabled(busy)
         .task { await loadCatalog() }
+        .task(id: job?.id) { await follow() }
         .onChange(of: draft) { _ in requestID = UUID() }
         .confirmationDialog("Stop research?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop research", role: .destructive) { Task { await change(.stop) } }
@@ -68,6 +71,7 @@ struct HubResearchView: View {
             Text("What would you like to find out?").font(.headline)
             TextEditor(text: $draft.question)
                 .frame(minHeight: 100)
+                .hubWritingArea("Write your question", empty: draft.question.isEmpty)
                 .accessibilityLabel("Research question")
             Picker("Depth", selection: $draft.depth) {
                 ForEach(HubResearchDraft.Depth.allCases, id: \.self) { depth in
@@ -94,68 +98,106 @@ struct HubResearchView: View {
                 Text("Up to \(limit.minutes) active minutes, \(limit.reads) source reads and \(limit.rounds) rounds.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Text("Research uses the selected character’s model and continues while HUB is online. Provider charges may apply.")
+            Text("Research goes on while HUB is online and may cost money, depending on the model.")
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Start research") { Task { await start() } }
-                .buttonStyle(.borderedProminent)
+                .hubGlassButton(prominent: true)
                 .disabled(draft.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.question.utf16.count > 12_000)
-            Button("Research tasks") { showJobs = true; Task { await loadCatalog() } }
+            HubActionButton("Your research") { showJobs = true; Task { await loadCatalog() } }
         }
     }
 
     private func jobList(_ catalog: HubResearchCatalog) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button("New research") { showJobs = false }
+            HubActionButton("New research") { showJobs = false }
             if catalog.jobs.isEmpty { Text("No research tasks yet.").foregroundStyle(.secondary) }
             ForEach(catalog.jobs) { item in
                 Button { Task { await loadJob(item.id) } } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.title).font(.headline)
-                        Text(label(item.status)).font(.caption).foregroundStyle(.secondary)
+                        Text(item.statusText).font(.caption).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 Divider()
             }
-            Button("Refresh") { Task { await loadCatalog() } }
+            HubActionButton("Refresh") { Task { await loadCatalog() } }
         }
     }
 
     private func jobDetail(_ job: HubResearchJob) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button("All research") {
+            HubActionButton("All research") {
                 self.job = nil
                 showJobs = true
                 Task { await loadCatalog() }
             }
             Text(job.title).font(.title3.bold())
-            Text(label(job.status)).foregroundStyle(.secondary)
+            Text(job.statusText).foregroundStyle(.secondary)
             if let reason = job.reason { Text(reason) }
-            Text("\(job.rounds) rounds").font(.footnote)
+            if let progress, progress.id == job.id, progress.running { live(progress) }
+            if job.canSteer { steering(job) }
             if let checkpoint = job.checkpoint { Text(checkpoint).textSelection(.enabled) }
             if let ledger = job.ledger { evidence(ledger) }
             if let session = job.sessionId {
-                Button("Open work session") {
+                HubActionButton("Open work session") {
                     dismiss()
                     openChat(HubConversationChoice(sessionId: session, title: job.title, updatedAt: 0))
                 }
             }
             HStack {
                 if job.state == "active" {
-                    Button("Pause") { Task { await change(.pause) } }
+                    HubActionButton("Pause") { Task { await change(.pause) } }
                 } else if job.state == "paused" {
-                    Button("Resume") { Task { await change(.resume) } }
+                    HubActionButton("Resume") { Task { await change(.resume) } }
                 }
                 if job.status == "waiting-credit" {
-                    Button("Credits restored") { Task { await change(.resumeCredit) } }
+                    HubActionButton("Credits restored") { Task { await change(.resumeCredit) } }
                 }
                 if ["active", "paused", "draft"].contains(job.state) {
                     Button("Stop", role: .destructive) { confirmStop = true }
                 }
             }
-            Button("Refresh") { Task { await loadJob(job.id) } }
+            HubActionButton("Refresh") { Task { await loadJob(job.id) } }
+        }
+    }
+
+    /// The pages being looked at, newest last; each opens in the browser.
+    private func live(_ progress: HubResearchProgress) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text(progress.text).font(.headline)
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(progress.summary(now: context.date)).font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(Array(progress.pages.suffix(12).enumerated()), id: \.offset) { _, page in
+                HStack(alignment: .firstTextBaseline) {
+                    if let link = page.link { Link(page.title, destination: link).lineLimit(1) }
+                    else { Text(page.title).lineLimit(1) }
+                    Spacer(minLength: 8)
+                    Text(page.note).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .font(.subheadline)
+                .frame(minHeight: 32)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .accessibilityIdentifier("research-progress")
+    }
+
+    private func steering(_ job: HubResearchJob) -> some View {
+        HStack {
+            TextField("Change direction, for example: focus on prices", text: $guidance, prompt: Text.hint("Change direction, for example: focus on prices"))
+                .textFieldStyle(.roundedBorder)
+                .submitLabel(.send)
+                .onSubmit { Task { await steer(job) } }
+                .accessibilityIdentifier("research-guidance")
+            HubActionButton("Send") { Task { await steer(job) } }
+                .disabled(guidance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
 
@@ -173,7 +215,7 @@ struct HubResearchView: View {
                 }
                 if !report.limitations.isEmpty { passages("Limits and gaps", report.limitations) }
                 if !report.conflicts.isEmpty { passages("Conflicting evidence", report.conflicts) }
-                Button("Copy report") { UIPasteboard.general.string = report.markdown }
+                HubActionButton("Copy report") { UIPasteboard.general.string = report.markdown }
             }
             DisclosureGroup("Sources and recorded passages") {
                 ForEach(ledger.observations) { source in
@@ -202,10 +244,6 @@ struct HubResearchView: View {
         }
     }
 
-    private func label(_ status: String) -> String {
-        status.replacingOccurrences(of: "-", with: " ").capitalized
-    }
-
     private func loadCatalog() async {
         guard !busy else { return }
         busy = true
@@ -222,6 +260,41 @@ struct HubResearchView: View {
         defer { busy = false }
         do { job = try await api.researchJob(sessionID: sessionID, id: id) }
         catch { if !Task.isCancelled { self.error = "Could not load research details." } }
+    }
+
+    /// Keeps an open job current by itself. HUB answers when something
+    /// changes, so nothing is asked for again and again. An older HUB does not
+    /// know progress; the job is then simply read every few seconds.
+    private func follow() async {
+        progress = nil
+        guard let id = job?.id else { return }
+        var seen: Int?
+        while !Task.isCancelled, let current = job, current.id == id, ["active", "paused"].contains(current.state) {
+            let began = Date()
+            let update = try? await api.researchProgress(sessionID: sessionID, since: seen)
+            guard !Task.isCancelled else { return }
+            let changed = update?.id == id && update?.seq != seen
+            if update?.id == id { progress = update; seen = update?.seq }
+            if !changed || update?.phase == "done" || update?.phase == "stopped" {
+                let pause = max(0, 5 - Date().timeIntervalSince(began))
+                try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+            }
+            guard !Task.isCancelled, !busy, !changed || update?.running == false else { continue }
+            if let fresh = try? await api.researchJob(sessionID: sessionID, id: id), job?.id == id, !busy { job = fresh }
+        }
+    }
+
+    private func steer(_ job: HubResearchJob) async {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            self.job = try await api.steerResearch(sessionID: sessionID, job: job, guidance: guidance)
+            guidance = ""
+        } catch {
+            self.error = "HUB did not take the new direction. Your text is still here. Refresh, then send it again."
+        }
     }
 
     private func start() async {

@@ -67,6 +67,15 @@ public actor HubScreenFrames {
         guard age >= 0, age <= Self.maximumAge else { self.latest = nil; throw FrameError.stale }
         return latest
     }
+    /// The screen has not changed: the same picture, still true now.
+    public func refresh(generation: UUID, owner: HubScreenOwner) throws -> HubScreenFrame {
+        guard generation == self.generation, !paused else { throw FrameError.inactive }
+        guard owner == self.owner else { throw FrameError.wrongOwner }
+        guard let old = latest else { throw FrameError.stale }
+        let frame = HubScreenFrame(id: old.id, jpeg: old.jpeg, capturedAt: now(), width: old.width, height: old.height, scene: old.scene)
+        latest = frame
+        return frame
+    }
     public func pause(generation: UUID) {
         guard self.generation == generation else { return }
         paused = true; latest = nil

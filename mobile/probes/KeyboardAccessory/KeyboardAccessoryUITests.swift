@@ -17,7 +17,8 @@ final class KeyboardAccessoryUITests: XCTestCase {
             // an XCUIScreenshot here can block test completion on the runner.
             let metrics = XCTAttachment(string: reportedMetrics)
             metrics.name = "installed-renderer-metrics-json"; metrics.lifetime = .keepAlways; add(metrics)
-            app.terminate()
+            // No app.terminate(): on a busy runner it failed after every check had
+            // passed, and the next step relaunches the app with a clean process.
         }
         let status = app.staticTexts["renderer.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 20))

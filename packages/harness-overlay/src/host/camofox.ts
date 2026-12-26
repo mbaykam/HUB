@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
 import type { ToolRuntime, ToolRunContext } from "@deepseek-ai/dsh-tools";
 import { voiceRuntimeEnvironment, type VoiceSubprocess } from "./voice-sidecar.ts";
-import { webResearch, snapshotText, fetchPage, researchPresentation } from "./web-research.ts";
+import { webResearch, untilAborted, snapshotText, fetchPage, researchPresentation } from "./web-research.ts";
 
 const ORIGIN="http://127.0.0.1:9377";
 export function externalWebUrl(value:unknown):string{
@@ -47,7 +47,7 @@ export class CamofoxRuntime {
     })();try{await this.#flight;}finally{this.#flight=undefined;}
   }
   async request(path:string,method:string,body:unknown,signal:AbortSignal){
-    signal.throwIfAborted();await this.ensure();let r=await this.response(path,method,body,signal,45000);
+    signal.throwIfAborted();await untilAborted(this.ensure(),signal);let r=await this.response(path,method,body,signal,45000);
     // Right after the last tab closes, Camofox briefly fails to open a page
     // (500 from newPage). No tab exists yet, so opening again is safe.
     for(let i=0;i<6&&r.status===500&&method==="POST"&&path==="/tabs";i++){await r.body?.cancel().catch(()=>{});await new Promise(done=>setTimeout(done,750));signal.throwIfAborted();r=await this.response(path,method,body,signal,45000);}
@@ -81,7 +81,7 @@ export class CamofoxRuntime {
     return pids.length>0;
   }
   async screenshot(path:string,signal:AbortSignal){
-    signal.throwIfAborted();await this.ensure();const response=await this.response(path,"GET",undefined,signal,30000);
+    signal.throwIfAborted();await untilAborted(this.ensure(),signal);const response=await this.response(path,"GET",undefined,signal,30000);
     if(!response.ok||!response.headers.get("content-type")?.startsWith("image/png"))throw Error("Camofox screenshot unavailable; use the page snapshot instead");
     const chunks:Uint8Array[]=[];let size=0;for await(const chunk of response.body!){size+=chunk.length;if(size>8*1024*1024){await response.body?.cancel().catch(()=>{});throw Error("Screenshot exceeds 8 MB; use a viewport screenshot");}chunks.push(chunk);}
     const data=Buffer.concat(chunks);if(!data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))throw Error("Invalid Camofox screenshot");return data;
@@ -282,7 +282,7 @@ export function installCamofoxTools(tools:Pick<ToolRuntime,"register">,runtime:C
     // swapped for the direct address of the same result when the other
     // engine found it too, so the page can be read without a browser tab.
     const googleWait=a.depth==="deep"?8000:6000,late:Promise<unknown>[]=[];
-    const search=async(query:string)=>{
+    const search=async(query:string,limit:AbortSignal)=>{
       const fast=fastWebSearch(query,signal,fetcher).catch(()=>{signal.throwIfAborted();return undefined;});
       const fromGoogle=google(query).catch(()=>undefined);late.push(fromGoogle);
       let timer:any;
@@ -290,7 +290,7 @@ export function installCamofoxTools(tools:Pick<ToolRuntime,"register">,runtime:C
       const other=await fast;
       if(inTime&&inTime.length>=3)return {engine:"Google",results:directGoogleLinks(inTime,other?.results??[])};
       if(other)return other;
-      const slow=await fromGoogle;if(slow?.length)return {engine:"Google",results:slow};
+      const slow=await untilAborted(fromGoogle,limit);if(slow?.length)return {engine:"Google",results:slow};
       throw Error("No search engine answered");
     };
     const away=(u:unknown):u is string=>typeof u==="string"&&/^https?:\/\//.test(u)&&!/^https:\/\/www\.google\.com\/(goto|url)\?/.test(u);

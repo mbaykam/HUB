@@ -7,16 +7,21 @@ import UniformTypeIdentifiers
 extension HubHomeView {
     var knowledgeManageMenu: some View {
         Menu {
-            Button("Domains") { knowledgeDomainsOpen = true }
-            Button("Backups") { knowledgeBackupsOpen = true }
-            Button("Conversation archives") { knowledgeArchivesOpen = true }
-            Button("Skills") { knowledgeSkillsOpen = true }
-            Button("Attachments") { knowledgeAssetsOpen = true }
+            Picker("Show", selection: $knowledgeScope) {
+                ForEach(HubKnowledgeGraphView.Scope.allCases) { scope in Text(scope.rawValue).tag(scope) }
+            }
+            Section {
+                Button { knowledgeDomainsOpen = true } label: { Label("Domains", systemImage: "circle.hexagongrid") }
+                Button { knowledgeSkillsOpen = true } label: { Label("Skills", systemImage: "wand.and.stars") }
+                Button { knowledgeAssetsOpen = true } label: { Label("Attachments", systemImage: "paperclip") }
+                Button { knowledgeArchivesOpen = true } label: { Label("Conversation archives", systemImage: "archivebox") }
+                Button { knowledgeBackupsOpen = true } label: { Label("Backups", systemImage: "externaldrive") }
+            }
+            .disabled(model.connection != .connected)
         } label: {
-            Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 36)
+            Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel("Manage Knowledge")
-        .disabled(model.connection != .connected)
     }
 
     func knowledgeScreen(pushed: Bool) -> some View {
@@ -27,17 +32,7 @@ extension HubHomeView {
                         .disabled(noteSaving || noteEditing)
                 } else {
                     Text("Knowledge").font(.headline).accessibilityAddTraits(.isHeader)
-                    Menu {
-                        Button("Domains") { knowledgeDomainsOpen = true }
-                        Button("Backups") { knowledgeBackupsOpen = true }
-                        Button("Conversation archives") { knowledgeArchivesOpen = true }
-                        Button("Skills") { knowledgeSkillsOpen = true }
-                        Button("Attachments") { knowledgeAssetsOpen = true }
-                    } label: {
-                        Image(systemName: "ellipsis").frame(width: 44, height: 36)
-                    }
-                    .accessibilityLabel("Manage Knowledge")
-                    .disabled(model.connection != .connected)
+                    knowledgeManageMenu
                 }
                 Spacer()
                 Button("Done") { knowledgeOpen = false }.disabled(noteSaving || noteEditing)
@@ -47,9 +42,9 @@ extension HubHomeView {
                     if let note = selectedNote {
                         knowledgeNote(note)
                     } else if noteLoadFailed {
-                        Button("Retry loading note") { noteLoadFailed = false; noteAttempt += 1 }
+                        HubActionButton("Retry loading note") { noteLoadFailed = false; noteAttempt += 1 }
                     } else {
-                        ProgressView("Loading note…")
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                     }
                 }
                 .task(id: noteAttempt) {
@@ -65,7 +60,7 @@ extension HubHomeView {
             } else {
                 connectionRow
                 if model.connection == .connected && !model.refreshing && !model.incomplete {
-                    Button("Load Knowledge", action: connect)
+                    HubActionButton("Load Knowledge", action: connect)
                 }
             }
         }
@@ -143,7 +138,7 @@ extension HubHomeView {
         do {
             let graph = try await api.knowledge()
             guard chatAPI() === api else { return }
-            model.knowledge = graph
+            if model.knowledge != graph { model.knowledge = graph }
             knowledgeRefreshError = false
         } catch {
             if chatAPI() === api { knowledgeRefreshError = true }
@@ -193,9 +188,7 @@ extension HubHomeView {
                         .frame(minHeight: 44)
                         if model.knowledge?.nodes.contains(where: { $0.id == note.id }) == true {
                             Button {
-                                knowledgeLocalCenter = note.id
-                                knowledgeFocusedDomain = nil
-                                knowledgeTab = .graph
+                                showLocalGraph(note.id)
                                 clearKnowledgeSelection()
                             } label: { Label("Local graph", systemImage: "point.3.connected.trianglepath.dotted") }
                             .frame(minHeight: 44)
@@ -234,7 +227,7 @@ extension HubHomeView {
                         .background(card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .disabled(noteFileBusy != nil || model.connection != .connected)
                     .accessibilityIdentifier("hub.knowledge.file.\(file.fileName)")
                 }
@@ -335,29 +328,35 @@ extension HubHomeView {
         return ScrollView(.vertical, showsIndicators: true) {
             LazyVStack(alignment: .leading, spacing: 8) {
                 if knowledgeRefreshError {
-                    Button("Retry refreshing Knowledge") { Task { await refreshKnowledgeGraph() } }
+                    HubActionButton("Retry refreshing Knowledge") { Task { await refreshKnowledgeGraph() } }
                         .font(.footnote).frame(minHeight: 44)
                 }
-                Picker("Knowledge view", selection: $knowledgeTab) {
-                    Text("Graph").tag(KnowledgeTab.graph)
-                    Text("Records").tag(KnowledgeTab.records)
+                HubKnowledgeSearchField(query: $knowledgeQuery, focusOnOpen: $knowledgeSearchOnOpen)
+                // While searching, the results take the graph's place.
+                if query.isEmpty {
+                    Picker("Knowledge view", selection: $knowledgeTab) {
+                        Text("Graph").tag(KnowledgeTab.graph)
+                        Text("Records").tag(KnowledgeTab.records)
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
-                Picker("Knowledge scope", selection: $knowledgeScope) {
-                    ForEach(HubKnowledgeGraphView.Scope.allCases) { scope in Text(scope.rawValue).tag(scope) }
+                if knowledgeScope != .all {
+                    HStack {
+                        Text("Only \(knowledgeScope.rawValue)").font(.subheadline).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Show all") { knowledgeScope = .all }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    }
                 }
-                .pickerStyle(.segmented)
-                if knowledgeTab == .graph {
+                if knowledgeTab == .graph && query.isEmpty {
                     knowledgeGraphSection(graph, displayed: graphToShow, neighborhood: neighborhood,
                                           domainGraph: domainGraph, scope: graphScope)
                 }
-                TextField("Find records", text: $knowledgeQuery).hubSearchField().submitLabel(.search)
                 if query.utf16.count > 200 {
                     Text("Use 200 characters or fewer.").foregroundStyle(.secondary)
                 } else if !query.isEmpty, let response, response.nodes == nil {
-                    Button("Retry searching Knowledge") { knowledgeSearchRetry += 1 }
+                    HubActionButton("Retry searching Knowledge") { knowledgeSearchRetry += 1 }
                 } else if response == nil && !query.isEmpty {
-                    ProgressView("Searching Knowledge…")
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 60)
                 } else if records.isEmpty {
                     Text("No matching records").foregroundStyle(.secondary)
                 }
@@ -366,17 +365,26 @@ extension HubHomeView {
                         HStack {
                             Text(node.title ?? "Untitled").lineLimit(2)
                             Spacer()
-                            Image(systemName: "chevron.right").font(.caption)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                         }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
+                    .contextMenu {
+                        Button { selectKnowledgeNode(node.id) } label: { Label("Open", systemImage: "arrow.up.forward") }
+                        if graph.nodes.contains(where: { $0.id == node.id }) {
+                            Button { showLocalGraph(node.id) } label: { Label("Show connections", systemImage: "point.3.connected.trianglepath.dotted") }
+                        }
+                        Button { UIPasteboard.general.string = node.title ?? "" } label: { Label("Copy title", systemImage: "doc.on.doc") }
+                    }
                     .accessibilityIdentifier("hub.knowledge.record.\(node.id)")
                     Divider()
                 }
             }
         }
+        .refreshable { await refreshKnowledgeGraph() }
+        .hubDismissesKeyboardOnScroll(hideKeyboard)
         .task(id: search) { await searchKnowledge(search, api: api) }
     }
 
@@ -385,7 +393,6 @@ extension HubHomeView {
         domainGraph: HubHomeKnowledge?, scope: HubKnowledgeGraphView.Scope
     ) -> some View {
         let canFocus = neighborhood == nil && domainGraph == nil
-        let domains = canFocus ? (graph.domains ?? []).filter { $0.status != "merged" } : []
         let onDomain: ((String) -> Void)? = canFocus ? { id in self.focusKnowledgeDomain(id) } : nil
         let canvas = HubKnowledgeGraphView(graph: displayed, height: 400, scope: scope, spatial: knowledgeSpatial,
                                            focusID: neighborhood == nil ? nil : knowledgeLocalCenter,
@@ -406,7 +413,7 @@ extension HubHomeView {
                 }
             }
             .id(identity).overlay(alignment: .topTrailing) {
-                knowledgeGraphMenu(domains: domains, canFocus: canFocus)
+                knowledgeGraphMenu
             }
             if canFocus, scope != .archive {
                 // A legend that doubles as navigation: tap a domain to look inside it.
@@ -440,7 +447,7 @@ extension HubHomeView {
             Button(action: close) { Label("All knowledge", systemImage: "chevron.left") }
                 .accessibilityIdentifier(identifier)
             Spacer()
-            Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 
@@ -448,24 +455,18 @@ extension HubHomeView {
         knowledgeLiving ? "Brain" : knowledgeSpatial ? "3D" : "2D"
     }
 
-    func knowledgeGraphMenu(domains: [HubHomeKnowledge.Domain], canFocus: Bool) -> some View {
+    var knowledgeGraphMenu: some View {
         Menu {
             Button("Brain") { knowledgeLiving = true }
             Button("2D") { knowledgeLiving = false; knowledgeSpatial = false }
             Button("3D") { knowledgeLiving = false; knowledgeSpatial = true }
-            Button("Reset view") { knowledgeGraphReset += 1 }
-            Button("Refresh graph") { Task { await refreshKnowledgeGraph() } }
-            if canFocus {
-                Section("Focus domain") {
-                    ForEach(domains) { domain in Button(domain.title) { focusKnowledgeDomain(domain.id) } }
-                    Button("Chat archive") { focusKnowledgeDomain(HubKnowledgeLayout.archiveID) }
-                }
-            }
+            Divider()
+            Button { knowledgeGraphReset += 1 } label: { Label("Reset view", systemImage: "arrow.counterclockwise") }
         } label: {
             Text(knowledgeGraphModeName).font(.caption.weight(.semibold))
                 .padding(.horizontal, 12)
                 .frame(minWidth: 44, minHeight: 36)
-                .hubGlass(Capsule(), interactive: true)
+                .hubGlass(Capsule())
                 .frame(minHeight: 44)
         }
         .padding(6)
@@ -478,8 +479,16 @@ extension HubHomeView {
         return graph.domains?.first { $0.id == id }?.title ?? "Domain"
     }
 
+    func showLocalGraph(_ id: String) {
+        knowledgeLocalCenter = id
+        knowledgeFocusedDomain = nil
+        knowledgeQuery = ""
+        knowledgeTab = .graph
+    }
+
     func focusKnowledgeDomain(_ id: String) {
         knowledgeLocalCenter = nil
+        knowledgeQuery = ""
         knowledgeFocusedDomain = id
     }
 
@@ -522,16 +531,16 @@ extension HubHomeView {
         case .connected:
             // Data already on screen refreshes quietly, like other chat apps.
             if model.refreshing && model.conversations == nil {
-                Text("Updating your workspace…").font(.footnote).foregroundStyle(.secondary)
+                EmptyView()
             } else if model.incomplete {
                 Button("Retry loading workspace data", action: connect).font(.footnote)
             }
         case .connecting:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Connecting to HUB…")
+                Text("Connecting")
             }
-            .font(.footnote).foregroundStyle(.secondary)
+            .font(.subheadline).foregroundStyle(.secondary)
             .accessibilityIdentifier("hub.home.connecting")
         case .needsSetup, .signInRequired, .unavailable:
             let title = model.connection == .needsSetup ? "Connect to HUB"
@@ -539,6 +548,27 @@ extension HubHomeView {
             Button(action: connect) { Label(title, systemImage: "arrow.clockwise") }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("hub.home.connection")
+        }
+    }
+}
+
+/// Knowledge's search at the top of the page.
+struct HubKnowledgeSearchField: View {
+    @Binding var query: String
+    @Binding var focusOnOpen: Bool
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("Find records", text: $query)
+            .submitLabel(.search)
+            .focused($focused)
+            .hubSearchField(clearing: $query)
+        .task {
+            guard focusOnOpen else { return }
+            focusOnOpen = false
+            // The page is still sliding in; focus asked for too early is dropped.
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if !Task.isCancelled { focused = true }
         }
     }
 }

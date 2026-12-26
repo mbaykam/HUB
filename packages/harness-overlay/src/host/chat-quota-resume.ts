@@ -260,7 +260,7 @@ export function installChatQuotaResume(ctx:any,characters:any):()=>void{
     if(!route)return;
     const header=agent.session.header;
     const eligible=header.origin!=="subagent"&&!header.parentSession&&characters.pickerAllowed(id)&&subscriptionRoute(route);
-    const registry=ctx.get?.("workspaceRegistry")??ctx.workspaceRegistry;
+    const registry=ctx.get?ctx.get("workspaceRegistry"):ctx.workspaceRegistry;
     // Archival lives in the workspace registry, not in the session journal.
     // Missing archive authority is not evidence that a chat is unarchived.
     const archived=registry?.archivedSessionIds===undefined||[...registry.archivedSessionIds].includes(id)||header.archived===true;

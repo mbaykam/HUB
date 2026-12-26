@@ -280,10 +280,10 @@ test('native character delegation uses the target model/persona while the coordi
   backend=new JsonStorageBackend(join(root,'domains'));ctx.storage.backend.register('json',backend);facility=new DomainFacility(ctx,{backend:'json'});ctx.storage.mount('domain',facility);
   const mainAdapter=new MockAdapter([textResponse('Verified specialist result')]);
   const fastAdapter=new MockAdapter([toolCallResponse('handoff','hub_delegate',{character:'HUB',description:'Test specialist work',prompt:'Return a brief result'}),textResponse('HUB is working; I can keep talking.'),toolCallResponse('unwanted-retry','hub_delegate',{character:'HUB',description:'Retry from a completion notice',prompt:'Repeat the work'}),textResponse('The specialist finished.')]);
-  ctx.llm.registerAdapter(['main'],mainAdapter);ctx.llm.registerAdapter(['alternate'],new MockAdapter([textResponse('Wrong target')]));ctx.llm.registerAdapter(['fast'],fastAdapter);
+  ctx.llm.registerAdapter(['claude-code'],mainAdapter);ctx.llm.registerAdapter(['alternate'],new MockAdapter([textResponse('Wrong target')]));ctx.llm.registerAdapter(['fast'],fastAdapter);
   let releaseWorker;const workerGate=new Promise(resolve=>{releaseWorker=resolve});
   ctx.on('agent/request',async({agent},next)=>{if(agent.session.header.origin==='subagent')await workerGate;return next();},{global:true});
-  Object.defineProperty(ctx,'agentDefaultModel',{value:{currentSelection:()=>({provider:'main',model:'mock'})},configurable:true});
+  Object.defineProperty(ctx,'agentDefaultModel',{value:{currentSelection:()=>({provider:'claude-code',model:'mock'})},configurable:true});
   Object.defineProperty(ctx,'storageDomain',{value:facility,configurable:true});
   Object.defineProperty(ctx,'connection',{value:{requestRejection:()=>undefined},configurable:true});
   Object.defineProperty(ctx,'webServer',{value:{register:()=>()=>{}},configurable:true});
@@ -318,17 +318,17 @@ test('native character delegation uses the target model/persona while the coordi
   assert.equal(deniedRetry?.isError,true);
   assert.match(JSON.stringify(deniedRetry),/not a new user request/);
   voiceLease.release();
-  assert.equal(mainAdapter.requests[0].provider,'main');assert.ok(fastAdapter.requests.every(r=>r.provider==='fast'));
+  assert.equal(mainAdapter.requests[0].provider,'claude-code');assert.ok(fastAdapter.requests.every(r=>r.provider==='fast'));
   assert.equal(mainAdapter.requests[0].maxTokens,8192,'Specialists must not reserve the provider’s full output window');
   assert.ok(fastAdapter.requests.every(request=>!request.tools.some(tool=>/camofox|web_search|web_fetch/.test(tool.name))),'Voice model must see its actual foreground capabilities');
-  assert.match(JSON.stringify(mainAdapter.requests[0]),/Character: HUB/);
+  assert.match(JSON.stringify(mainAdapter.requests[0]),/Worker configuration: HUB/);
   assert.ok(mainAdapter.requests[0].tools.some(t=>t.name==='camofox_search'));
   await offVoiceTasks?.();
   state=characters.store.snapshot();const custom=state.characters.find(c=>c.name==='B4D');assert.equal(custom.route,null);
   assert.equal(characters.store.selected('minke-im-telegram-example').id,state.mainId);
   // Same-process recall must pass the real Telegram coordinator guard without
   // allowing a knowledge write tool or starting another paid model request.
-  const telegram=ctx.agentLoop.create('minke-im-telegram-knowledge-check',{provider:'main',model:'mock'});await characters.prepare(telegram);
+  const telegram=ctx.agentLoop.create('minke-im-telegram-knowledge-check',{provider:'claude-code',model:'mock'});await characters.prepare(telegram);
   let writeRan=false;
   for(const name of ['hub_knowledge_search','hub_knowledge_read','hub_knowledge_write'])telegram.ctx.tools.register({name,description:'Synthetic saved note test',parameters:{type:'object',properties:{},additionalProperties:false},output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:String(value)}]},execute:async()=>{if(name==='hub_knowledge_write')writeRan=true;return 'Relevant saved note';}});
   for(const name of ['hub_knowledge_search','hub_knowledge_read']){const result=await telegram.ctx.tools.execute({agent:telegram,name,arguments:{},callId:'knowledge-'+name,signal:AbortSignal.timeout(1000)});assert.equal(result.isError,false,JSON.stringify(result));}
@@ -376,7 +376,7 @@ test('model identity and natural conversation handoffs stay consistent without a
   assert.doesNotMatch(main.requests[0].system,/Display name: Vera|Configured characters/);
   assert.match(main.requests[0].system,/one assistant with one memory, whichever model answers/);
    assert.match(main.requests[0].system,/HUB is the name of the whole system/);
-   assert.equal(main.requests[0].system.match(/Web: search with hub_web_search/g)?.length,1,'One canonical browsing policy is dispatched');
+   assert.equal(main.requests[0].system.match(/Web: for research, comparisons, news/g)?.length,1,'One canonical browsing policy is dispatched');
    assert.match(main.requests[0].system,/only when the user is watching the PC screen, or regular web_fetch has failed/);
    assert.doesNotMatch(main.requests[0].system,/When available, use camofox|Other available tools:|ask_user_question requests genuinely missing information|For substantial (?:web )?research.*use hub_research/);
    assert.match(main.requests[0].system,/Do research directly in the current conversation with its selected model/);

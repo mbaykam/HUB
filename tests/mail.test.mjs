@@ -21,7 +21,8 @@ test("drafts are kept per chat and can be dismissed", async () => {
   assert.equal(again.drafts[0].dismissed, true);
 });
 
-const harness = (mainSelected = true) => {
+// An empty folder of its own: the default one is the real mailbox of whoever runs this.
+const harness = async (mainSelected = true) => {
   const tools = {};
   const ctx = {
     tools: {register(t) { tools[t.name] = t; return () => {}; }},
@@ -30,16 +31,16 @@ const harness = (mainSelected = true) => {
     connection: {requestRejection() { return undefined; }},
   };
   const characters = {store: {snapshot: () => ({mainId: "main"})}, effectiveCharacter: () => ({id: mainSelected ? "main" : "free"})};
-  installMail(ctx, characters);
+  installMail(ctx, characters, new MailStore(await mkdtemp(join(tmpdir(), "hub-mail-"))));
   return tools;
 };
 const chat = (id, origin) => ({agent: {session: {header: {id, origin}}}, signal: AbortSignal.timeout(1000)});
 
 test("mail is refused to helpers, to other models and without an account", async () => {
-  const tools = harness(true);
+  const tools = await harness(true);
   await assert.rejects(tools.hub_mail_search.execute({}, chat("sub", "subagent")), /not in helpers/);
-  await assert.rejects(tools.hub_mail_search.execute({}, chat("session-1")), /No mail account|Smart model/);
-  const other = harness(false);
+  await assert.rejects(tools.hub_mail_search.execute({}, chat("session-1")), /No mail account/);
+  const other = await harness(false);
   await assert.rejects(other.hub_mail_draft.execute({to: "a@x.com", subject: "s", body: "b"}, chat("session-1")), /Smart model/);
   assert.equal(tools.hub_mail_send, undefined, "there is no send tool");
 });

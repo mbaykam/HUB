@@ -20,12 +20,12 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private var lastAccessRenewal: Date?
     private var sendTask: Task<Void, Never>?
     private var showingHome = true
-    private var workspaceAppearance = HubChatPreferences.Appearance.dark
     private var firstAppearance = true
     #if DEBUG && targetEnvironment(simulator)
     private let showHomeFixture = ProcessInfo.processInfo.arguments.contains("--hub-native-home-fixture")
     #endif
-    private var initialServer: HubServer?
+    /// Home's planner came from the phone's copy and has not been checked yet.
+    private var plannerIsSaved = false
     private let bootstrapStarted = ProcessInfo.processInfo.systemUptime
     private var networkMonitor: NWPathMonitor?
     private var networkWasAvailable: Bool?
@@ -69,32 +69,21 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     deinit { networkMonitor?.cancel(); sendTask?.cancel(); probe?.cancel(); pageDeadline?.cancel(); api?.invalidate(); uiAPI?.invalidate(); if let keyboardObserver { NotificationCenter.default.removeObserver(keyboardObserver) }; lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) } }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        guard showingHome else { return .default }
-        switch workspaceAppearance {
-        case .dark: return .lightContent
-        case .light: return .darkContent
-        case .system: return traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
-        }
+        showingHome ? .lightContent : .default
     }
 
-    private func applyWorkspaceAppearance(_ appearance: HubChatPreferences.Appearance) {
-        workspaceAppearance = appearance
+    /// The app is always dark; only HUB's sign-in web page follows the phone.
+    private func applyDarkAppearance() {
         guard showingHome else { return }
-        let style: UIUserInterfaceStyle
-        switch appearance {
-        case .dark: style = .dark
-        case .light: style = .light
-        case .system: style = .unspecified
-        }
-        overrideUserInterfaceStyle = style
-        viewIfLoaded?.window?.overrideUserInterfaceStyle = style
+        overrideUserInterfaceStyle = .dark
+        viewIfLoaded?.window?.overrideUserInterfaceStyle = .dark
         setNeedsStatusBarAppearanceUpdate()
         navigationController?.setNeedsStatusBarAppearanceUpdate()
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        applyWorkspaceAppearance(workspaceAppearance)
+        applyDarkAppearance()
         view.backgroundColor = HubHomeView.backgroundColor
         navigationController?.setNavigationBarHidden(true, animated: false)
         lifecycleObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -205,7 +194,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 guard let store = self.chatAttachmentStore else { return nil }
                 return HubChatAttachmentContext(server: server, store: store, upload: upload)
             }, chatAPI: { [weak self] in
-                guard let self, self.connected else { return nil }
+                // Also while connecting or offline: chats and pages open with
+                // what the phone kept, and catch up once HUB answers.
+                guard let self, self.home.connection != .needsSetup, self.home.connection != .signInRequired else { return nil }
                 return self.conversationAPI
             }, readTasks: { [weak self] in
                 guard let self, self.connected, let api = self.conversationAPI else { throw HubAttachmentError.unavailable }
@@ -213,8 +204,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 let tasks = try await api.workspaceTasks()
                 guard generation == self.connectionGeneration else { throw CancellationError() }
                 return tasks
-            }, appearanceChanged: { [weak self] in self?.applyWorkspaceAppearance($0) },
-            voiceControl: { [weak self] control in self?.controlVoice(control) },
+            }, voiceControl: { [weak self] control in self?.controlVoice(control) },
             voiceInChat: { [weak self] id, share in self?.startVoiceInChat(id, share: share) })
         let controller = UIHostingController(rootView: screen)
         homeController = controller
@@ -222,7 +212,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         controller.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(controller.view)
         NSLayoutConstraint.activate([
-            controller.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            // To the very top: SwiftUI keeps content under the clock, the backdrop fills behind it.
+            controller.view.topAnchor.constraint(equalTo: view.topAnchor),
             controller.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             controller.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             controller.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -235,8 +226,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         }
         #endif
         if let address = UserDefaults.standard.string(forKey: savedOriginKey), let saved = try? HubServer(address: address) {
-            initialServer = saved
+            // Before the first frame, so Home opens with its last content.
             home.connection = .connecting
+            connect(saved)
         }
         HubNotifications.shared.destinationHandler = { [weak self] destination in self?.openNotification(destination) }
         HubNotifications.shared.agendaHandler = { [weak self] in
@@ -253,7 +245,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if showingHome { applyWorkspaceAppearance(workspaceAppearance) }
+        if showingHome { applyDarkAppearance() }
         syncVoiceSummary()
         if firstAppearance {
             let elapsed = Int((ProcessInfo.processInfo.systemUptime - bootstrapStarted) * 1000)
@@ -264,9 +256,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 return
             }
             #endif
-            if let initialServer { connect(initialServer) }
-            initialServer = nil
             firstAppearance = false
+            HubPhoneSense.shared.attach(conversationAPI)
             refreshHome()
             monitorHomeNetwork()
         }
@@ -274,6 +265,12 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     #if DEBUG && targetEnvironment(simulator)
     private func seedHomeFixture() {
+        // What an earlier test typed or moved does not belong to this one.
+        let keepsPlace = ProcessInfo.processInfo.arguments.contains("--hub-keep-place")
+        for key in UserDefaults.standard.dictionaryRepresentation().keys
+        where key.hasPrefix("hub.chat.draft.") && !keepsPlace || ["hub.chats.unused", "hub.live.small", "hub.live.corner"].contains(key) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         let decoder = JSONDecoder()
         let graph = """
             {"nodes":[{"id":"note-project","title":"Planning a coding project","kind":"note"},
@@ -286,9 +283,21 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
              "memberships":[{"nodeId":"note-project","domainId":"coding"},{"nodeId":"note-device","domainId":"coding"},
              {"nodeId":"note-research","domainId":"research"}]}
             """
+        func day(_ offset: Int) -> String {
+            let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date().addingTimeInterval(Double(offset) * 86_400))
+            return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        }
         let planner = """
             {"revision":1,"items":[{"id":"11111111-1111-4111-8111-111111111111","title":"Review the weekly plan",
-             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1}]}
+             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1},
+             {"id":"22222222-2222-4222-8222-222222222222","title":"Ask the workshop about the birch shelf and its delivery",
+             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1,"date":"\(day(1))"},
+             {"id":"33333333-3333-4333-8333-333333333333","title":"Return the library books",
+             "kind":"todo","state":"open","horizon":"near","deleted":false,"version":1},
+             {"id":"44444444-4444-4444-8444-444444444444","title":"Lunch with Fixture Friend",
+             "kind":"event","state":"open","deleted":false,"version":1,"date":"\(day(0))"},
+             {"id":"55555555-5555-4555-8555-555555555555","title":"Fixture Friend's birthday",
+             "kind":"event","state":"open","deleted":false,"version":1,"date":"\(day(8))","repeat":"yearly"}]}
             """
         let work = """
             {"byId":{"fixture-work":{"title":"Collect reading notes","running":true,"completed":false,
@@ -297,11 +306,15 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         home.knowledge = try? decoder.decode(HubHomeKnowledge.self, from: Data(graph.utf8))
         home.planner = try? decoder.decode(HubHomePlanner.self, from: Data(planner.utf8))
         home.work = try? decoder.decode(HubHomeWork.self, from: Data(work.utf8))
-        home.conversations = [HubConversationChoice(sessionId: "fixture-work", title: "Collect reading notes", updatedAt: 0)]
+        let now = Date().timeIntervalSince1970 * 1_000
+        home.conversations = [HubConversationChoice(sessionId: "fixture-work", title: "Collect reading notes", updatedAt: 0),
+                              HubConversationChoice(sessionId: "fixture-soup", title: "Lentil soup for four", updatedAt: now - 3_000_000),
+                              HubConversationChoice(sessionId: "fixture-drill", title: "Which drill bit for birch plywood", updatedAt: now - 90_000_000),
+                              HubConversationChoice(sessionId: "fixture-train", title: "Train times to the coast and a place to stay near the harbour", updatedAt: now - 400_000_000)]
         home.connection = .connected
         if Self.voiceBarFixture {
             home.voiceCall = HubVoiceCallSummary(sessionID: "fixture-work", status: "Listening", muted: false,
-                                                 hearing: "Can you show me where the reset button is")
+                                                 hearing: "Can you show me where the reset button is", startedAt: Date().addingTimeInterval(-43))
         }
         if ProcessInfo.processInfo.arguments.contains("--hub-native-read-fixture"),
            let fixtureServer = try? HubServer(address: "https://hub-workspace-fixture.invalid") {
@@ -312,6 +325,12 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 api.simulatorChatFrames = HubWorkspaceChatFixture.shared.frames
             }
             conversationAPI = api
+            if HubFilesFixture.on, let store = HubFilesFixture.outbox() {
+                server = fixtureServer
+                chatAttachmentStore = store
+                chatAttachmentAPI = HubAttachmentAPI(server: fixtureServer, configuration: configuration) { [] }
+                Task { await HubFilesFixture.fill(store, server: fixtureServer) }
+            }
             connected = true
         }
     }
@@ -535,10 +554,23 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         uiAPI = HubInstalledUIAPI(server: value, cookies: cookies)
         conversationAPI = HubConversationAPI(server: value, cookies: cookies)
         chatAttachmentAPI = HubAttachmentAPI(server: value, cookies: cookies)
-        HubPhoneSense.shared.attach(conversationAPI)
+        // At launch this waits for the first appearance: it may ask for permission.
+        if !firstAppearance { HubPhoneSense.shared.attach(conversationAPI) }
         UserDefaults.standard.set(value.origin.absoluteString, forKey: savedOriginKey)
+        // The last content shows at once; what HUB sends replaces it. Work is
+        // not kept: an old copy would claim something is still running.
         home.knowledge = nil
-        home.planner = nil
+        home.planner = conversationAPI?.saved(.planner)
+        plannerIsSaved = home.planner != nil
+        if let conversationAPI {
+            let generation = connectionGeneration
+            Task { [weak self] in
+                let graph = await conversationAPI.savedInBackground(.knowledge, as: HubHomeKnowledge.self)
+                guard let self, generation == self.connectionGeneration, self.home.knowledge == nil,
+                      self.home.connection != .signInRequired else { return }
+                self.home.knowledge = graph
+            }
+        }
         home.plannerSaving = false
         home.plannerError = nil
         // The last chat list shows at once; the live one replaces it.
@@ -717,7 +749,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private func loadHomeKnowledge(_ api: HubConversationAPI, attempt: UInt64) async {
         do {
             let value = try await api.knowledge()
-            if showingHome, !Task.isCancelled, homeState.isCurrent(attempt) { home.knowledge = value }
+            if showingHome, !Task.isCancelled, homeState.isCurrent(attempt), home.knowledge != value { home.knowledge = value }
         } catch { homeDataFailed(error, attempt: attempt) }
     }
 
@@ -725,13 +757,19 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         do {
             let value = try await api.planner()
             if showingHome, !Task.isCancelled, homeState.isCurrent(attempt), !home.plannerSaving,
-               (value.revision ?? 0) >= (home.planner?.revision ?? 0) { home.planner = value }
+               plannerIsSaved || (value.revision ?? 0) >= (home.planner?.revision ?? 0) {
+                home.planner = value
+                plannerIsSaved = false
+            }
         } catch { homeDataFailed(error, attempt: attempt) }
     }
 
     private func changeHomePlanner(_ operation: (HubConversationAPI) async throws -> HubHomePlanner) async -> Bool {
-        guard showingHome, home.connection == .connected, !home.plannerSaving,
-              let conversationAPI else { return false }
+        guard showingHome, !home.plannerSaving else { return false }
+        guard home.connection == .connected, let conversationAPI else {
+            home.plannerError = "Not connected to HUB. Your change was not saved."
+            return false
+        }
         let generation = connectionGeneration
         home.plannerSaving = true
         home.plannerError = nil
@@ -740,6 +778,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             let planner = try await operation(conversationAPI)
             guard generation == connectionGeneration else { return false }
             home.planner = planner
+            plannerIsSaved = false
             return true
         } catch {
             guard generation == connectionGeneration else { return false }
@@ -760,7 +799,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         do {
             let value = try await api.list()
             if showingHome, !Task.isCancelled, homeState.isCurrent(attempt) {
-                home.conversations = value.conversations
+                if home.conversations != value.conversations { home.conversations = value.conversations }
                 if let server { Self.saveChats(value.conversations, for: server) }
             }
         } catch { homeDataFailed(error, attempt: attempt) }
@@ -782,8 +821,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         do {
             let value = try await api.workActivity()
             guard showingHome, !Task.isCancelled, homeState.isCurrent(attempt) else { return }
-            home.work = value
-            home.workUnavailable = false
+            if home.work != value { home.work = value }
+            if home.workUnavailable { home.workUnavailable = false }
         } catch {
             guard showingHome, !Task.isCancelled, homeState.isCurrent(attempt) else { return }
             home.workUnavailable = true
@@ -810,6 +849,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         home.refreshing = false
         if signIn {
             home.knowledge = nil; home.planner = nil; home.conversations = nil; home.work = nil
+            conversationAPI?.forgetSavedPages()
             if let server { UserDefaults.standard.removeObject(forKey: Self.chatsKey(server)) }
         }
     }
@@ -928,7 +968,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     private func returnHome(refresh: Bool = true) {
         showingHome = true
-        applyWorkspaceAppearance(workspaceAppearance)
+        applyDarkAppearance()
         view.backgroundColor = HubHomeView.backgroundColor
         navigationController?.setNeedsStatusBarAppearanceUpdate()
         activeNavigation = nil
@@ -950,8 +990,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             _ = homeState.begin(hasServer: server != nil)
         }
         showingHome = false
-        overrideUserInterfaceStyle = .unspecified
-        view.window?.overrideUserInterfaceStyle = .unspecified
+        overrideUserInterfaceStyle = .dark
+        view.window?.overrideUserInterfaceStyle = .dark
         view.backgroundColor = .systemBackground
         navigationController?.setNeedsStatusBarAppearanceUpdate()
         homeController.view.isHidden = true
@@ -992,6 +1032,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             if let server = self.server { HubAccessHeaders.use(nil, for: server) }
             HubNotifications.shared.forgetConnection()
             self.connected = false
+            self.conversationAPI?.forgetSavedPages()
+            HubConversationAPI.forgetSavedChats()
+            if let server = self.server { UserDefaults.standard.removeObject(forKey: Self.chatsKey(server)) }
             self.webView?.stopLoading()
             self.server = nil
             UserDefaults.standard.removeObject(forKey: self.savedOriginKey)
@@ -1081,7 +1124,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         let active = voice?.isActive == true
         if home.hasActiveVoice != active { home.hasActiveVoice = active }
         let summary = voice.flatMap { model in
-            model.isActive ? HubVoiceCallSummary(sessionID: model.activeSessionID, status: model.status, muted: model.muted, hearing: model.hearing,
+            model.isActive ? HubVoiceCallSummary(sessionID: model.activeSessionID, status: model.status, muted: model.muted, hearing: model.hearing, saying: model.saying, startedAt: model.connectedAt,
                                                  sharingScreen: HubScreenShareStatus.active) : nil
         }
         if home.voiceCall != summary { home.voiceCall = summary }
@@ -1153,7 +1196,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         switch control {
         case .camera: presentCamera()
         case .screen: presentScreenSharing()
-        case .open: showVoice()
+        case .open:
+            // The chat the call belongs to; the call page only when there is none.
+            if let chat = voice?.conversationDestination() { openNotification(chat) } else { showVoice() }
         case .mute: voice?.toggleMute()
         case .end:
             guard let voice, voice.isActive else { return }
@@ -1373,11 +1418,103 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 private final class HubWorkspaceFixtureProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    override func stopLoading() { NSObject.cancelPreviousPerformRequests(withTarget: self) }
+
+    // MARK: Home tiles
+
+    private static let tilesLock = NSLock()
+    private static var tilesRevision = 1, tilesHidden = HubHomeTiles.hiddenAtFirst, tilesOrder = HubHomeTiles.builtIn
+    private static var tilesSizes: [String: String] = [:]
+    /// With this argument Home has tiles the assistant made, and a few seconds
+    /// later the assistant swaps Stocks for another one.
+    private static let madeTiles = ProcessInfo.processInfo.arguments.contains("--hub-native-tiles-fixture")
+    private static let shelf = #"{"id":"c-0000000a","kind":"progress","title":"Birch shelf","tint":"warm","icon":"hammer","wide":false,"progress":0.4,"detail":"Sanding next"}"#
+    private static let exam: String = {
+        let day = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date().addingTimeInterval(18 * 86_400))
+        let date = String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+        return #"{"id":"c-0000000b","kind":"countdown","title":"Exam","tint":"lilac","icon":"book","wide":false,"date":"\#(date)","detail":"Statics, room 204"}"#
+    }()
+    private static let list = #"{"id":"c-0000000c","kind":"list","title":"Shopping","tint":"teal","icon":"cart","wide":false,"items":["Wood glue","Sandpaper 240","Coffee"]}"#
+    private static let power = #"{"id":"c-0000000d","kind":"chart","title":"Power use","tint":"blue","icon":"bolt","wide":false,"points":[4,5,4.4,6,7.2,6.1,5.2,4.8],"value":"4.8 kWh"}"#
+    private static let parcel = #"{"id":"c-0000000e","kind":"number","title":"Parcel","tint":"green","icon":"box","wide":false,"value":"2 stops","detail":"Arrives before 18:00"}"#
+
+    private static func homeTiles() -> Data {
+        tilesLock.lock()
+        defer { tilesLock.unlock() }
+        let swapped = madeTiles && tilesRevision > 1
+        let tiles = !madeTiles ? [] : [shelf, exam, list, power] + (swapped ? [parcel] : [])
+        var order = tilesOrder
+        if madeTiles { order = [swapped ? "c-0000000e" : "stocks", "c-0000000a", "c-0000000b", "c-0000000c", "c-0000000d"] + order.filter { $0 != "stocks" } + (swapped ? ["stocks"] : []) }
+        let value: [String: Any] = ["revision": tilesRevision, "order": order, "hidden": tilesHidden + (swapped ? ["stocks"] : []),
+                                    "tiles": tiles.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) },
+                                    "removed": [Any](), "sizes": tilesSizes, "canUndo": tilesRevision > 1]
+        return (try? JSONSerialization.data(withJSONObject: value)) ?? Data()
+    }
+
+    private func respondWithHomeTiles() {
+        if request.httpMethod == "POST" {
+            guard let command = requestJSON(), let id = command["id"] as? String else { respond(with: nil); return }
+            Self.tilesLock.lock()
+            if let size = command["size"] as? String { Self.tilesSizes[id] = size }
+            Self.tilesHidden.removeAll { $0 == id }
+            if command["action"] as? String == "hide" { Self.tilesHidden.append(id) }
+            if command["action"] as? String == "move", let to = command["to"] as? Int, Self.tilesOrder.contains(id) {
+                Self.tilesOrder.removeAll { $0 == id }
+                Self.tilesOrder.insert(id, at: min(to, Self.tilesOrder.count))
+            }
+            Self.tilesRevision += 1
+            Self.tilesLock.unlock()
+            respond(with: Self.homeTiles())
+        } else if request.url?.query?.contains("after=1") == true, Self.madeTiles {
+            perform(#selector(swapTile), with: nil, afterDelay: 6)
+        } else if request.url?.query?.contains("after=") == true {
+            perform(#selector(sendTiles), with: nil, afterDelay: 20)
+        } else {
+            respond(with: Self.homeTiles())
+        }
+    }
+
+    @objc private func sendTiles() { respond(with: Self.homeTiles()) }
+
+    @objc private func swapTile() {
+        Self.tilesLock.lock()
+        Self.tilesRevision = max(2, Self.tilesRevision)
+        Self.tilesLock.unlock()
+        sendTiles()
+    }
 
     override func startLoading() {
         if request.url?.path == "/api/session/cancel", request.httpMethod == "POST" {
             respondToCancellation()
+            return
+        }
+        if request.url?.path == "/api/session/attachment", HubLiveScreenSample.stepsAsked, let envelope = rpcEnvelope("session/attachment"),
+           let id = envelope["rpcId"] as? String {
+            respond(with: rpcResult(id, value: HubLiveScreenSample.photo))
+            return
+        }
+        if let answer = HubFilesFixture.answer(for: request) {
+            later = answer.data
+            perform(#selector(sendLater), with: nil, afterDelay: answer.after)
+            return
+        }
+        if request.url?.path.hasPrefix("/api/hub/builds") == true,
+           let answer = HubBuildsFixture.answer(for: request, body: request.httpMethod == "POST" ? requestJSON() : nil) {
+            respond(with: answer.data, mediaType: answer.type)
+            return
+        }
+        if let answer = HubModesFixture.shared.answer(for: request, body: requestJSON) {
+            respond(with: answer)
+            return
+        }
+        if let answer = HubProjectsFixture.shared.answer(for: request, body: requestJSON) {
+            respond(with: answer)
+            return
+        }
+        if request.url?.path == "/api/session/create", let envelope = rpcEnvelope("session/create"), let id = envelope["rpcId"] as? String,
+           let args = (envelope["payload"] as? [String: Any])?["args"] as? [String: Any],
+           let session = (args["request"] as? [String: Any])?["sessionId"] as? String {
+            respond(with: rpcResult(id, value: ["sessionId": session]))
             return
         }
         if request.url?.path == "/api/hub/artifacts", request.httpMethod == "GET",
@@ -1405,8 +1542,24 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             }
             return
         }
-        respond(with: request.url.flatMap(responseData))
+        if request.url?.path == "/api/hub/home-tiles", request.value(forHTTPHeaderField: "x-hub-home-tiles") == "1" {
+            respondWithHomeTiles()
+            return
+        }
+        if request.url?.path == "/apps/run/6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01", request.httpMethod == "GET" {
+            let page = "<!doctype html><meta name=viewport content='width=device-width'><body style='background:#14161f;color:#eee;font:20px system-ui;padding:24px'><h1>Water tracker</h1><p>4 of 8 glasses today</p></body>"
+            respond(with: Data(page.utf8), mediaType: "text/html")
+            return
+        }
+        if request.url?.path == "/api/hub/pc/file", request.httpMethod == "GET" {
+            respond(with: Data("Milk, bread, oranges".utf8), mediaType: "application/octet-stream")
+            return
+        }
+        respond(with: HubSettingsFixture.data(for: request) ?? request.url.flatMap(responseData))
     }
+
+    private var later: Data?
+    @objc private func sendLater() { respond(with: later) }
 
     private func respond(with data: Data?, mediaType: String = "application/json") {
         guard let url = request.url, url.host == "hub-workspace-fixture.invalid",
@@ -1448,31 +1601,37 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
              "unlid":{"state":"not-configured"},
              "soniox":{"state":"not-configured"},
              "claudeCode":{"state":"ready","observedAt":"2026-11-14T17:40:00.000Z","windows":[
-                {"id":"five_hour","usedPercent":34,"resetsAt":1795010400,"status":"allowed"},
-                {"id":"seven_day","usedPercent":86,"resetsAt":1795154400,"status":"allowed_warning"}]}}
+                {"id":"five_hour","usedPercent":34,"resetsAt":\#(Int(Date().timeIntervalSince1970) + 7_200),"status":"allowed"},
+                {"id":"seven_day","usedPercent":86,"resetsAt":\#(Int(Date().timeIntervalSince1970) + 200_000),"status":"allowed_warning"}]}}
             """#.utf8)
         }
-        if url.path == "/api/hub/projects" {
-            // Channels: Thesis with a Chapter 2 sub-channel; Main's thread is
-            // the chat fixture's conversation.
-            let thesis = "7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11", chapter = "4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33"
-            let threads = ["main": "fixture-work", thesis: "fixture-thesis-thread", chapter: "fixture-chapter-thread"]
-            var opened = ""
-            if request.httpMethod == "POST" {
-                guard let command = requestJSON(), command["action"] as? String == "openThread",
-                      let id = command["id"] as? String, let thread = threads[id] else { return nil }
-                opened = #","threadSessionId":"\#(thread)""#
-            }
+        if request.httpMethod == "GET", url.path == "/api/hub/markets", request.value(forHTTPHeaderField: "x-hub-markets") == "1" {
+            let now = Int(Date().timeIntervalSince1970 * 1_000)
+            return Data("""
+            {"updatedAt":\(now),"totals":[{"currency":"USD","value":15310,"change":-186,"missing":0}],"entries":[
+             {"symbol":"XU100.IS","name":"BIST 100","by":"user","at":1,"quote":{"symbol":"XU100.IS","name":"BIST 100","currency":"TRY","price":10250.5,
+              "previousClose":10169.1,"changePercent":0.8,"decimals":2,"at":\(now - 900_000),"open":true,"kind":"index",
+              "points":[10169,10160,10182,10176,10195,10204,10190,10187,10208,10221,10215,10230,10226,10241,10236,10250]}},
+             {"symbol":"BTC-USD","name":"Bitcoin USD","by":"assistant","at":2,"amount":0.25,"quote":{"symbol":"BTC-USD","name":"Bitcoin USD","currency":"USD","price":61240,
+              "previousClose":61984,"changePercent":-1.2,"decimals":0,"at":\(now - 60_000),"open":true,"kind":"cryptocurrency",
+              "points":[61984,61900,62050,61820,61700,61760,61500,61420,61510,61300,61240]}},
+             {"symbol":"USDTRY=X","name":"USD/TRY","by":"user","at":3,"failed":true}]}
+            """.utf8)
+        }
+        if url.path == "/api/hub/check-in", request.value(forHTTPHeaderField: "x-hub-check-in") == "1" {
+            return Data(#"{"enabled":true,"perDay":2,"said":[],"lastCheckAt":null,"lastError":null}"#.utf8)
+        }
+        if url.path == "/api/hub/pc", request.httpMethod == "GET" { return HubLiveScreenSample.files(url) }
+        if url.path == "/api/hub/research", url.query?.contains("live=1") == true { return HubLiveScreenSample.research }
+        if request.httpMethod == "GET", url.path == "/api/hub/apps", request.value(forHTTPHeaderField: "x-hub-apps") == "1" {
             return Data(#"""
-            {"revision":2,"main":{"threadSessionId":"fixture-work"}\#(opened),"projects":[
-                {"id":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11","name":"Thesis","folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Thesis",
-                 "instructions":"Answer formally.","sessionIds":["fixture-project-chat"],"note":"# Thesis\n\nDraft due 1 March.",
-                 "threadSessionId":"fixture-thesis-thread","createdAt":0,"updatedAt":0},
-                {"id":"4f1b8a77-2c55-4c0e-9f6e-0d2b7a9c1e33","name":"Chapter 2","parentId":"7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11",
-                 "folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Thesis\\Chapter 2","instructions":"","sessionIds":[],"note":"",
-                 "createdAt":0,"updatedAt":0},
-                {"id":"9a0c2e51-7b3d-4f8a-a1c6-5e2d9b4f7a10","name":"Home move","folder":"C:\\Users\\Fixture\\Documents\\HUB Projects\\Home move",
-                 "instructions":"","sessionIds":[],"note":"","createdAt":0,"updatedAt":0}]}
+            {"sharing":{"accountKey":false},"apps":[
+             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01","title":"Water tracker","description":"","icon":"W","color":"#3F7FB5",
+              "createdAt":0,"updatedAt":0,"bytes":4200,"shares":[]},
+             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a02","title":"Shelf cut list","description":"","icon":"S","color":"#A8714A",
+              "createdAt":0,"updatedAt":0,"bytes":9100,"shares":[]},
+             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a03","title":"Exam countdown","description":"","icon":"E","color":"#6B5BB0",
+              "createdAt":0,"updatedAt":0,"bytes":5300,"shares":[]}]}
             """#.utf8)
         }
         if request.httpMethod == "GET", url.path == "/api/hub/channel-files" {
@@ -1501,7 +1660,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if request.httpMethod == "GET", url.path == "/api/hub/voice/profiles" {
             return Data(#"""
             {"revision":3,"selectedId":"216cb7b2-8e8f-48d5-86f9-cf92a29aca14","profiles":[
-                {"id":"216cb7b2-8e8f-48d5-86f9-cf92a29aca14","name":"Fixture Vera","instructions":"Use short replies.",
+                {"id":"216cb7b2-8e8f-48d5-86f9-cf92a29aca14","name":"Fixture voice","instructions":"Use short replies.",
                  "route":{"provider":"fixture","model":"fixture-model"},
                  "speech":{"stt":{"engine":"whisper","model":"base"},"tts":{"engine":"supertonic","model":"supertonic-3","voice":"F5"}},
                  "tools":{"mode":"allow","names":["hub_view_screen"]}}]}
@@ -1512,22 +1671,8 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
                 return Data(#"{"models":[{"id":"fixture-model","provider":"fixture","name":"Fixture Voice Model","efforts":[]}]}"#.utf8)
             }
             if url.query == nil {
-                return Data(#"{"providers":[{"id":"fixture","name":"Fixture Provider"}],"tools":[{"name":"hub_view_screen","description":"Read one consented frame"}],"speech":{"stt":[],"tts":[]}}"#.utf8)
+                return Data(#"{"providers":[{"id":"fixture","name":"Fixture Provider"}],"tools":[{"name":"hub_view_screen","description":"Read one consented frame"}],"speech":\#(HubSettingsFixture.speechCatalog)}"#.utf8)
             }
-        }
-        if request.httpMethod == "GET", url.path == "/api/hub/characters", url.query == nil,
-           request.value(forHTTPHeaderField: "x-hub-characters") == "1" {
-            return Data(#"""
-            {"revision":7,"mainId":"11111111-1111-4111-8111-111111111111","voiceId":"22222222-2222-4222-8222-222222222222",
-             "characters":[
-                {"id":"11111111-1111-4111-8111-111111111111","name":"Fixture Mira","avatar":"mint",
-                 "description":"Plans the day and keeps work moving","instructions":"Be concise.",
-                 "route":{"provider":"fixture","model":"fixture-model"},"tools":{"mode":"inherit"}},
-                {"id":"22222222-2222-4222-8222-222222222222","name":"Fixture Vera","avatar":"mint",
-                 "description":"Voice companion","instructions":"Use short replies.",
-                 "tools":{"mode":"allow","names":["hub_view_screen"]},"delegateTo":"11111111-1111-4111-8111-111111111111"}],
-             "tools":[{"name":"hub_view_screen","description":"Read one consented frame"}]}
-            """#.utf8)
         }
         if request.httpMethod == "GET", url.path.hasPrefix("/api/hub/presentation"),
            request.value(forHTTPHeaderField: "x-hub-session") == "fixture-work",
@@ -1592,7 +1737,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
            url.query == "characterId=11111111-1111-4111-8111-111111111111" {
             return Data(#"""
             {"record":{"characterId":"11111111-1111-4111-8111-111111111111","sessionId":"fixture-work","at":1763359200000,"bytes":118,
-                       "json":"{\n  \"model\": \"fixture-model\",\n  \"system\": \"Be concise.\",\n  \"messages\": [\n    {\"role\": \"user\", \"content\": \"Fixture request\"}\n  ]\n}"},
+                       "json":"{\n  \"model\": \"fixture-model\",\n  \"system\": \"You are the assistant in HUB.\\n\\n# How you behave\\nBe calm and direct. Say so when something is not known.\\n\\n# About the user\\nLikes woodworking. Studies in the mornings.\\n\\n# Projects\\nBigger work gets its own thread, and the result comes back to the project.\",\n  \"tools\": [{\"name\": \"web_search\", \"description\": \"Search the web.\"}, {\"name\": \"hub_planner\", \"description\": \"Add or change events and to-dos.\"}],\n  \"messages\": [\n    {\"role\": \"user\", \"content\": \"Fixture request\"}\n  ]\n}"},
              "boundary":"Complete HUB request at LLM dispatch, before provider-adapter translation.",
              "retention":"Latest conversational request per character since this host started; kept in memory only."}
             """#.utf8)
@@ -1710,7 +1855,7 @@ private actor HubWorkspaceChatFixture {
 
     nonisolated func frames(_ session: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
-            guard ["fixture-work", "fixture-thesis-thread", "fixture-old-trip"].contains(session) else {
+            guard session.hasPrefix("session-") || ["fixture-work", "fixture-thesis-thread", "fixture-outline", "fixture-old-trip"].contains(session) else {
                 continuation.finish(throwing: URLError(.resourceUnavailable))
                 return
             }
@@ -1725,9 +1870,20 @@ private actor HubWorkspaceChatFixture {
 
     private func register(_ id: UUID, session: String, continuation: Stream.Continuation) {
         guard !Task.isCancelled else { return }
+        if session.hasPrefix("session-") {
+            // A new chat, still empty.
+            if case .terminated = continuation.yield(Data(#"{"type":"snapshot","records":[]}"#.utf8)) { return }
+            observers[id] = continuation
+            return
+        }
         let now = Int(Date().timeIntervalSince1970 * 1000), day = 86_400_000
-        if session == "fixture-thesis-thread" {
-            // A channel's thread over two days, for its day dividers.
+        if session == "fixture-thesis-thread", let lead = HubProjectsFixture.leadChat(now: now) {
+            if case .terminated = continuation.yield(lead) { return }
+            observers[id] = continuation
+            return
+        }
+        if session == "fixture-outline" {
+            // A project's thread over two days, for its day dividers.
             let thread = #"""
             {"type":"snapshot","records":[
              {"event":{"type":"user/message","seq":1,"time":\#(now - day),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Can you outline chapter 2 from the survey results?"}]}}},
@@ -1743,15 +1899,20 @@ private actor HubWorkspaceChatFixture {
             return
         }
         if session == "fixture-old-trip" {
-            // A chat from before threads: read-only now.
+            // An older chat with a table and lists.
             let old = #"""
             {"type":"snapshot","records":[
              {"event":{"type":"user/message","seq":1,"time":\#(now - 40 * day),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Ideas for a long weekend in October?"}]}}},
-             {"event":{"type":"assistant/message","seq":2,"time":\#(now - 40 * day + 30_000),"data":{"turn":1,"message":{"content":[{"type":"text","text":"Three that fit a long weekend: Cappadocia, the Aegean coast around Ayvalık, or a quiet week in Bozcaada."}]}}}},
+             {"event":{"type":"assistant/message","seq":2,"time":\#(now - 40 * day + 30_000),"data":{"turn":1,"message":{"content":[{"type":"text","text":"Three fit a long weekend:\n\n| Place | Travel | Two nights |\n|---|---|---|\n| Lake cabin | 2 h | €140 |\n| Old harbour | 3.5 h | €95 |\n| Pine valley | 1 h | €210 |\n\n**Before you go**\n\n1. Check the weather.\n\n   It turns quickly up there.\n2. Pack for rain:\n   - a light jacket\n   - dry shoes\n\n- [x] Book the days off\n- [ ] Choose the place"}]}}}},
              {"event":{"type":"turn/end","seq":3,"data":{"reason":{"kind":"completed"}}}}
             ]}
             """#
             if case .terminated = continuation.yield(Data(old.utf8)) { return }
+            observers[id] = continuation
+            return
+        }
+        if HubLiveScreenSample.stepsAsked {
+            if case .terminated = continuation.yield(HubLiveScreenSample.steps(now: now)) { return }
             observers[id] = continuation
             return
         }

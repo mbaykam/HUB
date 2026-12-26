@@ -5,6 +5,7 @@ import {isKnowledgeEvaluation} from "./knowledge-evidence.ts";
 import {operationFailure} from "./operation-failure.ts";
 import {plannerOccursOn} from "../planner-contract.ts";
 import {siriSessions} from "./siri.ts";
+import {checkInSessions} from "./check-in.ts";
 
 /** Sessions that never notify on their own: background workers, Knowledge, goals,
  * automations, Telegram (which notifies itself) and live voice calls. */
@@ -41,7 +42,7 @@ export function installNotificationSources(ctx:any,characters:any,store:NativePu
   // A reply that took a while: the user has likely put the phone down.
   cleanups.push(ctx.on("session/event",(record:any,event:any)=>{
     const header=record.header;
-    if(event.type!=="turn/end"||header.origin==="subagent"||QUIET.test(header.id)||isKnowledgeEvaluation(header.id))return;
+    if(event.type!=="turn/end"||header.origin==="subagent"||QUIET.test(header.id)||isKnowledgeEvaluation(header.id)||checkInSessions.has(header.id))return;
     const failure=operationFailure(event.data?.reason);if(failure&&["user","cancelled","canceled"].includes(failure.kind))return;
     const events=record.snapshotEvents?.()??[],took=turnMilliseconds(events);
     // A request made by Siri always ends in a notification: the user is not watching.

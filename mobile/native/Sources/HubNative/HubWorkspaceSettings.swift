@@ -39,18 +39,18 @@ public struct HubToolCatalog: Decodable {
     public let meaning: String
 }
 
-public struct HubModelCatalog: Decodable {
-    public struct Provider: Decodable, Identifiable {
+public struct HubModelCatalog: Decodable, Sendable {
+    public struct Provider: Decodable, Identifiable, Sendable {
         public let id: String
         public let name: String
     }
 
-    public struct Model: Decodable, Identifiable {
-        public struct Pricing: Decodable {
+    public struct Model: Decodable, Identifiable, Sendable {
+        public struct Pricing: Decodable, Sendable {
             public let input: Double
             public let output: Double
         }
-        public struct Effort: Decodable, Identifiable {
+        public struct Effort: Decodable, Identifiable, Sendable {
             public let id: String
             public let name: String
         }
@@ -77,6 +77,17 @@ public struct HubModelCatalog: Decodable {
         public var id: String { provider + "/" + modelID }
         public var outputLimit: Int {
             outputLimitFallback == true ? min(8192, contextWindow ?? 8192) : (maxTokens ?? contextWindow ?? 1_000_000)
+        }
+
+        /// What the model page saves; nil when a typed number is out of range.
+        public func route(effort: String, longestReply: String, temperature: String) -> HubCharacterSettings.Character.Route? {
+            let longest = longestReply.trimmingCharacters(in: .whitespaces)
+            let creativity = temperature.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+            let tokens = Int(longest), sampling = Double(creativity)
+            guard longest.isEmpty || tokens.map({ $0 >= 1 && $0 <= outputLimit }) == true,
+                  creativity.isEmpty || sampling.map({ (0...2).contains($0) }) == true else { return nil }
+            return .init(provider: provider, model: modelID, reasoningEffort: effort.isEmpty ? nil : effort,
+                         temperature: sampling, maxTokens: tokens)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -161,16 +172,21 @@ public struct HubCharacterSettings: Decodable {
                 public var language: String?
                 public let steps: Int?
                 public let turkishVoice: String?
+                /// Speed and length of the rests; nil is the engine's own (HUB 1.10.62+).
+                public var speed: Double?
+                public var pauses: Double?
                 public var id: String { engine + ":" + model }
 
                 public init(engine: String, model: String, voice: String? = nil, language: String? = nil,
-                            steps: Int? = nil, turkishVoice: String? = nil) {
+                            steps: Int? = nil, turkishVoice: String? = nil, speed: Double? = nil, pauses: Double? = nil) {
                     self.engine = engine
                     self.model = model
                     self.voice = voice
                     self.language = language
                     self.steps = steps
                     self.turkishVoice = turkishVoice
+                    self.speed = speed
+                    self.pauses = pauses
                 }
             }
             public struct Attention: Codable {
@@ -214,9 +230,15 @@ public struct HubCharacterSettings: Decodable {
     public let voiceId: String
     /// The model a chat switches to when unlocked (HUB 1.10.21+).
     public let unrestrictedId: String?
+    /// The user's modes and the one of new chats (HUB 1.10.62+).
+    public let modes: [HubMode]?
+    public let defaultId: String?
     public let characters: [Character]
     public let tools: [Tool]?
     public let warning: String?
+
+    /// The modes in the user's order, also from a HUB that had only three.
+    public var shownModes: [HubMode] { modes ?? HubMode.earlier(main: mainId, voice: voiceId, unrestricted: unrestrictedId) }
 }
 
 public struct HubSpeechSettings: Codable {
@@ -294,10 +316,6 @@ public struct HubSpeechDownload: Decodable {
     public let phase: String
 }
 
-public enum HubCharacterRoleAction: String {
-    case main, voice, unrestricted, delete
-}
-
 public struct HubKnowledgeSettings: Codable, Equatable {
     public var enabled: Bool
     public var provider: String
@@ -321,6 +339,8 @@ public struct HubKnowledgeSettings: Codable, Equatable {
     public var reflections: Bool?
     public var profileSuggestions: Bool?
     public var extractMemories: Bool?
+    /// Saved photos may be sent to the Knowledge model. Nil on a HUB that does not have this switch.
+    public var describePhotos: Bool?
 }
 
 public struct HubKnowledgeStatus: Decodable {
@@ -377,15 +397,4 @@ public struct HubThreeDSettings: Decodable, Equatable {
     public let huggingFace: HuggingFace
 }
 
-public struct HubTelegramStatus: Decodable {
-    public struct Pairing: Decodable {
-        public let requestId: String
-        public let code: String
-        public let senderLabel: String
-        public let expiresAt: Double?
-    }
-    public let state: String
-    public let accountLabel: String?
-    public let issue: String?
-    public let request: Pairing?
-}
+

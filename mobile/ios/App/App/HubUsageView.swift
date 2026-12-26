@@ -10,7 +10,6 @@ struct HubUsageView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var usage: HubUsageSnapshot?
     @State private var failed = false
-    @State private var refreshing = false
     @State private var attempt = 0
 
     var body: some View {
@@ -24,7 +23,7 @@ struct HubUsageView: View {
             }
             if let usage {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 0) {
                         if let claude = usage.claudeCode, claude.state != "not-configured" {
                             claudeCode(claude)
                         }
@@ -33,26 +32,30 @@ struct HubUsageView: View {
                                 Text("Codex did not report usage limits.").foregroundStyle(.secondary)
                             }
                             ForEach(usage.codex.rateLimits ?? []) { limit in
-                                Text(limit.name ?? limit.id).font(.subheadline.bold())
+                                let name = limit.name ?? limit.id
+                                if name.lowercased() != "codex" { Text(name).font(.subheadline.bold()) }
                                 ForEach(Array(limit.windows.enumerated()), id: \.offset) { item in
                                     let window = item.element
-                                    let remaining = max(0, min(100, window.remainingPercent))
-                                    ProgressView(value: remaining, total: 100) {
+                                    let used = max(0, min(100, 100 - window.remainingPercent))
+                                    ProgressView(value: used, total: 100) {
                                         Text(windowLabel(window.windowSeconds))
                                     } currentValueLabel: {
-                                        Text("\(remaining, specifier: "%.0f")% remaining")
+                                        Text("\(used, specifier: "%.0f")% used")
                                     }
+                                    .tint(limitTint(used))
                                 }
                             }
                             if let credits = usage.codex.credits {
                                 row("Credits", credits.unlimited ? "Unlimited" : (credits.balance ?? "Available"))
                             }
                             if let limit = usage.codex.individualLimit {
-                                ProgressView(value: max(0, min(100, limit.remainingPercent)), total: 100) {
+                                let used = max(0, min(100, 100 - limit.remainingPercent))
+                                ProgressView(value: used, total: 100) {
                                     Text("Monthly spend")
                                 } currentValueLabel: {
-                                    Text("\(usdString(limit.remaining)) left of \(usdString(limit.limit))")
+                                    Text("\(used, specifier: "%.0f")% used · \(usdString(limit.remaining)) left of \(usdString(limit.limit))")
                                 }
+                                .tint(limitTint(used))
                             }
                         }
                         provider("OpenRouter", usage.openRouter) {
@@ -78,7 +81,7 @@ struct HubUsageView: View {
                             money("Monthly", usage.unlid.usageMonthly)
                             if let account = usage.unlid.account {
                                 if let available = usage.unlid.available, account.totalCredits > 0 {
-                                    creditProgress("Available credit", available: available, total: account.totalCredits)
+                                    creditProgress("Credit", available: available, total: account.totalCredits)
                                 }
                                 money("Lifetime spend", account.totalUsage)
                                 money("Total credits", account.totalCredits)
@@ -104,33 +107,24 @@ struct HubUsageView: View {
                         }
                     }
                 }
-                if failed {
-                    Text("Refresh failed. Showing the last successful reading.").font(.footnote).foregroundStyle(.secondary)
-                }
+                .refreshable { await load() }
                 HStack {
-                    Button("Refresh") { attempt += 1 }.disabled(refreshing)
-                    Spacer()
-                    if refreshing { ProgressView().controlSize(.small) }
+                    if failed { Text("Could not refresh. Pull down to try again.").font(.footnote).foregroundStyle(.secondary) }
                     else if let updated = readingDate(usage.updatedAt) {
-                        Text("Updated \(updated.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("Updated \(updated.formatted(date: Calendar.current.isDateInToday(updated) ? .omitted : .abbreviated, time: .shortened))")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+                .frame(maxWidth: .infinity, minHeight: 44)
             } else if failed {
-                Button("Retry loading usage") { failed = false; attempt += 1 }
+                HubActionButton("Retry loading usage") { failed = false; attempt += 1 }
             } else {
-                ProgressView("Loading usage…")
+                ProgressView().frame(maxWidth: .infinity)
             }
         }
         .task(id: attempt) {
-            refreshing = true
-            defer { if !Task.isCancelled { refreshing = false } }
-            do {
-                let value = try await api.usage()
-                if !Task.isCancelled { usage = value; failed = false }
-            } catch {
-                if !Task.isCancelled { failed = true }
-            }
+            if usage == nil { usage = api.saved(.usage) }
+            await load()
         }
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -140,17 +134,32 @@ struct HubUsageView: View {
         .hubBackdrop()
     }
 
-    private func provider<Content: View>(_ title: String, _ provider: HubUsageSnapshot.Provider, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
-            if provider.state == "ready" { content() }
-            else { Text(provider.message ?? provider.state.replacingOccurrences(of: "-", with: " ").capitalized).foregroundStyle(.secondary) }
-            if let warning = provider.warning { Text(warning).font(.footnote).foregroundStyle(.secondary) }
+    private func load() async {
+        do {
+            let value = try await api.usage()
+            if !Task.isCancelled { usage = value; failed = false }
+        } catch {
+            if !Task.isCancelled { failed = true }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(HubWorkspacePalette.border.opacity(0.08)))
+    }
+
+    /// One service. One that is not set up has nothing to show.
+    @ViewBuilder private func provider<Content: View>(_ title: String, _ provider: HubUsageSnapshot.Provider, @ViewBuilder content: () -> Content) -> some View {
+        if provider.state != "not-configured" {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.headline)
+                if provider.state == "ready" { content() }
+                else { Text(provider.message ?? provider.state.replacingOccurrences(of: "-", with: " ").capitalized).foregroundStyle(.secondary) }
+                if let warning = provider.warning { Text(warning).font(.footnote).foregroundStyle(.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hubTile(padding: 18)
+        }
+    }
+
+    /// Every bar fills with what is used, like the tile on Home.
+    private func limitTint(_ used: Double) -> Color {
+        used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : Color.white
     }
 
     /// Claude subscription limits, as Claude Code reported them on HUB's last
@@ -171,7 +180,7 @@ struct HubUsageView: View {
                     } currentValueLabel: {
                         Text("\(used, specifier: "%.0f")% used")
                     }
-                    .tint(used >= 90 ? .red : used >= 75 ? .orange : HubWorkspacePalette.accent)
+                    .tint(limitTint(used))
                     if let resetsAt = window.resetsAt {
                         Text("Resets \(Date(timeIntervalSince1970: resetsAt).formatted(.relative(presentation: .named)))")
                             .font(.caption).foregroundStyle(.secondary)
@@ -179,16 +188,14 @@ struct HubUsageView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if let warning = claude.warning { Text(warning).font(.footnote).foregroundStyle(.orange) }
+            if let warning = claude.warning { Text(warning).font(.footnote).foregroundStyle(HubTint.warm) }
             if let observed = claude.observedAt.flatMap(readingDate) {
-                Text("As of HUB's last Claude Code reply, \(observed.formatted(.relative(presentation: .named))). Shared with Claude Code and claude.ai.")
+                Text("From the last reply, \(observed.formatted(.relative(presentation: .named))).")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(HubWorkspacePalette.border.opacity(0.08)))
+        .hubTile(padding: 18)
         .accessibilityIdentifier("hub.usage.claude-code")
     }
 
@@ -228,12 +235,13 @@ struct HubUsageView: View {
     }
 
     private func creditProgress(_ label: String, available: Double, total: Double) -> some View {
-        let fraction = total > 0 ? min(1, max(0, available / total)) : 0
-        return ProgressView(value: fraction) {
+        let used = total > 0 ? min(100, max(0, (1 - available / total) * 100)) : 0
+        return ProgressView(value: used, total: 100) {
             Text(label)
         } currentValueLabel: {
-            Text("\(usd(available)) left of \(usd(total))")
+            Text("\(used, specifier: "%.0f")% used · \(usd(available)) left of \(usd(total))")
         }
+        .tint(limitTint(used))
     }
 
     private func usd(_ value: Double) -> String {
@@ -275,14 +283,14 @@ struct HubUsageGauge: View {
                     ZStack {
                         Circle().stroke(Color.secondary.opacity(0.25), lineWidth: 3)
                         Circle().trim(from: 0, to: used / 100)
-                            .stroke(used >= 90 ? Color.red : used >= 75 ? Color.orange : HubWorkspacePalette.accent,
+                            .stroke(used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : Color.white,
                                     style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         Text("\(Int(used.rounded()))").font(.system(size: 10, weight: .semibold)).monospacedDigit()
                     }
                     .frame(width: 24, height: 24)
                     .frame(width: 40, height: 40)
-                    .hubGlassCircle()
+                    .contentShape(HubTouchArea())
                 }
                 .accessibilityLabel("Usage: \(Int(used.rounded())) percent of \(reading.label) used")
                 .accessibilityHint("Shows usage limits.")
@@ -294,6 +302,7 @@ struct HubUsageGauge: View {
             }
         }
         .task {
+            if usage == nil { usage = api.saved(.usage) }
             while !Task.isCancelled {
                 if let value = try? await api.usage(), !Task.isCancelled { usage = value }
                 try? await Task.sleep(nanoseconds: 300_000_000_000)

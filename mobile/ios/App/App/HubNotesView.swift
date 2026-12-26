@@ -121,26 +121,29 @@ enum HubNotesFolder: Hashable {
 struct HubOpenNote: Identifiable, Hashable {
     let id: String
     let isNew: Bool
+    var folder = ""
+    /// Opens listening, for a note that is spoken.
+    var speak = false
+
+    static func new(in folder: String = "", speak: Bool = false) -> HubOpenNote {
+        HubOpenNote(id: UUID().uuidString.lowercased(), isNew: true, folder: folder, speak: speak)
+    }
 }
 
+/// The Notes tab. A note opens as a page over it.
 @MainActor
 struct HubNotesView: View {
     @ObservedObject var model: HubNotesModel
-    let close: () -> Void
-    /// Opens straight into a new note (quick note from a widget or the lock screen).
-    var startNew = false
-    /// Opens straight into this note (from Home).
-    var openID: String? = nil
-    /// Inside HUB's page stack, where the back button closes Notes.
-    var pushed = false
+    let visible: Bool
+    /// The bar steps aside while the search has the keyboard.
+    let searching: FocusState<Bool>.Binding
+    let open: (HubOpenNote) -> Void
 
     @State private var folder: HubNotesFolder = .all
     @State private var query = ""
-    @State private var open: HubOpenNote?
     @State private var foldersOpen = false
     @State private var deleted: [HubNoteSummary]?
     @State private var movingNote: HubNoteSummary?
-    @State private var startedNew = false
     @AppStorage("hub.notes.gallery") private var gallery = true
 
     private var shown: [HubNoteSummary] {
@@ -149,55 +152,74 @@ struct HubNotesView: View {
     }
 
     var body: some View {
-        HubNavigation(pushed: pushed) {
-            ZStack {
-                if folder == .deleted { deletedList } else if gallery { galleryView } else { list }
-            }
-            .navigationTitle(folder.title)
-            .hubPage(item: $open) { open, pushed in
-                HubNavigation(pushed: pushed) {
-                    HubNoteEditorView(model: model, noteID: open.id, isNew: open.isNew,
-                                      folder: { if case .folder(let name) = folder { return name } else { return "" } }())
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    if !pushed {
-                        Button { close() } label: { Image(systemName: "xmark").font(.body.weight(.semibold)) }
-                            .accessibilityLabel("Close Notes")
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                HubTabTitle(title: Text(folder == .all ? String(localized: "Notes") : folder.title)) {
+                    HStack(spacing: 8) {
+                        Menu {
+                            Button { gallery = true } label: { Label("View as Gallery", systemImage: "square.grid.2x2") }
+                            Button { gallery = false } label: { Label("View as List", systemImage: "list.bullet") }
+                            Divider()
+                            Button { foldersOpen = true } label: { Label("Folders", systemImage: "folder") }
+                        } label: { HubRoundIcon(systemName: "ellipsis") }
+                            .accessibilityLabel("Folders and view")
+                            .accessibilityIdentifier("hub.notes.options")
+                        Button { newNote(speak: true) } label: { HubRoundIcon(systemName: "mic") }
+                            .buttonStyle(.hub)
+                            .accessibilityLabel("Speak a new note")
+                            .accessibilityIdentifier("hub.notes.speak")
+                        Button { newNote() } label: { HubRoundIcon(systemName: "square.and.pencil") }
+                            .buttonStyle(.hub)
+                            .accessibilityLabel("New note")
+                            .accessibilityIdentifier("hub.notes.new")
                     }
                 }
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    Button { foldersOpen = true } label: { Image(systemName: "folder") }
-                        .accessibilityLabel("Folders")
-                    Menu {
-                        Button { gallery = true } label: { Label("View as Gallery", systemImage: "square.grid.2x2") }
-                        Button { gallery = false } label: { Label("View as List", systemImage: "list.bullet") }
-                    } label: { Image(systemName: gallery ? "square.grid.2x2" : "list.bullet") }
-                    .accessibilityLabel("View")
-                    Button { newNote() } label: { Image(systemName: "square.and.pencil") }
-                        .accessibilityLabel("New note")
-                        .accessibilityIdentifier("hub.notes.new")
+                if folder != .deleted { search }
+                if !model.index.folders.isEmpty, folder != .deleted {
+                    HubNoteFolderNames(folders: model.index.folders, selected: $folder)
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            if folder == .deleted { deletedList.hubClearList() } else if gallery { galleryView } else { list.hubClearList() }
         }
-        .tint(HubWorkspacePalette.accent)
         .sheet(isPresented: $foldersOpen) { HubNoteFoldersView(model: model, selected: $folder) }
         .sheet(item: $movingNote) { note in
             HubNoteMoveView(folders: model.index.folders, current: note.folder) { target in
                 Task { await model.move(note, to: target) }
             }
         }
-        .task {
+        .task(id: visible) {
+            guard visible else { return }
             await model.reload()
             model.sync()
-            if !startedNew {
-                startedNew = true
-                if startNew { newNote() } else if let openID { open = HubOpenNote(id: openID, isNew: false) }
-            }
         }
+        .onChange(of: query) { value in Task { await model.search(value) } }
         .onChange(of: folder) { value in
             if value == .deleted { Task { deleted = try? await model.connectedAPI?.deletedNotes() } }
+        }
+    }
+
+    private var search: some View {
+        TextField("Search notes", text: $query)
+            .focused(searching)
+            .submitLabel(.search)
+            .disableAutocorrection(true)
+            .accessibilityIdentifier("hub.notes.search")
+            .hubSearchField(clearing: $query)
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if shown.isEmpty {
+            VStack(spacing: 10) {
+                if query.isEmpty {
+                    Image(systemName: "note.text").font(.largeTitle).foregroundStyle(.secondary)
+                    Text(folder == .all ? "No notes yet" : "No notes in this folder").font(.headline)
+                    HubActionButton("New Note") { newNote() }.frame(minHeight: 44)
+                } else {
+                    Text("No notes found").font(.headline).foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
@@ -212,38 +234,33 @@ struct HubNotesView: View {
                 if !pinned.isEmpty && query.isEmpty {
                     Label("Pinned", systemImage: "pin.fill").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     LazyVGrid(columns: columns, spacing: 18) { ForEach(pinned) { card($0) } }
-                    if !rest.isEmpty { Text("Notes").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
                 }
-                LazyVGrid(columns: columns, spacing: 18) { ForEach(rest) { card($0) } }
+                if query.isEmpty {
+                    ForEach(HubDayGroup.groups(rest, at: \.updatedAt)) { group in
+                        Text(group.id.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        LazyVGrid(columns: columns, spacing: 18) { ForEach(group.items) { card($0) } }
+                    }
+                } else {
+                    LazyVGrid(columns: columns, spacing: 18) { ForEach(rest) { card($0) } }
+                }
                 syncFooter(count: notes.count).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }
             .padding(16)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .searchable(text: $query, prompt: "Search")
-        .onChange(of: query) { value in Task { await model.search(value) } }
         .refreshable { model.sync() }
-        .overlay {
-            if model.index.notes.isEmpty, query.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "note.text").font(.largeTitle).foregroundStyle(.secondary)
-                    Text("No notes yet").font(.headline)
-                    Button("New Note") { newNote() }
-                }
-            }
-        }
+        .overlay { emptyState }
     }
 
     private func card(_ note: HubNoteSummary) -> some View {
-        Button { open = HubOpenNote(id: note.id, isNew: false) } label: {
-            HubNotePreviewCard(summary: note, model: model, showFolder: folder == .all)
+        Button { open(HubOpenNote(id: note.id, isNew: false)) } label: {
+            HubNotePreviewCard(summary: note, library: model.library, api: model.api, showFolder: folder == .all).equatable()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.notes.card.\(note.id)")
         .contextMenu {
             Button { Task { await model.setPinned(note, !note.pinned) } } label: { Label(note.pinned ? "Unpin Note" : "Pin Note", systemImage: "pin") }
             Button { movingNote = note } label: { Label("Move", systemImage: "folder") }
-            Button(role: .destructive) { Task { await model.delete(note.id) } } label: { Label("Delete", systemImage: "trash") }
+            HubDeleteAction(title: "Delete") { Task { await model.delete(note.id) } }
         }
     }
 
@@ -252,73 +269,63 @@ struct HubNotesView: View {
             let notes = shown
             let pinned = notes.filter(\.pinned)
             if !pinned.isEmpty && query.isEmpty {
-                Section { ForEach(pinned) { row($0) } } header: { Label("Pinned", systemImage: "pin.fill") }
+                Section { ForEach(pinned) { row($0) } } header: { Label("Pinned", systemImage: "pin.fill").modifier(HubNotesHeading()) }
             }
-            Section {
-                ForEach(query.isEmpty ? notes.filter { !$0.pinned } : notes) { row($0) }
-            } header: {
-                if !pinned.isEmpty && query.isEmpty { Text("Notes") }
-            } footer: {
-                syncFooter(count: notes.count)
-            }
-        }
-        .listStyle(.insetGrouped)
-        .searchable(text: $query, prompt: "Search")
-        .onChange(of: query) { value in Task { await model.search(value) } }
-        .refreshable { model.sync() }
-        .overlay {
-            if model.index.notes.isEmpty, query.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "note.text").font(.largeTitle).foregroundStyle(.secondary)
-                    Text("No notes yet").font(.headline)
-                    Button("New Note") { newNote() }
+            if query.isEmpty {
+                ForEach(HubDayGroup.groups(notes.filter { !$0.pinned }, at: \.updatedAt)) { group in
+                    Section { ForEach(group.items) { row($0) } } header: { Text(group.id.title).modifier(HubNotesHeading()) }
                 }
+            } else {
+                Section { ForEach(notes) { row($0) } }
             }
+            Section {} footer: { syncFooter(count: notes.count).foregroundStyle(.secondary) }
         }
+        .listStyle(.grouped)
+        .refreshable { model.sync() }
+        .overlay { emptyState }
     }
 
     private func row(_ note: HubNoteSummary) -> some View {
-        Button { open = HubOpenNote(id: note.id, isNew: false) } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(note.title).font(.headline).lineLimit(1).foregroundStyle(Color.primary)
-                HStack(spacing: 6) {
-                    Text(Self.when(note.updatedAt)).foregroundStyle(Color.primary.opacity(0.8))
-                    if note.checklist.total > 0 {
-                        Label("\(note.checklist.done)/\(note.checklist.total)", systemImage: "checklist").labelStyle(.titleAndIcon)
+        Button { open(HubOpenNote(id: note.id, isNew: false)) } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(note.title).font(.headline).lineLimit(1).foregroundStyle(Color.primary)
+                    HStack(spacing: 6) {
+                        Text(Self.when(note.updatedAt)).foregroundStyle(Color.primary.opacity(0.8))
+                        if note.checklist.total > 0 {
+                            Label("\(note.checklist.done)/\(note.checklist.total)", systemImage: "checklist").labelStyle(.titleAndIcon)
+                        }
+                        Text(note.snippet.isEmpty ? String(localized: "No additional text") : note.snippet).lineLimit(1)
                     }
-                    Text(note.snippet.isEmpty ? String(localized: "No additional text") : note.snippet).lineLimit(1)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    if folder == .all, !note.folder.isEmpty {
+                        Label(note.folder, systemImage: "folder").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                .font(.subheadline).foregroundStyle(.secondary)
-                if folder == .all, !note.folder.isEmpty {
-                    Label(note.folder, systemImage: "folder").font(.caption).foregroundStyle(.secondary)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .hubLineStartsHere()
+                if note.attachments > 0 { HubNoteThumbnail(summary: note, library: model.library, api: model.api) }
             }
             .padding(.vertical, 2)
         }
+        .listRowBackground(Color.clear)
+        .listRowSeparatorTint(HubWorkspacePalette.line)
         .accessibilityIdentifier("hub.notes.row.\(note.id)")
-        .swipeActions(edge: .leading) {
-            Button { Task { await model.setPinned(note, !note.pinned) } } label: {
-                Label(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash.fill" : "pin.fill")
-            }
-            .tint(.orange)
-        }
-        .swipeActions(edge: .trailing) {
-            Button(role: .destructive) { Task { await model.delete(note.id) } } label: { Label("Delete", systemImage: "trash") }
-            Button { movingNote = note } label: { Label("Move", systemImage: "folder") }.tint(.indigo)
-        }
+        // Swiping sideways goes to the next part of Data, so these are under a hold.
         .contextMenu {
             Button { Task { await model.setPinned(note, !note.pinned) } } label: { Label(note.pinned ? "Unpin Note" : "Pin Note", systemImage: "pin") }
             Button { movingNote = note } label: { Label("Move", systemImage: "folder") }
-            Button(role: .destructive) { Task { await model.delete(note.id) } } label: { Label("Delete", systemImage: "trash") }
+            HubDeleteAction(title: "Delete") { Task { await model.delete(note.id) } }
         }
     }
 
     @ViewBuilder private func syncFooter(count: Int) -> some View {
+        let notes = count == 1 ? String(localized: "1 note") : String(localized: "\(count) notes")
         switch model.syncState {
-        case .syncing: Text("\(count) notes · Syncing…")
-        case .offline(let waiting) where waiting > 0: Text("\(count) notes · \(waiting) waiting for HUB")
-        case .offline: Text("\(count) notes · HUB is not reachable; you can keep writing")
-        default: Text("\(count) notes")
+        case .syncing: Text("\(notes) · Syncing…")
+        case .offline(let waiting) where waiting > 0: Text("\(notes) · \(waiting) not synced yet")
+        case .offline: Text("\(notes) · HUB is not reachable; you can keep writing")
+        default: Text(notes)
         }
     }
 
@@ -330,27 +337,27 @@ struct HubNotesView: View {
                         Text(note.title).font(.headline)
                         Text(note.snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    .swipeActions {
-                        Button {
-                            Task {
-                                if let restored = try? await model.connectedAPI?.restoreNote(id: note.id) {
-                                    await model.library?.remember(restored)
-                                    await model.reload()
-                                    deleted?.removeAll { $0.id == note.id }
-                                }
-                            }
-                        } label: { Label("Recover", systemImage: "arrow.uturn.backward") }.tint(.green)
-                    }
+                    .contextMenu { Button { recover(note) } label: { Label("Recover", systemImage: "arrow.uturn.backward") } }
                 }
             } footer: {
-                Text(deleted == nil ? "Connect to HUB to see deleted notes." : "Notes are kept here for 30 days. Swipe to recover one.")
+                Text(deleted == nil ? "Connect to HUB to see deleted notes." : "Notes are kept here for 30 days. Hold one to recover it.")
             }
         }
         .listStyle(.insetGrouped)
     }
 
-    private func newNote() {
-        open = HubOpenNote(id: UUID().uuidString.lowercased(), isNew: true)
+    private func recover(_ note: HubNoteSummary) {
+        Task {
+            guard let restored = try? await model.connectedAPI?.restoreNote(id: note.id) else { return }
+            await model.library?.remember(restored)
+            await model.reload()
+            deleted?.removeAll { $0.id == note.id }
+        }
+    }
+
+    private func newNote(speak: Bool = false) {
+        searching.wrappedValue = false
+        if case .folder(let name) = folder { open(.new(in: name, speak: speak)) } else { open(.new(speak: speak)) }
     }
 
     static func when(_ ms: Double) -> String {
@@ -359,6 +366,13 @@ struct HubNotesView: View {
         if Calendar.current.isDateInYesterday(date) { return String(localized: "Yesterday") }
         if let days = Calendar.current.dateComponents([.day], from: date, to: Date()).day, days < 7 { return date.formatted(.dateTime.weekday(.wide)) }
         return date.formatted(date: .numeric, time: .omitted)
+    }
+}
+
+extension View {
+    /// The tab's own background shows behind the list.
+    @ViewBuilder func hubClearList() -> some View {
+        if #available(iOS 16.0, *) { scrollContentBackground(.hidden) } else { self }
     }
 }
 
@@ -380,9 +394,9 @@ struct HubNoteFoldersView: View {
                         folderRow(.folder(name), icon: "folder", count: model.index.notes.filter { $0.folder == name }.count)
                             .contextMenu {
                                 Button { naming = (name, name) } label: { Label("Rename", systemImage: "pencil") }
-                                Button(role: .destructive) {
+                                HubDeleteAction(title: "Delete Folder (notes move to Notes)") {
                                     Task { failed = !(await model.folderAction { try await $0.deleteNoteFolder(name) }) }
-                                } label: { Label("Delete Folder (notes move to Notes)", systemImage: "trash") }
+                                }
                             }
                     }
                     folderRow(.deleted, icon: "trash", count: nil)
@@ -488,7 +502,7 @@ struct HubNoteHistoryView: View {
                     }
                     .padding(.vertical, 4)
                 }
-                if failed { Text("HUB is not reachable right now.").foregroundStyle(.red) }
+                if failed { Text("HUB is not reachable right now.").foregroundStyle(HubTint.down) }
             }
             .navigationTitle("Version History")
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("Done") { dismiss() } } }
@@ -503,12 +517,18 @@ struct HubNoteHistoryView: View {
 /// One note in the gallery: a small rendering of its first lines (headings,
 /// to-dos, lists), its first picture as a cover, then the title and date.
 @MainActor
-struct HubNotePreviewCard: View {
+struct HubNotePreviewCard: View, Equatable {
     let summary: HubNoteSummary
-    @ObservedObject var model: HubNotesModel
-    var showFolder = false
+    let library: HubNotesLibrary?
+    let api: () -> HubConversationAPI?
+    let showFolder: Bool
     @State private var lines: [HubNoteLine] = []
     @State private var cover: UIImage?
+
+    // Only the cards of changed notes are drawn again when notes sync.
+    nonisolated static func == (a: HubNotePreviewCard, b: HubNotePreviewCard) -> Bool {
+        a.summary == b.summary && a.showFolder == b.showFolder
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -525,10 +545,10 @@ struct HubNotePreviewCard: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .frame(height: 190)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+            .clipped()
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(HubWorkspacePalette.line))
             .overlay(alignment: .topTrailing) {
-                if summary.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.orange).padding(8) }
+                if summary.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(HubTint.lilac).padding(8) }
             }
             Text(summary.title).font(.subheadline.weight(.semibold)).lineLimit(1)
             HStack(spacing: 4) {
@@ -539,6 +559,13 @@ struct HubNotePreviewCard: View {
         }
         .contentShape(Rectangle())
         .task(id: summary.version + String(summary.updatedAt)) { await load() }
+    }
+
+    /// Made off the main thread: a photo is large, and the gallery scrolls.
+    nonisolated static func thumbnail(_ data: Data) -> UIImage? {
+        guard let image = UIImage(data: data) else { return nil }
+        let scale = min(1, 440 / max(1, image.size.width))
+        return image.preparingThumbnail(of: CGSize(width: image.size.width * scale, height: image.size.height * scale)) ?? image
     }
 
     @ViewBuilder private func preview(_ line: HubNoteLine) -> some View {
@@ -569,16 +596,21 @@ struct HubNotePreviewCard: View {
     }
 
     private func load() async {
-        let body = await model.library?.cachedNote(summary.id)?.body ?? summary.snippet
-        var parsed = HubNoteMarkdown.parse(body)
-        // The first line is the title: shown bold even when written as body text.
-        if let first = parsed.firstIndex(where: { $0.object == nil && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }),
-           parsed[first].kind == .body { parsed[first].kind = .title }
-        lines = parsed.filter { !($0.object?.hasPrefix("![") ?? false) }
+        let body = await library?.cachedNote(summary.id)?.body ?? summary.snippet
+        let parsed = HubNoteMarkdown.parse(body)
+        // The title stands under the card; the card shows what comes after it.
+        lines = HubNoteMarkdown.preview(parsed)
         if let picture = parsed.compactMap({ $0.object.flatMap(HubNoteMarkdown.image) }).first,
-           let data = await model.library?.attachment(picture.path, api: model.api()),
-           let image = UIImage(data: data) {
-            cover = image.preparingThumbnail(of: CGSize(width: 440, height: 240)) ?? image
+           let data = await library?.attachment(picture.path, api: api()),
+           let image = await Task.detached(priority: .utility, operation: { Self.thumbnail(data) }).value {
+            cover = image
         }
+    }
+}
+
+/// A day above its notes, as quiet in the list as in the gallery.
+private struct HubNotesHeading: ViewModifier {
+    func body(content: Content) -> some View {
+        content.font(.subheadline.weight(.semibold)).foregroundStyle(HubWorkspacePalette.muted).textCase(nil)
     }
 }

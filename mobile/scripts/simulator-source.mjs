@@ -33,3 +33,17 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   if(process.env.GITHUB_OUTPUT)await appendFile(process.env.GITHUB_OUTPUT,'artifact_name='+source.artifactName+'\n');
   console.log(JSON.stringify(source));
 }
+
+/** The UI tests an xcodebuild run lists as failed. */
+export function failedUITests(output){
+  const list=String(output).split(/^Failing tests:\s*$/m).slice(1).join('\n');
+  return [...new Set([...list.matchAll(/^\s+HubWorkspaceUITests\.(test[A-Za-z0-9_]+)\(\)/gm)].map(match=>match[1]))];
+}
+
+/** Which tests deserve a second try: the failed ones, every test when the
+ * runner never started, none when the run ended in another way. */
+export function uiTestsToRetry(output,all){
+  const failed=failedUITests(output);
+  if(failed.length)return failed;
+  return /failed to initialize for UI testing/.test(String(output))&&!/^Test Case .* started/m.test(String(output))?all:[];
+}

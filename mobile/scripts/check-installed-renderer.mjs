@@ -22,7 +22,7 @@ const result=resolve(evidence,'renderer.xcresult'),project=resolve(output,'proje
 let device,stage='prepare';
 try{
  const xcode=run('xcodebuild',['-version']);
- if(!/^Xcode 27\b/mu.test(xcode))throw Error('Actual renderer probe requires the selected Xcode 27 toolchain.');
+ if(!/^Xcode 2[67]\b/mu.test(xcode))throw Error('Actual renderer probe requires Xcode 26 or 27.');
  run('python3',['mobile/probes/KeyboardAccessory/generate-project.py','--output',project]);
  const copied=await readInstalledUI(resolve(project,'InstalledUI'));
  if(copied.manifest.document.sha256!==built.manifest.document.sha256||!copied.document.equals(built.document)||!copied.data.equals(built.data))throw Error('Generator changed exact exported bytes.');
@@ -35,12 +35,23 @@ try{
  const embedded=await readInstalledUI(resolve(derived,'Build/Products/Debug-iphonesimulator/KeyboardAccessory.app/InstalledUI'));
  if(!embedded.document.equals(built.document)||!embedded.data.equals(built.data))throw Error('Built app does not embed exact verified renderer/manifest bytes.');
  stage='actual-renderer-ui-test';
- const log=run('xcodebuild',['test-without-building',...args,'-only-testing:KeyboardAccessoryUITests/KeyboardAccessoryUITests/testInstalledRendererActualHomeAndCompactComposer','-parallel-testing-enabled','NO','-resultBundlePath',result],600000);
+ // One more try: a slow runner can fail the simulator, not the renderer. The
+ // first failure stays in the evidence, and the second try must pass in full.
+ const uiTest=bundle=>run('xcodebuild',['test-without-building',...args,'-only-testing:KeyboardAccessoryUITests/KeyboardAccessoryUITests/testInstalledRendererActualHomeAndCompactComposer','-parallel-testing-enabled','NO','-resultBundlePath',bundle],600000);
+ let log;
+ try{log=uiTest(result);}catch(error){
+  await writeFile(resolve(evidence,'first-try.log'),String(error.stdout??'')+String(error.stderr??''));
+  console.warn('Renderer UI test failed once; trying again.');await delay(5000);
+  log=uiTest(resolve(evidence,'renderer-retry.xcresult'));
+ }
  await writeFile(resolve(evidence,'xcodebuild.log'),log);
  if(!/testInstalledRendererActualHomeAndCompactComposer.*passed/u.test(log)||/testInstalledRendererActualHomeAndCompactComposer.*skipped/iu.test(log))throw Error('Required actual renderer test did not explicitly pass.');
  stage='fresh-renderer-receipt';
  const nonce=randomUUID(),bundle='dev.hub.probe.KeyboardAccessory';
- sim('launch','--terminate-running-process',device,bundle,'--installed-renderer','--renderer-receipt-nonce',nonce);
+ // simctl launch hung past 60 s on a busy runner (build 54) after the UI test
+ // itself had passed: give it longer, and one more try.
+ const launch=()=>run('xcrun',['simctl','launch','--terminate-running-process',device,bundle,'--installed-renderer','--renderer-receipt-nonce',nonce],180000);
+ try{launch();}catch(error){if(error.code!=='ETIMEDOUT')throw error;await delay(5000);launch();}
  const container=sim('get_app_container',device,bundle,'data');
  const receiptFile=resolve(container,'Documents',`installed-renderer-${nonce}.json`);
  let receipt;

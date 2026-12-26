@@ -28,7 +28,8 @@
     "patches/deepseek-harness/static-client-export.patch",
     "patches/deepseek-harness/installed-ui-network-gate.patch",
     "patches/deepseek-harness/web-fetch-plain-text.patch",
-    "patches/deepseek-harness/hub-journal-notes-readable.patch"
+    "patches/deepseek-harness/hub-journal-notes-readable.patch",
+    "patches/deepseek-harness/claude-code-context-size.patch"
   ],
   "productBundle": {
     "packageName": "@lencx/minke-harness-overlay",

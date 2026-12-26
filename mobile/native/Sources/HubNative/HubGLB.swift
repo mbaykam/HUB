@@ -2,12 +2,22 @@ import Foundation
 
 /// A triangle mesh read from a binary glTF (GLB) file, already placed in the
 /// scene: positions and normals are in world space.
-public struct HubGLBMesh: Equatable {
+public struct HubGLBMesh: Equatable, Sendable {
     public var positions: [Float]
     public var normals: [Float]
     public var indices: [UInt32]
     /// Base color (RGBA) from the material, or nil when it has none.
     public var color: [Float]?
+    /// The part this mesh belongs to: the name of its node.
+    public var name: String?
+}
+
+/// Edges drawn over a part: pairs of points in world space.
+public struct HubGLBLines: Equatable, Sendable {
+    public var positions: [Float]
+    public var name: String?
+
+    public init(positions: [Float], name: String? = nil) { self.positions = positions; self.name = name }
 }
 
 public enum HubGLBError: Error, Equatable {
@@ -22,7 +32,10 @@ public enum HubGLBError: Error, Equatable {
 public enum HubGLB {
     public static let maxVertices = 4_000_000
 
-    public static func meshes(_ data: Data) throws -> [HubGLBMesh] {
+    public static func meshes(_ data: Data) throws -> [HubGLBMesh] { try drawing(data).meshes }
+
+    /// The meshes together with the edge lines a 3D build carries.
+    public static func drawing(_ data: Data) throws -> (meshes: [HubGLBMesh], lines: [HubGLBLines]) {
         let bytes = [UInt8](data)
         guard bytes.count >= 20, u32(bytes, 0) == 0x4654_6C67 else { throw HubGLBError.notGLB }
         guard u32(bytes, 4) == 2 else { throw HubGLBError.malformed("Only glTF 2 is supported") }
@@ -43,13 +56,15 @@ public enum HubGLB {
         }
         guard let json else { throw HubGLBError.malformed("No JSON chunk") }
         var reader = Reader(json: json, bin: Array(bin))
-        return try reader.read()
+        let meshes = try reader.read()
+        return (meshes, reader.lines)
     }
 
     private struct Reader {
         let json: [String: Any]
         let bin: [UInt8]
         var vertexCount = 0
+        var lines: [HubGLBLines] = []
 
         init(json: [String: Any], bin: [UInt8]) {
             self.json = json
@@ -74,17 +89,18 @@ public enum HubGLB {
                 guard nodes.indices.contains(index), depth < 64 else { continue }
                 let node = nodes[index]
                 let world = multiply(parent, local(node))
-                if let mesh = node["mesh"] as? Int { result += try meshes(mesh, world) }
+                if let mesh = node["mesh"] as? Int { result += try meshes(mesh, world, node["name"] as? String) }
                 for child in node["children"] as? [Int] ?? [] { stack.append((child, world, depth + 1)) }
             }
             return result
         }
 
-        private mutating func meshes(_ index: Int, _ world: [Float]) throws -> [HubGLBMesh] {
+        private mutating func meshes(_ index: Int, _ world: [Float], _ name: String?) throws -> [HubGLBMesh] {
             guard let list = json["meshes"] as? [[String: Any]], list.indices.contains(index) else { return [] }
             var out: [HubGLBMesh] = []
             for primitive in list[index]["primitives"] as? [[String: Any]] ?? [] {
-                if let mode = primitive["mode"] as? Int, mode != 4 { continue }
+                let mode = primitive["mode"] as? Int ?? 4
+                guard mode == 4 || mode == 1 && primitive["indices"] == nil else { continue }
                 if let extensions = primitive["extensions"] as? [String: Any], extensions["KHR_draco_mesh_compression"] != nil { continue }
                 guard let attributes = primitive["attributes"] as? [String: Any],
                       let positionAccessor = attributes["POSITION"] as? Int else { continue }
@@ -98,6 +114,10 @@ public enum HubGLB {
                     for axis in 0..<3 {
                         positions[v * 3 + axis] = world[axis] * x + world[4 + axis] * y + world[8 + axis] * z + world[12 + axis]
                     }
+                }
+                if mode == 1 {
+                    lines.append(HubGLBLines(positions: Array(positions.prefix(count / 2 * 6)), name: name))
+                    continue
                 }
                 let indices: [UInt32]
                 if let indexAccessor = primitive["indices"] as? Int {
@@ -124,9 +144,9 @@ public enum HubGLB {
                     var flipped = triangles
                     var t = 0
                     while t + 2 < flipped.count { flipped.swapAt(t + 1, t + 2); t += 3 }
-                    out.append(HubGLBMesh(positions: positions, normals: normals, indices: flipped, color: color(primitive)))
+                    out.append(HubGLBMesh(positions: positions, normals: normals, indices: flipped, color: color(primitive), name: name))
                 } else {
-                    out.append(HubGLBMesh(positions: positions, normals: normals, indices: triangles, color: color(primitive)))
+                    out.append(HubGLBMesh(positions: positions, normals: normals, indices: triangles, color: color(primitive), name: name))
                 }
             }
             return out

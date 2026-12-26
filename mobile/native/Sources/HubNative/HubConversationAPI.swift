@@ -46,33 +46,15 @@ public struct HubChatCharacterPicker: Decodable {
     public let mainId: String?
     public let voiceId: String?
     public let unrestrictedId: String?
+    /// The user's own modes and the one new chats start in (HUB 1.10.62+).
+    public let modes: [HubMode]?
+    public let defaultId: String?
 
-    /// This chat is switched to the unrestricted model.
-    public var unlocked: Bool { unrestrictedId != nil && selectedId == unrestrictedId }
+    /// This chat is switched to an unrestricted model.
+    public var unlocked: Bool { choices.contains { $0.id == selectedId && $0.unrestricted } }
 
     /// Whether `id` is both chosen and actually answering.
     public func isAnswering(_ id: String) -> Bool { selectedId == id && (currentId ?? selectedId) == id }
-
-    /// The three ways a chat can answer, one tap apart.
-    public enum Mode: String, CaseIterable, Identifiable {
-        case smart, fast, unrestricted
-        public var id: String { rawValue }
-    }
-
-    public var mode: Mode {
-        if unlocked { return .unrestricted }
-        let answering = currentId ?? selectedId
-        if voiceId != nil && answering == voiceId && answering != mainId { return .fast }
-        return .smart
-    }
-
-    public func characterID(for mode: Mode) -> String? {
-        switch mode {
-        case .smart: return mainId
-        case .fast: return voiceId
-        case .unrestricted: return unrestrictedId
-        }
-    }
 
     /// A short, typical refusal at the start of a reply, in English or Turkish.
     public static func looksLikeRefusal(_ text: String) -> Bool {
@@ -126,8 +108,8 @@ public struct HubHelperWork: Decodable, Equatable {
     public let entries: [Entry]
 }
 
-public struct HubHomeWork: Decodable {
-    public struct Item: Decodable {
+public struct HubHomeWork: Decodable, Equatable {
+    public struct Item: Decodable, Equatable {
         public let title: String?
         public let running: Bool
         public let completed: Bool
@@ -142,6 +124,9 @@ public struct HubHomeWork: Decodable {
         public let since: Double?
     }
     public let byId: [String: Item]
+
+    /// Without the chats HUB keeps for itself, such as checking in or tidying up.
+    public var shown: [String: Item] { byId.filter { !$0.key.hasPrefix("hub-") } }
 
     /// A helper started from a chat, for its card.
     public struct Helper: Identifiable, Equatable {
@@ -192,6 +177,8 @@ public struct HubHomeKnowledge: Decodable, Equatable, Sendable {
         public let title: String
         public let kind: String
         public let conversationIds: [String]
+        /// The domain it is filed in, when HUB knows one.
+        public var domainId: String? = nil
     }
     public struct Similarity: Decodable, Equatable, Sendable {
         public let source: String
@@ -266,10 +253,10 @@ public struct HubHomeKnowledge: Decodable, Equatable, Sendable {
         }
         let notes = Set(nodes.filter { $0.kind != "conversation" }.map(\.id))
         let members = Set((memberships ?? []).filter { included.contains($0.domainId) }.map(\.nodeId)).intersection(notes)
-        return subgraph(members: members)
+        return subgraph(members: members, domainIDs: included)
     }
 
-    private func subgraph(members: Set<String>) -> HubHomeKnowledge {
+    private func subgraph(members: Set<String>, domainIDs: Set<String> = []) -> HubHomeKnowledge {
         let localNodes = nodes.filter { members.contains($0.id) }
         let known = Set(localNodes.map(\.id))
         return HubHomeKnowledge(
@@ -279,7 +266,7 @@ public struct HubHomeKnowledge: Decodable, Equatable, Sendable {
             memberships: memberships?.filter { known.contains($0.nodeId) },
             similarities: similarities?.filter { known.contains($0.source) && known.contains($0.target) },
             communityCandidates: nil,
-            assets: assets?.filter { $0.conversationIds.contains(where: known.contains) }
+            assets: assets?.filter { $0.conversationIds.contains(where: known.contains) || $0.domainId.map(domainIDs.contains) == true }
         )
     }
 }
@@ -909,10 +896,11 @@ public struct HubQueuedChatMessage: Decodable, Equatable, Identifiable {
     private let message: Message
 
     public var text: String {
-        message.content.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n")
+        HubSentFiles.shown(message.content.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n"))
     }
+    /// A message with files cannot be edited as text: that would lose them.
     public var canEdit: Bool {
-        !message.content.isEmpty && message.content.allSatisfy { $0.type == "text" && $0.text != nil }
+        !message.content.isEmpty && message.content.allSatisfy { $0.type == "text" && $0.text != nil && HubSentFiles.split($0.text ?? "").names.isEmpty }
     }
 }
 
@@ -1195,6 +1183,16 @@ public struct HubChatActivity: Identifiable, Codable {
     public let failed: Bool
     /// The pages a web search or research step found or read (HUB 1.10.49+).
     public var web: HubWebSources? = nil
+    /// Things the assistant put on cards.
+    public var results: [HubResultCard]? = nil
+    /// A thread this step started for a piece of work.
+    public var started: HubStartedThread? = nil
+    /// Joins a tool's result to its call when several run at once.
+    public var callID: String? = nil
+    /// The picture the model got back, for example the PC screen after a step.
+    public var photo: HubChatMessage.Photo? = nil
+    /// The names of the buttons and fields on that screen, by their id.
+    public var controls: [String: String]? = nil
     public var id: Int { sequence }
 
     /// The title of the entry holding what the model thought in one step.
@@ -1220,8 +1218,11 @@ public struct HubWebSources: Codable, Equatable {
     public let tokens: Int
     /// A plain search (titles and links) rather than pages that were read.
     public let search: Bool?
+    /// Sites that refuse automatic reading (newer HUB only).
+    public let blocked: [String]?
 
-    public init(queries: [String], sources: [Source], failed: Int, elapsedMs: Int, tokens: Int, search: Bool? = nil) {
+    public init(queries: [String], sources: [Source], failed: Int, elapsedMs: Int, tokens: Int, search: Bool? = nil, blocked: [String]? = nil) {
+        self.blocked = blocked
         self.queries = queries; self.sources = sources; self.failed = failed
         self.elapsedMs = elapsedMs; self.tokens = tokens; self.search = search
     }
@@ -1233,7 +1234,7 @@ public struct HubWebSources: Codable, Equatable {
             return scheme == "https" || scheme == "http"
         }
         return HubWebSources(queries: Array(queries.prefix(8)), sources: Array(links.prefix(40)), failed: max(0, failed),
-                             elapsedMs: max(0, elapsedMs), tokens: max(0, tokens), search: search)
+                             elapsedMs: max(0, elapsedMs), tokens: max(0, tokens), search: search, blocked: blocked.map { Array($0.prefix(12)) })
     }
 
     /// One line for the activity list, e.g. "Read 6 pages in 14 s · about 3.1k tokens".
@@ -1241,17 +1242,12 @@ public struct HubWebSources: Codable, Equatable {
         var parts: [String] = []
         if search == true { parts.append("Found \(sources.count) results") }
         else { parts.append("Read \(sources.count) \(sources.count == 1 ? "page" : "pages")" + (elapsedMs > 0 ? " in \(Self.seconds(elapsedMs))" : "")) }
-        if failed > 0 { parts.append("\(failed) not readable") }
-        if tokens > 0 { parts.append("about \(Self.tokenCount(tokens)) tokens") }
+        if failed > 0 { parts.append("\(failed) not readable" + (blocked?.first.map { " (refused by \($0))" } ?? "")) }
         return parts.joined(separator: " · ")
     }
 
     public static func seconds(_ milliseconds: Int) -> String {
         milliseconds < 10_000 ? String(format: "%.1f s", Double(milliseconds) / 1_000) : "\(Int((Double(milliseconds) / 1_000).rounded())) s"
-    }
-
-    public static func tokenCount(_ tokens: Int) -> String {
-        tokens < 1_000 ? "\(tokens)" : String(format: "%.1fk", Double(tokens) / 1_000)
     }
 
     /// Everything one turn searched and read, newest last, pages read once.
@@ -1266,7 +1262,8 @@ public struct HubWebSources: Codable, Equatable {
         return HubWebSources(queries: steps.flatMap(\.queries), sources: sources,
                              failed: pool.reduce(0) { $0 + $1.failed },
                              elapsedMs: steps.reduce(0) { $0 + $1.elapsedMs },
-                             tokens: steps.reduce(0) { $0 + $1.tokens }, search: read.isEmpty ? true : nil)
+                             tokens: steps.reduce(0) { $0 + $1.tokens }, search: read.isEmpty ? true : nil,
+                             blocked: pool.compactMap(\.blocked).flatMap { $0 }.isEmpty ? nil : pool.compactMap(\.blocked).flatMap { $0 })
     }
 }
 
@@ -1447,6 +1444,9 @@ public struct HubProject: Decodable, Identifiable, Equatable {
     public let note: String
     public var parentId: String? = nil
     public var threadSessionId: String? = nil
+    /// Kept on top, or put away (HUB 1.10.30+).
+    public var pinned: Bool? = nil
+    public var archived: Bool? = nil
 
     public init(id: String, name: String, folder: String, instructions: String, sessionIds: [String], note: String,
                 parentId: String? = nil, threadSessionId: String? = nil) {
@@ -1478,11 +1478,19 @@ public enum HubProjectChange {
     case remove(id: String)
     case add(id: String, sessionID: String)
     case detach(sessionID: String)
+    case pin(id: String, Bool)
+    case archive(id: String, Bool)
+    case order([String])
 
-    var command: [String: String] {
+    var command: [String: Any] {
         switch self {
         case .create(let name, let parentID):
-            return parentID.map { ["action": "create", "name": name, "parentId": $0] } ?? ["action": "create", "name": name]
+            var command: [String: Any] = ["action": "create", "name": name]
+            command["parentId"] = parentID
+            return command
+        case .pin(let id, let pinned): return ["action": "pin", "id": id, "pinned": pinned]
+        case .archive(let id, let archived): return ["action": "archive", "id": id, "archived": archived]
+        case .order(let ids): return ["action": "order", "ids": ids]
         case .rename(let id, let name): return ["action": "rename", "id": id, "name": name]
         case .instructions(let id, let text): return ["action": "instructions", "id": id, "instructions": text]
         case .note(let id, let text): return ["action": "note", "id": id, "content": text]
@@ -1491,19 +1499,6 @@ public enum HubProjectChange {
         case .detach(let sessionID): return ["action": "detach", "sessionId": sessionID]
         }
     }
-}
-
-public struct HubWorkspaceDirectory: Decodable {
-    public struct Entry: Decodable, Identifiable {
-        public let name: String
-        public let path: String
-        public let hidden: Bool
-        public var id: String { path }
-    }
-    public let path: String
-    public let crumbs: [Entry]
-    public let entries: [Entry]
-    public let truncated: Bool
 }
 
 public struct HubChatArtifacts: Decodable {
@@ -1886,9 +1881,26 @@ struct HubChatStreamFrame: Decodable {
                     let attachment: HubChatMessage.Photo?
                     let toolCallId: String?
                     let isError: Bool?
+                    let content: Inner?
+                }
+                /// What a tool gave back: its picture and its words. An
+                /// unknown shape is skipped, never an error.
+                struct Inner: Decodable {
+                    private struct Item: Decodable { let type: String?; let attachment: HubChatMessage.Photo?; let text: String? }
+                    private struct Lenient: Decodable {
+                        let item: Item?
+                        init(from decoder: Decoder) throws { item = try? Item(from: decoder) }
+                    }
+                    let photo: HubChatMessage.Photo?
+                    let text: String?
+                    init(from decoder: Decoder) throws {
+                        let items = (try? [Lenient](from: decoder)) ?? []
+                        text = items.compactMap(\.item).first { $0.type == "text" }?.text
+                        photo = items.compactMap(\.item).last { $0.type == "image" && $0.attachment != nil }?.attachment
+                    }
                 }
                 struct Message: Decodable { let content: [Block]? }
-                struct Source: Decodable { let kind: String }
+                struct Source: Decodable { let kind: String; let plugin: String? }
                 struct Metadata: Decodable {
                     let kind: String?
                     let name: String?
@@ -1897,6 +1909,8 @@ struct HubChatStreamFrame: Decodable {
                     /// A web search or research result (HUB 1.10.49+). Read
                     /// leniently: a malformed one is dropped, never the event.
                     let research: HubWebSources?
+                    let results: [HubResultCard]?
+                    let started: HubStartedThread?
                     private enum Keys: String, CodingKey { case kind, name, bytes, sha256 }
                     init(from decoder: Decoder) throws {
                         let container = try decoder.container(keyedBy: Keys.self)
@@ -1905,6 +1919,8 @@ struct HubChatStreamFrame: Decodable {
                         bytes = try? container.decodeIfPresent(Int.self, forKey: .bytes)
                         sha256 = try? container.decodeIfPresent(String.self, forKey: .sha256)
                         research = kind == "hub-research" ? (try? HubWebSources(from: decoder))?.validated : nil
+                        started = kind == "hub-thread" ? (try? HubStartedThread(from: decoder))?.valid : nil
+                        results = kind == "hub-results" ? (try? HubResultCard.List(from: decoder))?.cards : nil
                     }
                 }
                 struct Chunk: Decodable {
@@ -1939,6 +1955,7 @@ struct HubChatStreamFrame: Decodable {
                 let meta: Metadata?
                 let header: RequestHeader?
                 let name: String?
+                let callId: String?
                 let arguments: String?
                 let error: ToolError?
                 let title: String?
@@ -2001,7 +2018,7 @@ struct HubChatStreamFrame: Decodable {
                 }
                 wasStopped = type == "turn/end" && payload?.reason?.kind == "aborted"
                 failure = type == "turn/end" && payload?.reason?.kind == "error"
-                    ? (payload?.reason?.message ?? "This turn failed.") : nil
+                    ? HubPlainFailure.text(payload?.reason?.message) : nil
                 announcesScreenshot = type == "tool/result" && payload?.meta?.kind == "hub-screenshot"
                 if type == "tool/result", let payload, payload.meta?.kind == "hub-file",
                    let result = payload.message?.content?.first, result.type == "tool-result", result.isError == false,
@@ -2016,6 +2033,7 @@ struct HubChatStreamFrame: Decodable {
                 } else { sentFile = nil }
                 let activityTitle: String?
                 let detail: String?
+                let returned = type == "tool/result" ? payload?.message?.content?.first?.content : nil
                 switch type {
                 case "request/header":
                     activityTitle = payload?.header?.system?.isEmpty == false ? "System prompt" : nil
@@ -2025,7 +2043,12 @@ struct HubChatStreamFrame: Decodable {
                     detail = payload?.arguments
                 case "tool/result":
                     activityTitle = payload?.error == nil ? "Tool result" : "Tool failed"
-                    detail = payload?.error?.code ?? payload?.meta?.research?.summary
+                    detail = (payload?.error?.code).map { code -> String in
+                        // A bare code such as "TOOL_ERROR" is no reason; what the tool said is.
+                        guard !code.contains(" "), let said = returned?.text?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { return code }
+                        return String((said.hasPrefix("Error: ") ? String(said.dropFirst(7)) : said).prefix(300))
+                    } ?? payload?.meta?.research?.summary
+                        ?? (payload?.meta?.kind == "hub-desktop" ? payload?.meta?.name : nil)
                 case "request/context":
                     activityTitle = "Context updated"
                     detail = nil
@@ -2047,7 +2070,7 @@ struct HubChatStreamFrame: Decodable {
                     detail = payload?.text
                 case "turn/end":
                     activityTitle = failure == nil ? nil : "This turn failed"
-                    detail = failure
+                    detail = failure == nil ? nil : payload?.reason?.message ?? failure
                 case "assistant/message":
                     let thought = (payload?.message?.content ?? payload?.content ?? [])
                         .filter { $0.type == "reasoning" }.compactMap(\.text).joined(separator: "\n")
@@ -2062,7 +2085,12 @@ struct HubChatStreamFrame: Decodable {
                     activity = HubChatActivity(sequence: seq, title: activityTitle, detail: detail,
                                                turn: payload?.turn, failed: failure != nil || payload?.error != nil ||
                                                 (type == "command/done" && payload?.kind == "error"),
-                                               web: type == "tool/result" && payload?.error == nil ? payload?.meta?.research : nil)
+                                               web: type == "tool/result" && payload?.error == nil ? payload?.meta?.research : nil,
+                                               results: type == "tool/result" && payload?.error == nil ? payload?.meta?.results : nil,
+                                               started: type == "tool/result" && payload?.error == nil ? payload?.meta?.started : nil,
+                                               callID: type == "tool/call" ? payload?.callId : type == "tool/result" ? payload?.message?.content?.first?.toolCallId : nil,
+                                               photo: returned?.photo,
+                                               controls: payload?.meta?.kind == "hub-desktop" ? returned?.text.flatMap(HubComputerWords.controls) : nil)
                 } else {
                     activity = nil
                 }
@@ -2070,6 +2098,13 @@ struct HubChatStreamFrame: Decodable {
                     let role = payload?.kind == "error" ? "command-error" : "command"
                     message = HubChatMessage(id: String(seq), role: role,
                                              text: detail ?? (activityTitle ?? ""), turn: nil, photos: [])
+                    return
+                }
+                if type == "user/message", payload?.source?.kind == "plugin", payload?.source?.plugin == HubThreadOrigins.plugin {
+                    let note = (payload?.content ?? payload?.message?.content ?? []).first { $0.type == "text" }?.text ?? ""
+                    if let thread = HubThreadOrigins.sessionID(in: note) {
+                        message = HubChatMessage(id: String(seq), role: HubThreadOrigins.role, text: thread, turn: nil, photos: [])
+                    } else { message = nil }
                     return
                 }
                 guard type == "user/message" || type == "assistant/message",
@@ -2091,7 +2126,7 @@ struct HubChatStreamFrame: Decodable {
                     .filter { seen.insert($0.attachmentId).inserted }
                 message = text.isEmpty && photos.isEmpty ? nil : HubChatMessage(
                     id: String(seq), role: type == "user/message" ? "user" : "assistant",
-                    text: text, turn: payload.turn, photos: photos,
+                    text: type == "user/message" ? HubSentFiles.shown(text) : text, turn: payload.turn, photos: photos,
                     at: (try? values.decodeIfPresent(Double.self, forKey: .time)) ?? nil)
             }
         }
@@ -2317,9 +2352,9 @@ public enum HubChatSendError: Error, Equatable {
 
 /// Fixed, authenticated endpoints. Sending is explicit and never retried by HUB.
 public final class HubConversationAPI {
-    private let server: HubServer
-    private let cookies: () async -> [HTTPCookie]
-    private let session: URLSession
+    let server: HubServer
+    let cookies: () async -> [HTTPCookie]
+    let session: URLSession
     #if DEBUG && targetEnvironment(simulator)
     public var simulatorChatFrames: ((String) -> AsyncThrowingStream<Data, Error>)?
     #endif
@@ -2369,13 +2404,24 @@ public final class HubConversationAPI {
         case 300...399, 401, 403: throw HubAttachmentError.signInRequired
         case 410 where path == "api/hub/artifacts" && headers["x-hub-artifact-format"] == "file":
             throw HubConversationFileError.versionUnavailable
+        case 404 where path == "api/hub/threads": throw HubThreadsMissing()
+        case 409 where path == "api/hub/threads": throw HubThreadFailure(answer: data)
+        case 400...499 where path.hasPrefix("api/hub/pc"), 507 where path.hasPrefix("api/hub/pc"): throw HubPCFailure(answer: data)
+        case let status where path == "api/hub/backup" && [400, 500, 507].contains(status): throw HubPCFailure(answer: data)
+        case let status where headers["x-hub-mode-change"] == "1" && [400, 409].contains(status): throw HubModeFailure(answer: data)
+        case 400...599 where path == "api/hub/builds": throw HubBuildFailure(answer: data)
+        case let status where path == "api/hub/uploads/send" && [400, 404, 409, 413, 422, 501].contains(status): throw HubSendFailure(answer: data)
         default: throw HubAttachmentError.unavailable
         }
         guard let mimeType = response.mimeType, mediaTypes.contains(mimeType), data.count <= maxBytes else {
             throw HubAttachmentError.invalidResponse
         }
+        // Found threads are not the list of threads.
+        if headers["x-hub-thread-query"] == nil,
+           let page = HubSavedPage.page(path: path, query: query, isChange: body != nil) { savedPages.write(data, for: page) }
         return data
     }
+    var savedPages: HubSavedPages { HubSavedPages(origin: server.origin) }
     public func list(search: String = "") async throws -> HubConversationCatalog {
         guard search.count <= 120 else { throw HubAttachmentError.invalidResponse }
         let encoded = search.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")) ?? ""
@@ -2582,12 +2628,13 @@ public final class HubConversationAPI {
         return try JSONDecoder().decode(Status.self, from: data).download
     }
 
-    public func speechPreview(_ voice: HubCharacterSettings.Character.Speech.Engine, language: String) async throws -> Data {
-        struct Sample: Encodable { let tts: HubCharacterSettings.Character.Speech.Engine; let language: String }
+    /// A recording of the voice, or with `exact` a new one with its speed, rests and quality.
+    public func speechPreview(_ voice: HubCharacterSettings.Character.Speech.Engine, language: String, exact: Bool = false) async throws -> Data {
+        struct Sample: Encodable { let tts: HubCharacterSettings.Character.Speech.Engine; let language: String; let exact: Bool? }
         guard ["en", "tr"].contains(language) else { throw HubAttachmentError.invalidResponse }
         return try await requestData("api/hub/voice/preview", headers: ["x-hub-speech-preview": "1"],
-                                     body: JSONEncoder().encode(Sample(tts: voice, language: language)),
-                                     mediaTypes: ["audio/wav"], maxBytes: 4_194_304)
+                                     body: JSONEncoder().encode(Sample(tts: voice, language: language, exact: exact ? true : nil)),
+                                     mediaTypes: ["audio/wav"], maxBytes: 4_194_304, operationTimeout: exact ? 60 : nil)
     }
 
     public func sonioxConnection(key: String? = nil) async throws -> Bool {
@@ -2650,34 +2697,6 @@ public final class HubConversationAPI {
         guard body.count <= 80_000 else { throw HubAttachmentError.tooLarge }
         let data = try await requestData("api/hub/instructions", headers: ["x-hub-instructions": "1"], body: body)
         return try JSONDecoder().decode(HubInstructionCatalog.self, from: data)
-    }
-
-    public func telegramStatus() async throws -> HubTelegramStatus {
-        try await telegramRequest(nil)
-    }
-
-    public func reconnectTelegram() async throws -> HubTelegramStatus {
-        try await telegramRequest(["action": "reconnect"])
-    }
-
-    public func connectTelegram(token: String) async throws -> HubTelegramStatus {
-        guard token.range(of: #"^\d{6,16}:[A-Za-z0-9_-]{30,100}$"#, options: .regularExpression) != nil else {
-            throw HubAttachmentError.invalidResponse
-        }
-        return try await telegramRequest(["action": "connect", "token": token])
-    }
-
-    public func approveTelegram(requestID: String) async throws -> HubTelegramStatus {
-        guard requestID.range(of: #"^[A-Za-z0-9_-]{1,128}$"#, options: .regularExpression) != nil else {
-            throw HubAttachmentError.invalidResponse
-        }
-        return try await telegramRequest(["action": "approve", "requestId": requestID])
-    }
-
-    private func telegramRequest(_ command: [String: String]?) async throws -> HubTelegramStatus {
-        let body = try command.map { try JSONEncoder().encode($0) }
-        let data = try await requestData("api/hub/telegram", headers: ["x-hub-telegram": "1"], body: body)
-        return try JSONDecoder().decode(HubTelegramStatus.self, from: data)
     }
 
     /// Sends step notes (no audio, images, transcripts or credentials) so phone-only failures can be traced on HUB.
@@ -2768,28 +2787,11 @@ public final class HubConversationAPI {
         return value
     }
 
-    public func saveCharacter(_ character: HubCharacterSettings.Character, revision: Int, creating: Bool) async throws -> HubCharacterSettings {
-        guard UUID(uuidString: character.id) != nil, revision >= 0 else { throw HubAttachmentError.invalidResponse }
-        let encoded = try JSONEncoder().encode(character)
-        guard var value = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
-            throw HubAttachmentError.invalidResponse
-        }
-        for key in ["route", "speech", "delegateTo"] where value[key] == nil { value[key] = NSNull() }
-        if creating { value.removeValue(forKey: "id") }
-        return try await characterCommand([
-            "action": creating ? "create" : "save", "revision": revision, "character": value,
-        ])
-    }
-
     /// Renames the assistant (the main character); it uses the new name everywhere it introduces itself.
     public func renameAssistant(_ name: String, revision: Int) async throws -> HubCharacterSettings {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 60, revision >= 0 else { throw HubAttachmentError.invalidResponse }
         return try await characterCommand(["action": "name", "revision": revision, "name": trimmed])
-    }
-    public func changeCharacterRole(_ action: HubCharacterRoleAction, id: String, revision: Int) async throws -> HubCharacterSettings {
-        guard UUID(uuidString: id) != nil, revision >= 0 else { throw HubAttachmentError.invalidResponse }
-        return try await characterCommand(["action": action.rawValue, "id": id, "revision": revision])
     }
 
     private func characterCommand(_ command: [String: Any]) async throws -> HubCharacterSettings {
@@ -3447,8 +3449,6 @@ public final class HubConversationAPI {
                               operationTimeout: 180)
     }
 
-    public static let knowledgeArchiveUploadLimit = 80_000_000
-
     private func archiveRead(_ view: String, arguments: [URLQueryItem], offset: Int) async throws -> Data {
         guard offset >= 0 else { throw HubAttachmentError.invalidResponse }
         return try await requestData("api/hub/memory", headers: ["x-hub-memory": "1"], query: [
@@ -3484,15 +3484,6 @@ public final class HubConversationAPI {
         return page
     }
 
-    public func stageKnowledgeArchive(_ bytes: Data, filename: String) async throws -> HubKnowledgeArchivePreview {
-        guard !bytes.isEmpty, bytes.count <= Self.knowledgeArchiveUploadLimit, filename.utf8.count <= 512,
-              ["zip", "json", "html"].contains((filename as NSString).pathExtension.lowercased()),
-              let encoded = filename.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { throw HubAttachmentError.invalidFile }
-        let data = try await requestData("api/hub/memory", headers: ["x-hub-memory": "1", "x-hub-filename": encoded],
-            query: [URLQueryItem(name: "action", value: "preview-import")], body: bytes,
-            operationTimeout: 180, contentType: "application/octet-stream")
-        return try decodeArchivePreview(data, offset: 0)
-    }
 
     public func keepKnowledgeArchivePrivate(_ id: UUID) async throws {
         _ = try await archiveCommand(["action": "archive-import", "id": id.uuidString.lowercased()])
@@ -3517,7 +3508,7 @@ public final class HubConversationAPI {
                               body: JSONSerialization.data(withJSONObject: command), operationTimeout: 180)
     }
 
-    private func decodeArchivePreview(_ data: Data, offset: Int) throws -> HubKnowledgeArchivePreview {
+    func decodeArchivePreview(_ data: Data, offset: Int) throws -> HubKnowledgeArchivePreview {
         let preview = try JSONDecoder().decode(HubKnowledgeArchivePreview.self, from: data)
         guard preview.records.count <= 50, Set(preview.records.map(\.id)).count == preview.records.count,
               preview.nextOffset.map({ $0 > offset }) ?? true else { throw HubAttachmentError.invalidResponse }
@@ -3711,8 +3702,9 @@ public final class HubConversationAPI {
         return sessionID
     }
 
-    public func createChat(workspaceID: String? = nil) async throws -> String {
-        let sessionID = "session-" + UUID().uuidString.lowercased()
+    /// Asking again with the same id finds the same chat.
+    public func createChat(workspaceID: String? = nil, sessionID chosen: String? = nil) async throws -> String {
+        let sessionID = chosen ?? "session-" + UUID().uuidString.lowercased()
         var request = ["sessionId": sessionID]
         if let workspaceID {
             guard HubVoiceAPI.validID(workspaceID) else { throw HubChatSendError.rejected }
@@ -3808,6 +3800,9 @@ public final class HubConversationAPI {
         guard input.utf8.count <= 32_768, !input.isEmpty || !files.isEmpty || !photos.isEmpty,
               files.count + photos.count <= 8, files.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 262_144 }),
               photos.allSatisfy(Self.validChatPhoto) else { throw HubChatSendError.invalidDraft }
+        if photos.isEmpty, let uploads = HubSentFiles.uploads(files) {
+            return try await sendUploads(input, sessionID: sessionID, uploads: uploads, delivery: delivery)
+        }
         let text = ([input].filter { !$0.isEmpty } + files).joined(separator: "\n\n")
         var content = text.isEmpty ? [] : [["type": "text", "text": text]]
         content.append(contentsOf: photos.map {
@@ -4097,13 +4092,6 @@ public final class HubConversationAPI {
         return path
     }
 
-    public func workspaceDirectory(_ path: String?) async throws -> HubWorkspaceDirectory {
-        let arguments: [String: Any]
-        if let path { arguments = ["path": path] } else { arguments = [:] }
-        let value = try await rpc("directoryPicker/list", arguments: arguments, maxBytes: 4_194_304)
-        return try JSONDecoder().decode(HubWorkspaceDirectory.self, from: JSONSerialization.data(withJSONObject: value))
-    }
-
     public func workspaceChatTitles() async throws -> [String: HubConversationChoice] {
         struct Catalog: Decodable {
             let items: [Item]
@@ -4254,12 +4242,17 @@ public final class HubConversationAPI {
         return bytes
     }
 
-    private static func isScreenshotID(_ id: String) -> Bool {
+    static func isScreenshotID(_ id: String) -> Bool {
         id.utf8.count == 64 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
-    private func remoteSocket() async throws -> (URLSessionWebSocketTask, URLSession) {
-        let httpsURL = server.origin.appendingPathComponent("api/remote.mux")
+    /// The live screen: what the assistant does, its picture, and control of the PC.
+    public func liveScreenSocket() async throws -> (URLSessionWebSocketTask, URLSession) {
+        try await remoteSocket("api/hub/live-screen", headers: ["x-hub-live-screen": "1"])
+    }
+
+    private func remoteSocket(_ path: String = "api/remote.mux", headers: [String: String] = [:]) async throws -> (URLSessionWebSocketTask, URLSession) {
+        let httpsURL = server.origin.appendingPathComponent(path)
         guard var components = URLComponents(url: httpsURL, resolvingAgainstBaseURL: false) else {
             throw HubAttachmentError.invalidResponse
         }
@@ -4267,6 +4260,7 @@ public final class HubConversationAPI {
         guard let url = components.url else { throw HubAttachmentError.invalidResponse }
         var request = URLRequest(url: url, timeoutInterval: 12)
         request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: server.cookies(await cookies(), for: httpsURL))
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let streamConfiguration = session.configuration
         streamConfiguration.timeoutIntervalForResource = 604_800
         let streamSession = URLSession(configuration: streamConfiguration, delegate: HubNoRedirects(), delegateQueue: nil)
@@ -4536,6 +4530,9 @@ public struct HubSchedule: Decodable, Equatable {
         public let hour: Int?
         public let minute: Int?
         public let days: [Int]?
+        /// For a yearly (month and day) or monthly (day) job.
+        public let month: Int?
+        public let day: Int?
         public let timezone: String?
         public let summary: String?
     }
@@ -4580,7 +4577,7 @@ public struct HubSchedule: Decodable, Equatable {
 /// One job as the phone edits it.
 public struct HubScheduleDraft: Equatable {
     public enum Kind: String, CaseIterable, Identifiable { case reminder, task; public var id: String { rawValue } }
-    public enum Repeat: String, CaseIterable, Identifiable { case once, daily, every; public var id: String { rawValue } }
+    public enum Repeat: String, CaseIterable, Identifiable { case once, daily, monthly, yearly, every; public var id: String { rawValue } }
     public var id: String?
     public var name = ""
     public var kind = Kind.reminder
@@ -4607,6 +4604,16 @@ public struct HubScheduleDraft: Equatable {
             let today = calendar.startOfDay(for: Date())
             at = calendar.date(byAdding: .minute, value: (job.when.hour ?? 9) * 60 + (job.when.minute ?? 0), to: today) ?? Date()
             days = Set(job.when.days ?? Array(0...6))
+        case "monthly", "yearly":
+            repeats = job.when.kind == "yearly" ? .yearly : .monthly
+            // The day in a month that has it, so the 31st stays the 31st.
+            var parts = DateComponents()
+            parts.year = 2028
+            parts.month = job.when.month ?? 1
+            parts.day = job.when.day ?? 1
+            parts.hour = job.when.hour ?? 9
+            parts.minute = job.when.minute ?? 0
+            at = calendar.date(from: parts) ?? Date()
         default:
             repeats = .once
             if let ms = job.when.at { at = Date(timeIntervalSince1970: ms / 1_000) }
@@ -4631,6 +4638,11 @@ public struct HubScheduleDraft: Equatable {
             let parts = calendar.dateComponents([.hour, .minute], from: at)
             when = ["kind": "daily", "hour": parts.hour ?? 9, "minute": parts.minute ?? 0, "days": days.sorted(),
                     "timezone": calendar.timeZone.identifier]
+        case .monthly, .yearly:
+            let parts = calendar.dateComponents([.month, .day, .hour, .minute], from: at)
+            when = ["kind": repeats.rawValue, "day": parts.day ?? 1, "hour": parts.hour ?? 9, "minute": parts.minute ?? 0,
+                    "timezone": calendar.timeZone.identifier]
+            if repeats == .yearly { when["month"] = parts.month ?? 1 }
         }
         var job: [String: Any] = ["name": name.trimmingCharacters(in: .whitespacesAndNewlines), "kind": kind.rawValue,
                                   "text": text.trimmingCharacters(in: .whitespacesAndNewlines), "when": when]
@@ -4673,6 +4685,12 @@ extension HubConversationAPI {
 
     private static var chatCacheFolder: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("hub-chats", isDirectory: true)
+    }
+
+    /// Forgets every chat kept on the phone; for signing out.
+    public static func forgetSavedChats() {
+        let folder = chatCacheFolder
+        chatCacheQueue.async { try? FileManager.default.removeItem(at: folder) }
     }
 
     private func chatCacheURL(_ sessionID: String) -> URL? {

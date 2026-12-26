@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {AutomationsStore,withinActiveHours} from "../packages/harness-overlay/src/host/automations-store.ts";
+import {AutomationsStore,nextOccurrence,withinActiveHours} from "../packages/harness-overlay/src/host/automations-store.ts";
 import {scheduleView,changeSchedule,triggerOf} from "../packages/harness-overlay/src/host/schedule.ts";
 import {isQuietResult} from "../packages/harness-overlay/src/host/automations.ts";
 import {tidyPrompt,hiddenInChat,WEB_SEARCH_GUIDE,assistantIdentity} from "../packages/harness-overlay/src/characters.ts";
@@ -39,6 +39,37 @@ test("a reminder and a daily task are saved and listed simply", async()=>{
     await changeSchedule(s,MAIN,{action:"delete",id:task.id},{timezone:"UTC"});
     assert.deepEqual(scheduleView(s.snapshot(),"UTC").jobs.map(j=>j.id),[reminder.id]);
   }finally{await s.dispose();await rm(root,{recursive:true,force:true});}
+});
+
+test("a birthday reminder returns every year", async()=>{
+  const {s,root,runs,tick}=await store();
+  try{
+    await changeSchedule(s,MAIN,{action:"save",job:{name:"Birthday",kind:"reminder",text:"Say happy birthday.",when:{kind:"yearly",month:3,day:4,time:"09:00"}}},{timezone:"Europe/Istanbul"});
+    const job=()=>scheduleView(s.snapshot(),"UTC").jobs[0];
+    assert.equal(job().when.kind,"yearly");
+    assert.equal(job().when.summary,"Every year on 4 March at 09:00");
+    assert.equal(job().nextAt,Date.parse("2027-03-04T06:00:00Z"));
+    await tick(Date.parse("2027-03-04T06:00:05Z"));
+    assert.equal(runs.length,1);
+    assert.equal(job().state,"active","it does not end after the first birthday");
+    assert.equal(job().nextAt,Date.parse("2028-03-04T06:00:00Z"));
+    // The saved file is read again when HUB starts.
+    const again=new AutomationsStore(root,{now:()=>0,route:async()=>"openrouter/test",read:async()=>"",run:async()=>"done"});
+    await again.initialize();assert.equal(again.snapshot().automations[0].trigger.kind,"date");await again.dispose();
+    await assert.rejects(changeSchedule(s,MAIN,{action:"save",job:{name:"x",text:"y",when:{kind:"yearly",month:2,day:30,time:"09:00"}}},{timezone:"UTC"}),/Invalid yearly/);
+    await assert.rejects(changeSchedule(s,MAIN,{action:"save",job:{name:"x",text:"y",when:{kind:"yearly",day:3,time:"09:00"}}},{timezone:"UTC"}),/month/);
+  }finally{await s.dispose();await rm(root,{recursive:true,force:true});}
+});
+
+test("dates hold in short months, leap years and around clock changes", ()=>{
+  const next=(when,after,zone="UTC")=>new Date(nextOccurrence(triggerOf(when,zone),Date.parse(after))).toISOString();
+  assert.equal(next({kind:"monthly",day:31,time:"08:00"},"2027-02-01T00:00:00Z"),"2027-02-28T08:00:00.000Z");
+  assert.equal(next({kind:"monthly",day:31,time:"08:00"},"2027-02-28T08:00:00Z"),"2027-03-31T08:00:00.000Z");
+  assert.equal(next({kind:"yearly",month:2,day:29,time:"08:00"},"2026-12-23T00:00:00Z"),"2027-02-28T08:00:00.000Z");
+  assert.equal(next({kind:"yearly",month:2,day:29,time:"08:00"},"2027-12-23T00:00:00Z"),"2028-02-29T08:00:00.000Z");
+  // Already the 1st of January in Auckland while UTC is still in December.
+  assert.equal(next({kind:"yearly",month:1,day:1,time:"00:30"},"2026-12-31T11:00:00Z","Pacific/Auckland"),"2026-12-31T11:30:00.000Z");
+  assert.equal(next({kind:"yearly",month:7,day:1,time:"09:00"},"2026-12-23T00:00:00Z","Europe/Berlin"),"2027-07-01T07:00:00.000Z");
 });
 
 test("the heartbeat needs a checklist, and an empty one turns it off", async()=>{

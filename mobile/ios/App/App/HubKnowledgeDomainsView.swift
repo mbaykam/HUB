@@ -90,7 +90,7 @@ struct HubKnowledgeDomainsView: View {
     var body: some View {
         HubNavigation(pushed: pushed) {
             HubForm {
-                if loading || saving { ProgressView() }
+                if saving || loading && registry == nil { ProgressView().frame(maxWidth: .infinity) }
                 if let notice {
                     Text(notice).font(.footnote).foregroundStyle(.secondary)
                     if stale {
@@ -160,30 +160,26 @@ struct HubKnowledgeDomainsView: View {
         Section {
             Button { draft = Draft() } label: { Label("New domain", systemImage: "plus") }
                 .disabled(stale)
-            Button("Organize selected records") { organizingRecords = true }.disabled(stale || registry.nodes.isEmpty)
-            Button("Suggested groups") { suggestedGroups = true }.disabled(stale)
+            HubActionButton("Organize selected records") { organizingRecords = true }.disabled(stale || registry.nodes.isEmpty)
+            HubActionButton("Suggested groups") { suggestedGroups = true }.disabled(stale)
             if available.isEmpty { Text("No domains yet").foregroundStyle(.secondary) }
             ForEach(available) { domain in
                 let notes = registry.memberships.filter { $0.domainId == domain.id }.count
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(path(domain, in: available)).font(.headline)
-                    Text("\(notes) notes · \(domain.status)").font(.footnote).foregroundStyle(.secondary)
-                    Menu {
-                        Button("Edit domain") {
-                            draft = Draft(id: domain.id, title: domain.title,
-                                          aliases: domain.aliases.joined(separator: ", "), parent: domain.parentId ?? "")
-                        }
-                        Button("Manage note memberships") {
-                            memberDomain = domain
-                            selectedNotes = Set(registry.memberships.filter { $0.domainId == domain.id }.map(\.nodeId))
-                            search = ""
-                        }
-                        Button("Merge into another domain") { organization = Organization(source: domain, splitting: false) }
-                        Button("Split memberships") { organization = Organization(source: domain, splitting: true) }
-                            .disabled(notes == 0)
-                    } label: { Label("Manage", systemImage: "ellipsis.circle").frame(minHeight: 44) }
+                let count = notes == 1 ? String(localized: "1 note") : String(localized: "\(notes) notes")
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(path(domain, in: available)).font(.body)
+                        Text(domain.status == "active" ? count : count + " · " + domain.status).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Menu { domainActions(domain, notes: notes, registry: registry) } label: {
+                        Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
                     .disabled(stale)
+                    .accessibilityLabel("Manage \(domain.title)")
                 }
+                .contentShape(Rectangle())
+                .contextMenu { if !stale { domainActions(domain, notes: notes, registry: registry) } }
             }
         } header: {
             Text("\(roots.count) of \(registry.maxActiveDomains) active main domains")
@@ -192,7 +188,7 @@ struct HubKnowledgeDomainsView: View {
         if !pending.isEmpty {
             Section("Proposed changes") {
                 ForEach(pending) { proposal in
-                    Button("Review \(proposal.operation.type) proposal") { Task { await loadPreview(proposal.id) } }
+                    HubActionButton("Review \(proposal.operation.type) proposal") { Task { await loadPreview(proposal.id) } }
                         .disabled(stale || loading)
                 }
             }
@@ -208,7 +204,7 @@ struct HubKnowledgeDomainsView: View {
                     .font(.footnote)
                 }
                 if let latest = history.last(where: { $0.undone != true }) {
-                    Button("Undo latest change") { confirmation = .undo(latest) }.disabled(stale)
+                    HubActionButton("Undo latest change") { confirmation = .undo(latest) }.disabled(stale)
                 }
             }
         }
@@ -216,11 +212,26 @@ struct HubKnowledgeDomainsView: View {
             Stepper("Maximum active main domains · \(domainLimit ?? registry.maxActiveDomains)",
                     value: Binding(get: { domainLimit ?? registry.maxActiveDomains }, set: { domainLimit = $0 }), in: 1...20)
             if let domainLimit, domainLimit != registry.maxActiveDomains {
-                Button("Save domain limit") { Task { await save([], revision: registry.revision, maxActiveDomains: domainLimit) } }
+                HubActionButton("Save domain limit") { Task { await save([], revision: registry.revision, maxActiveDomains: domainLimit) } }
                     .disabled(stale || domainLimit < roots.count)
                 if domainLimit < roots.count { Text("Deactivate a main domain before lowering the limit.").font(.footnote) }
             }
         }
+    }
+
+    @ViewBuilder private func domainActions(_ domain: HubKnowledgeDomains.Domain, notes: Int, registry: HubKnowledgeDomains) -> some View {
+        Button {
+            draft = Draft(id: domain.id, title: domain.title,
+                          aliases: domain.aliases.joined(separator: ", "), parent: domain.parentId ?? "")
+        } label: { Label("Edit", systemImage: "pencil") }
+        Button {
+            memberDomain = domain
+            selectedNotes = Set(registry.memberships.filter { $0.domainId == domain.id }.map(\.nodeId))
+            search = ""
+        } label: { Label("Choose its notes", systemImage: "doc.on.doc") }
+        Button { organization = Organization(source: domain, splitting: false) } label: { Label("Merge into another", systemImage: "arrow.triangle.merge") }
+        Button { organization = Organization(source: domain, splitting: true) } label: { Label("Split", systemImage: "arrow.triangle.branch") }
+            .disabled(notes == 0)
     }
 
     @ViewBuilder
@@ -235,7 +246,7 @@ struct HubKnowledgeDomainsView: View {
                 Text("Main level").tag("")
                 ForEach(candidates) { Text(path($0, in: registry.domains)).tag($0.id) }
             }
-            Button("Save domain") {
+            HubActionButton("Save domain") {
                 let title = value.title.trimmingCharacters(in: .whitespacesAndNewlines)
                 let parent = value.parent.isEmpty ? nil : value.parent
                 let edit: HubKnowledgeDomains.Change
@@ -272,7 +283,7 @@ struct HubKnowledgeDomainsView: View {
                     if assigned { selectedNotes.insert(note.id) } else { selectedNotes.remove(note.id) }
                 }))
             }
-            Button("Save memberships") {
+            HubActionButton("Save memberships") {
                 let changes = selectedNotes.symmetricDifference(previous).sorted().map {
                     HubKnowledgeDomains.Change.membership(note: $0, domain: domain.id, assigned: selectedNotes.contains($0))
                 }
@@ -306,10 +317,10 @@ struct HubKnowledgeDomainsView: View {
                         }
                     }
                 }
-                Button("Add group") { organization?.groups.append(Organization.Group()) }.disabled(value.groups.count >= 8)
+                HubActionButton("Add group") { organization?.groups.append(Organization.Group()) }.disabled(value.groups.count >= 8)
                 Toggle("Deactivate the original domain", isOn: Binding(get: { organization?.deactivate == true },
                                                                        set: { organization?.deactivate = $0 }))
-                Button("Review split") {
+                HubActionButton("Review split") {
                     if let groups = value.splitGroups { confirmation = .split(value.source.id, groups, value.deactivate) }
                 }
                 .disabled(value.splitGroups == nil || stale)
@@ -322,7 +333,7 @@ struct HubKnowledgeDomainsView: View {
                     Text("Choose a domain").tag("")
                     ForEach(options) { Text(path($0, in: registry.domains)).tag($0.id) }
                 }
-                Button("Review merge") {
+                HubActionButton("Review merge") {
                     if let target = options.first(where: { $0.id == value.target }) {
                         confirmation = .merge(value.source.id, target.id, path(target, in: registry.domains))
                     }
@@ -349,7 +360,7 @@ struct HubKnowledgeDomainsView: View {
         Section("Before") { previewDomains(preview.before) }
         Section("After") { previewDomains(preview.after) }
         Section {
-            Button("Approve proposal") { confirmation = .review(preview, true) }.disabled(stale)
+            HubActionButton("Approve proposal") { confirmation = .review(preview, true) }.disabled(stale)
             Button("Reject proposal", role: .destructive) { confirmation = .review(preview, false) }.disabled(stale)
         }
     }
@@ -465,13 +476,13 @@ private struct HubKnowledgeSuggestedGroupsView: View {
                 if busy { ProgressView() }
                 if let selected {
                     Section(selected.label) {
-                        Button("Use this label for a domain") { chooseLabel(selected.label) }
+                        HubActionButton("Use this label for a domain") { chooseLabel(selected.label) }
                         ForEach(sources) { source in Button(source.title) { openNote(source.id) } }
                         if let nextSourceOffset {
-                            Button("More sources") { Task { await loadSources(selected.id, offset: nextSourceOffset) } }
+                            HubActionButton("More sources") { Task { await loadSources(selected.id, offset: nextSourceOffset) } }
                         }
                         if failure != nil {
-                            Button("Reload suggestions") { returnToGroups(); Task { await loadGroups(0) } }
+                            HubActionButton("Reload suggestions") { returnToGroups(); Task { await loadGroups(0) } }
                         }
                     }
                 } else {
@@ -494,9 +505,9 @@ private struct HubKnowledgeSuggestedGroupsView: View {
                             }
                         }
                         if failure != nil {
-                            Button("Reload suggestions") { Task { await loadGroups(0) } }
+                            HubActionButton("Reload suggestions") { Task { await loadGroups(0) } }
                         } else if let offset = page?.nextOffset {
-                            Button("More groups") { Task { await loadGroups(offset) } }
+                            HubActionButton("More groups") { Task { await loadGroups(offset) } }
                         }
                     }
                 }
@@ -630,7 +641,7 @@ private struct HubKnowledgeOrganizeView: View {
                     if windows[record.id] != nil { Text("Excerpt selected").font(.caption).foregroundStyle(.secondary) }
                 }
             }
-            Button("Queue organization") { confirmation = true }.disabled(busy || selected.isEmpty)
+            HubActionButton("Queue organization") { confirmation = true }.disabled(busy || selected.isEmpty)
         }
     }
 
@@ -640,25 +651,25 @@ private struct HubKnowledgeOrganizeView: View {
                 Text("\(excerpt.start + 1)–\(excerpt.end) of \(excerpt.totalChars) characters")
                     .font(.footnote).foregroundStyle(.secondary)
                 Text(excerpt.content).textSelection(.enabled)
-                Button("Use this excerpt") {
+                HubActionButton("Use this excerpt") {
                     windows[record.id] = excerpt
                     selected.insert(record.id)
                     closeSource()
                 }
                 .disabled(busy || (selected.count >= 10 && !selected.contains(record.id)))
                 if offsets.count > 1 {
-                    Button("Previous excerpt") {
+                    HubActionButton("Previous excerpt") {
                         let previous = offsets[offsets.count - 2]
                         Task { if await load(record.id, offset: previous) { offsets.removeLast() } }
                     }
                     .disabled(busy)
                 }
                 if let next = excerpt.nextOffset {
-                    Button("Next excerpt") { Task { if await load(record.id, offset: next) { offsets.append(next) } } }
+                    HubActionButton("Next excerpt") { Task { if await load(record.id, offset: next) { offsets.append(next) } } }
                         .disabled(busy)
                 }
             } else if !busy {
-                Button("Retry") { Task { await load(record.id, offset: 0) } }
+                HubActionButton("Retry") { Task { await load(record.id, offset: 0) } }
             }
         }
     }

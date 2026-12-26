@@ -7,7 +7,7 @@
 // Screens land in mobile/build/screens/<sha7>/ with index.json describing
 // each capture. See mobile/SCREEN_REVIEW.md for how to review them.
 import {execFileSync} from 'node:child_process';
-import {mkdir,readFile,readdir,rm} from 'node:fs/promises';
+import {copyFile,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 
 const repo='mbaykam/HUB';
@@ -46,7 +46,14 @@ const target=resolve('mobile/build/screens',sha.slice(0,7));
 await rm(target,{recursive:true,force:true});
 await mkdir(target,{recursive:true});
 try{
-  gh('run','download',String(run.databaseId),'-R',repo,'-n','HUB-native-screens-'+sha,'-D',target);
+  // The fast run has one artifact for each group of tests, the full check has one.
+  const parts=resolve(target,'parts'),index=[];
+  gh('run','download',String(run.databaseId),'-R',repo,'-p','HUB-native-screens-*'+sha,'-D',parts);
+  for(const part of await readdir(parts)){
+    for(const name of await readdir(resolve(parts,part)))if(name.endsWith('.png'))await copyFile(resolve(parts,part,name),resolve(target,name));
+    index.push(...JSON.parse(await readFile(resolve(parts,part,'index.json'),'utf8').catch(()=>'{"screens":[]}')).screens);
+  }
+  await writeFile(resolve(target,'index.json'),JSON.stringify({screens:index}));
 }catch(error){
   console.error('No screens artifact on run '+run.url+' ('+run.conclusion+'): '+String(error.stderr??error.message).trim());
   // Show why: compile errors, failed tests, or a job that never got a runner.

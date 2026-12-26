@@ -118,16 +118,22 @@ export class AutomationsStore {
 export function validateAutomation(value:any):AutomationInput {
   if(!value||typeof value.title!=="string"||!value.title.trim()||value.title.length>160||typeof value.prompt!=="string"||!value.prompt.trim()||value.prompt.length>12000||typeof value.characterId!=="string"||value.characterId.length>100)throw Error("Task needs a title, purpose and configured character");
   if(!["skip","catch-up"].includes(value.missed)||typeof value.allowWrites!=="boolean"||!Array.isArray(value.tools)||value.tools.length>50||value.tools.some((n:any)=>typeof n!=="string"||!n||n.length>160))throw Error("Invalid task permissions");
-  const readOnly=new Set(["hub_web_search","hub_web_research","web_search","web_fetch","camofox_search","camofox_open","camofox_snapshot","camofox_close","hub_knowledge_search","hub_knowledge_read"]);
+  // hub_home_tiles lets a job refresh a tile's content, nothing else.
+  const readOnly=new Set(["hub_web_search","hub_web_research","web_search","web_fetch","camofox_search","camofox_open","camofox_snapshot","camofox_close","hub_knowledge_search","hub_knowledge_read","hub_home_tiles"]);
   if(!value.allowWrites&&value.tools.some((n:string)=>!readOnly.has(n)))throw Error("Additional tools require explicit external-action permission");
   for(const [key,min,max]of [["maxOutputTokens",256,8192],["maxSteps",1,6],["dailyMaxRuns",1,48]] as const)if(!Number.isInteger(value[key])||value[key]<min||value[key]>max)throw Error("Invalid task limit: "+key);
   for(const key of ["dailyBudget","inputPrice","outputPrice"])if(!Number.isFinite(value[key])||value[key]<=0||value[key]>100)throw Error("Invalid usage estimate");
   if(!["pwa","telegram"].includes(value.notification)||value.notification==="telegram"&&!/^minke-im-telegram-[a-f0-9]{32}$/.test(value.sourceSessionId??""))throw Error("Telegram notifications require the originating authorized Telegram chat");
   if(value.goalId!==undefined&&(typeof value.goalId!=="string"||!/^[-a-f0-9]{36}$/.test(value.goalId)))throw Error("Invalid linked goal ID");
-  const t=value.trigger;if(!t||!["once","interval","calendar","watch","event"].includes(t.kind))throw Error("Set trigger.kind to one of: once {at: epoch milliseconds}, interval {seconds >= 300}, calendar {hour, minute, days 0-6, timezone}, watch {url, rule, seconds}, event {event}.");
+  const t=value.trigger;if(!t||!["once","interval","calendar","date","watch","event"].includes(t.kind))throw Error("Set trigger.kind to one of: once {at: epoch milliseconds}, interval {seconds >= 300}, calendar {hour, minute, days 0-6, timezone}, date {day, month 1-12 or none for every month, hour, minute, timezone}, watch {url, rule, seconds}, event {event}.");
   if(t.kind==="once"&&(!Number.isSafeInteger(t.at)||t.at<=0))throw Error("trigger.at must be a time in epoch milliseconds (for example "+(Date.now()+3*86400000)+" is three days from now).");
   if(["interval","watch"].includes(t.kind)&&(!Number.isInteger(t.seconds)||t.seconds<300||t.seconds>31536000))throw Error("Intervals must be at least five minutes");
   if(t.kind==="calendar"){if(!Number.isInteger(t.hour)||t.hour<0||t.hour>23||!Number.isInteger(t.minute)||t.minute<0||t.minute>59||!Array.isArray(t.days)||!t.days.length||t.days.some((d:any)=>!Number.isInteger(d)||d<0||d>6))throw Error("Invalid calendar rule");new Intl.DateTimeFormat("en",{timeZone:t.timezone}).format(0);}
+  if(t.kind==="date"){
+    const whole=(n:any,min:number,max:number)=>Number.isInteger(n)&&n>=min&&n<=max;
+    if(!whole(t.hour,0,23)||!whole(t.minute,0,59)||t.month!==undefined&&!whole(t.month,1,12)||!whole(t.day,1,t.month===undefined?31:monthDays(2028,t.month)))throw Error("Invalid yearly or monthly date");
+    new Intl.DateTimeFormat("en",{timeZone:t.timezone}).format(0);
+  }
   if(t.kind==="watch"){const url=new URL(t.url);if(url.protocol!=="https:"||url.username||url.password||url.port&&url.port!=="443")throw Error("Watch a public HTTPS source");if(!["changed","contains","not-contains","above","below"].includes(t.rule)||typeof (t.value??"")!=="string"||(t.value??"").length>1000)throw Error("Invalid watch condition");}
   if(t.kind==="event"&&(typeof t.event!=="string"||!/^[a-z][a-z0-9.-]{1,80}$/.test(t.event)||t.operator&&!['equals','contains','above','below'].includes(t.operator)))throw Error("Invalid event condition");
   const comparison=t.kind==="watch"&&t.rule!=="changed"?t.rule:t.kind==="event"?t.operator:undefined;
@@ -147,7 +153,28 @@ export function withinActiveHours(hours:{start:number;end:number;timezone:string
   const minute=Number(parts.hour)*60+Number(parts.minute);
   return hours.start<hours.end?minute>=hours.start&&minute<hours.end:minute>=hours.start||minute<hours.end;
 }
+const monthDays=(year:number,month:number)=>new Date(Date.UTC(year,month,0)).getUTCDate();
+/** The moment a local date and time happens in a timezone. A time skipped by a
+ * clock change moves by the size of the change. */
+function localMoment(year:number,month:number,day:number,hour:number,minute:number,timeZone:string){
+  const format=new Intl.DateTimeFormat("en-US",{timeZone,year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",hourCycle:"h23"});
+  const wanted=Date.UTC(year,month-1,day,hour,minute);let at=wanted;
+  for(let pass=0;pass<2;pass++){const p=Object.fromEntries(format.formatToParts(at).map(x=>[x.type,Number(x.value)]));at=wanted-(Date.UTC(p.year!,p.month!-1,p.day!,p.hour!,p.minute!)-at);}
+  return at;
+}
 export function nextOccurrence(trigger:AutomationTrigger,after:number):number|undefined{
+  if(trigger.kind==="date"){
+    // Starting a month early covers timezones ahead of or behind UTC. The 29th
+    // to 31st fall on the last day of a shorter month, so none is skipped.
+    const start=new Date(after);
+    for(let step=-1;step<=13;step++){
+      const month=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+step,1)),y=month.getUTCFullYear(),m=month.getUTCMonth()+1;
+      if(trigger.month!==undefined&&trigger.month!==m)continue;
+      const at=localMoment(y,m,Math.min(trigger.day,monthDays(y,m)),trigger.hour,trigger.minute,trigger.timezone);
+      if(at>after)return at;
+    }
+    throw Error("Date rule has no next occurrence");
+  }
   if(trigger.kind==="once")return trigger.at;
   if(trigger.kind==="interval"||trigger.kind==="watch")return after+trigger.seconds*1000;
   if(trigger.kind==="event")return;

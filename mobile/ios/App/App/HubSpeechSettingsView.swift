@@ -19,8 +19,10 @@ struct HubSpeechSettingsView: View {
     @State private var spoken = "auto"
     @State private var quality = 6
     @State private var voice = ""
+    @State private var tuning = HubVoiceTuning()
+    @State private var making: String?
     @State private var idle = 180
-    @State private var wake = "Vera"
+    @State private var wake = HubAssistantName.current
     @State private var context = 60
     @State private var notice: String?
     @State private var loading = true
@@ -37,18 +39,21 @@ struct HubSpeechSettingsView: View {
             } else if let catalog, settings != nil {
                 recognitionSection(catalog)
                 voiceSection(catalog)
+                if ttsID == "supertonic:supertonic-3" {
+                    HubVoiceTuningSection(tuning: $tuning, voice: voice, making: making) { language in await exact(language) }
+                }
                 backgroundSection
                 installs(catalog)
                 sonioxSection
             } else if !loading {
-                Button("Retry") { Task { await load() } }
+                HubActionButton("Retry") { Task { await load() } }
             }
         }
         .disabled(busy)
         .navigationTitle(downloadsOnly ? "Speech downloads" : "Speech")
         .toolbar {
-            if !downloadsOnly {
-                ToolbarItem(placement: .confirmationAction) {
+            ToolbarItem(placement: .confirmationAction) {
+                if !downloadsOnly {
                     Button("Save") { Task { await save() } }
                         .disabled(loading || busy || settings == nil || catalog == nil)
                 }
@@ -80,12 +85,20 @@ struct HubSpeechSettingsView: View {
         }
     }
 
+    /// "soniox:live" and "whisper:base" in words.
+    private static func recognitionName(_ id: String) -> String {
+        let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return id }
+        if parts[0] == "soniox" { return String(localized: "Soniox, online") }
+        return parts[0].prefix(1).uppercased() + parts[0].dropFirst() + " " + parts[1]
+    }
+
     private func recognitionSection(_ catalog: HubSpeechCatalog) -> some View {
         Section("Recognition") {
             Picker("Model", selection: $sttID) {
-                if !catalog.stt.contains(where: { $0.id == sttID }) { Text(sttID).tag(sttID) }
+                if !catalog.stt.contains(where: { $0.id == sttID }) { Text(Self.recognitionName(sttID)).tag(sttID) }
                 ForEach(catalog.stt) { option in
-                    Text(option.available ? option.id : "\(option.id) · setup needed").tag(option.id)
+                    Text(Self.recognitionName(option.id) + (option.available ? "" : " · " + String(localized: "setup needed"))).tag(option.id)
                         .disabled(!option.available)
                 }
             }
@@ -102,6 +115,21 @@ struct HubSpeechSettingsView: View {
 
     private func voiceSection(_ catalog: HubSpeechCatalog) -> some View {
         Section {
+            let options = HubVoiceOption.all.filter { option in catalog.tts.contains { $0.id == option.id && $0.available && $0.voices?.contains(option.voice) == true } }
+            if options.count > 1 {
+                NavigationLink {
+                    HubVoiceCompareView(options: options, chosen: options.first { $0.id == ttsID && $0.voice == voice }) { option, language in
+                        await play(option.engine, language: language)
+                    } choose: { option in
+                        ttsID = option.id
+                        voice = option.voice
+                        // Use what was just heard.
+                        quality = option.engine.steps ?? quality
+                        await save()
+                    }
+                } label: { Text("Compare voices") }
+                .accessibilityIdentifier("hub.speech.compare")
+            }
             if let selected = catalog.tts.first(where: { $0.id == ttsID }) {
                 NavigationLink {
                     HubVoicePickerView(engine: selected.engine, voices: selected.voices ?? [], selection: voice,
@@ -150,7 +178,7 @@ struct HubSpeechSettingsView: View {
         } header: {
             Text("Spoken voice")
         } footer: {
-            Text("Every call uses this voice. Higher quality sounds clearer but starts talking a little later.")
+            Text("Every call uses this voice. Balanced is usually best: Clearest starts talking up to a second later.").foregroundStyle(.secondary)
         }
     }
 
@@ -169,7 +197,7 @@ struct HubSpeechSettingsView: View {
                 Text("Manually").tag(0)
                 ForEach([60, 120, 180, 300, 600], id: \.self) { Text("After \($0 / 60) min").tag($0) }
             }
-            TextField("Wake phrases, separated by commas", text: $wake)
+            TextField("Wake phrases, separated by commas", text: $wake, prompt: Text.hint("Wake phrases, separated by commas"))
             Picker("Recent context", selection: $context) {
                 Text("Off").tag(0)
                 ForEach([30, 60, 120], id: \.self) { Text("Last \($0) seconds").tag($0) }
@@ -183,23 +211,26 @@ struct HubSpeechSettingsView: View {
         Section("Speech models") {
             if let download { Text("\(download.model) · \(download.phase)") }
             ForEach((catalog.stt + catalog.tts).filter { !$0.available && $0.downloadable == true }) { option in
-                Button("Install \(option.model)") { Task { await install(option) } }
+                HubActionButton("Install \(option.model)") { Task { await install(option) } }
                     .disabled(download.map { ["starting", "downloading", "verifying"].contains($0.phase) } ?? false)
             }
-            Button("Refresh models") { Task { await refreshModels() } }
+            HubActionButton("Refresh models") { Task { await refreshModels() } }
         }
     }
 
     private var sonioxSection: some View {
-        Section("Soniox") {
+        Section {
             if let soniox { Text(soniox ? "API key saved on HUB" : "Connection needs an API key") }
-            SecureField("Soniox API key", text: $sonioxKey).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Save API key") {
+            SecureField("Soniox API key", text: $sonioxKey, prompt: Text.hint("Soniox API key")).textInputAutocapitalization(.never).autocorrectionDisabled()
+            HubActionButton("Save API key") {
                 let value = sonioxKey.trimmingCharacters(in: .whitespacesAndNewlines)
                 sonioxKey = ""
                 Task { await saveKey(value) }
             }
             .disabled(sonioxKey.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count < 16)
+        } header: { Text("Soniox") } footer: {
+            Text("Soniox gets your voice and, in calls, the words the assistant says aloud, so it understands you better.")
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -226,8 +257,9 @@ struct HubSpeechSettingsView: View {
             spoken = saved.speech.tts.language ?? "auto"
             quality = saved.speech.tts.steps ?? 6
             voice = saved.speech.tts.voice ?? ""
+            tuning = HubVoiceTuning(saved.speech.tts)
             idle = saved.speech.attention?.idleSeconds ?? 180
-            wake = saved.speech.attention?.wakePhrases.joined(separator: ", ") ?? "Vera"
+            wake = saved.speech.attention?.wakePhrases.joined(separator: ", ") ?? HubAssistantName.current
             context = saved.speech.attention?.contextSeconds ?? 60
             download = try? await api.speechDownload()
             soniox = try? await api.sonioxConnection()
@@ -245,7 +277,10 @@ struct HubSpeechSettingsView: View {
         let isSupertonic = option.engine == "supertonic"
         return Engine(engine: option.engine, model: option.model, voice: voice,
                       language: isBilingual || isSupertonic ? spoken : nil, steps: isSupertonic ? quality : nil,
-                      turkishVoice: isBilingual ? "tr_TR-dfki-medium" : nil)
+                      turkishVoice: isBilingual ? "tr_TR-dfki-medium" : isSupertonic ? tuning.turkishVoice : nil,
+                      // Left out at their usual value, so an older HUB still accepts the rest.
+                      speed: isSupertonic && tuning.speed != HubVoiceTuning.usual ? tuning.speed : nil,
+                      pauses: isSupertonic && tuning.pauses != 1 ? tuning.pauses : nil)
     }
 
     private func save() async {
@@ -274,7 +309,28 @@ struct HubSpeechSettingsView: View {
     }
 
     private func preview(_ language: String, voice choice: String? = nil) async {
-        guard !busy, let tts = synthesis(voice: choice ?? voice) else { return }
+        guard let tts = synthesis(voice: choice ?? voice) else { return }
+        await play(tts, language: language)
+    }
+
+    /// Plays the voice with the speed, rests and quality chosen here, saved or not.
+    private func exact(_ language: String) async {
+        guard making == nil, let tts = synthesis() else { return }
+        making = language
+        defer { making = nil }
+        do {
+            let sample = try AVAudioPlayer(data: try await api.speechPreview(tts, language: language, exact: true))
+            guard !Task.isCancelled else { return }
+            player?.stop()
+            player = sample
+            notice = sample.play() ? nil : "Could not play this sample."
+        } catch {
+            if !Task.isCancelled { notice = "Could not make this sample. HUB on your PC needs 1.10.62 or newer." }
+        }
+    }
+
+    private func play(_ tts: Engine, language: String) async {
+        guard !busy else { return }
         busy = true
         defer { busy = false }
         do {
@@ -317,6 +373,72 @@ struct HubSpeechSettingsView: View {
             catalog = try await api.speechCatalog()
             notice = soniox == true ? "Soniox connection settings updated." : "HUB did not confirm the new API key."
         } catch { notice = "Could not confirm the connection update." }
+    }
+}
+
+/// The voices worth comparing, with what they cost and how soon they start.
+/// The times were measured on the owner's PC while it was busy.
+struct HubVoiceOption: Identifiable, Equatable {
+    let id: String
+    let voice: String
+    let title: String
+    let detail: String
+
+    var key: String { id + voice }
+    var engine: HubCharacterSettings.Character.Speech.Engine {
+        let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
+        let both = parts[0] == "bilingual"
+        return .init(engine: parts[0], model: parts[1], voice: voice, language: "auto", steps: both ? nil : 6,
+                     turkishVoice: both ? "tr_TR-dfki-medium" : nil)
+    }
+
+    static let all = [
+        HubVoiceOption(id: "supertonic:supertonic-3", voice: "F5", title: "Female voice 5", detail: "Same voice in both languages. Free, starts in 1 to 3 seconds."),
+        HubVoiceOption(id: "supertonic:supertonic-3", voice: "F1", title: "Female voice 1", detail: "Same voice in both languages. Free, starts in 1 to 3 seconds."),
+        HubVoiceOption(id: "supertonic:supertonic-3", voice: "M1", title: "Male voice 1", detail: "Same voice in both languages. Free, starts in 1 to 3 seconds."),
+        HubVoiceOption(id: "bilingual:kokoro-piper", voice: "af_heart", title: "Two voices", detail: "One for English, another for Turkish. Free, starts in about 2 seconds in English and at once in Turkish."),
+    ]
+}
+
+/// Hear each voice in both languages before choosing.
+@MainActor
+struct HubVoiceCompareView: View {
+    let options: [HubVoiceOption]
+    @State var chosen: HubVoiceOption?
+    let play: (HubVoiceOption, String) async -> Void
+    let choose: (HubVoiceOption) async -> Void
+
+    var body: some View {
+        HubList {
+            ForEach(options, id: \.key) { option in
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(option.title).font(.headline)
+                        Text(option.detail).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 10) {
+                        sample("English", option, "en")
+                        sample("Türkçe", option, "tr")
+                        Spacer(minLength: 0)
+                        if chosen == option {
+                            Label("In use", systemImage: "checkmark").font(.subheadline).foregroundStyle(HubWorkspacePalette.accent)
+                        } else {
+                            Button("Use") { chosen = option; Task { await choose(option) } }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel("Use \(option.title)")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Compare voices")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func sample(_ title: String, _ option: HubVoiceOption, _ language: String) -> some View {
+        Button { Task { await play(option, language) } } label: { Label(title, systemImage: "play.fill").font(.subheadline) }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Hear \(option.title), \(title)")
     }
 }
 
@@ -370,7 +492,7 @@ struct HubVoicePickerView: View {
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .accessibilityIdentifier("hub.voice.\(voice)")
                     }
                 }

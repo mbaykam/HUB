@@ -32,7 +32,7 @@ import XCTest
         let sharing = HubLiveScreenSharing(consent: { receipt, start in
             if start { receipts.append(receipt); if receipts.count == 1 { throw URLError(.networkConnectionLost) } }
             else { stops.append(receipt) }
-        }, upload: { _, _, _ in XCTFail("No frame was offered") }, owned: { owned })
+        }, upload: { _, _, _ in XCTFail("No frame was offered") }, owned: { owned }, retryDelay: 0)
         sharing.beginAfterSystemConsent(id); await wait { receipts.count == 2 }; await Task.yield()
         XCTAssertEqual(receipts, [id,id]); owned = false; sharing.offer(frame(Date()))
         XCTAssertFalse(sharing.active); await wait { stops == [id] }
@@ -57,6 +57,39 @@ import XCTest
             now.addTimeInterval(2); sharing.offer(frame(now)); await wait { attempts == n }; await Task.yield()
         }
         XCTAssertTrue(sharing.active); sharing.stop()
+    }
+    func testAScreenThatDoesNotChangeIsConfirmedInsteadOfSentAgain() async {
+        var now = Date(), starts = 0, uploads = 0, confirmed = 0, kept = true
+        let sharing = HubLiveScreenSharing(consent: { _, start in if start { starts += 1 } }, upload: { _, _, _ in uploads += 1 },
+                                           unchanged: { _ in confirmed += 1; return kept }, owned: { true }, now: { now })
+        sharing.beginAfterSystemConsent(UUID()); await wait { sharing.status == "Live sharing is on." }
+        let id = UUID()
+        func same() -> HubScreenFrame { HubScreenFrame(id: id, jpeg: Data([1,2,3]), capturedAt: now, width: 1, height: 1) }
+        sharing.offer(same()); await wait { uploads == 1 }; for _ in 0..<5 { await Task.yield() }
+        for n in 1...3 { now.addTimeInterval(3); sharing.offer(same()); await wait { confirmed == n }; for _ in 0..<5 { await Task.yield() } }
+        XCTAssertEqual(uploads, 1)
+        kept = false; now.addTimeInterval(3); sharing.offer(same()); await wait { confirmed == 4 }; for _ in 0..<5 { await Task.yield() }
+        now.addTimeInterval(3); sharing.offer(same()); await wait { uploads == 2 }
+        sharing.stop()
+    }
+    func testANetworkGapThatOutlivesTheShareOnHUBReconnectsByItself() async {
+        var now = Date(), starts: [UUID] = [], uploads: [UUID] = [], gone = false, callEnded = false
+        let sharing = HubLiveScreenSharing(consent: { id, start in
+            guard start else { return }
+            if callEnded { throw HubVoiceAPIError.callUnavailable }
+            starts.append(id); gone = false
+        }, upload: { id, _, _ in if gone { throw HubVoiceAPIError.callUnavailable }; uploads.append(id) }, owned: { true }, now: { now })
+        let agreed = UUID()
+        sharing.beginAfterSystemConsent(agreed); await wait { sharing.status == "Live sharing is on." }
+        sharing.offer(frame(now)); await wait { uploads.count == 1 }; for _ in 0..<5 { await Task.yield() }
+        gone = true; now.addTimeInterval(20); sharing.offer(frame(now))
+        await wait { starts.count == 2 }; for _ in 0..<5 { await Task.yield() }
+        XCTAssertTrue(sharing.active); XCTAssertNotEqual(starts[0], starts[1])
+        sharing.beginAfterSystemConsent(agreed); XCTAssertEqual(starts.count, 2)
+        now.addTimeInterval(2); sharing.offer(frame(now)); await wait { uploads.count == 2 }; for _ in 0..<5 { await Task.yield() }
+        XCTAssertEqual(uploads[1], starts[1])
+        gone = true; callEnded = true; now.addTimeInterval(2); sharing.offer(frame(now))
+        await wait { !sharing.active }
     }
     func testStaleFramesAreDroppedBeforeAnyNetworkUpload() async {
         let now = Date(); var starts = 0, uploads = 0

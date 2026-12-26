@@ -1,76 +1,27 @@
 import SwiftUI
 import UIKit
 
-/// HUB's look, following Apple's Liquid Glass guidance: content sits on a deep,
-/// softly lit backdrop in plain cards, and only the floating controls above it
-/// (top buttons, composer, side panels, call bar) are glass. On iOS 26 and
-/// later these use the system Liquid Glass; earlier systems get a material.
-enum HubTheme {
-    static let cardRadius: CGFloat = 26
-    static let controlRadius: CGFloat = 22
-}
-
+/// HUB's look: a black screen, white words, hairlines instead of boxes and one
+/// colour for what matters most. A faint light rises from the bottom edge.
 extension View {
-    /// Liquid Glass in `shape`, or a translucent material before iOS 26.
-    @ViewBuilder func hubGlass<S: Shape>(_ shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(Self.hubGlassValue(interactive: interactive, tint: tint), in: shape)
-        } else {
-            self.background {
-                ZStack {
-                    shape.fill(.ultraThinMaterial)
-                    if let tint { shape.fill(tint.opacity(0.22)) }
-                }
+    /// The dark, slightly see-through surface of a bar or a control that floats
+    /// over something else; `tint` fills it with a colour.
+    func hubGlass<S: Shape>(_ shape: S, tint: Color? = nil) -> some View {
+        background {
+            ZStack {
+                shape.fill(Color(uiColor: HubThemeSettings.rgb(0x18181A, alpha: 0.86)))
+                if let tint { shape.fill(tint) }
             }
-            .overlay(shape.stroke(LinearGradient(colors: [HubWorkspacePalette.border.opacity(0.22), HubWorkspacePalette.border.opacity(0.05)],
-                                                 startPoint: .top, endPoint: .bottom), lineWidth: 0.6))
         }
+        .overlay(shape.stroke(Color.white.opacity(0.11), lineWidth: 0.8).allowsHitTesting(false))
     }
 
-    @available(iOS 26.0, *)
-    private static func hubGlassValue(interactive: Bool, tint: Color?) -> Glass {
-        var glass = Glass.regular
-        if let tint { glass = glass.tint(tint.opacity(0.55)) }
-        if interactive { glass = glass.interactive() }
-        return glass
+    /// A round control over a picture or the PC's screen.
+    func hubGlassCircle() -> some View {
+        hubGlass(Circle()).contentShape(HubTouchArea())
     }
 
-    /// A round glass control, like the system's toolbar buttons.
-    func hubGlassCircle(interactive: Bool = true) -> some View {
-        hubGlass(Circle(), interactive: interactive)
-    }
-
-    /// The system glass button styles, or a material capsule before iOS 26.
-    @ViewBuilder func hubGlassButton(prominent: Bool = false) -> some View {
-        if #available(iOS 26.0, *) {
-            if prominent { buttonStyle(.glassProminent) } else { buttonStyle(.glass) }
-        } else {
-            buttonStyle(HubFallbackGlassButtonStyle(prominent: prominent))
-        }
-    }
-
-    /// A content card: an opaque-enough surface for reading, a hairline edge
-    /// lit from above, and a little of the backdrop's color showing through.
-    func hubCard(cornerRadius: CGFloat = HubTheme.cardRadius, padding: CGFloat = 16) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return self
-            .padding(padding)
-            .background(shape.fill(HubWorkspacePalette.card))
-            .overlay(shape.strokeBorder(LinearGradient(colors: [HubWorkspacePalette.border.opacity(0.14), HubWorkspacePalette.border.opacity(0.03)],
-                                                       startPoint: .top, endPoint: .bottom), lineWidth: 0.7))
-    }
-
-    /// A see-through card for Home: frosted glass over the knowledge graph,
-    /// tinted just enough to read on, with the same lit hairline edge.
-    func hubGlassCard(cornerRadius: CGFloat = HubTheme.cardRadius, padding: CGFloat = 16) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return self
-            .padding(padding)
-            .background(shape.fill(HubWorkspacePalette.card.opacity(0.34)))
-            .background(shape.fill(.ultraThinMaterial))
-            .overlay(shape.strokeBorder(LinearGradient(colors: [HubWorkspacePalette.border.opacity(0.22), HubWorkspacePalette.border.opacity(0.05)],
-                                                       startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
-    }
+    func hubGlassButton(prominent: Bool = false) -> some View { buttonStyle(HubCapsuleButtonStyle(prominent: prominent)) }
 
     /// Strikes through finished items (iOS 16+; earlier systems just dim them).
     @ViewBuilder func hubStrikethrough(_ active: Bool) -> some View {
@@ -82,77 +33,53 @@ extension View {
     /// iPhone; very long chains overflow it at launch.
     func erased() -> AnyView { AnyView(self) }
 
+    /// The line under a row of a list starts below this, not below the letter
+    /// in the icon before it.
+    @ViewBuilder func hubLineStartsHere() -> some View {
+        if #available(iOS 16.0, *) { alignmentGuide(.listRowSeparatorLeading) { $0[.leading] } } else { self }
+    }
+
     /// The deep backdrop every HUB screen sits on.
     func hubBackdrop() -> some View {
         background(HubBackdrop().ignoresSafeArea())
     }
 }
 
-/// Groups glass shapes so they blend and morph together (iOS 26+).
-struct HubGlassGroup<Content: View>: View {
-    var spacing: CGFloat = 12
-    @ViewBuilder var content: () -> Content
+struct HubCapsuleButtonStyle: ButtonStyle {
+    var prominent = false
 
-    var body: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { content() }
-        } else {
-            content()
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, prominent: prominent) }
+
+    private struct Face: View {
+        let configuration: Configuration
+        let prominent: Bool
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            configuration.label
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(prominent ? HubWorkspacePalette.onAccent : Color.primary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .hubGlass(Capsule(), tint: prominent ? HubWorkspacePalette.accent : nil)
+                .contentShape(Capsule())
+                .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
+                .animation(configuration.isPressed ? nil : .easeOut(duration: 0.18), value: configuration.isPressed)
         }
     }
 }
 
-struct HubFallbackGlassButtonStyle: ButtonStyle {
-    var prominent = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(prominent ? HubWorkspacePalette.onAccent : Color.primary)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .background {
-                if prominent { Capsule().fill(HubWorkspacePalette.accent) }
-                else { Capsule().fill(.ultraThinMaterial) }
-            }
-            .overlay(Capsule().stroke(HubWorkspacePalette.border.opacity(prominent ? 0 : 0.14), lineWidth: 0.6))
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
-    }
-}
-
-/// How lively the backdrop is: 0 at rest, 1 while the user types or HUB is
-/// working. Screens set it; the backdrop eases between the two.
-private struct HubBackdropEnergyKey: EnvironmentKey { static let defaultValue: Double = 0 }
-/// A screen shown over Home (a chat) reports its energy up to Home's backdrop.
-struct HubBackdropEnergyPreference: PreferenceKey {
-    static let defaultValue: Double = 0
-    static func reduce(value: inout Double, nextValue: () -> Double) { value = max(value, nextValue()) }
-}
-
-extension EnvironmentValues {
-    var hubBackdropEnergy: Double {
-        get { self[HubBackdropEnergyKey.self] }
-        set { self[HubBackdropEnergyKey.self] = newValue }
-    }
-}
-
-/// The backdrop behind every screen: one solid color (plain or tinted with
-/// the accent), or with a soft accent glow, as chosen on the Theme page.
+/// The backdrop behind every screen, as chosen on the Theme page.
 struct HubBackdrop: View {
     @ObservedObject private var theme = HubThemeStore.shared
 
     var body: some View {
         ZStack {
             Color(uiColor: HubWorkspacePalette.background)
-            if theme.choice.background == .glow {
-                let accent = Color(uiColor: HubWorkspacePalette.accentUIColor)
-                RadialGradient(colors: [accent.opacity(0.10 + theme.choice.strength * 0.26), .clear], center: .topLeading, startRadius: 20, endRadius: 560)
-                RadialGradient(colors: [accent.opacity(0.06 + theme.choice.strength * 0.18), .clear], center: .bottomTrailing, startRadius: 20, endRadius: 500)
-            }
+            if let glow = theme.choice.look { HubUnderglow(glow: glow) }
         }
         .ignoresSafeArea()
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
@@ -161,54 +88,86 @@ struct HubBackdrop: View {
 
 /// Everything the Theme page sets, kept on the phone.
 struct HubThemeChoice: Codable, Hashable {
-    enum Accent: String, Codable, CaseIterable { case indigo, blue, teal, green, orange, pink, purple, red, graphite, custom }
-    enum Background: String, Codable, CaseIterable { case plain, tinted, glow }
-    enum ChatTone: String, Codable, CaseIterable { case soft, app, paper }
-    enum Bubble: String, Codable, CaseIterable { case accent, neutral }
+    enum Accent: String, Codable, CaseIterable { case lime, white, blue, teal, green, orange, pink, purple, red, custom }
+    enum Background: String, Codable, CaseIterable { case black, grey }
+    enum Glow: String, Codable, CaseIterable { case changing, single, off }
+    enum Bubble: String, Codable, CaseIterable { case grey, accent }
     enum FontStyle: String, Codable, CaseIterable { case standard, rounded, serif }
 
-    var accent: Accent = .indigo
-    var customAccent: UInt32 = 0x3D4FD6
-    var background: Background = .plain
-    var strength: Double = 0.5
-    var chatTone: ChatTone = .soft
-    var bubble: Bubble = .accent
+    /// In the order the light passes through them.
+    enum GlowColour: String, Codable, CaseIterable {
+        case purple, blue, teal, green, orange, red
+
+        var hex: UInt32 {
+            switch self {
+            case .purple: return 0x9646FF
+            case .blue: return 0x284EEB
+            case .teal: return 0x00C8BE
+            case .green: return 0x32CD5F
+            case .orange: return 0xFF7A14
+            case .red: return 0xF52D37
+            }
+        }
+    }
+
+    var accent: Accent = .lime
+    var customAccent: UInt32 = 0xD6F35C
+    var background: Background = .black
+    var glow: Glow = .changing
+    var glowColours = GlowColour.allCases
+    /// Half is the designed brightness.
+    var glowStrength = 0.5
+    var glowMoves = true
+    var bubble: Bubble = .grey
     var font: FontStyle = .standard
 
     init() {}
     init(from decoder: Decoder) throws {
-        let v = try decoder.container(keyedBy: CodingKeys.self)
-        accent = (try? v.decode(Accent.self, forKey: .accent)) ?? .indigo
-        customAccent = (try? v.decode(UInt32.self, forKey: .customAccent)) ?? 0x3D4FD6
-        background = (try? v.decode(Background.self, forKey: .background)) ?? .plain
-        strength = min(1, max(0, (try? v.decode(Double.self, forKey: .strength)) ?? 0.5))
-        chatTone = (try? v.decode(ChatTone.self, forKey: .chatTone)) ?? .soft
-        bubble = (try? v.decode(Bubble.self, forKey: .bubble)) ?? .accent
-        font = (try? v.decode(FontStyle.self, forKey: .font)) ?? .standard
+        let v = try decoder.container(keyedBy: CodingKeys.self), usual = HubThemeChoice()
+        accent = (try? v.decode(Accent.self, forKey: .accent)) ?? usual.accent
+        customAccent = (try? v.decode(UInt32.self, forKey: .customAccent)) ?? usual.customAccent
+        background = (try? v.decode(Background.self, forKey: .background)) ?? usual.background
+        glow = (try? v.decode(Glow.self, forKey: .glow)) ?? usual.glow
+        let colours = (try? v.decode([GlowColour].self, forKey: .glowColours)) ?? []
+        glowColours = colours.isEmpty ? usual.glowColours : colours
+        glowStrength = min(1, max(0.1, (try? v.decode(Double.self, forKey: .glowStrength)) ?? usual.glowStrength))
+        glowMoves = (try? v.decode(Bool.self, forKey: .glowMoves)) ?? usual.glowMoves
+        bubble = (try? v.decode(Bubble.self, forKey: .bubble)) ?? usual.bubble
+        font = (try? v.decode(FontStyle.self, forKey: .font)) ?? usual.font
     }
 
-    /// Light and dark shades of each accent.
-    static func shades(_ accent: Accent, custom: UInt32) -> (light: UInt32, dark: UInt32) {
+    static func hex(_ accent: Accent, custom: UInt32) -> UInt32 {
         switch accent {
-        case .indigo: return (0x3D4FD6, 0xA3B1FF)
-        case .blue: return (0x0A6CFF, 0x6AAEFF)
-        case .teal: return (0x0E8A8A, 0x5ED6CC)
-        case .green: return (0x2E8B57, 0x6EDBA4)
-        case .orange: return (0xD9730D, 0xFFB05C)
-        case .pink: return (0xD6336C, 0xFF94B8)
-        case .purple: return (0x7B3FE4, 0xC09CFF)
-        case .red: return (0xD64545, 0xFF8585)
-        case .graphite: return (0x4A5568, 0xB4BECC)
-        case .custom: return (custom, custom)
+        case .lime: return 0xD6F35C
+        case .white: return 0xF2F2F4
+        case .blue: return 0x6AAEFF
+        case .teal: return 0x5ED6CC
+        case .green: return 0x6EDBA4
+        case .orange: return 0xFFB05C
+        case .pink: return 0xFF94B8
+        case .purple: return 0xC09CFF
+        case .red: return 0xFF8585
+        case .custom: return custom
         }
+    }
+
+    /// The light at the bottom of the screen; nil when it is off.
+    var look: HubGlow? {
+        guard glow != .off else { return nil }
+        return HubGlow(colours: glow == .single ? [Self.hex(accent, custom: customAccent)] : glowColours.map(\.hex), strength: glowStrength * 2, moves: glowMoves)
     }
 }
 
 /// The current theme for colors resolved anywhere (also by dynamic UIColors).
 enum HubThemeSettings {
-    private static let key = "hub.theme.choice"
+    private static let key = "hub.theme.look"
     private(set) static var current: HubThemeChoice = {
-        guard let data = UserDefaults.standard.data(forKey: key), let value = try? JSONDecoder().decode(HubThemeChoice.self, from: data) else { return HubThemeChoice() }
+        let kept = UserDefaults.standard
+        if let data = kept.data(forKey: key), let value = try? JSONDecoder().decode(HubThemeChoice.self, from: data) { return value }
+        // Colours chosen for the look before this one do not fit it; the font does.
+        var value = HubThemeChoice()
+        if let data = kept.data(forKey: "hub.theme.choice"), let old = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let font = (old["font"] as? String).flatMap(HubThemeChoice.FontStyle.init(rawValue:)) { value.font = font }
         return value
     }()
 
@@ -221,33 +180,18 @@ enum HubThemeSettings {
         UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
     }
 
-    static func accent(dark: Bool) -> UIColor {
-        let shades = HubThemeChoice.shades(current.accent, custom: current.customAccent)
-        return rgb(dark ? shades.dark : shades.light)
-    }
+    static var accent: UIColor { rgb(HubThemeChoice.hex(current.accent, custom: current.customAccent)) }
+    static var background: UIColor { rgb(current.background == .black ? 0x000000 : 0x101012) }
 
-    /// Black or white, whichever reads better on the accent.
-    static func onAccent(dark: Bool) -> UIColor {
+    /// Near-black or white, whichever reads better on the colour.
+    static func readable(on color: UIColor) -> UIColor {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        accent(dark: dark).getRed(&r, green: &g, blue: &b, alpha: &a)
-        return 0.299 * r + 0.587 * g + 0.114 * b > 0.6 ? UIColor(white: 0.05, alpha: 1) : .white
-    }
-
-    /// The app background: plain, or tinted with the accent by the chosen strength.
-    static func background(dark: Bool, base: UInt32) -> UIColor {
-        let plain = rgb(base)
-        guard current.background == .tinted else { return plain }
-        return blend(plain, accent(dark: dark), amount: (dark ? 0.06 : 0.05) + current.strength * (dark ? 0.16 : 0.12))
-    }
-
-    static func blend(_ a: UIColor, _ b: UIColor, amount: CGFloat) -> UIColor {
-        var ar: CGFloat = 0, ag: CGFloat = 0, ab: CGFloat = 0, aa: CGFloat = 0, br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
-        a.getRed(&ar, green: &ag, blue: &ab, alpha: &aa); b.getRed(&br, green: &bg, blue: &bb, alpha: &ba)
-        return UIColor(red: ar + (br - ar) * amount, green: ag + (bg - ag) * amount, blue: ab + (bb - ab) * amount, alpha: aa)
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b > 0.55 ? rgb(0x111600) : .white
     }
 
     /// A fresh tint so UIKit windows pick up a changed accent.
-    static func windowTint() -> UIColor { UIColor { traits in accent(dark: traits.userInterfaceStyle == .dark) } }
+    static func windowTint() -> UIColor { UIColor { _ in accent } }
 }
 
 /// Publishes theme changes so screens redraw at once.

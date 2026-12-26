@@ -255,6 +255,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
   });
   const controller = () => characters.host?.sessionController ?? ctx.sessionController;
   const openThread = createThreadOpener(store, controller);
+  characters.openThread = openThread;
   const delivery = createBackgroundDelivery(store, {
     async agent(sessionId) { const found = await controller()?.resolveAgent?.(sessionId); return found?.agent ?? ctx.agents?.get?.(sessionId); },
     message: text => createUserMessage({source: {kind: "plugin", plugin: BACKGROUND_RESULT_PLUGIN}, content: [{type: "text", text}]}),

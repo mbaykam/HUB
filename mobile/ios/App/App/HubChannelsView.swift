@@ -2,21 +2,15 @@ import SwiftUI
 import UIKit
 import HubNative
 
-/// What the open chat is: a channel's thread (Main's included) or an old chat
-/// kept in a channel. Read by the chat's header, message box and scrolling.
+/// Where the open chat belongs: the ongoing conversation (Main) or a project.
+/// Read by the chat's header.
 struct HubThreadContext {
     var channelID: String
     var name: String
     var isMain: Bool
-    /// An old chat from before threads: it can be read, not answered.
-    var readOnly = false
-    /// Main only: Home folded into one line (next event and to-dos).
-    var strip: String?
-    /// Main only: back to Home (the strip, the Home button, pulling past the end).
-    var home: (() -> Void)?
+    /// The main chat of a project, which hands out its work.
+    var isLead = false
     var info: (() -> Void)?
-    /// An old chat: open its channel's thread to carry on there.
-    var openThread: (() -> Void)?
 }
 
 private struct HubThreadContextKey: EnvironmentKey { static let defaultValue: HubThreadContext? = nil }
@@ -28,47 +22,61 @@ extension EnvironmentValues {
     }
 }
 
+/// The three lists of the panel.
+enum HubDrawerPage: String, CaseIterable {
+    case projects, chats, archived
+
+    var title: String {
+        switch self {
+        case .projects: return String(localized: "Projects")
+        case .chats: return String(localized: "Chats")
+        case .archived: return String(localized: "Archived")
+        }
+    }
+}
+
+/// How the main chat of a project is opened from its page.
+enum HubLeadStart { case type, talk }
+
 /// Channels, their threads and the pages that list them. Kept apart from
 /// Home's own state so Home does not grow.
 @MainActor
 final class HubChannelsModel: ObservableObject {
-    /// How long Main may sit quiet after a chat before Home opens up again.
-    static let quietBeforeHome: TimeInterval = 120
-    /// How far past Home's top a pull must go to show Main's conversation.
-    static let pullToThread: CGFloat = 86
-
     @Published var snapshot: HubProjectsSnapshot?
-    @Published var listOpen = false
-    @Published var toolsOpen = false
     @Published var info: HubChannelRef?
-    /// Info opened from the channel list sits on top of the list.
-    @Published var listInfo: HubChannelRef?
+    /// Projects and earlier chats, up over the tabs.
+    @Published var drawerOpen = false
+    let drawer = HubDrawerMotion()
+    @Published var query = ""
+    @Published var drawerPage = HubDrawerPage.projects
     @Published var opening: String?
     @Published var error: String?
-    /// Main came down from the top (a pull on Home), so it goes back up.
-    @Published var mainFromTop = false
-    /// Old chats opened from a channel's info page: read-only.
-    var oldChats: Set<String> = []
+    /// The page to drag projects into another order.
+    @Published var ordering = false
     /// Main's thread as the last send from Home reported it.
     var mainThreadID: String?
-    var lastTouch = Date()
-    var backgroundedAt: Date?
-    /// Screen areas that swipe sideways on their own, where Home's swipe to
-    /// the channels does not start. Not published: Home reads it on a touch.
-    var noSwipeAreas: [String: CGRect] = [:]
-    /// Set while Home's swipe to the channels is under way.
-    var swipingSince: Date?
+
+    /// The main chat to go back to from a thread that was opened from it.
+    var behind: HubConversationChoice?
+
+    func leadID(of projectID: String) -> String? { snapshot?.projects.first { $0.id == projectID }?.threadSessionId }
+
+    /// The main chat that `id` was opened from, when it is a thread of the same project.
+    func lead(behind id: String, now: String?) -> HubConversationChoice? {
+        guard let channel = channel(for: id), !channel.isMain, let lead = leadID(of: channel.id), lead != id,
+              now == lead || behind?.sessionId == lead else { return nil }
+        return HubConversationChoice(sessionId: lead, title: channel.name, updatedAt: 0)
+    }
 
     var mainID: String? { snapshot?.main?.threadSessionId ?? mainThreadID }
 
-    func channel(forThread sessionID: String) -> HubChannelRef? {
+    /// The project a chat belongs to, or Main; nil for a quick chat.
+    func channel(for sessionID: String) -> HubChannelRef? {
         if sessionID == mainID { return .main }
-        return snapshot?.projects.first { $0.threadSessionId == sessionID }.map(HubChannelRef.init)
-    }
-
-    /// The channel an old chat is filed in: its project's, else Main.
-    func channel(forOldChat sessionID: String) -> HubChannelRef {
-        snapshot?.projects.first { $0.sessionIds.contains(sessionID) }.map(HubChannelRef.init) ?? .main
+        let threads = HubThreadsModel.shared.threads, row = threads?.first { $0.sessionId == sessionID }
+        if let row { return snapshot?.projects.first { $0.id == row.projectId }.map(HubChannelRef.init) }
+        let waiting = HubNewChats.shared.projectID(of: sessionID)
+        return snapshot?.projects.first { $0.id == waiting || $0.threadSessionId == sessionID || $0.sessionIds.contains(sessionID) }.map(HubChannelRef.init)
     }
 }
 
@@ -79,110 +87,6 @@ struct HubChannelRef: Identifiable, Hashable {
     var isMain: Bool { id == HubConversationAPI.mainChannelID }
     init(id: String, name: String) { self.id = id; self.name = name }
     init(_ project: HubProject) { id = project.id; name = project.name }
-}
-
-/// The channel list: Main on top, then each channel with its sub-channels
-/// under it. Opens from Home with a swipe to the left.
-struct HubChannelsView<Info: View>: View {
-    @ObservedObject var channels: HubChannelsModel
-    var pushed: Bool
-    let open: (HubChannelRef) -> Void
-    let reload: () async -> Void
-    let create: (String, HubChannelRef?) async -> Bool
-    let remove: (HubProject) async -> Void
-    @ViewBuilder let info: (HubChannelRef) -> Info
-    @State private var naming: HubChannelNaming?
-    @State private var removing: HubProject?
-
-    var body: some View {
-        HubNavigation(pushed: pushed) {
-            HubList {
-                Section {
-                    row(.main, depth: 0, detail: "Everything outside a channel")
-                }
-                Section {
-                    if let snapshot = channels.snapshot {
-                        ForEach(snapshot.channelTree) { item in
-                            row(HubChannelRef(item.channel), depth: item.depth, project: item.channel)
-                        }
-                        if snapshot.projects.isEmpty {
-                            Text("Make a channel for each part of your life or work. Each one keeps its own thread, files and notes.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    } else if let error = channels.error {
-                        Button("Retry loading channels") { Task { await reload() } }
-                        Text(error).font(.footnote).foregroundStyle(.secondary)
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Loading channels")
-                    }
-                } header: { Text("Channels") }
-            }
-            .refreshable { await reload() }
-            .navigationTitle("Channels")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { naming = HubChannelNaming(parent: nil) } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("New channel")
-                }
-                if !pushed {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { channels.listOpen = false } }
-                }
-            }
-        }
-        .task { await reload() }
-        .hubPage(item: $channels.listInfo) { channel, _ in info(channel) }
-        .hubChannelNaming($naming, create: create)
-        .alert("Remove channel?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-               presenting: removing) { project in
-            Button("Remove", role: .destructive) { Task { await remove(project) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { project in
-            Text("\(project.name) leaves the list. Its sub-channels move up a level, and its folder, files and note stay on your PC.")
-        }
-    }
-
-    func row(_ channel: HubChannelRef, depth: Int, project: HubProject? = nil, detail: String? = nil) -> some View {
-        HStack(spacing: 4) {
-            Button { open(channel) } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: channel.isMain ? "house" : depth > 0 ? "arrow.turn.down.right" : "number")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(channel.isMain ? HubWorkspacePalette.accent : .secondary)
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(channel.name).font(.body.weight(channel.isMain ? .semibold : .regular)).lineLimit(1)
-                        if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
-                    }
-                    Spacer(minLength: 4)
-                    if channels.opening == channel.id { ProgressView() }
-                }
-                .padding(.leading, CGFloat(depth) * 20)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.primary)
-            .disabled(channels.opening != nil)
-            .accessibilityIdentifier("hub.channel.\(channel.id)")
-            .contextMenu {
-                if let project {
-                    Button { naming = HubChannelNaming(parent: channel) } label: { Label("New sub-channel", systemImage: "plus") }
-                    Button { channels.listInfo = channel } label: { Label("Channel info", systemImage: "info.circle") }
-                    Button(role: .destructive) { removing = project } label: { Label("Remove channel", systemImage: "trash") }
-                }
-            }
-            // The whole 44-point square answers a tap, not just the glyph.
-            Button { channels.listInfo = channel } label: {
-                Image(systemName: "info.circle")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("\(channel.name) info")
-            .accessibilityIdentifier("hub.channelInfo.\(channel.id)")
-        }
-    }
 }
 
 /// Naming a new channel, or a sub-channel of `parent`.
@@ -197,9 +101,9 @@ private struct HubChannelNamingAlert: ViewModifier {
     @State private var name = ""
 
     func body(content: Content) -> some View {
-        content.alert(naming?.parent == nil ? "New channel" : "New sub-channel",
+        content.alert(naming?.parent == nil ? "New project" : "New project inside",
                       isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-            TextField("Channel name", text: $name)
+            TextField("Project name", text: $name)
             Button("Create") {
                 let value = name, parent = naming?.parent
                 name = ""
@@ -208,8 +112,8 @@ private struct HubChannelNamingAlert: ViewModifier {
             .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) { name = "" }
         } message: {
-            Text(naming?.parent.map { "Inside \($0.name). It gets its own thread and folder, and \($0.name) sees its files." }
-                 ?? "It gets its own thread, a folder on your PC and a note HUB keeps up to date.")
+            Text(naming?.parent.map { "Inside \($0.name). It gets its own threads and folder, and \($0.name) sees its files." }
+                 ?? "It gets its own threads, a folder on your PC and a note HUB keeps up to date.")
         }
     }
 }
@@ -246,12 +150,9 @@ enum HubDayDivider {
 struct HubDayDividerRow: View {
     let date: Date
     var body: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(HubWorkspacePalette.border.opacity(0.18)).frame(height: 1)
-            Text(HubDayDivider.title(date)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
-            Rectangle().fill(HubWorkspacePalette.border.opacity(0.18)).frame(height: 1)
-        }
-        .padding(.vertical, 4)
-        .accessibilityAddTraits(.isHeader)
+        Text(HubDayDivider.title(date)).font(.footnote).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .accessibilityAddTraits(.isHeader)
     }
 }

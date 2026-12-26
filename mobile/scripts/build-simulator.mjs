@@ -8,8 +8,10 @@ if(process.platform!=='darwin')throw Error('Use the manual iOS simulator workflo
 if(!existsSync(join(root,'ios/App/App.xcodeproj')))throw Error('Run pnpm ios:prepare first.');
 run('xcodebuild',['-version']);
 await mkdir(join(root,'build'),{recursive:true});
-const action=process.env.HUB_NATIVE_WORKSPACE_UI_TEST==='1'?'build-for-testing':'build';
-run('xcodebuild',['-project','ios/App/App.xcodeproj','-scheme','App','-configuration','Debug','-destination','generic/platform=iOS Simulator','-derivedDataPath','build/DerivedData','CODE_SIGNING_ALLOWED=NO',action]);
+const uiTests=process.env.HUB_NATIVE_WORKSPACE_UI_TEST==='1',action=uiTests?'build-for-testing':'build';
+// Test builds run on the Mac that has the same chip, so the other one is not compiled.
+const archs=uiTests?['ARCHS='+(process.arch==='arm64'?'arm64':'x86_64')]:[];
+run('xcodebuild',['-project','ios/App/App.xcodeproj','-scheme','App','-configuration','Debug','-destination','generic/platform=iOS Simulator','-derivedDataPath','build/DerivedData','CODE_SIGNING_ALLOWED=NO','-IDEBuildingContinueBuildingAfterErrors=YES',...archs,action]);
 const app='build/DerivedData/Build/Products/Debug-iphonesimulator/App.app';
 if(!existsSync(join(root,app)))throw Error('Xcode did not produce the expected simulator app.');
 run('ditto',['-c','-k','--keepParent',app,'build/HUB-ios-simulator.zip']);

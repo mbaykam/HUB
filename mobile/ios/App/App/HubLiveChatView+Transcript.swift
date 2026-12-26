@@ -51,8 +51,12 @@ extension HubLiveChatView {
                             let activity = Dictionary(grouping: olderActivity + snapshot.activity, by: \.turn)
                             let usage = olderUsage.merging(snapshot.usageByTurn) { $0.combining($1) }
                             let currentTurn = snapshot.running ? snapshot.latestMessageTurn : nil
-                            let sentFiles = history.sentFiles + snapshot.sentFiles
+                            let layout = HubChatLayout(messages: messages, screenshots: screenshots, files: history.sentFiles + snapshot.sentFiles)
                             let dayStarts = HubDayDivider.starts(messages)
+                            let origins = HubThreadOrigins.byTurn(messages)
+                            if let thread, thread.isLead, messages.isEmpty, echo == nil, !snapshot.running {
+                                HubLeadWelcome(projectID: thread.channelID, name: thread.name)
+                            }
                             ForEach(messages) { message in
                                 VStack(alignment: .leading, spacing: 8) {
                                 if let day = dayStarts[message.id] { HubDayDividerRow(date: day) }
@@ -65,8 +69,7 @@ extension HubLiveChatView {
                                         }
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 10)
-                                        .background(HubChatPalette.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(accent.opacity(0.18)))
+                                        .background(HubChatPalette.userBubble, in: HubBubbleShape())
                                         .contextMenu {
                                             if !message.text.isEmpty {
                                                 Button { UIPasteboard.general.string = message.text } label: {
@@ -75,6 +78,8 @@ extension HubLiveChatView {
                                             }
                                         }
                                     }
+                                } else if message.role == HubThreadOrigins.role {
+                                    HubThreadOriginLine(sessionID: message.text, open: openChat)
                                 } else if message.role == "command" || message.role == "command-error" {
                                     Label {
                                         Text(message.text).textSelection(.enabled)
@@ -82,18 +87,14 @@ extension HubLiveChatView {
                                         Image(systemName: message.role == "command-error" ? "exclamationmark.circle" : "terminal")
                                     }
                                     .font(.footnote)
-                                    .foregroundStyle(message.role == "command-error" ? Color.red : Color.secondary)
+                                    .foregroundStyle(message.role == "command-error" ? HubTint.down : Color.secondary)
                                 } else {
                                     // Screenshots stay where they were taken: before the turn's
                                     // first message, or after the message sent just before them.
-                                    if let turn = message.turn,
-                                       messages.first(where: { $0.turn == turn && $0.role == "assistant" })?.id == message.id {
-                                        ForEach(screenshots.filter {
-                                            $0.turn == turn && HubChatScreenshot.anchor(of: $0, in: messages) == nil
-                                        }) { screenshot in
-                                            screenshotImage(screenshot)
-                                        }
+                                    if let turn = message.turn, layout.first[turn] == message.id {
+                                        ForEach(layout.screenshotsBefore[turn] ?? []) { screenshotImage($0) }
                                     }
+                                    let ended = message.turn.map { layout.last[$0] == message.id && $0 != currentTurn } ?? false
                                     if !message.text.isEmpty {
                                         HubMarkdownText(source: message.text)
                                             .equatable()
@@ -101,20 +102,22 @@ extension HubLiveChatView {
                                                 Button { UIPasteboard.general.string = message.text } label: {
                                                     Label("Copy message", systemImage: "doc.on.doc")
                                                 }
-                                                if modelSlots?.unrestrictedId != nil, modelSlots?.unlocked == false, !snapshot.running {
+                                                if ended { replyOptions(message, usage: message.turn.flatMap { usage[$0] }) }
+                                                if let retry = modelSlots?.retry, !snapshot.running {
                                                     Button { retryUnrestricted(after: message) } label: {
-                                                        Label("Retry unrestricted", systemImage: "lock.open")
+                                                        Label("Ask again in \(retry.title)", systemImage: retry.icon)
                                                     }
                                                 }
                                             }
                                     }
                                     chatPhotos(message)
-                                    ForEach(screenshots.filter {
-                                        $0.turn == message.turn && HubChatScreenshot.anchor(of: $0, in: messages) == message.id
-                                    }) { screenshot in
-                                        screenshotImage(screenshot)
-                                    }
-                                    if let turn = message.turn, messages.last(where: { $0.turn == turn && $0.role == "assistant" })?.id == message.id {
+                                    ForEach(layout.screenshotsAfter[message.id] ?? []) { screenshotImage($0) }
+                                    if let turn = message.turn, layout.last[turn] == message.id {
+                                        if let cards = HubResultCard.latest(activity[turn] ?? []) { HubResultCardsView(cards: cards) }
+                                        if let from = origins[turn], let thread, !thread.isMain {
+                                            HubMadeByThread(api: api, projectID: thread.channelID, sessionID: from)
+                                        }
+                                        ForEach((activity[turn] ?? []).compactMap(\.started)) { HubStartedThreadCard(started: $0, open: openChat) }
                                         if let web = HubWebSources.combined(activity[turn] ?? []) {
                                             HubWebSourcesView(web: web)
                                         }
@@ -122,13 +125,11 @@ extension HubLiveChatView {
                                             transcriptActivity(entries)
                                         }
                                         if turn != currentTurn {
-                                            messageActions(message, usage: usage[turn])
+                                            refusalAction(message)
                                         }
                                     }
                                 }
-                                ForEach(sentFiles.filter { HubChatSentFile.anchor(of: $0, in: messages) == message.id }) { receipt in
-                                    sentFileCard(receipt)
-                                }
+                                ForEach(layout.filesAfter[message.id] ?? []) { sentFileCard($0) }
                                 }
                                 .id(message.id)
                                 .background {
@@ -141,13 +142,7 @@ extension HubLiveChatView {
                             // A screenshot from a turn with no reply yet (still running) shows
                             // at the end. One from an earlier turn whose messages are not
                             // loaded waits for them, instead of appearing out of place here.
-                            let oldestLoadedTurn = messages.filter { $0.role == "assistant" }.compactMap(\.turn).min()
-                            ForEach(screenshots.filter { screenshot in
-                                !messages.contains { $0.role == "assistant" && $0.turn == screenshot.turn } &&
-                                    oldestLoadedTurn.map { screenshot.turn > $0 } ?? true
-                            }) { screenshot in
-                                screenshotImage(screenshot)
-                            }
+                            ForEach(layout.waitingScreenshots) { screenshotImage($0) }
                             if screenshotListFailed && snapshot.latestScreenshotSequence != nil {
                                 Button("Retry loading screenshots") { screenshotRetry += 1 }.font(.footnote)
                             }
@@ -181,12 +176,7 @@ extension HubLiveChatView {
                                 .disabled(connectionLost)
                             }
                             // A successful file receipt can arrive before the turn's first reply.
-                            ForEach(sentFiles.filter { receipt in
-                                HubChatSentFile.anchor(of: receipt, in: messages) == nil &&
-                                    (oldestLoadedTurn.map { receipt.turn >= $0 } ?? true)
-                            }) { receipt in
-                                sentFileCard(receipt)
-                            }
+                            ForEach(layout.waitingFiles) { sentFileCard($0) }
                             // HUB found the earlier chat the user meant: continue there.
                             if let earlier = earlierChat(in: snapshot, messages: messages) {
                                 HubEarlierChatCard(title: earlier.title) {
@@ -195,7 +185,7 @@ extension HubLiveChatView {
                                 }
                             }
                             if !snapshot.partial.isEmpty { Text(snapshot.partial) }
-                            if let failure = snapshot.failure { Text(failure).font(.footnote).foregroundStyle(.red) }
+                            if let failure = snapshot.failure { Text(failure).font(.footnote).foregroundStyle(HubTint.down) }
                             if snapshot.running && !connectionLost {
                                 let asked = messages.last(where: { $0.role == "user" }).flatMap { Int($0.id) }
                                 // Only the running turn's steps: its newest
@@ -208,7 +198,7 @@ extension HubLiveChatView {
                                     return liveTurn != nil || (currentTurn != nil && entry.turn == currentTurn)
                                 })
                                 let thinking = snapshot.partial.isEmpty ? (snapshot.thinking ?? "") : ""
-                                if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking) }
+                                if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking) { composerFocused = false; watchedResearch = $0 } }
                                 if snapshot.partial.isEmpty && steps.isEmpty && thinking.isEmpty { HubThinkingIndicator() }
                             }
                             // Messages HUB has not taken in yet stay in the chat,
@@ -225,8 +215,8 @@ extension HubLiveChatView {
                             }
                         } else if let cachedMessages {
                             cachedTranscript(cachedMessages)
-                        } else if !connectionLost {
-                            ProgressView("Loading chat…")
+                        } else if !connectionLost, !HubNewChats.shared.isUnused(chat.sessionId) {
+                            ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                         }
                         Color.clear.frame(height: 1).id("latest")
                             .background {
@@ -239,6 +229,7 @@ extension HubLiveChatView {
                     .font(.system(size: CGFloat(preferences.fontSize) * transcriptScale))
                     .foregroundStyle(HubChatPalette.text)
                     .padding(16)
+                    .modifier(HubLiveFloatRoom(top: viewport.frame(in: .global).minY))
                     .background {
                         ChatScrollProbe(access: scrollAccess)
                         GeometryReader { geometry in
@@ -247,6 +238,7 @@ extension HubLiveChatView {
                     }
                 }
                 .coordinateSpace(name: "chatViewport")
+                .sheet(item: $watchedResearch) { HubResearchWatchView(api: api, sessionID: chat.sessionId, start: $0) }
                 .onPreferenceChange(ChatReadingRows.self) { rows in
                     if let pending = pendingReadingPosition, let frame = rows[pending.id], let nativeScroll = scrollAccess.view {
                         pendingReadingPosition = nil
@@ -267,13 +259,6 @@ extension HubLiveChatView {
                 }
                 .onPreferenceChange(LatestChatOffset.self) { offset in
                     latestVisible = offset.map { $0 <= viewport.size.height + 24 && $0 >= 0 } ?? false
-                    // In Main, pulling on past the newest message opens Home again below it.
-                    if dragging, let home = thread?.home, let offset, latestVisible,
-                       offset < min(viewport.size.height, contentHeight) - 120 {
-                        dragging = false
-                        home()
-                        return
-                    }
                     // When content gets shorter (the "Sending…" bubble, the steps or
                     // the thinking dots go away), the view can stay scrolled past
                     // its end and show an empty screen. Settle back on the last line.
@@ -293,9 +278,16 @@ extension HubLiveChatView {
                     readingLatest = false
                     // Scrolling back through the chat puts the keyboard away.
                     if value.translation.height > 12, composerFocused { composerFocused = false }
-                }.onEnded { _ in
+                }.onEnded { value in
                     dragging = false
-                    if latestVisible { readingLatest = true } else { autoLoadEarlier() }
+                    guard latestVisible else { autoLoadEarlier(); return }
+                    // A flick rolls on after the finger has left. Taken for reading
+                    // the newest line, it was pulled straight back down.
+                    guard value.predictedEndTranslation.height > 60 else { readingLatest = true; return }
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        if !dragging, latestVisible { readingLatest = true }
+                    }
                 })
                 .onChange(of: snapshot?.messages.last?.id) { _ in
                     if readingLatest { scroll.scrollTo("latest", anchor: .bottom) }
@@ -334,66 +326,66 @@ extension HubLiveChatView {
                         historyAnchor = nil
                     }
                 }
-                .overlay(alignment: .bottomTrailing) {
+                .hubFadesAtBottom(!readingLatest && !latestVisible ? 56 : 26)
+                .overlay(alignment: .bottom) {
                     if !readingLatest && !latestVisible {
                         Button {
                             readingLatest = true
                             bottomRequest += 1
                         } label: {
-                            Image(systemName: "arrow.down").frame(width: 44, height: 44)
+                            // Small, in the faded strip above the bar, so it covers few words.
+                            Image(systemName: "arrow.down").font(.footnote.weight(.semibold))
+                                .frame(width: 32, height: 32)
+                                .background(panel, in: Circle())
+                                .overlay(Circle().strokeBorder(HubWorkspacePalette.line))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
+                        .offset(y: 5)
                         .accessibilityLabel("Jump to latest")
-                        .background(panel, in: Circle())
-                        .padding(12)
                     }
                 }
             }
         }
     }
 
-    func messageActions(_ message: HubChatMessage, usage: HubChatTurnUsage?) -> some View {
-        HStack(spacing: 6) {
-            // A refusal from the normal model: one tap asks the unrestricted one.
-            if let modelSlots, modelSlots.unrestrictedId != nil, !modelSlots.unlocked,
-               message.id == snapshot?.messages.last(where: { $0.role == "assistant" })?.id,
-               HubChatCharacterPicker.looksLikeRefusal(message.text) {
-                Button { retryUnrestricted(after: message) } label: {
-                    Label("Retry unrestricted", systemImage: "lock.open").frame(minHeight: 36)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.orange)
-                .disabled(connectionLost || slotBusy || snapshot?.running == true)
-                .accessibilityIdentifier("hub.chat.retryUnrestricted")
+    /// A refusal from the normal model: one tap asks the unrestricted one.
+    @ViewBuilder func refusalAction(_ message: HubChatMessage) -> some View {
+        if let retry = modelSlots?.retry,
+           message.id == snapshot?.messages.last(where: { $0.role == "assistant" })?.id,
+           HubChatCharacterPicker.looksLikeRefusal(message.text) {
+            Button { retryUnrestricted(after: message) } label: {
+                Label("Ask again in \(retry.title)", systemImage: retry.icon).frame(minHeight: 44)
             }
-            if let sequence = Int(message.id) {
-                Button {
-                    Task { await branch(sequence) }
-                } label: {
-                    Image(systemName: "arrow.triangle.branch").frame(width: 44, height: 36)
-                }
-                .buttonStyle(.plain)
-                .disabled(connectionLost || branching)
-                .accessibilityLabel("Branch conversation from this turn")
-            }
-            if let usage, usage.recordedResponses > 0 {
-                Menu {
-                    Text("Input · \(usage.input.formatted())")
-                    Text("Output · \(usage.output.formatted())")
-                    if usage.cacheRead > 0 { Text("Cache read · \(usage.cacheRead.formatted())") }
-                    if usage.cacheWrite > 0 { Text("Cache write · \(usage.cacheWrite.formatted())") }
-                    Text("Recorded responses · \(usage.recordedResponses)")
-                } label: {
-                    Label("Tokens", systemImage: "chart.bar").frame(minHeight: 36)
-                }
-                .accessibilityLabel("Recorded token usage for this turn")
-            }
+            .buttonStyle(.hub)
+            .font(.footnote)
+            .foregroundStyle(HubTint.warm)
+            .disabled(connectionLost || slotBusy || snapshot?.running == true)
+            .accessibilityIdentifier("hub.chat.retryUnrestricted")
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
     }
 
+    /// What else a reply offers, under press and hold.
+    @ViewBuilder func replyOptions(_ message: HubChatMessage, usage: HubChatTurnUsage?) -> some View {
+        if let sequence = Int(message.id) {
+            Button { Task { await branch(sequence) } } label: { Label("New chat from here", systemImage: "arrow.triangle.branch") }
+                .disabled(connectionLost || branching)
+        }
+        if let usage, usage.recordedResponses > 0 {
+            Menu {
+                Text("Read · \(usage.input.formatted())")
+                Text("Written · \(usage.output.formatted())")
+                if usage.cacheRead > 0 { Text("Reused · \(usage.cacheRead.formatted())") }
+                if usage.cacheWrite > 0 { Text("Kept for reuse · \(usage.cacheWrite.formatted())") }
+            } label: { Label("Tokens used", systemImage: "chart.bar") }
+        }
+    }
     final class ChatScrollAccess {
         weak var view: UIScrollView?
+        var messageID: String?
+        var offset: CGFloat = 0
+        var contentHeight: CGFloat = 0
+        var dragging = false
     }
 
     struct ChatScrollProbe: UIViewRepresentable {

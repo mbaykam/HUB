@@ -8,27 +8,7 @@ import ImageIO
 
 // The message box, choices, queue and attachments.
 extension HubLiveChatView {
-    /// An old chat can be read, not answered: new messages go in its channel's thread.
-    @ViewBuilder var composer: some View {
-        if let thread, thread.readOnly {
-            HStack(spacing: 12) {
-                Text("This chat is from before threads.").font(.subheadline).foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                if let open = thread.openThread {
-                    Button("Continue in \(thread.name)", action: open)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 44)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .accessibilityIdentifier("hub.chat.readOnly")
-        } else {
-            composerBar
-        }
-    }
-
-    var composerBar: some View {
+    var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let choice = pendingChoice {
                 // Other keeps the question and its options in view while the
@@ -41,7 +21,7 @@ extension HubLiveChatView {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let hidden = hiddenChoice {
                 // A question set aside stays unanswered until the next message,
-                // so it can be brought back while Vera keeps working.
+                // so it can be brought back while the assistant keeps working.
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) { setAsideChoice = nil }
                 } label: {
@@ -52,7 +32,7 @@ extension HubLiveChatView {
                         .padding(.horizontal, 12)
                         .background(HubWorkspacePalette.accent.opacity(0.12), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .foregroundStyle(HubWorkspacePalette.accent)
                 .accessibilityLabel("Show the question again: " + hidden.question)
                 .accessibilityIdentifier("hub.chat.choice.reopen")
@@ -65,169 +45,16 @@ extension HubLiveChatView {
             if stopRequest != nil {
                 ProgressView("Stopping…").font(.footnote)
             } else if !connectionLost && snapshot?.lastTurnWasStopped == true {
-                Label("Turn stopped", systemImage: "stop.circle").font(.footnote).foregroundStyle(.secondary)
+                Label("Stopped", systemImage: "stop.circle").font(.footnote).foregroundStyle(.secondary)
             }
             if !queueAvailable && !connectionLost {
                 Button("Refresh message queue") { attempt += 1 }.font(.footnote)
             }
-            if !fileDrafts.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(fileDrafts, id: \.id) { file in
-                            HStack(spacing: 4) {
-                                Label(file.name, systemImage: "paperclip").lineLimit(1)
-                                Button {
-                                    Task { await removeFile(file) }
-                                } label: {
-                                    Image(systemName: "xmark").frame(width: 34, height: 44)
-                                }
-                                .accessibilityLabel("Remove \(file.name)")
-                                .disabled(sending || attachmentBusy || deliveryUncertain)
-                            }
-                            .font(.caption)
-                            .padding(.leading, 8)
-                            .background(panel, in: Capsule())
-                        }
-                    }
-                }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HubComposerField(text: $draft, focus: $composerFocused, identifier: "hub.chat.draft", live: dictation.isActive) {
-                    send(fromKeyboard: true)
-                }
-                .submitLabel(.send)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-
-                // Keep controls below the field so long messages use the full width.
-                HStack(spacing: 6) {
-                    // While voice typing only the microphone (to stop) and Send stay.
-                    if !dictation.isActive {
-                        Menu {
-                            Button {
-                                composerFocused = false
-                                commandsOpen = true
-                            } label: { Label("Commands & skills", systemImage: "terminal") }
-                            .disabled(connectionLost)
-                            Button {
-                                composerFocused = false
-                                filePickerOpen = true
-                            } label: { Label("Files", systemImage: "paperclip") }
-                            .disabled(sending || connectionLost || attachmentBusy || deliveryUncertain)
-                            Button {
-                                composerFocused = false
-                                photoPickerOpen = true
-                            } label: { Label("Photos", systemImage: "photo") }
-                            .disabled(sending || connectionLost || attachmentBusy || deliveryUncertain)
-                            Button {
-                                composerFocused = false
-                                researchMode = .new
-                            } label: { Label("Research…", systemImage: "magnifyingglass") }
-                            .disabled(!fileDrafts.isEmpty)
-                            Button {
-                                composerFocused = false
-                                researchMode = .jobs
-                            } label: { Label("Research tasks", systemImage: "list.bullet.rectangle") }
-                            Button {
-                                composerFocused = false
-                                instructionsOpen = true
-                            } label: { Label("Instructions", systemImage: "doc.text") }
-                            Button {
-                                composerFocused = false
-                                appsOpen = true
-                            } label: { Label("Conversation outputs", systemImage: "doc.richtext") }
-                        } label: {
-                            Image(systemName: "plus")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityElement(children: .ignore)
-                        }
-                        .accessibilityLabel("More actions")
-                        .accessibilityIdentifier("hub.chat.more")
-                    }
-                    Spacer(minLength: 0)
-                    HubDictationButton(dictation: dictation, identifier: "hub.chat.dictate") {
-                        if !dictation.isActive { dictationBase = draft }
-                        dictation.toggle(api: api)
-                    }
-                    .disabled(!dictation.isActive && connectionLost)
-                    if !dictation.isActive && !callActive {
-                        // One button for sharing: the menu asks camera or screen.
-                        Menu {
-                            Button {
-                                composerFocused = false
-                                videoCall()
-                            } label: { Label("Share camera", systemImage: "camera") }
-                            .accessibilityIdentifier("hub.chat.video")
-                            #if canImport(ScreenCaptureKit)
-                            if #available(iOS 27.0, *) {
-                                // Starts a call in this chat (no voice screen) and opens Apple's screen picker.
-                                Button {
-                                    composerFocused = false
-                                    voiceInChat(.screen)
-                                } label: { Label("Share iPhone screen", systemImage: "rectangle.on.rectangle") }
-                                .accessibilityIdentifier("hub.chat.shareScreen")
-                            }
-                            #endif
-                        } label: {
-                            Image(systemName: "video")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityElement(children: .ignore)
-                        }
-                        .disabled(connectionLost)
-                        .accessibilityLabel("Share camera or screen")
-                        .accessibilityHint("Starts a call where HUB sees your camera or iPhone screen.")
-                        .accessibilityIdentifier("hub.chat.share")
-                    }
-                    if !dictation.isActive {
-                        Button {
-                            dictation.cancel()
-                            composerFocused = false
-                            voice()
-                        } label: {
-                            Image(systemName: "waveform")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityElement(children: .ignore)
-                        }
-                        .accessibilityLabel("Voice")
-                        .accessibilityIdentifier("hub.chat.voice")
-                    }
-                    if snapshot?.running == true || awaitingAfter != nil {
-                        Button(action: stop) {
-                            Image(systemName: "stop.fill")
-                                .foregroundColor(HubWorkspacePalette.onAccent)
-                                .frame(width: 40, height: 40)
-                                .background(Circle().fill(accent))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityElement(children: .ignore)
-                        }
-                        .accessibilityLabel("Stop")
-                        .accessibilityIdentifier("hub.chat.stop")
-                        .disabled(stopRequest != nil)
-                    } else {
-                        Button { send() } label: {
-                            Image(systemName: "arrow.up")
-                                .font(.body.weight(.bold))
-                                .foregroundColor(canSend ? HubWorkspacePalette.onAccent : HubWorkspacePalette.muted)
-                                .frame(width: 40, height: 40)
-                                .background(Circle().fill(canSend ? accent : accent.opacity(0.10)))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityElement(children: .ignore)
-                                .animation(.easeOut(duration: 0.15), value: canSend)
-                        }
-                        .accessibilityLabel("Send")
-                        .accessibilityIdentifier("hub.chat.send")
-                        .disabled(!canSend)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(5)
-            .hubGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            HubAttachmentStrip(files: fileDrafts, context: attachments(), preparing: attachmentBusy,
+                               locked: sending || deliveryUncertain, dictating: dictation.isActive, draft: $draft,
+                               tools: .shared, remove: { file in Task { await removeFile(file) } },
+                               add: { items in Task { await stagePicked(items) } })
+            messageBar
             if deliveryUncertain {
                 Button("I checked the conversation") {
                     deliveryUncertain = false
@@ -237,12 +64,112 @@ extension HubLiveChatView {
                 .disabled(connectionLost)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .onReceive(dictation.$text) { spoken in
             if dictation.isActive { draft = HubDictationTranscript.join(dictationBase, spoken) }
         }
         .onDisappear { dictation.cancel() }
+    }
+
+    /// One slim row that grows with the text; the buttons stay at its bottom.
+    var messageBar: some View {
+        let working = snapshot?.running == true || awaitingAfter != nil
+        return HStack(alignment: .bottom, spacing: 0) {
+            // While voice typing only the microphone (to stop) and Send stay.
+            if !dictation.isActive { addButton }
+            HubComposerField(text: $draft, focus: $composerFocused, identifier: "hub.chat.draft", live: dictation.isActive) { send() }
+                .submitLabel(.send)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, dictation.isActive ? 12 : 2)
+            HubDictationButton(dictation: dictation, identifier: "hub.chat.dictate") {
+                if !dictation.isActive { dictationBase = draft }
+                dictation.toggle(api: api)
+            }
+            .disabled(!dictation.isActive && connectionLost)
+            // Writing while it works needs the room for both Stop and Send.
+            if !dictation.isActive && !(working && hasDraft) { shareMenu }
+            if working { stopButton }
+            if hasDraft { sendButton } else if !working && !dictation.isActive { callButton }
+        }
+        .foregroundStyle(HubWorkspacePalette.icon)
+        .buttonStyle(.hub)
+        .padding(.vertical, 3)
+        .padding(.leading, 4)
+        .padding(.trailing, 4)
+        .hubGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .animation(.easeOut(duration: 0.15), value: hasDraft)
+    }
+
+    /// One button for sharing: the menu asks camera or screen.
+    private var shareMenu: some View {
+        Menu {
+            Button {
+                composerFocused = false
+                videoCall()
+            } label: { Label("Share camera", systemImage: "camera") }
+            .accessibilityIdentifier("hub.chat.video")
+            #if canImport(ScreenCaptureKit)
+            if #available(iOS 27.0, *) {
+                // Starts a call in this chat (no voice screen) and opens Apple's screen picker.
+                Button {
+                    composerFocused = false
+                    voiceInChat(.screen)
+                } label: { Label("Share iPhone screen", systemImage: "rectangle.on.rectangle") }
+                .accessibilityIdentifier("hub.chat.shareScreen")
+            }
+            #endif
+        } label: {
+            Image(systemName: "video")
+                .foregroundStyle(HubWorkspacePalette.icon)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore)
+        }
+        .disabled(connectionLost)
+        .accessibilityLabel("Share camera or screen")
+        .accessibilityHint("Starts a call where HUB sees your camera or iPhone screen.")
+        .accessibilityIdentifier("hub.chat.share")
+    }
+
+    private var callButton: some View {
+        Button {
+            dictation.cancel()
+            composerFocused = false
+            voice()
+        } label: { HubRoundFace(systemName: "waveform") }
+        // A call needs the chat to be there already.
+        .disabled(snapshot == nil && HubNewChats.shared.isUnused(chat.sessionId))
+        .accessibilityLabel("Voice")
+        .accessibilityIdentifier("hub.chat.voice")
+    }
+
+    /// With something to send, Stop stands apart, smaller: nobody stops the
+    /// work by mistake.
+    private var stopButton: some View {
+        Button {
+            // The second tap of a quick double tap on Send lands here.
+            if deliveredAt.map({ Date().timeIntervalSince($0) > 0.8 }) ?? true { stop() }
+        } label: {
+            if hasDraft {
+                Image(systemName: "stop.fill").font(.caption)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(HubWorkspacePalette.border.opacity(0.12)))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .ignore)
+            } else { HubRoundFace(systemName: "stop.fill") }
+        }
+        .accessibilityLabel("Stop")
+        .accessibilityIdentifier("hub.chat.stop")
+        .disabled(stopRequest != nil)
+    }
+
+    private var sendButton: some View {
+        Button { send() } label: { HubRoundFace(systemName: "arrow.up") }
+            .accessibilityLabel("Send")
+            .accessibilityIdentifier("hub.chat.send")
+            .disabled(!canSubmit)
     }
 
     /// Jumps to the newest message. The chat list builds rows lazily, so the
@@ -269,7 +196,7 @@ extension HubLiveChatView {
             HStack(spacing: 12) {
                 Image(systemName: HubModel3DView.canShow(receipt.file.name) ? "cube.transparent"
                       : HubImageFileView.canShow(receipt.file.name) ? "photo" : "doc.fill")
-                    .font(.title3).foregroundStyle(accent)
+                    .font(.title3).foregroundStyle(HubWorkspacePalette.icon)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(receipt.file.name).font(.subheadline.weight(.semibold)).lineLimit(2)
                     Text(ByteCountFormatter.string(fromByteCount: Int64(receipt.file.bytes), countStyle: .file) +
@@ -284,7 +211,7 @@ extension HubLiveChatView {
             .background(panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.chat.sentFile.\(receipt.id)")
     }
     /// The earlier chat HUB offered to go back to since the user last wrote.
@@ -311,7 +238,7 @@ extension HubLiveChatView {
                     Text(message.text.isEmpty ? "Photo" : message.text)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(HubChatPalette.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .background(HubChatPalette.userBubble, in: HubBubbleShape())
                 }
             } else if !message.text.isEmpty {
                 HubMarkdownText(source: message.text)
@@ -364,9 +291,7 @@ extension HubLiveChatView {
                 Text(verbatim: text)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(accent.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                    .background(HubChatPalette.userBubble.opacity(0.6), in: HubBubbleShape())
                 HStack(spacing: 4) {
                     Image(systemName: "clock").imageScale(.small)
                     Text(caption)
@@ -381,7 +306,7 @@ extension HubLiveChatView {
                                 }
                             }
                             if item.placement == .queued && snapshot?.running == true {
-                                Button("Send to current turn") { changeQueue(item, action: .steer) }
+                                Button("Send right away") { changeQueue(item, action: .steer) }
                             }
                             Button("Remove from queue", role: .destructive) { changeQueue(item, action: .remove) }
                         } label: {
@@ -414,16 +339,21 @@ extension HubLiveChatView {
         }
     }
 
-    var canSend: Bool {
-        canSubmit && snapshot?.running == false
-    }
+    var hasDraft: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !fileDrafts.isEmpty }
 
+    /// Also while a reply is running: the message then waits or steers it, as set in Settings.
     var canSubmit: Bool {
-        snapshot != nil && !sending && !attachmentBusy && awaitingAfter == nil && stopRequest == nil && !deliveryUncertain && !connectionLost &&
-            (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !fileDrafts.isEmpty)
+        snapshot != nil && !sending && !attachmentBusy && awaitingAfter == nil && stopRequest == nil && !deliveryUncertain && !connectionLost && hasDraft
     }
 
     func loadFileDrafts() async {
+        // Shared and pasted things go to the chat that is open.
+        HubAttachmentTools.shared.receive = { items, words in
+            guard !sending, !attachmentBusy, attachments() != nil else { return false }
+            if !words.isEmpty { draft = HubDictationTranscript.join(draft, words) }
+            guard !items.isEmpty else { return !words.isEmpty }
+            return await stagePicked(items)
+        }
         guard let context = attachments() else { return }
         do {
             let values = try await context.store.recovery().drafts
@@ -438,27 +368,54 @@ extension HubLiveChatView {
     }
 
     func stageFiles(_ urls: [URL]) async {
-        guard !attachmentBusy, !sending, let context = attachments() else { return }
-        attachmentBusy = true
-        error = nil
-        defer { attachmentBusy = false }
-        for url in urls.prefix(max(0, 8 - fileDrafts.count)) {
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let file = try await context.store.stage(source: url, server: context.server,
-                                                         sessionID: chat.sessionId, callID: "text-composer")
-                fileDrafts.append(file)
-            } catch {
-                self.error = "Could not add \(url.lastPathComponent). Choose a nonempty file up to 25 MB."
+        await stagePicked(urls.map { .file($0) })
+    }
+
+    /// One file from Files, another app or the clipboard. Pictures the
+    /// assistant cannot see as they are (HEIC, very large ones) become JPEG.
+    private func stageFile(_ url: URL, context: HubChatAttachmentContext) async -> String? {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        // Copies made for a paste are not needed afterwards.
+        let folder = url.deletingLastPathComponent()
+        defer { if ["Pasted-", "Text-"].contains(where: folder.lastPathComponent.hasPrefix) { try? FileManager.default.removeItem(at: folder) } }
+        let name = url.lastPathComponent, type = UTType(filenameExtension: url.pathExtension)
+        do {
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            if type?.conforms(to: .movie) == true, size > HubAttachmentStore.maximumBytes {
+                let (video, shortened) = try await HubChatPhotoPicker.compressVideo(url, name: name)
+                defer { try? FileManager.default.removeItem(at: video.deletingLastPathComponent()) }
+                await keep(try await context.store.stage(source: video, server: context.server,
+                                                         sessionID: chat.sessionId, callID: "text-composer"), context: context)
+                return shortened ? "\(name) is very long: only its beginning fits (200 MB)." : nil
             }
+            let seen = ["image/png", "image/jpeg", "image/webp", "image/gif"].contains(type?.preferredMIMEType ?? "")
+            if type?.conforms(to: .image) == true, !seen || size > 8_000_000,
+               let data = await Task.detached(operation: { HubChatPhotoPicker.jpeg(contentsOf: url) }).value {
+                await keep(try await context.store.stage(data: data, name: (name as NSString).deletingPathExtension + ".jpg", server: context.server,
+                                                         sessionID: chat.sessionId, callID: "text-composer"), context: context)
+            } else {
+                await keep(try await context.store.stage(source: url, server: context.server,
+                                                         sessionID: chat.sessionId, callID: "text-composer"), context: context)
+            }
+            return nil
+        } catch HubAttachmentError.tooLarge {
+            return "\(name) is empty or larger than 200 MB."
+        } catch HubAttachmentError.full {
+            return "Too many files are waiting in other chats. Send or remove some first."
+        } catch {
+            return "Could not add \(name)."
         }
     }
 
+    /// Shows a new copy and starts sending it; the same file twice stays one.
+    private func keep(_ file: HubAttachmentDraft, context: HubChatAttachmentContext) async {
+        if fileDrafts.contains(where: { $0.sha256 == file.sha256 }) { try? await context.store.discard(file) } else { fileDrafts.append(file) }
+    }
+
     func removeFile(_ file: HubAttachmentDraft) async {
-        guard !sending, !attachmentBusy, let context = attachments() else { return }
-        attachmentBusy = true
-        defer { attachmentBusy = false }
+        guard !sending, let context = attachments() else { return }
+        HubUploadQueue.shared.forget(file.id)
         do {
             try await context.store.discard(file)
             fileDrafts.removeAll { $0.id == file.id }
@@ -467,58 +424,75 @@ extension HubLiveChatView {
         }
     }
 
-    /// A video from Photos, made small enough to send (the assistant watches it on the PC).
     /// Adds everything picked at once, in order, up to the 8-file draft limit.
-    func stagePicked(_ items: [HubChatPhotoPicker.Picked]) async {
+    /// Returns whether something was added.
+    @discardableResult
+    func stagePicked(_ items: [HubChatPhotoPicker.Picked]) async -> Bool {
         let room = max(0, 8 - fileDrafts.count)
-        for item in items.dropFirst(room) { if case .video(let url) = item { try? FileManager.default.removeItem(at: url) } }
+        for item in items.dropFirst(room) { item.discard() }
         guard !attachmentBusy, !sending, let context = attachments() else {
-            for item in items { if case .video(let url) = item { try? FileManager.default.removeItem(at: url) } }
-            return
+            for item in items { item.discard() }
+            return false
         }
         attachmentBusy = true
         defer { attachmentBusy = false }
         error = nil
-        var failed = 0
+        var problems: [String] = []
         for item in items.prefix(room) {
+            let problem: String?
             switch item {
-            case .photo(let data): if !(await stagePhoto(data, context: context)) { failed += 1 }
-            case .video(let url): await stageVideo(url, context: context)
+            case .photo(let data, let name): problem = await stagePhoto(data, name: name, context: context)
+            case .video(let url, let name): problem = await stageVideo(url, name: name, context: context)
+            case .file(let url): problem = await stageFile(url, context: context)
             }
+            if let problem { problems.append(problem) }
         }
-        if items.count > room { error = "A message holds up to 8 files; the first \(room) were added." }
-        else if failed > 0 { error = failed == 1 ? "One photo could not be added." : "\(failed) photos could not be added." }
+        if items.count > room { problems.append("A message holds up to 8 files; the first \(room) were added.") }
+        if !problems.isEmpty { error = problems.prefix(3).joined(separator: "\n") }
+        return problems.count < items.count
     }
 
-    func stageVideo(_ source: URL, context: HubChatAttachmentContext) async {
+    /// A video from Photos, made small enough to send (the assistant watches it on the PC).
+    private func stageVideo(_ source: URL, name: String, context: HubChatAttachmentContext) async -> String? {
         defer { try? FileManager.default.removeItem(at: source) }
         do {
-            let (video, shortened) = try await HubChatPhotoPicker.compressVideo(source)
-            defer { try? FileManager.default.removeItem(at: video) }
-            let file = try await context.store.stage(source: video, server: context.server,
-                                                     sessionID: chat.sessionId, callID: "text-composer")
-            fileDrafts.append(file)
-            error = shortened ? "This video is long, so only its beginning fits (25 MB). Send a shorter clip for the rest." : nil
+            let (video, shortened) = try await HubChatPhotoPicker.compressVideo(source, name: name)
+            defer { try? FileManager.default.removeItem(at: video.deletingLastPathComponent()) }
+            await keep(try await context.store.stage(source: video, server: context.server,
+                                                     sessionID: chat.sessionId, callID: "text-composer"), context: context)
+            return shortened ? "\(name) is very long: only its beginning fits (200 MB)." : nil
         } catch {
-            self.error = "Could not prepare this video. Try a shorter clip."
+            return "Could not prepare \(name)."
         }
     }
 
-    func stagePhoto(_ data: Data, context: HubChatAttachmentContext) async -> Bool {
+    private func stagePhoto(_ data: Data, name: String, context: HubChatAttachmentContext) async -> String? {
         do {
-            let file = try await context.store.stage(data: data, name: "Photo.jpg", server: context.server,
-                                                     sessionID: chat.sessionId, callID: "text-composer")
-            fileDrafts.append(file)
-            return true
+            await keep(try await context.store.stage(data: data, name: name, server: context.server,
+                                                     sessionID: chat.sessionId, callID: "text-composer"), context: context)
+            return nil
         } catch {
-            return false
+            return "Could not add \(name)."
         }
     }
 
     func prepareFiles(_ files: [HubAttachmentDraft], context: HubChatAttachmentContext) async throws -> ([String], [HubChatPhoto]) {
         var references: [String] = []
         var photos: [HubChatPhoto] = []
-        for file in files {
+        // Files are usually on HUB by now; Send waits only for the rest. A
+        // command takes its pictures along itself.
+        var remaining = files
+        if HubChatCommand.leadingName(in: draft) == nil {
+            remaining = []
+            for file in files {
+                switch await HubUploadQueue.shared.finish(file, context: context) {
+                case .stored: references.append(HubSentFiles.marker(file.id))
+                case .failed(let reason): throw HubSendFailure(reason: "\(file.name): \(reason). Your message is still here.")
+                default: remaining.append(file)
+                }
+            }
+        }
+        for file in remaining {
             let data = try await context.store.bytes(file, server: context.server, sessionID: chat.sessionId, callID: "text-composer")
             let fileType = UTType(filenameExtension: (file.name as NSString).pathExtension)
             let type = fileType?.preferredMIMEType

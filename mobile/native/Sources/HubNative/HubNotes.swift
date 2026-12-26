@@ -402,6 +402,15 @@ public enum HubNoteMarkdown {
         }
     }
 
+    /// The lines a note's card shows. Its first line is the title written under
+    /// the card, so it is left out; a note with only a title shows an empty page.
+    public static func preview(_ lines: [HubNoteLine]) -> [HubNoteLine] {
+        let shown = lines.filter { $0.object?.hasPrefix("![") != true }
+        func blank(_ line: HubNoteLine) -> Bool { line.object == nil && line.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard let title = shown.firstIndex(where: { !blank($0) }), shown[title].object == nil else { return shown }
+        return Array(shown[(title + 1)...].drop(while: blank))
+    }
+
     public static func parse(_ markdown: String) -> [HubNoteLine] {
         var lines: [HubNoteLine] = []
         var table: [String] = []

@@ -76,7 +76,7 @@ struct HubModelSpeedView: View {
                 }
                 Section {
                 } footer: {
-                    Text("Measured on this phone from the last 20 replies of each model: the wait includes the network and any tools the model used before writing. Typical values, not a benchmark.")
+                    Text("Measured on this phone from the last 20 replies of each model: the wait includes the network and any tools the model used before writing. Typical values, not a benchmark.").foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Model speed")
@@ -192,13 +192,13 @@ struct HubEarlierChatCard: View {
             .padding(14)
             .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.chat.earlierChat")
     }
 }
 
 /// The web pages behind a reply: which sites were read, how long it took and
-/// roughly what it cost. Tap to see every page with its link and the searches.
+/// nothing more. Tap to see every page with its link and the searches.
 struct HubWebSourcesView: View {
     let web: HubWebSources
     @State private var open = false
@@ -231,7 +231,7 @@ struct HubWebSourcesView: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Capsule().fill(Color.secondary.opacity(0.1)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .accessibilityLabel("Sources: \(web.summary)")
             .accessibilityIdentifier("hub.chat.sources")
             if open {
@@ -254,7 +254,7 @@ struct HubWebSourcesView: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                     }
                     if !web.queries.isEmpty {
                         Text("Searched: " + web.queries.map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", "))
@@ -271,7 +271,6 @@ struct HubWebSourcesView: View {
     private var headline: String {
         var parts = [web.search == true ? "\(web.sources.count) results" : "\(sites.count) \(sites.count == 1 ? "site" : "sites")"]
         if web.elapsedMs > 0 { parts.append(HubWebSources.seconds(web.elapsedMs)) }
-        if web.tokens > 0 { parts.append("~\(HubWebSources.tokenCount(web.tokens)) tokens") }
         return parts.joined(separator: " · ")
     }
 }

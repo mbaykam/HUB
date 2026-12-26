@@ -145,15 +145,89 @@ final class HubConversationTests: XCTestCase {
             XCTAssertEqual(request.url?.query, "action=preview-import")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/octet-stream")
             XCTAssertEqual(request.value(forHTTPHeaderField: "x-hub-filename"), "Turkish%20archive%2Ejson")
-            XCTAssertEqual(try Self.requestBody(request), source)
+            // A file upload does not always show its body to a test server.
+            if request.httpBody != nil || request.httpBodyStream != nil { XCTAssertEqual(try Self.requestBody(request), source) }
             return (200, Data(#"""
             {"id":"12345678-1234-1234-1234-123456789abc","filename":"Turkish archive.json","state":"previewed",
              "conversations":0,"admitted":0,"records":[],"previewHash":"fixture","warnings":[],"nextOffset":null}
             """#.utf8))
         }
-        let preview = try await api.stageKnowledgeArchive(source, filename: "Turkish archive.json")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hub-archive-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("Turkish archive.json")
+        try source.write(to: file)
+        let preview = try await api.stageKnowledgeArchive(file: file)
         XCTAssertEqual(preview.admitted, 0)
         XCTAssertEqual(CatalogFixture.requests.count, 1)
+        do {
+            _ = try await api.stageKnowledgeArchive(file: folder.appendingPathComponent("missing.json"))
+            XCTFail("A file that is gone cannot be sent")
+        } catch {}
+        let other = folder.appendingPathComponent("photo.png")
+        try source.write(to: other)
+        do {
+            _ = try await api.stageKnowledgeArchive(file: other)
+            XCTFail("Only exported archives can be added")
+        } catch HubAttachmentError.invalidFile {}
+        XCTAssertEqual(CatalogFixture.requests.count, 1)
+    }
+
+    func testAddingAWholeArchiveUsesNoModelUnlessAsked() async throws {
+        let api = try client()
+        let preview = try JSONDecoder().decode(HubKnowledgeArchivePreview.self, from: Data(#"""
+        {"id":"12345678-1234-1234-1234-123456789abc","filename":"chats.zip","state":"previewed","conversations":120,"admitted":0,
+         "records":[],"previewHash":"\#(String(repeating: "c", count: 64))","warnings":[],"nextOffset":50}
+        """#.utf8))
+        var learned: [Bool] = []
+        CatalogFixture.responder = { request in
+            let command = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.requestBody(request)) as? [String: Any])
+            XCTAssertEqual(command["action"] as? String, "start-import")
+            XCTAssertEqual(command["previewHash"] as? String, preview.previewHash)
+            XCTAssertEqual(command["all"] as? Bool, true)
+            learned.append(try XCTUnwrap(command["learn"] as? Bool))
+            return (200, Data(#"{"admitted":118,"duplicates":1,"skipped":1,"queued":0,"warnings":[]}"#.utf8))
+        }
+        let totals = try await api.admitWholeKnowledgeArchive(preview)
+        XCTAssertEqual([totals.admitted, totals.duplicates, totals.skipped, totals.queued], [118, 1, 1, 0])
+        _ = try await api.admitWholeKnowledgeArchive(preview, learn: true)
+        XCTAssertEqual(learned, [false, true])
+    }
+
+    func testTidyingAppliesOnlyWhatWasShownAndCanBeUndone() async throws {
+        let api = try client()
+        let hash = String(repeating: "f", count: 64), id = "22222222-2222-4222-8222-222222222222"
+        var remove = 1, actions: [String] = []
+        CatalogFixture.responder = { request in
+            if request.httpMethod == "GET" {
+                XCTAssertEqual(request.url?.query, "view=profile-merges")
+                return (200, Data(#"{"merges":[{"id":"\#(id)","at":1,"status":"undone","removed":2},{"id":"33333333-3333-4333-8333-333333333333","at":5,"status":"applied","removed":1}]}"#.utf8))
+            }
+            let command = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.requestBody(request)) as? [String: String])
+            let action = try XCTUnwrap(command["action"])
+            actions.append(action)
+            switch action {
+            case "profile-merge-preview":
+                return (200, Data(#"{"previewHash":"\#(hash)","facts":3,"remove":\#(remove),"beforeBytes":9,"afterBytes":5,"groups":[{"keep":{"date":"2026-01-02","text":"Has two cats."},"drop":[{"date":"2026-01-01","text":"Has cats."}]}]}"#.utf8))
+            case "profile-merge": XCTAssertEqual(command["previewHash"], hash)
+            default: XCTAssertEqual(command["id"], id)
+            }
+            return (200, Data(#"{"id":"\#(id)","at":1,"status":"\#(action == "profile-merge" ? "applied" : "undone")","removed":1}"#.utf8))
+        }
+        let preview = try await api.previewProfileTidy()
+        XCTAssertEqual(preview.groups.first?.keep.text, "Has two cats.")
+        let applied = try await api.applyProfileTidy(preview)
+        XCTAssertTrue(applied.canUndo)
+        let undone = try await api.undoProfileTidy(applied)
+        XCTAssertFalse(undone.canUndo)
+        XCTAssertEqual(actions, ["profile-merge-preview", "profile-merge", "profile-merge-undo"])
+        let newest = try await api.profileTidies().first
+        XCTAssertEqual(newest?.removed, 1)
+        remove = 2
+        do {
+            _ = try await api.previewProfileTidy()
+            XCTFail("The number to remove must match the list that is shown")
+        } catch HubAttachmentError.invalidResponse {}
     }
 
     func testKnowledgePassReviewKeepsEvidenceAndApprovesOnlyThePreviewedHash() async throws {
@@ -1230,6 +1304,8 @@ final class HubConversationTests: XCTestCase {
         XCTAssertEqual(session.url.absoluteString, "wss://stt-rt.soniox.com/transcribe-websocket")
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(session.configuration.utf8)) as? [String: Any])
         XCTAssertEqual(sent["api_key"] as? String, "temp:fixture-short-lived")
+        XCTAssertEqual(session.request.value(forHTTPHeaderField: "Authorization"), "Bearer temp:fixture-short-lived")
+        XCTAssertEqual(session.request.url, session.url)
         XCTAssertEqual(sent["language_hints"] as? [String], ["en", "tr"])
         let request = try XCTUnwrap(CatalogFixture.request)
         XCTAssertEqual(request.url?.absoluteString, "https://hub.example.com/api/hub/voice/dictation")

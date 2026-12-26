@@ -2,163 +2,70 @@ import SwiftUI
 import UIKit
 import HubNative
 
-/// A channel's info page: its instructions and note, sub-channels, the files
-/// kept in it and the old chats filed under it (newest first, read-only).
-struct HubChannelInfoView: View {
+/// What each project's files page showed last, so opening it again shows it at once.
+@MainActor
+enum HubChannelPages {
+    static var files: [String: [HubChannelFile]] = [:]
+    static func key(_ api: HubConversationAPI, _ id: String) -> String { "\(ObjectIdentifier(api).hashValue)/\(id)" }
+}
+
+/// The files kept in a project, those of the projects inside it too.
+@MainActor
+struct HubProjectFilesPage: View {
     let channel: HubChannelRef
     let api: HubConversationAPI
     @ObservedObject var channels: HubChannelsModel
-    var pushed: Bool
-    let open: (HubChannelRef) -> Void
-    let openOldChat: (HubConversationChoice) -> Void
-    let save: (HubProjectChange) async throws -> HubProjectsSnapshot?
-    let create: (String, HubChannelRef?) async -> Bool
-    @State private var naming: HubChannelNaming?
-
     @State private var files: [HubChannelFile]?
-    @State private var filesFailed = false
-    @State private var oldChats: [HubConversationChoice]?
-    @State private var chatsFailed = false
-
-    var project: HubProject? { channels.snapshot?.projects.first { $0.id == channel.id } }
-    var subChannels: [HubProject] {
-        guard let snapshot = channels.snapshot, !channel.isMain else { return [] }
-        let tree = snapshot.channelTree
-        guard let start = tree.firstIndex(where: { $0.channel.id == channel.id }) else { return [] }
-        let depth = tree[start].depth
-        return tree[(start + 1)...].prefix { $0.depth > depth }.map(\.channel)
-    }
-    var depth: Int { channels.snapshot?.channelTree.first { $0.channel.id == channel.id }?.depth ?? 0 }
+    @State private var failed = false
 
     var body: some View {
-        HubNavigation(pushed: pushed) {
-            HubList {
-                Section {
-                    if let project {
-                        NavigationLink {
-                            HubProjectSettingsView(project: project, pushed: true, save: save)
-                        } label: {
-                            Label("Instructions and note", systemImage: "text.alignleft")
-                        }
-                    } else {
-                        Text("Main holds everything that is not in a channel, and your chats from before channels.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
+        HubList {
+            if let files {
+                if files.isEmpty {
+                    Text("Files you send or HUB makes here are kept in this place.").font(.body).foregroundStyle(.secondary)
                 }
-                if project != nil {
-                    Section("Sub-channels") {
-                        ForEach(subChannels) { sub in
-                            Button { open(HubChannelRef(sub)) } label: {
-                                Label(sub.name, systemImage: "arrow.turn.down.right").frame(minHeight: 44, alignment: .leading)
-                            }
+                ForEach(files.prefix(100)) { file in
+                    NavigationLink { HubChannelFilePage(api: api, channelID: channel.id, file: file) } label: { row(file) }
+                        .contextMenu {
+                            Button { UIPasteboard.general.string = file.name } label: { Label("Copy name", systemImage: "doc.on.doc") }
                         }
-                        if depth < 2 {
-                            Button { naming = HubChannelNaming(parent: channel) } label: {
-                                Label("New sub-channel", systemImage: "plus").frame(minHeight: 44, alignment: .leading)
-                            }
-                        }
-                    }
                 }
-                Section {
-                    if let files {
-                        if files.isEmpty {
-                            Text("Files you send or HUB makes in this channel are kept here.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        ForEach(files.prefix(100)) { file in
-                            NavigationLink {
-                                HubChannelFilePage(api: api, channelID: channel.id, file: file)
-                            } label: { fileRow(file) }
-                        }
-                    } else if filesFailed {
-                        Button("Retry loading files") { Task { await loadFiles() } }
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Loading files")
-                    }
-                } header: { Text("Files") }
-                Section {
-                    if let oldChats {
-                        if oldChats.isEmpty {
-                            Text("No older chats.").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        ForEach(oldChats, id: \.sessionId) { chat in
-                            Button { openOldChat(chat) } label: {
-                                HStack {
-                                    Text(chat.title).lineLimit(1)
-                                    Spacer(minLength: 8)
-                                    Text(Self.time(chat.updatedAt)).font(.footnote).foregroundStyle(.secondary)
-                                }
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("hub.oldChat.\(chat.sessionId)")
-                        }
-                    } else if chatsFailed {
-                        Button("Retry loading chats") { Task { await loadChats() } }
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Loading chats")
-                    }
-                } header: { Text("Older chats") } footer: {
-                    Text("Chats from before threads. You can read them here; new messages go in the thread.")
+            } else if failed {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Could not load the files.").foregroundStyle(.secondary)
+                    HubActionButton("Try again") { Task { await load() } }.frame(minHeight: 44)
                 }
-            }
-            .navigationTitle(project?.name ?? channel.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !pushed {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { channels.info = nil; channels.listInfo = nil } }
-                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel("Loading files")
             }
         }
-        .hubChannelNaming($naming, create: create)
+        .navigationTitle("Files")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await load() }
         .task(id: channel.id) {
-            await loadFiles()
-            await loadChats()
+            if files == nil { files = HubChannelPages.files[HubChannelPages.key(api, channel.id)] }
+            await load()
         }
     }
 
-    func fileRow(_ file: HubChannelFile) -> some View {
+    private func row(_ file: HubChannelFile) -> some View {
         let owner = file.channelId == channel.id ? nil : channels.snapshot?.projects.first { $0.id == file.channelId }?.name
         return VStack(alignment: .leading, spacing: 2) {
-            Text(file.name).lineLimit(1)
-            Text([Self.time(file.modifiedAt), ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file), owner]
+            Text(file.name).lineLimit(1).truncationMode(.middle)
+            Text([HubThreadWords.time(file.modifiedAt), ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file), owner]
                 .compactMap { $0 }.joined(separator: " · "))
-                .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(minHeight: 44, alignment: .leading)
     }
 
-    func loadFiles() async {
-        filesFailed = false
-        do { files = try await api.channelFiles(channel.id) } catch { if files == nil { filesFailed = true } }
-    }
-
-    func loadChats() async {
-        chatsFailed = false
+    private func load() async {
+        failed = false
         do {
-            let all = try await api.list().conversations
-            let threads = channels.snapshot?.threadSessionIDs ?? []
-            let filed = Set(channels.snapshot?.projects.flatMap(\.sessionIds) ?? [])
-            let own = Set(project?.sessionIds ?? [])
-            let isMain = channel.isMain
-            var found = all.filter { chat in
-                !threads.contains(chat.sessionId) && (isMain ? !filed.contains(chat.sessionId) : own.contains(chat.sessionId))
-            }
-            // The recent list holds 50 chats; a channel's older ones are looked up by id.
-            let missing = own.subtracting(found.map(\.sessionId)).subtracting(threads)
-            if !missing.isEmpty, let titles = try? await api.workspaceChatTitles() {
-                found += missing.compactMap { titles[$0] }
-            }
-            oldChats = found.sorted { $0.updatedAt > $1.updatedAt }
-        } catch { if oldChats == nil { chatsFailed = true } }
-    }
-
-    static func time(_ updatedAt: Double) -> String {
-        let date = Date(timeIntervalSince1970: updatedAt / 1_000)
-        if Calendar.current.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
-        if Calendar.current.isDateInYesterday(date) { return String(localized: "Yesterday") }
-        return date.formatted(.dateTime.day().month(.abbreviated))
+            let value = try await api.channelFiles(channel.id)
+            files = value
+            HubChannelPages.files[HubChannelPages.key(api, channel.id)] = value
+        } catch { if files == nil, !Task.isCancelled { failed = true } }
     }
 }
 
@@ -177,7 +84,7 @@ struct HubChannelFilePage: View {
             } else if failed {
                 VStack(spacing: 12) {
                     Text("This file could not be opened.").foregroundStyle(.secondary)
-                    Button("Try again") { Task { await load() } }
+                    HubActionButton("Try again") { Task { await load() } }
                 }
             } else {
                 ProgressView().accessibilityLabel("Opening \(file.name)")

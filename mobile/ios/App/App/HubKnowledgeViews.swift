@@ -191,9 +191,9 @@ struct HubKnowledgeOriginalSourceView: View {
                         }
                     }
                 } else if failed {
-                    Button("Retry loading source") { attempt += 1 }
+                    HubActionButton("Retry loading source") { attempt += 1 }
                 } else {
-                    ProgressView("Loading source…")
+                    ProgressView().accessibilityLabel("Loading source")
                 }
             }
             .navigationTitle("Original source")
@@ -469,7 +469,7 @@ struct HubKnowledgeSkillsView: View {
     private var library: some View {
         HubList {
             if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
-            if busy { ProgressView("Loading skills…") }
+            if busy { ProgressView().accessibilityLabel("Loading skills") }
             if let catalog {
                 TextField("Find a skill", text: $query).autocorrectionDisabled()
                 let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -512,16 +512,16 @@ struct HubKnowledgeSkillsView: View {
                     }))
                 }
                 HubLabeledField(title: "When to use this") {
-                    TextField("When to use this", text: field(\.description))
+                    TextField("When to use this", text: field(\.description), prompt: Text.hint("When to use this"))
                 }
             }
-            Section("Workflow instructions") {
+            Section("What to do") {
                 TextEditor(text: field(\.content)).frame(minHeight: 175)
-                    .accessibilityLabel("Workflow instructions")
+                    .accessibilityLabel("What to do")
             }
             Section("Advanced") {
-                HubLabeledField(title: "Stable skill name") {
-                    TextField("Stable skill name", text: Binding(get: { draft?.name ?? "" }, set: { name in
+                HubLabeledField(title: "Short name") {
+                    TextField("Short name", text: Binding(get: { draft?.name ?? "" }, set: { name in
                         customName = true
                         draft?.name = name
                     }))
@@ -535,7 +535,6 @@ struct HubKnowledgeSkillsView: View {
                     }))
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
-                Text("Character permissions control which tools a workflow can use.").font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
@@ -654,12 +653,12 @@ struct HubKnowledgeConnectionsView: View {
                     ForEach(items) { item in
                         if let node = item.node { relationship(item, node: node) }
                     }
-                    if loading || (total == nil && !pageError) { ProgressView("Loading connections…") }
+                    if loading || (total == nil && !pageError) { ProgressView().accessibilityLabel("Loading connections") }
                     if pageError {
                         Text("Could not load connections.").foregroundStyle(.secondary)
-                        Button("Refresh connections") { Task { await loadPage("") } }.disabled(loading)
+                        HubActionButton("Refresh connections") { Task { await loadPage("") } }.disabled(loading)
                     } else if let cursor {
-                        Button("More connections") { Task { await loadPage(cursor) } }.disabled(loading)
+                        HubActionButton("More connections") { Task { await loadPage(cursor) } }.disabled(loading)
                     }
                 }
                 Section("Trace connections") {
@@ -667,7 +666,7 @@ struct HubKnowledgeConnectionsView: View {
                         .accessibilityLabel("Find a connection target")
                     if searchBusy { ProgressView("Searching…") }
                     if searchFailed {
-                        Button("Retry search") { Task { await findTargets(search) } }.disabled(searchBusy)
+                        HubActionButton("Retry search") { Task { await findTargets(search) } }.disabled(searchBusy)
                     }
                     if !searchBusy, !searchFailed, search.count >= 2, matches.isEmpty {
                         Text("No matching records.").foregroundStyle(.secondary)
@@ -702,9 +701,9 @@ struct HubKnowledgeConnectionsView: View {
                         }
                     } else if evidenceFailed {
                         Text("Could not load this source. The connection may have changed.")
-                        Button("Retry") { evidenceAttempt += 1 }
+                        HubActionButton("Retry") { evidenceAttempt += 1 }
                     } else {
-                        ProgressView("Loading source…")
+                        ProgressView().accessibilityLabel("Loading source")
                     }
                 }
                 .navigationTitle("Source evidence")
@@ -727,7 +726,7 @@ struct HubKnowledgeConnectionsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.evidence[index].quote).textSelection(.enabled)
                             if let role = item.evidence[index].role { Text(role.capitalized).font(.caption) }
-                            Button("Inspect source") {
+                            HubActionButton("Inspect source") {
                                 evidence = nil
                                 evidenceFailed = false
                                 selectedEvidence = EvidenceSelection(relation: item.id, index: index)
@@ -745,7 +744,7 @@ struct HubKnowledgeConnectionsView: View {
     private func traceSection(_ node: HubHomeKnowledge.Node) -> some View {
         Section(node.title ?? "Connection path") {
             if traceBusy { ProgressView("Tracing connections…") }
-            if traceFailed { Button("Retry tracing") { traceAttempt += 1 } }
+            if traceFailed { HubActionButton("Retry tracing") { traceAttempt += 1 } }
             if let trace, trace.targetId == node.id {
                 if trace.found {
                     Text(trace.nodes.map { $0.title ?? "Knowledge record" }.joined(separator: " → "))
@@ -849,6 +848,7 @@ struct HubKnowledgeArchivesView: View {
     @State private var busy = false
     @State private var notice: String?
     @State private var pickerOpen = false
+    @ObservedObject private var upload = HubKnowledgeUpload.shared
     @State private var confirmation: Mutation?
     @State private var stale = false
     @State private var confirmQueueHistory = false
@@ -884,11 +884,10 @@ struct HubKnowledgeArchivesView: View {
         .task { await loadBatches() }
         .task { knowledgePricing = try? await api.knowledgeStatus().settings }
         .interactiveDismissDisabled(busy || !selected.isEmpty)
-        .fileImporter(isPresented: $pickerOpen, allowedContentTypes: [.zip, .json, .html]) { result in
-            switch result {
-            case .success(let url): Task { await stage(url) }
-            case .failure: notice = "Could not open the selected archive."
-            }
+        .hubKnowledgeArchivePicker(upload, isPresented: $pickerOpen, api: api) { value in
+            guard selected.isEmpty, record == nil else { notice = "The new archive is in the list."; return }
+            show(value, offset: 0)
+            notice = value.state == "failed" ? "HUB kept the file but could not read it." : "Archive saved. Nothing is added to Knowledge yet."
         }
         .confirmationDialog(confirmation?.title ?? "", isPresented: Binding(
             get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
@@ -919,15 +918,15 @@ struct HubKnowledgeArchivesView: View {
 
     private var archiveList: some View {
         Section {
-            Button("Add a private archive") { pickerOpen = true }
-            Button("Queue earlier HUB conversations") { confirmQueueHistory = true }
+            HubKnowledgeUploadRow(upload: upload) { pickerOpen = true }
+            HubActionButton("Queue earlier HUB conversations") { confirmQueueHistory = true }
                 .alert("Queue earlier HUB conversations?", isPresented: $confirmQueueHistory) {
                     Button("Queue conversations") { Task { await queueHistory() } }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("HUB adds your earlier conversations to the Knowledge queue. Organizing them may use your Knowledge AI budget.")
                 }
-            Button("Refresh archives") { Task { await loadBatches() } }
+            HubActionButton("Refresh archives") { Task { await loadBatches() } }
             if batches.isEmpty && !busy { Text("No private archives").foregroundStyle(.secondary) }
             ForEach(batches) { batch in
                 Button {
@@ -940,9 +939,9 @@ struct HubKnowledgeArchivesView: View {
                     }
                 }
             }
-            if let moreBatches { Button("Older archives") { Task { await loadBatches(offset: moreBatches) } } }
+            if let moreBatches { HubActionButton("Older archives") { Task { await loadBatches(offset: moreBatches) } } }
         } footer: {
-            Text("ZIP, JSON or HTML up to 80 MB. The upload stays private until you explicitly admit conversations.")
+            Text("ZIP, JSON or HTML, up to 4 GB. An archive stays private until you add its conversations.").foregroundStyle(.secondary)
         }
     }
 
@@ -956,17 +955,17 @@ struct HubKnowledgeArchivesView: View {
                 ForEach(Array(preview.warnings.enumerated()), id: \.offset) { _, warning in
                     Text(warning).font(.footnote).foregroundStyle(.secondary)
                 }
-                Button("Refresh preview") { Task { await loadPreview(preview.id, offset: offset) } }
+                HubActionButton("Refresh preview") { Task { await loadPreview(preview.id, offset: offset) } }
                 if preview.state != "failed" {
                     if preview.state != "archived" {
-                        Button("Keep archive private") { Task { await keepPrivate(preview) } }
+                        HubActionButton("Keep archive private") { Task { await keepPrivate(preview) } }
                     }
                     if selected.count > 0 {
                         if let estimate = selectionEstimate(preview) {
                             Text(estimate).font(.footnote).foregroundStyle(.secondary)
                         }
-                        Button("Review selected admission · \(selected.count)") { confirmation = .admit }.disabled(stale)
-                        Button("Clear selection") { selected.removeAll() }
+                        HubActionButton("Review selected admission · \(selected.count)") { confirmation = .admit }.disabled(stale)
+                        HubActionButton("Clear selection") { selected.removeAll() }
                     }
                     if preview.admitted > 0 {
                         Button("Review batch withdrawal", role: .destructive) { confirmation = .withdraw }.disabled(stale)
@@ -974,6 +973,7 @@ struct HubKnowledgeArchivesView: View {
                 }
             }
             if preview.state != "failed" {
+                HubKnowledgeAddAllSection(preview: preview) { await addAll(preview, learn: $0) }.disabled(stale)
                 Section("Original conversations") {
                     TextField("Filter this archive page", text: $archiveSearch)
                     let query = archiveSearch.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -990,14 +990,14 @@ struct HubKnowledgeArchivesView: View {
                             .disabled(!item.canAdmit || stale)
                             Text("\(item.channel) · \(item.messages) messages · \(item.status)")
                                 .font(.caption).foregroundStyle(.secondary)
-                            Button("Preview original messages") { Task { await loadOriginal(preview.id, item: item, offset: 0) } }
+                            HubActionButton("Preview original messages") { Task { await loadOriginal(preview.id, item: item, offset: 0) } }
                         }
                     }
                     if offset > 0 {
-                        Button("Previous page") { Task { await loadPreview(preview.id, offset: max(0, offset - 50)) } }
+                        HubActionButton("Previous page") { Task { await loadPreview(preview.id, offset: max(0, offset - 50)) } }
                     }
                     if let next = preview.nextOffset {
-                        Button("Next page") { Task { await loadPreview(preview.id, offset: next) } }
+                        HubActionButton("Next page") { Task { await loadPreview(preview.id, offset: next) } }
                     }
                 }
             }
@@ -1031,10 +1031,10 @@ struct HubKnowledgeArchivesView: View {
                     }
                 }
                 if let preview, originalOffset > 0 {
-                    Button("Previous messages") { Task { await loadOriginal(preview.id, item: item, offset: max(0, originalOffset - 8)) } }
+                    HubActionButton("Previous messages") { Task { await loadOriginal(preview.id, item: item, offset: max(0, originalOffset - 8)) } }
                 }
                 if let preview, let next = original.nextOffset {
-                    Button("Next messages") { Task { await loadOriginal(preview.id, item: item, offset: next) } }
+                    HubActionButton("Next messages") { Task { await loadOriginal(preview.id, item: item, offset: next) } }
                 }
             }
         }
@@ -1100,26 +1100,15 @@ struct HubKnowledgeArchivesView: View {
         }
     }
 
-    private func stage(_ url: URL) async {
-        await perform("Could not confirm the upload. Check the archive list before uploading again.") {
-            let file = try await Task.detached(priority: .userInitiated) {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-                guard values.isRegularFile == true, let bytes = values.fileSize,
-                      (1...HubConversationAPI.knowledgeArchiveUploadLimit).contains(bytes) else { return nil as Data? }
-                let handle = try FileHandle(forReadingFrom: url)
-                defer { try? handle.close() }
-                return try handle.read(upToCount: HubConversationAPI.knowledgeArchiveUploadLimit + 1)
-            }.value
-            try Task.checkCancellation()
-            guard let file else {
-                notice = "Choose a ZIP, JSON or HTML file up to 80 MB."
-                return
-            }
-            let value = try await api.stageKnowledgeArchive(file, filename: url.lastPathComponent)
-            show(value, offset: 0)
-            notice = value.state == "failed" ? "HUB retained the original upload. Review the parsing error." : "Archive saved privately."
+    private func addAll(_ preview: HubKnowledgeArchivePreview, learn: Bool) async {
+        await perform("Could not confirm the change. Refresh the preview before trying again.") {
+            stale = true
+            let totals = try await api.admitWholeKnowledgeArchive(preview, learn: learn)
+            let summary = "\(totals.admitted) added · \(totals.duplicates) already there · \(totals.skipped) left out"
+            notice = ([summary] + totals.warnings.prefix(3)).joined(separator: "\n")
+            selected.removeAll()
+            if let current = try? await api.knowledgeArchive(preview.id) { show(current, offset: 0) }
+            await changed()
         }
     }
 
@@ -1183,18 +1172,18 @@ struct HubKnowledgeBackupsView: View {
         HubNavigation(pushed: pushed) {
             HubList {
                 Section {
-                    Button("Create verified backup") { Task { await createBackup() } }
-                    Button("Refresh backups") { Task { await refresh() } }
+                    HubActionButton("Create verified backup") { Task { await createBackup() } }
+                    HubActionButton("Refresh backups") { Task { await refresh() } }
                     if busy { ProgressView("Checking backup data on HUB…") }
                     if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
                 } footer: {
-                    Text("Copies are saved on the HUB computer. Keep each backup folder with its snapshot.json.")
+                    Text("Copies are saved on the HUB computer. Keep each backup folder with its snapshot.json.").foregroundStyle(.secondary)
                 }
                 if let hold = page?.restoreHold {
                     Section("Restored work is paused") {
                         Text("\(hold.queued) saved organization jobs · \(hold.mode) · \(hold.provider)/\(hold.model). Review your Knowledge AI settings before resuming.")
                             .font(.footnote)
-                        Button("Resume saved Knowledge work") { confirmResume = true }
+                        HubActionButton("Resume saved Knowledge work") { confirmResume = true }
                     }
                 }
                 if let restored {
@@ -1213,7 +1202,7 @@ struct HubKnowledgeBackupsView: View {
                         if copies.isEmpty { Text("No verified backups").foregroundStyle(.secondary) }
                         ForEach(copies) { copy in backupRow(copy) }
                         if let next = page?.nextOffset {
-                            Button("Older backups") { Task { await refresh(offset: next) } }
+                            HubActionButton("Older backups") { Task { await refresh(offset: next) } }
                         }
                     }
                 }
@@ -1250,8 +1239,8 @@ struct HubKnowledgeBackupsView: View {
     private func backupRow(_ copy: HubKnowledgeBackups.Copy) -> some View {
         DisclosureGroup {
             path(copy.path)
-            Button("Verify integrity") { Task { await verify(copy) } }
-            Button("Restore as a separate copy") { restoreCandidate = copy }
+            HubActionButton("Verify integrity") { Task { await verify(copy) } }
+            HubActionButton("Restore as a separate copy") { restoreCandidate = copy }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(Date(timeIntervalSince1970: copy.at / 1_000).formatted(date: .abbreviated, time: .shortened))
@@ -1479,7 +1468,7 @@ struct HubKnowledgeGraphView: View {
                 Button { scale = min(12, scale * 1.25) } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
                     .accessibilityLabel("Zoom in")
             }
-            .font(.caption).buttonStyle(.plain).padding(.horizontal, 6)
+            .font(.caption).buttonStyle(.hub).padding(.horizontal, 6)
             .background(HubWorkspacePalette.border.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             .padding(4)
         }
@@ -1600,7 +1589,7 @@ struct HubKnowledgeGraphView: View {
                     Button { select(item.id) } label: {
                         Color.clear.frame(width: 20, height: 20).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .position(point)
                     .accessibilityLabel(byID[item.id]?.title ?? "Knowledge record")
                 }
@@ -1615,7 +1604,7 @@ struct HubKnowledgeGraphView: View {
                                 .frame(minHeight: 28)
                                 .background(HubWorkspacePalette.panel, in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .accessibilityIdentifier("hub.knowledge.domain.\(group.id)")
                         .position(location)
                     }
@@ -1637,9 +1626,9 @@ struct HubKnowledgeGraphView: View {
                 .accessibilityLabel("Zoom in")
                 .accessibilityValue("\(Int((min(4, max(0.5, scale)) * 100).rounded()))%")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .font(.caption)
-            .foregroundStyle(HubWorkspacePalette.muted)
+            .foregroundStyle(.primary)
             .background(HubWorkspacePalette.border.opacity(overview ? 0 : 0.08), in: RoundedRectangle(cornerRadius: 12))
             .padding(4)
             }
@@ -1717,45 +1706,30 @@ struct HubKnowledgeGraphView: View {
     }
 }
 
-/// A compact picture of Knowledge: one bar split by domain, and the largest
-/// domains as tappable chips.
+/// The largest domains as tappable chips, in the colours of the graph.
 struct HubKnowledgeDomainStrip: View {
     let domains: [HubKnowledgeLayout.DomainSummary]
     var limit = 4
     var select: ((String) -> Void)? = nil
 
     var body: some View {
-        let total = max(1, domains.reduce(0) { $0 + $1.count })
-        VStack(alignment: .leading, spacing: 10) {
-            GeometryReader { geometry in
-                HStack(spacing: 2) {
-                    ForEach(domains) { domain in
-                        Capsule()
-                            .fill(HubKnowledgeGraphView.tone(domain.hue, id: domain.id))
-                            .frame(width: max(4, (geometry.size.width - CGFloat(domains.count - 1) * 2) * CGFloat(domain.count) / CGFloat(total)))
-                    }
-                }
-            }
-            .frame(height: 8)
-            .accessibilityHidden(true)
-            HubChipRow(items: Array(domains.prefix(limit)), extra: max(0, domains.count - limit)) { domain in
-                chip(domain)
-            }
+        HubChipRow(items: Array(domains.prefix(limit)), extra: max(0, domains.count - limit)) { domain in
+            chip(domain)
         }
     }
 
     @ViewBuilder private func chip(_ domain: HubKnowledgeLayout.DomainSummary) -> some View {
         let label = HStack(spacing: 6) {
             Circle().fill(HubKnowledgeGraphView.tone(domain.hue, id: domain.id)).frame(width: 8, height: 8)
-            Text(domain.title).font(.caption).lineLimit(1)
-            Text(domain.count, format: .number).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(domain.title).font(.subheadline).lineLimit(1)
+            Text(domain.count, format: .number).font(.subheadline).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 10)
-        .frame(minHeight: 30)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
         .background(HubWorkspacePalette.border.opacity(0.06), in: Capsule())
         if let select, domain.id != HubKnowledgeLayout.unassignedID {
             Button { select(domain.id) } label: { label }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .accessibilityLabel("\(domain.title), \(domain.count) notes")
                 .accessibilityIdentifier("hub.knowledge.chip.\(domain.id)")
         } else {
@@ -1813,7 +1787,7 @@ struct HubKnowledgeActivityView: View {
             Button(QueueAction.process.rawValue) { confirmation = .process }.disabled(page?.enabled != true)
             Button(QueueAction.retry.rawValue) { confirmation = .retry }.disabled(page?.enabled != true)
         } label: {
-            Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+            Image(systemName: "ellipsis").frame(width: 44, height: 44)
         }
         .accessibilityLabel("Knowledge AI actions")
         .disabled(acting || loading)
@@ -1835,18 +1809,19 @@ struct HubKnowledgeActivityView: View {
                 activitySummary(page)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        if entries.isEmpty { Text(page.historyNotice).foregroundStyle(.secondary) }
+                        if entries.isEmpty { Text("Nothing yet. What it files from your notes and chats shows up here.").foregroundStyle(.secondary) }
                         ForEach(entries) { entry in
                             activityEntry(entry)
                         }
                         if let next = page.nextOffset {
-                            Button("Load more") { Task { await load(next) } }.disabled(loading)
+                            HubActionButton("Load more") { Task { await load(next) } }.disabled(loading)
                         }
                     }
                 }
             }
-            if loading { ProgressView("Loading activity…") }
-            if failed { Button("Retry") { Task { await load(0) } } }
+            // What is already on the page stays while it reads again.
+            if loading && page == nil { ProgressView().frame(maxWidth: .infinity) }
+            if failed { HubActionButton("Could not refresh. Try again") { Task { await load(0) } }.frame(minHeight: 44) }
         }
         .task { await load(0) }
         .padding(.horizontal, 18)
@@ -1869,12 +1844,10 @@ struct HubKnowledgeActivityView: View {
 
     private func activitySummary(_ page: HubKnowledgeActivity) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(page.enabled ? stateLabel(page.state) : "Paused")
-            if let total = page.total { Text("\(total) saved jobs") }
-            Text("Last start: \(activityDate(page.lastStartedAt))")
-            Text("Last end: \(activityDate(page.lastFinishedAt))")
+            Text(page.enabled ? stateLabel(page.state) : String(localized: "Paused"))
+            if let last = relativeDate(page.lastFinishedAt ?? page.lastStartedAt) { Text("Last ran \(last)") }
         }
-        .font(.footnote)
+        .font(.subheadline)
         .foregroundStyle(.secondary)
     }
 
@@ -1888,7 +1861,7 @@ struct HubKnowledgeActivityView: View {
                     .frame(width: 32, height: 32)
                     .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(headline(entry, review: review)).font(.subheadline.weight(.semibold))
+                    Text(headline(entry, review: review)).font(.body.weight(.semibold))
                     Text([sourceLabel(entry, review: review), relativeDate(entry.updatedAt)].compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -1898,14 +1871,14 @@ struct HubKnowledgeActivityView: View {
             // From HUB 1.10.46 Knowledge AI writes its note as a short list
             // ("→ where: why"); older entries are summed up from their changes.
             if let note = entry.reason, note.contains("→") {
-                Text(note).font(.footnote).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Text(note).font(.subheadline).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             } else {
                 compactSummary(entry.summary)
             }
             HStack(spacing: 14) {
-                if let source = entry.source { sourceRow(source).font(.caption) }
+                if let source = entry.source { sourceRow(source).font(.subheadline).frame(minHeight: 44) }
                 if entry.status == "review" {
-                    Button("Review proposed changes") { reviewEntry = entry }.font(.footnote.weight(.semibold))
+                    Button("Review changes") { reviewEntry = entry }.font(.footnote.weight(.semibold)).hubGlassButton(prominent: true)
                 }
             }
             DisclosureGroup("Details") {
@@ -1957,7 +1930,7 @@ struct HubKnowledgeActivityView: View {
                             .font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .disabled(link.targetId == nil || openRecord == nil)
             }
             if summary.links.count > 5 {
@@ -1974,8 +1947,8 @@ struct HubKnowledgeActivityView: View {
 
     private func entryIcon(_ entry: HubKnowledgeActivity.Entry, review: Bool) -> (String, Color) {
         switch entry.status {
-        case "failed": return ("exclamationmark.triangle.fill", .orange)
-        case "review": return ("hand.raised.fill", .yellow)
+        case "failed": return ("exclamationmark.triangle.fill", HubTint.down)
+        case "review": return ("hand.raised.fill", HubTint.warm)
         case "working", "queued": return ("hourglass", .secondary)
         default:
             if review { return ("books.vertical.fill", HubWorkspacePalette.accent) }
@@ -2005,7 +1978,7 @@ struct HubKnowledgeActivityView: View {
         if review { return String(localized: "Domain review") }
         switch entry.source?.channel {
         case "web", "native", "pwa", "chat": return String(localized: "From a chat")
-        case "telegram": return String(localized: "From Telegram")
+        case "telegram": return String(localized: "From an older chat")
         case "voice": return String(localized: "From a voice call")
         case "workers": return String(localized: "From a background task")
         case "note", "notes": return String(localized: "From a note")
@@ -2021,9 +1994,9 @@ struct HubKnowledgeActivityView: View {
 
     @ViewBuilder private func sourceRow(_ source: HubKnowledgeActivity.Entry.Source) -> some View {
         if let id = source.sessionId, let openConversation {
-            Button("Open source conversation") { openConversation(id) }
+            HubActionButton("Open source conversation") { openConversation(id) }
         } else if let id = source.recordId, let openRecord {
-            Button("Read source record") { openRecord(id) }
+            Button("Read source record") { openRecord(id) }.foregroundStyle(HubWorkspacePalette.accent)
         }
     }
 
@@ -2046,9 +2019,9 @@ struct HubKnowledgeActivityView: View {
                     .font(.footnote)
                 if let openRecord {
                     if change.kind == "note", let id = change.id {
-                        Button("Open note") { openRecord(id) }.font(.caption)
+                        HubActionButton("Open note") { openRecord(id) }.font(.caption)
                     } else if change.kind == "link", let id = change.targetId {
-                        Button("Open linked record") { openRecord(id) }.font(.caption)
+                        HubActionButton("Open linked record") { openRecord(id) }.font(.caption)
                     }
                 }
             }
@@ -2072,7 +2045,7 @@ struct HubKnowledgeActivityView: View {
             }
             Text(error.message)
         }
-        .foregroundStyle(.red)
+        .foregroundStyle(HubTint.down)
     }
 
     private func activityDate(_ value: Double?) -> String {
@@ -2140,24 +2113,24 @@ private struct HubKnowledgeCurationReviewView: View {
             HubList {
                 if let error {
                     Text(error).foregroundStyle(.secondary)
-                    Button("Reload review") { attempt += 1 }
+                    HubActionButton("Reload review") { attempt += 1 }
                 }
                 if let review {
                     Section("Proposed changes") {
-                        Text(review.plan.decision.replacingOccurrences(of: "-", with: " ").capitalized).font(.headline)
-                        Text(review.plan.reason)
-                        if review.stale { Text("Preview refreshed against the current Knowledge registry.").font(.footnote) }
-                        if !review.plan.tags.isEmpty { Text(review.plan.tags.joined(separator: ", ")).font(.footnote) }
+                        labelled("What it will do", review.plan.decision.replacingOccurrences(of: "-", with: " ").capitalized)
+                        labelled("Why", review.plan.reason)
+                        if !review.plan.tags.isEmpty { labelled("Tags", review.plan.tags.joined(separator: ", ")) }
+                        if review.stale { Text("Updated to match your Knowledge as it is now.").font(.footnote).foregroundStyle(.secondary) }
                         planDetails(review.plan)
                     }
                     Section("Original source") {
                         Text(review.source.content).textSelection(.enabled)
                     }
                     Section {
-                        Button("Approve changes") { Task { await decide(review, approve: true) } }
-                        Button("Reject changes", role: .destructive) { Task { await decide(review, approve: false) } }
+                        Button("Approve changes") { Task { await decide(review, approve: true) } }.font(.body.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
+                        Button("Reject changes", role: .destructive) { Task { await decide(review, approve: false) } }.foregroundStyle(HubTint.down)
                     }
-                } else if error == nil { ProgressView("Loading review…") }
+                } else if error == nil { ProgressView().frame(maxWidth: .infinity) }
             }
             .disabled(saving)
             .navigationTitle("Review Knowledge changes")
@@ -2174,6 +2147,15 @@ private struct HubKnowledgeCurationReviewView: View {
             do { review = try await api.knowledgeCurationReview(entry) }
             catch { if !Task.isCancelled { self.error = "Could not load this review. It may have changed." } }
         }
+    }
+
+    private func labelled(_ name: LocalizedStringKey, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name).font(.footnote).foregroundStyle(.secondary)
+            Text(value).font(.body)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
     }
 
     private func planDetails(_ plan: HubKnowledgeCurationReview.Plan) -> some View {

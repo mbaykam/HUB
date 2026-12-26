@@ -24,6 +24,7 @@ struct HubProjectedOverlay: Identifiable, Equatable {
 struct HubProjectedMark: Identifiable, Equatable {
     let id: Int
     let label: String
+    var text: String? = nil
     let rect: CGRect
 }
 
@@ -49,6 +50,8 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
     private var known: [Int: Known] = [:]
     private var pinned: [Pinned] = []
     private var poses: [UUID: Pose] = [:]
+    private var poseOrder: [UUID] = []
+    private var lastShareStart = Date.distantPast
     private var sequences: [Int: Pose] = [:]
     private var applied: String?
     private var timer: Timer?
@@ -133,6 +136,7 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
         view.session.run(configuration, options: paused ? [] : [.resetTracking, .removeExistingAnchors])
         paused = false
         shareID = UUID()
+        lastShareStart = Date()
         live?.beginAfterSystemConsent(shareID)
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -179,6 +183,11 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
         let orientation = view.window?.windowScene?.interfaceOrientation ?? .portrait
         let pose = Pose(transform: frame.camera.transform, intrinsics: frame.camera.intrinsics, resolution: frame.camera.imageResolution,
                         viewToImage: frame.displayTransform(for: orientation, viewportSize: size).inverted())
+        // The camera is still on screen, so a share that ended after a long
+        // network gap starts again.
+        if let live, !live.active, context?.stillOwned() == true, Date().timeIntervalSince(lastShareStart) > 5 {
+            lastShareStart = Date(); shareID = UUID(); live.beginAfterSystemConsent(shareID)
+        }
         // What the user sees, so the model's coordinates are screen coordinates.
         guard let image = view.snapshot().cgImage else { return }
         let capturedAt = Date()
@@ -226,7 +235,8 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
         let scene = visibleScene(size: size, now: now)
         let id = UUID()
         poses[id] = pose
-        if poses.count > 12, let oldest = poses.keys.first { poses.removeValue(forKey: oldest) }
+        poseOrder.append(id)
+        while poseOrder.count > 12 { poses.removeValue(forKey: poseOrder.removeFirst()) }
         Task.detached(priority: .utility) { [weak self] in
             guard let rendered = HubCameraVision.render(image, marks: scene.marks) else { return }
             let frame = HubScreenFrame(id: id, jpeg: rendered.jpeg, capturedAt: capturedAt, width: rendered.width, height: rendered.height, scene: scene)
@@ -395,7 +405,7 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
             let now = Date()
             marks = known.values.sorted { $0.id < $1.id }.compactMap { item in
                 guard now.timeIntervalSince(item.seen) < 2.5, let point = screenPoint(item.world), bounds.contains(point) else { return nil }
-                return HubProjectedMark(id: item.id, label: item.label,
+                return HubProjectedMark(id: item.id, label: item.label, text: item.text,
                                         rect: CGRect(x: point.x - item.size.width / 2, y: point.y - item.size.height / 2, width: item.size.width, height: item.size.height))
             }
         } else if !marks.isEmpty { marks = [] }
