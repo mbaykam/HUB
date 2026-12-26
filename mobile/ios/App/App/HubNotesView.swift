@@ -122,9 +122,11 @@ struct HubOpenNote: Identifiable, Hashable {
     let id: String
     let isNew: Bool
     var folder = ""
+    /// Opens listening, for a note that is spoken.
+    var speak = false
 
-    static func new(in folder: String = "") -> HubOpenNote {
-        HubOpenNote(id: UUID().uuidString.lowercased(), isNew: true, folder: folder)
+    static func new(in folder: String = "", speak: Bool = false) -> HubOpenNote {
+        HubOpenNote(id: UUID().uuidString.lowercased(), isNew: true, folder: folder, speak: speak)
     }
 }
 
@@ -162,13 +164,20 @@ struct HubNotesView: View {
                         } label: { HubRoundIcon(systemName: "ellipsis") }
                             .accessibilityLabel("Folders and view")
                             .accessibilityIdentifier("hub.notes.options")
-                        Button(action: newNote) { HubRoundIcon(systemName: "square.and.pencil") }
+                        Button { newNote(speak: true) } label: { HubRoundIcon(systemName: "mic") }
+                            .buttonStyle(.hub)
+                            .accessibilityLabel("Speak a new note")
+                            .accessibilityIdentifier("hub.notes.speak")
+                        Button { newNote() } label: { HubRoundIcon(systemName: "square.and.pencil") }
                             .buttonStyle(.hub)
                             .accessibilityLabel("New note")
                             .accessibilityIdentifier("hub.notes.new")
                     }
                 }
                 if folder != .deleted { search }
+                if !model.index.folders.isEmpty, folder != .deleted {
+                    HubNoteFolderNames(folders: model.index.folders, selected: $folder)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
@@ -206,7 +215,7 @@ struct HubNotesView: View {
                 if query.isEmpty {
                     Image(systemName: "note.text").font(.largeTitle).foregroundStyle(.secondary)
                     Text(folder == .all ? "No notes yet" : "No notes in this folder").font(.headline)
-                    Button("New Note", action: newNote).frame(minHeight: 44)
+                    Button("New Note") { newNote() }.frame(minHeight: 44)
                 } else {
                     Text("No notes found").font(.headline).foregroundStyle(.secondary)
                 }
@@ -225,9 +234,15 @@ struct HubNotesView: View {
                 if !pinned.isEmpty && query.isEmpty {
                     Label("Pinned", systemImage: "pin.fill").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     LazyVGrid(columns: columns, spacing: 18) { ForEach(pinned) { card($0) } }
-                    if !rest.isEmpty { Text("Notes").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
                 }
-                LazyVGrid(columns: columns, spacing: 18) { ForEach(rest) { card($0) } }
+                if query.isEmpty {
+                    ForEach(HubNotesGroup.groups(rest)) { group in
+                        Text(group.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        LazyVGrid(columns: columns, spacing: 18) { ForEach(group.notes) { card($0) } }
+                    }
+                } else {
+                    LazyVGrid(columns: columns, spacing: 18) { ForEach(rest) { card($0) } }
+                }
                 syncFooter(count: notes.count).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }
             .padding(16)
@@ -256,37 +271,44 @@ struct HubNotesView: View {
             if !pinned.isEmpty && query.isEmpty {
                 Section { ForEach(pinned) { row($0) } } header: { Label("Pinned", systemImage: "pin.fill") }
             }
-            Section {
-                ForEach(query.isEmpty ? notes.filter { !$0.pinned } : notes) { row($0) }
-            } header: {
-                if !pinned.isEmpty && query.isEmpty { Text("Notes") }
-            } footer: {
-                syncFooter(count: notes.count).foregroundStyle(.secondary)
+            if query.isEmpty {
+                ForEach(HubNotesGroup.groups(notes.filter { !$0.pinned })) { group in
+                    Section { ForEach(group.notes) { row($0) } } header: { Text(group.title) }
+                }
+            } else {
+                Section { ForEach(notes) { row($0) } }
             }
+            Section {} footer: { syncFooter(count: notes.count).foregroundStyle(.secondary) }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.grouped)
         .refreshable { model.sync() }
         .overlay { emptyState }
     }
 
     private func row(_ note: HubNoteSummary) -> some View {
         Button { open(HubOpenNote(id: note.id, isNew: false)) } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(note.title).font(.headline).lineLimit(1).foregroundStyle(Color.primary)
-                HStack(spacing: 6) {
-                    Text(Self.when(note.updatedAt)).foregroundStyle(Color.primary.opacity(0.8))
-                    if note.checklist.total > 0 {
-                        Label("\(note.checklist.done)/\(note.checklist.total)", systemImage: "checklist").labelStyle(.titleAndIcon)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(note.title).font(.headline).lineLimit(1).foregroundStyle(Color.primary)
+                    HStack(spacing: 6) {
+                        Text(Self.when(note.updatedAt)).foregroundStyle(Color.primary.opacity(0.8))
+                        if note.checklist.total > 0 {
+                            Label("\(note.checklist.done)/\(note.checklist.total)", systemImage: "checklist").labelStyle(.titleAndIcon)
+                        }
+                        Text(note.snippet.isEmpty ? String(localized: "No additional text") : note.snippet).lineLimit(1)
                     }
-                    Text(note.snippet.isEmpty ? String(localized: "No additional text") : note.snippet).lineLimit(1)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    if folder == .all, !note.folder.isEmpty {
+                        Label(note.folder, systemImage: "folder").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                .font(.subheadline).foregroundStyle(.secondary)
-                if folder == .all, !note.folder.isEmpty {
-                    Label(note.folder, systemImage: "folder").font(.caption).foregroundStyle(.secondary)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if note.attachments > 0 { HubNoteThumbnail(summary: note, library: model.library, api: model.api) }
             }
             .padding(.vertical, 2)
         }
+        .listRowBackground(Color.clear)
+        .listRowSeparatorTint(HubWorkspacePalette.line)
         .accessibilityIdentifier("hub.notes.row.\(note.id)")
         // Swiping sideways goes to the next part of Data, so these are under a hold.
         .contextMenu {
@@ -332,9 +354,9 @@ struct HubNotesView: View {
         }
     }
 
-    private func newNote() {
+    private func newNote(speak: Bool = false) {
         searching.wrappedValue = false
-        if case .folder(let name) = folder { open(.new(in: name)) } else { open(.new()) }
+        if case .folder(let name) = folder { open(.new(in: name, speak: speak)) } else { open(.new(speak: speak)) }
     }
 
     static func when(_ ms: Double) -> String {
@@ -522,8 +544,8 @@ struct HubNotePreviewCard: View, Equatable {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .frame(height: 190)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+            .clipped()
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(HubWorkspacePalette.line))
             .overlay(alignment: .topTrailing) {
                 if summary.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(HubTint.lilac).padding(8) }
             }
@@ -539,7 +561,7 @@ struct HubNotePreviewCard: View, Equatable {
     }
 
     /// Made off the main thread: a photo is large, and the gallery scrolls.
-    nonisolated private static func thumbnail(_ data: Data) -> UIImage? {
+    nonisolated static func thumbnail(_ data: Data) -> UIImage? {
         guard let image = UIImage(data: data) else { return nil }
         let scale = min(1, 440 / max(1, image.size.width))
         return image.preparingThumbnail(of: CGSize(width: image.size.width * scale, height: image.size.height * scale)) ?? image

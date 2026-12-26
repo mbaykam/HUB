@@ -194,6 +194,7 @@ extension HubHomeView {
             Button { steps.load() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
         case .notes:
             Button { noteOpen = .new() } label: { Label("New note", systemImage: "square.and.pencil") }
+            Button { noteOpen = .new(speak: true) } label: { Label("Speak a new note", systemImage: "mic") }
         case nil: EmptyView()
         }
         sizeMenu(id)

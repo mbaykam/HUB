@@ -920,8 +920,22 @@ final class HubWorkspaceUITests: XCTestCase {
         let text = app.textViews["hub.note.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 8))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15), "A new note is ready to type in")
-        text.typeText("Packing list")
+        text.typeText("Packing list\n")
+        app.buttons["hub.note.checklist"].tap()
+        text.typeText("Socks")
+        XCTAssertTrue(app.buttons["hub.note.mic"].exists)
         capture("New note")
+        func says(_ word: String, _ expected: Bool) {
+            let format = expected ? "value CONTAINS %@" : "NOT (value CONTAINS %@)"
+            let there = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, word), object: text)
+            XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 5), .completed, "\(word): \(expected)")
+        }
+        says("Socks", true)
+        app.buttons["hub.note.undo"].tap()
+        says("Socks", false)
+        app.buttons["hub.note.redo"].tap()
+        says("Socks", true)
+        says("Packing list", true)
         app.navigationBars.buttons.firstMatch.tap()
         let note = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Packing list")).firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 10), "The note is in the list")

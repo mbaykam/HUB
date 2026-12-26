@@ -320,7 +320,7 @@ struct HubHomeView: View {
         }
         .hubPage(item: $noteOpen) { note, pushed in
             HubNavigation(pushed: pushed) {
-                HubNoteEditorView(model: HubNotesModel.shared, noteID: note.id, isNew: note.isNew, folder: note.folder)
+                HubNoteEditorView(model: HubNotesModel.shared, noteID: note.id, isNew: note.isNew, folder: note.folder, speak: note.speak)
             }
         }
         .onChange(of: model.notesRequest) { request in
