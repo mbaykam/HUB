@@ -87,6 +87,11 @@ export class KnowledgeCurator {
     try{this.blockedRoute=JSON.parse(await readFile(join(this.store.root,"model-health.json"),"utf8"))??undefined;}catch(e:any){if(e.code!=="ENOENT")throw e;}
     const files=await readdir(join(this.store.root,"jobs")).catch((e:any)=>{if(e.code!=="ENOENT")throw e;return [] as string[];});
     for(const file of files) {if(!file.endsWith(".json"))continue;const j=JSON.parse(await readFile(join(this.store.root,"jobs",file),"utf8")) as KnowledgeJob;if(j.status==="working"){j.status="failed";j.reason="HUB restarted during model processing; retry explicitly to avoid a duplicate charge.";}this.jobs.set(j.id,j);}
+    // An empty account once counted as a plain failure, and those chats were
+    // never learned from. They wait for credit like the others now.
+    const unpaid=[...this.jobs.values()].filter(j=>j.status==="failed"&&j.error?.phase==="model response"&&isQuotaFailure(j.error));
+    for(const j of unpaid){j.status="waiting-credit";j.updatedAt=Date.now();await this.saveJob(j);}
+    if(unpaid.length&&!this.blockedRoute){this.blockedRoute={key:this.routeKey(),message:unpaid[0]!.error!.message,quota:true,retryAt:Date.now(),failures:0};await atomicJson(join(this.store.root,"model-health.json"),this.blockedRoute);}
     this.restoredWork=await knowledgeRestoreHold(this.store);
     await this.recoverProjectionLosses().catch(()=>undefined);
     if(!projectionDeferred&&[...this.jobs.values()].some(j=>j.error?.code==="KNOWLEDGE_PROJECTION_PENDING"))await this.repairProjections().catch(()=>undefined);
