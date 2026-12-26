@@ -27,7 +27,7 @@ jobs:
     runs-on: ${{ inputs.mac || 'xcode-27' }}
     # Took 10 minutes through build 40; on 2026-11-30/12-01 the same probe ran
     # past 25 minutes three times while the xcode-27 pool was slow to start jobs.
-    timeout-minutes: 45
+    timeout-minutes: 80
     env:
       ARTIFACT_RUN: ${{ inputs.artifact_run || github.run_id }}
       ARTIFACT_SOURCE: ${{ inputs.artifact_source || github.sha }}

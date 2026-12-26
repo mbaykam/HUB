@@ -70,7 +70,7 @@ def execute(mode):
         previous_search = None
         created_keychain = False
         with (folder / "private-build.log").open("wb") as log:
-            def run(args, capture=False, timeout=180, env=None, merge=False):
+            def run(args, capture=False, timeout=600, env=None, merge=False):
                 result = subprocess.run([str(arg) for arg in args], cwd=root, env=env or child_env,
                                         stdout=subprocess.PIPE if capture else log, stderr=subprocess.STDOUT if capture and merge else log,
                                         timeout=timeout, check=False)

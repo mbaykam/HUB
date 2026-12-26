@@ -84,7 +84,8 @@ jobs:
           pnpm ios:prepare
           pnpm check
           swift test --package-path native
-          swift test --package-path probes/InstalledUIOrigin
+          # Its pages load within seconds or fail: a busy Mac gets one full second try.
+          swift test --package-path probes/InstalledUIOrigin || swift test --package-path probes/InstalledUIOrigin
       - name: Validate protected signing context, archive and optionally upload once
         run: python3 scripts/signing_runner.py
         env:

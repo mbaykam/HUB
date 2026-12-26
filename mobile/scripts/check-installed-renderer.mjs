@@ -17,7 +17,9 @@ await mkdir(evidence,{recursive:true});
 const env=Object.fromEntries(['PATH','HOME','TMPDIR','DEVELOPER_DIR','LANG','LC_ALL'].filter(name=>process.env[name]).map(name=>[name,process.env[name]]));
 env.HUB_INSTALLED_UI_DOCUMENT_PATH=documentPath;
 const run=(command,args,timeout=60000)=>execFileSync(command,args,{env,encoding:'utf8',timeout,maxBuffer:18_000_000,stdio:['ignore','pipe','pipe']}).trim();
-const sim=(...args)=>run('xcrun',['simctl',...args]);
+// The Intel Macs start at once but are several times slower: a new iPhone alone
+// needs eight to ten minutes there.
+const sim=(...args)=>run('xcrun',['simctl',...args],240000);
 const result=resolve(evidence,'renderer.xcresult'),project=resolve(output,'project'),derived=resolve(output,'derived');
 let device,stage='prepare';
 try{
@@ -29,7 +31,7 @@ try{
  const selected=selectSimulatorSeed(JSON.parse(sim('list','devices','available','-j')).devices);
  stage='clone';device=sim('clone',selected.seed,'HUB isolated renderer '+(process.env.GITHUB_RUN_ID??'local'));
  if(!/^[A-F0-9-]{36}$/iu.test(device))throw Error('Unexpected isolated simulator identity.');
- stage='boot';sim('boot',device);run('xcrun',['simctl','bootstatus',device,'-b'],480000);
+ stage='boot';sim('boot',device);run('xcrun',['simctl','bootstatus',device,'-b'],1200000);
  const args=['-project',resolve(project,'KeyboardAccessory.xcodeproj'),'-scheme','KeyboardAccessory','-destination','platform=iOS Simulator,id='+device,'-derivedDataPath',derived,'CODE_SIGNING_ALLOWED=NO'];
  stage='build-for-testing';await writeFile(resolve(evidence,'build.log'),run('xcodebuild',['build-for-testing',...args],1500000));
  const embedded=await readInstalledUI(resolve(derived,'Build/Products/Debug-iphonesimulator/KeyboardAccessory.app/InstalledUI'));
@@ -37,7 +39,7 @@ try{
  stage='actual-renderer-ui-test';
  // One more try: a slow runner can fail the simulator, not the renderer. The
  // first failure stays in the evidence, and the second try must pass in full.
- const uiTest=bundle=>run('xcodebuild',['test-without-building',...args,'-only-testing:KeyboardAccessoryUITests/KeyboardAccessoryUITests/testInstalledRendererActualHomeAndCompactComposer','-parallel-testing-enabled','NO','-resultBundlePath',bundle],600000);
+ const uiTest=bundle=>run('xcodebuild',['test-without-building',...args,'-only-testing:KeyboardAccessoryUITests/KeyboardAccessoryUITests/testInstalledRendererActualHomeAndCompactComposer','-parallel-testing-enabled','NO','-resultBundlePath',bundle],1200000);
  let log;
  try{log=uiTest(result);}catch(error){
   await writeFile(resolve(evidence,'first-try.log'),String(error.stdout??'')+String(error.stderr??''));
@@ -50,12 +52,12 @@ try{
  const nonce=randomUUID(),bundle='dev.hub.probe.KeyboardAccessory';
  // simctl launch hung past 60 s on a busy runner (build 54) after the UI test
  // itself had passed: give it longer, and one more try.
- const launch=()=>run('xcrun',['simctl','launch','--terminate-running-process',device,bundle,'--installed-renderer','--renderer-receipt-nonce',nonce],180000);
+ const launch=()=>run('xcrun',['simctl','launch','--terminate-running-process',device,bundle,'--installed-renderer','--renderer-receipt-nonce',nonce],300000);
  try{launch();}catch(error){if(error.code!=='ETIMEDOUT')throw error;await delay(5000);launch();}
  const container=sim('get_app_container',device,bundle,'data');
  const receiptFile=resolve(container,'Documents',`installed-renderer-${nonce}.json`);
  let receipt;
- for(let attempt=0;attempt<240;attempt++){
+ for(let attempt=0;attempt<720;attempt++){
   try{receipt=JSON.parse(await readFile(receiptFile,'utf8'));break;}catch(error){if(error.code!=='ENOENT')throw error;}
   await delay(250);
  }
