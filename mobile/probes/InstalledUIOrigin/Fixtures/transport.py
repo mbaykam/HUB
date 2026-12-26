@@ -5,6 +5,7 @@ import hashlib
 import http.server
 import json
 import pathlib
+import socketserver
 import ssl
 import struct
 import subprocess
@@ -65,6 +66,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.json_response(404, {"fixture": "unknown"})
 
 
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # The usual one asks the network for this machine's name, which can take
+        # half a minute on a Mac. Nothing here needs the name.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def main():
     folder = pathlib.Path(sys.argv[1]).resolve()
     folder.mkdir(parents=True, exist_ok=True)
@@ -80,7 +89,7 @@ def main():
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     key.chmod(0o600)
     subprocess.run(["openssl", "x509", "-in", str(cert), "-outform", "DER", "-out", str(der)], check=True)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = Server(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
