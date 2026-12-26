@@ -64,6 +64,13 @@ struct HubResearchWatchView: View {
         VStack(spacing: 12) {
             if asked, progress?.running != true {
                 Text("This research is over. Its pages are linked in the answer.").foregroundStyle(.secondary)
+            } else if browser.failed, let page = browser.wanted {
+                Text("This page did not open.").font(.headline)
+                Text(verbatim: page.host.map(Self.plain) ?? "").font(.subheadline).foregroundStyle(.secondary)
+                Button("Try again") { browser.show(page) }
+                    .font(.body.weight(.semibold))
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("hub.research.watch.again")
             } else {
                 ProgressView()
                 Text(progress?.question ?? "").font(.headline).lineLimit(4)
@@ -195,6 +202,8 @@ final class HubResearchBrowser: NSObject, ObservableObject, WKNavigationDelegate
     @Published private(set) var loading = false
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
+    /// The page asked for last could not be loaded.
+    @Published private(set) var failed = false
     /// The page asked for last; the site may have sent it elsewhere.
     private(set) var wanted: URL?
     /// The owner scrolled or followed a link.
@@ -215,6 +224,7 @@ final class HubResearchBrowser: NSObject, ObservableObject, WKNavigationDelegate
 
     func show(_ url: URL) {
         wanted = url
+        failed = false
         // iOS loads only secure pages; nearly every site has one.
         var secure = URLComponents(url: url, resolvingAgainstBaseURL: false)
         if secure?.scheme?.lowercased() == "http" { secure?.scheme = "https" }
@@ -243,10 +253,15 @@ final class HubResearchBrowser: NSObject, ObservableObject, WKNavigationDelegate
         return nil
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { refresh() }
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { refresh() }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { failed = false; refresh() }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { refresh() }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { refresh() }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { refresh() }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        // Going on to the next page ends the one before it; that is no failure.
+        let reason = error as NSError
+        if !(reason.domain == NSURLErrorDomain && reason.code == NSURLErrorCancelled), reason.domain == NSURLErrorDomain { failed = true }
+        refresh()
+    }
 }
 
 private struct HubResearchPage: UIViewRepresentable {

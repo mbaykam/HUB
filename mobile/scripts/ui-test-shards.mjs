@@ -1,14 +1,16 @@
 // Splits the UI tests over several Macs. The tests are read from the source, so
 // a new test always runs somewhere; the seconds only balance the groups.
 const seconds={
-  testHomeTilesPanelsAndMenus:206,testNativeScreenTourForVisualReview:131,testNativeKnowledgeShowsNoteSourceAndCurationEvidence:120,
-  testAssistantChangesHomeLive:97,testNativeKnowledgeSkillsFindsExistingWorkflows:86,
-  testChatShowsAnInteractiveVisualFromTheModel:79,testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft:66,testAppsTab:58,
-  testNativeGeneralSettingsDisplaySharedHUBPreferences:55,testCalendarAndTodosOpenFromHome:53,testNotesTab:51,testBrainTab:33,testHomeWithLargeText:23,
-  // Guesses until they have run once.
-  testBuildsOpenTurnChangeAndExport:200,testLiveScreenFloatsAndOpens:110,testLiveScreenFloatsOverAChat:60,
-  testFilesShowProgressAndTryAgain:60,testStepsOnThePCShowTheirPicture:45,testNewBuildPage:45,
-  testProjectsHoldThreadsAndTheirControls:140,testArchiveUndoAndSearch:80,testQuickChatOpensReadyToType:60,
+  testAModeIsMadeAndChosenInAChat:274,testHomeTilesPanelsAndMenus:190,testLimitsAreChosen:300,testTilesGrow:240,
+  testBuildsOpenTurnChangeAndExport:200,testChatShowsAnInteractiveVisualFromTheModel:200,testComingBackShowsTheSameChat:180,
+  testLiveScreenFloatsOverAChat:150,testAssistantChangesHomeLive:150,testNativeScreenTourForVisualReview:170,
+  testButtonsWorkWithACarelessFinger:167,testProjectsHoldThreadsAndTheirControls:140,testCalendarAndTodosOpenFromHome:120,
+  testKnowledgeTidyUp:110,testFilesShowProgressAndTryAgain:110,testNativeKnowledgeShowsNoteSourceAndCurationEvidence:105,
+  testArchiveUndoAndSearch:95,testDataKeepsItsPartsApart:90,testNativeGeneralSettingsDisplaySharedHUBPreferences:100,
+  testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft:85,testLiveScreenFloatsAndOpens:80,testWatchingResearchLive:75,
+  testNotesTab:60,testAppsTab:60,testTheDrawerFollowsTheFinger:45,testPCTabShowsItsScreenAndFiles:45,testNewBuildPage:42,
+  testHomeWithLargeText:40,testBrainTab:40,testNativeKnowledgeSkillsFindsExistingWorkflows:33,testQuickChatOpensReadyToType:32,
+  testStepsOnThePCShowTheirPicture:28,
 };
 
 export const uiTestNames=source=>[...String(source).matchAll(/^\s*func (test[A-Za-z0-9_]+)\s*\(/gm)].map(match=>match[1]);

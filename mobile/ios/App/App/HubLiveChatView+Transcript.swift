@@ -278,9 +278,16 @@ extension HubLiveChatView {
                     readingLatest = false
                     // Scrolling back through the chat puts the keyboard away.
                     if value.translation.height > 12, composerFocused { composerFocused = false }
-                }.onEnded { _ in
+                }.onEnded { value in
                     dragging = false
-                    if latestVisible { readingLatest = true } else { autoLoadEarlier() }
+                    guard latestVisible else { autoLoadEarlier(); return }
+                    // A flick rolls on after the finger has left. Taken for reading
+                    // the newest line, it was pulled straight back down.
+                    guard value.predictedEndTranslation.height > 60 else { readingLatest = true; return }
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        if !dragging, latestVisible { readingLatest = true }
+                    }
                 })
                 .onChange(of: snapshot?.messages.last?.id) { _ in
                     if readingLatest { scroll.scrollTo("latest", anchor: .bottom) }

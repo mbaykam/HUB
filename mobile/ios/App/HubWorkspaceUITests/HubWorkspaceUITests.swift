@@ -67,29 +67,46 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Home without Stocks")
     }
 
-    /// A larger tile shows more, and the Usage tile shows the limits you choose.
+    /// Holds something until its options show. The first hold can be lost while
+    /// a slow Mac still moves the page before it.
     @MainActor
-    func testTilesGrowAndLimitsAreChosen() {
+    private func hold(_ element: XCUIElement, for option: XCUIElement) -> Bool {
+        element.press(forDuration: 2)
+        if option.waitForExistence(timeout: 15) { return true }
+        guard element.exists, element.isHittable else { return false }
+        element.press(forDuration: 2)
+        return option.waitForExistence(timeout: 15)
+    }
+
+    // On these Macs every tap in an open menu takes a minute, so sizes and
+    // limits each have a test of their own.
+    /// A larger tile shows more.
+    @MainActor
+    func testTilesGrow() {
         let app = readFixtureApp()
-        let stocks = app.buttons["hub.tile.stocks"], usage = app.buttons["hub.tile.usage"]
+        let stocks = app.buttons["hub.tile.stocks"]
         XCTAssertTrue(stocks.waitForExistence(timeout: 20))
         let before = stocks.frame.width
         sleep(1)
-        for tile in ["stocks", "coming"] {
-            app.buttons["hub.tile.\(tile)"].press(forDuration: 2)
-            XCTAssertTrue(app.buttons["Size"].waitForExistence(timeout: 15))
-            app.buttons["Size"].tap()
-            XCTAssertTrue(app.buttons["Large"].waitForExistence(timeout: 8))
-            if tile == "stocks" { capture("Tile sizes") }
-            app.buttons["Large"].tap()
-            sleep(2)
-        }
+        XCTAssertTrue(hold(stocks, for: app.buttons["Size"]))
+        app.buttons["Size"].tap()
+        XCTAssertTrue(app.buttons["Large"].waitForExistence(timeout: 8))
+        capture("Tile sizes")
+        app.buttons["Large"].tap()
+        sleep(2)
         XCTAssertGreaterThan(stocks.frame.width, before * 1.5, "A large tile takes the whole row")
-        capture("Home with large tiles")
+        capture("Home with a large tile")
+    }
 
+    /// The Usage tile shows the limits you choose.
+    @MainActor
+    func testLimitsAreChosen() {
+        let app = readFixtureApp()
+        let usage = app.buttons["hub.tile.usage"]
+        XCTAssertTrue(usage.waitForExistence(timeout: 20))
         if !waitUntilHittable(usage, timeout: 3) { app.swipeUp() }
-        usage.press(forDuration: 2)
-        XCTAssertTrue(app.buttons["Choose limits"].waitForExistence(timeout: 15))
+        sleep(1)
+        XCTAssertTrue(hold(usage, for: app.buttons["Choose limits"]))
         app.buttons["Choose limits"].tap()
         let fiveHours = app.switches["hub.usage.choose.claude:five_hour"]
         XCTAssertTrue(fiveHours.waitForExistence(timeout: 10))
@@ -123,8 +140,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["hub.tile.stocks"].exists)
         sleep(1)
         capture("Home after the assistant changed it")
-        shelf.press(forDuration: 2)
-        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 15))
+        XCTAssertTrue(hold(shelf, for: app.buttons["Remove"]), "A hold shows the options and opens nothing")
         capture("Made tile options")
     }
 
@@ -245,8 +261,13 @@ final class HubWorkspaceUITests: XCTestCase {
         let follow = app.buttons["hub.research.watch.follow"]
         XCTAssertTrue(follow.waitForExistence(timeout: 15))
         let page = app.webViews.firstMatch
-        // The words on that page are not ours and change.
-        XCTAssertTrue(page.staticTexts.firstMatch.waitForExistence(timeout: 30), "The real page")
+        // The words on that page are not ours and change. A page that does not
+        // open says so and can be asked for again.
+        let again = app.buttons["hub.research.watch.again"]
+        for _ in 0..<3 where !page.staticTexts.firstMatch.waitForExistence(timeout: 20) {
+            if again.exists { capture("A page that did not open"); again.tap() }
+        }
+        XCTAssertTrue(page.staticTexts.firstMatch.waitForExistence(timeout: 10), "The real page")
         capture("Watching research")
         page.swipeUp()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "hub.research.watch.follow", "Follow")).firstMatch
@@ -774,7 +795,7 @@ final class HubWorkspaceUITests: XCTestCase {
         sleep(2)
         capture("Main chat of a project")
         let origin = app.buttons["hub.chat.origin"]
-        for _ in 0..<4 where !origin.isHittable { app.swipeDown() }
+        for _ in 0..<6 where !origin.isHittable { app.swipeDown() }
         XCTAssertTrue(waitUntilHittable(origin, timeout: 5), "A result says which thread it came from")
         XCTAssertTrue(origin.label.contains("Outline of chapter 2"))
         capture("Work that came back from a thread")

@@ -55,10 +55,30 @@ struct HubStatusBarShade: View {
 
 /// A tile gives a little under the finger.
 struct HubTilePress: ButtonStyle {
+    /// When the finger came down on a tile.
+    @MainActor private static var down: Date?
+
+    /// A hold asks for the options. It never opens the tile as well, also when
+    /// the options did not come.
+    @MainActor static func tapped(_ action: () -> Void) {
+        let held = down.map { Date().timeIntervalSince($0) > 0.8 } ?? false
+        down = nil
+        if !held { action() }
+    }
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.7), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { pressed in
+                if pressed { Self.down = Date(); return }
+                // The tap comes right after the finger leaves; later it no longer counts.
+                let mark = Self.down
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                    if Self.down == mark { Self.down = nil }
+                }
+            }
     }
 }
 

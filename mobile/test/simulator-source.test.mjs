@@ -24,7 +24,7 @@ test('execution rejects expired, missing, duplicate or oversized artifacts and s
 test('every UI test runs on exactly one Mac, in groups of similar length', async()=>{
   const names=uiTestNames(await readFile(new URL('../ios/App/HubWorkspaceUITests/HubWorkspaceUITests.swift',import.meta.url),'utf8'));
   assert.ok(names.length>=14);
-  const groups=['1/3','2/3','3/3'].map(shard=>shardTests(names,shard));
+  const groups=['1/5','2/5','3/5','4/5','5/5'].map(shard=>shardTests(names,shard));
   assert.deepEqual(groups.flat().sort(),[...names].sort());
   assert.ok(Math.max(...groups.map(g=>g.length))-Math.min(...groups.map(g=>g.length))<=4);
   assert.deepEqual(shardTests(['testNew','testNotesTab'],'1/1'),['testNew','testNotesTab']);

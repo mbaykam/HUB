@@ -234,7 +234,7 @@ extension HubHomeView {
 
     func tile<Content: View>(_ id: String, height: CGFloat, action: @escaping () -> Void,
                              @ViewBuilder content: () -> Content) -> some View {
-        Button(action: action) {
+        Button { HubTilePress.tapped(action) } label: {
             content()
                 .frame(maxWidth: .infinity, minHeight: height - 32, maxHeight: .infinity, alignment: .topLeading)
                 .hubTile()

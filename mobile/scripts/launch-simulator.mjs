@@ -173,9 +173,10 @@ try{
       '-parallel-testing-enabled','NO',
       // Collecting system diagnostics after each failure slows every later test.
       '-collect-test-diagnostics','never',
-      // A stuck test ends after eight minutes instead of using up the whole run,
-      // which would also lose every screenshot. The longest takes about five.
-      '-test-timeouts-enabled','YES','-default-test-execution-time-allowance','480','-maximum-test-execution-time-allowance','480',
+      // A stuck test ends after ten minutes instead of using up the whole run,
+      // which would also lose every screenshot. The longest takes about five,
+      // and twice that on a slow Mac.
+      '-test-timeouts-enabled','YES','-default-test-execution-time-allowance','600','-maximum-test-execution-time-allowance','600',
       ...(tests.length?tests.map(test=>'-only-testing:HubWorkspaceUITests/HubWorkspaceUITests/'+test):['-only-testing:HubWorkspaceUITests']),
       '-resultBundlePath',bundle,'CODE_SIGNING_ALLOWED=NO'],minutes*60000);
     const limit=Math.min(90,Number(process.env.HUB_UI_TEST_MINUTES)||30),wanted=onlyTest?[onlyTest]:shard?shardTests(uiTestNames(await readFile('mobile/ios/App/HubWorkspaceUITests/HubWorkspaceUITests.swift','utf8')),shard):[];
