@@ -7,6 +7,7 @@ import {WebSocketServer, type RawData, type WebSocket} from "ws";
 import type {BrowserViewFrame, BrowserViewQuery, BrowserViewTab} from "../browser-view-contract.ts";
 import {BrowserViewClient} from "./browser-view.ts";
 import {markScreenWatched} from "./camofox.ts";
+import {AdminHands, ownerHands} from "./admin-hands.ts";
 import {desktopLock, parseKeyCombo, sharedDesktopInput, type DesktopHand} from "./desktop-control.ts";
 import {DesktopBehind} from "./desktop-helper.ts";
 import {PictureTrouble, WindowsPicture, type PicturePort} from "./live-picture.ts";
@@ -37,7 +38,7 @@ export const LIVE_SCREEN_LIMITS = {
 
 type Limits = typeof LIVE_SCREEN_LIMITS;
 interface Lock {take(leaseMs?: number): void; giveBack(): void; readonly held: boolean; watch(listener: (held: boolean) => void): () => void}
-interface Hands {handReady(signal: AbortSignal): Promise<void>; hand(event: DesktopHand): void; /** Shows the desktop when an administrator window is in the way. */ aside?(signal: AbortSignal): Promise<unknown>}
+interface Hands {handReady(signal: AbortSignal): Promise<void>; hand(event: DesktopHand): void; /** Shows the desktop when an administrator window is in the way. */ aside?(signal: AbortSignal): Promise<unknown>; /** The owner stopped using the PC. */ done?(): void}
 interface BrowserPort {query(query: BrowserViewQuery, signal: AbortSignal): Promise<BrowserViewTab[] | BrowserViewFrame>}
 export interface LiveScreenPorts {
   reject(request: IncomingMessage): 401 | 403 | undefined;
@@ -270,14 +271,14 @@ class Phone {
       // Only the window in front is out of reach. Refusing here would lock the owner out of the whole PC.
       if (error instanceof DesktopBehind) behind = error;
       else {
-        this.#starting = false; this.#ports.lock.giveBack();
+        this.#starting = false; this.#ports.hands.done?.(); this.#ports.lock.giveBack();
         this.#say({t: "control", on: false, why: "unavailable", text: (error as Error)?.name === "TimeoutError" ? "The PC did not answer." : String((error as Error)?.message ?? "The PC cannot be controlled right now.").slice(0, 300)});
         return;
       }
     }
     this.#starting = false;
     const now = this.#now();
-    if (this.#socket.readyState !== 1 || this.#watching?.source !== "pc" || this.#watching.small) { this.#ports.lock.giveBack(); return; }
+    if (this.#socket.readyState !== 1 || this.#watching?.source !== "pc" || this.#watching.small) { this.#ports.hands.done?.(); this.#ports.lock.giveBack(); return; }
     this.#control = {id: randomBytes(12).toString("base64url"), last: 0, usedAt: now, held: new Set(), letGo: false, checkedAt: now};
     this.#say({t: "control", on: true, id: this.#control.id});
     if (behind) this.#notice(behind);
@@ -349,6 +350,7 @@ class Phone {
     if (!control) return;
     this.#control = undefined;
     this.#letGo(control);
+    this.#ports.hands.done?.();
     this.#ports.lock.giveBack();
     this.#say({t: "control", on: false, why});
   }
@@ -419,7 +421,7 @@ export function installLiveScreen(ctx: any): () => void {
     reject: request => ctx.connection.requestRejection(request),
     picture: new WindowsPicture(root),
     // Asked for on use: the helper only starts when the owner takes control.
-    hands: {handReady: signal => sharedDesktopInput(root).handReady(signal), hand: event => sharedDesktopInput(root).hand(event), aside: signal => sharedDesktopInput(root).aside(signal)},
+    hands: {...ownerHands({handReady: signal => sharedDesktopInput(root).handReady(signal), hand: event => sharedDesktopInput(root).hand(event)}, new AdminHands()), aside: signal => sharedDesktopInput(root).aside(signal)},
     wake: signal => sharedDesktopInput(root).wake(signal),
     lock: desktopLock, work, browser, watched: markScreenWatched,
   });

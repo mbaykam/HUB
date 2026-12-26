@@ -29,14 +29,14 @@ function screenPicture(whole) {
 
 async function setup(t, options = {}) {
   const hands = [], wishes = [], lock = new DesktopLock(), work = options.work ?? new WorkFeed();
-  const state = {signedIn: true, ready: undefined, trouble: undefined, watched: 0, woken: 0, aside: 0};
+  const state = {signedIn: true, ready: undefined, trouble: undefined, watched: 0, woken: 0, aside: 0, done: 0};
   const live = createLiveScreen({
     reject: request => request.headers.cookie === "fixture=allowed" && state.signedIn ? undefined : 401,
     picture: {
       async next(viewer, wish) { wishes.push({viewer, ...wish}); await wait(wish.whole ? 1 : 20); if (state.trouble) throw new PictureTrouble(state.trouble); return screenPicture(wish.whole); },
       forget() {}, dispose() {},
     },
-    hands: {async handReady() { if (state.ready) throw state.ready; }, hand: event => hands.push(event), async aside() { state.aside++; state.ready = undefined; }},
+    hands: {async handReady() { if (state.ready) throw state.ready; }, hand: event => hands.push(event), async aside() { state.aside++; state.ready = undefined; }, done() { state.done++; }},
     lock, work, browser: options.browser, watched: () => state.watched++, wake: async () => { state.woken++; }, limits: options.limits,
   });
   const server = createServer((_, response) => { response.writeHead(404); response.end(); });
@@ -165,6 +165,7 @@ test("control that Windows refuses is explained and does not block the assistant
   phone.send({t: "control", key: phone.last("hello").key});
   const answer = await until(() => phone.last("control"), "answer");
   assert.deepEqual([answer.on, answer.why, answer.text], [false, "unavailable", "The window in front runs as administrator."]); assert.equal(lock.held, false);
+  assert.equal(state.done, 1);
 });
 
 test("an administrator window in front does not lock the owner out, and showing the desktop gets past it", async t => {
@@ -173,6 +174,7 @@ test("an administrator window in front does not lock the owner out, and showing 
   assert.equal((await until(() => phone.last("notice"), "told")).behind, true); assert.equal(state.aside, 0, "Only the owner in control can do this");
   phone.send({t: "aside"}); await until(() => state.aside === 1, "desktop shown");
   await until(() => phone.last("notice").text === "", "the note goes away"); assert.equal(phone.last("notice").behind, undefined);
+  assert.equal(state.done, 0); phone.send({t: "release"}); await until(() => state.done === 1, "the administrator program is let go");
 });
 
 test("the small window is a glance, not a film", async t => {

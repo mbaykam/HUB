@@ -1608,11 +1608,11 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if request.httpMethod == "GET", url.path == "/api/hub/markets", request.value(forHTTPHeaderField: "x-hub-markets") == "1" {
             let now = Int(Date().timeIntervalSince1970 * 1_000)
             return Data("""
-            {"updatedAt":\(now),"entries":[
+            {"updatedAt":\(now),"totals":[{"currency":"USD","value":15310,"change":-186,"missing":0}],"entries":[
              {"symbol":"XU100.IS","name":"BIST 100","by":"user","at":1,"quote":{"symbol":"XU100.IS","name":"BIST 100","currency":"TRY","price":10250.5,
               "previousClose":10169.1,"changePercent":0.8,"decimals":2,"at":\(now - 900_000),"open":true,"kind":"index",
               "points":[10169,10160,10182,10176,10195,10204,10190,10187,10208,10221,10215,10230,10226,10241,10236,10250]}},
-             {"symbol":"BTC-USD","name":"Bitcoin USD","by":"assistant","at":2,"quote":{"symbol":"BTC-USD","name":"Bitcoin USD","currency":"USD","price":61240,
+             {"symbol":"BTC-USD","name":"Bitcoin USD","by":"assistant","at":2,"amount":0.25,"quote":{"symbol":"BTC-USD","name":"Bitcoin USD","currency":"USD","price":61240,
               "previousClose":61984,"changePercent":-1.2,"decimals":0,"at":\(now - 60_000),"open":true,"kind":"cryptocurrency",
               "points":[61984,61900,62050,61820,61700,61760,61500,61420,61510,61300,61240]}},
              {"symbol":"USDTRY=X","name":"USD/TRY","by":"user","at":3,"failed":true}]}

@@ -207,6 +207,7 @@ const taskFiles = Object.freeze({
     "bookmarks.test.mjs",
     "browser-view.test.mjs",
     "live-screen.test.mjs",
+    "admin-hands.test.mjs",
     "desktop-control.test.mjs",
     "presentation.test.mjs",
     "memory-capture.test.mjs",

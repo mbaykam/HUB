@@ -39,7 +39,13 @@ extension HubHomeView {
 
     func stocksRows(_ entries: [HubMarkets.Entry], count: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HubTileLabel(title: "Stocks")
+            HStack(alignment: .firstTextBaseline) {
+                HubTileLabel(title: "Stocks")
+                Spacer(minLength: 8)
+                if let total = markets.value?.totals?.first {
+                    Text(HubMarkets.money(total.value, total.currency)).font(.subheadline.weight(.semibold).monospacedDigit()).lineLimit(1)
+                }
+            }
             ForEach(entries.prefix(count)) { entry in
                 HStack(spacing: 12) {
                     Text(entry.name).font(.body).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
