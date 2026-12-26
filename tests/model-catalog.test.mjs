@@ -40,6 +40,27 @@ test('favorite writes from two UI actions serialize and survive a fresh store',a
     const resumed=new ModelCatalogStore(root);assert.equal((await resumed.favorites()).size,2);await resumed.favorite('openrouter','vendor/new-model',false);assert.equal((await store.favorites()).size,1);resumed.dispose();}
   finally{store.dispose();await rm(root,{recursive:true,force:true});}
 });
+test('a mode saved with a model that was never used registers that model first',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'hub-model-register-'));const disposers=[];const manager={};
+  await writeFile(join(root,'catalog.json'),JSON.stringify({at:new Date().toISOString(),openrouter:[providerModel],codex:[codex]}));
+  let rows=[{id:'vendor/known'}];
+  const ctx={llm:{listProviders:()=>[{id:'openrouter',name:'OpenRouter'}],async listModels(){return rows.map(r=>({id:r.id,name:r.id,provider:'openrouter'}))},
+      async resolveCallConfig(route){if(!rows.some(r=>r.id===route.model))throw new Error('unknown model');return route}},
+    settings:{describe:()=>[{ns:'llm-pi-ai',revision:4}],get:()=>({providers:{openrouter:{models:rows}}}),async mutate(_ns,[operation]){rows=operation.value}},
+    sessionController:{},agentDefaultModel:{},connection:{requestRejection:()=>undefined},webServer:{register:()=>()=>{}},effect(f){disposers.push(f())},
+    inject(names,callback){assert.deepEqual(names,['hubCharacters']);callback({hubCharacters:manager})}};
+  try{
+    apply(ctx,{root,fetch:async()=>{throw new Error('Test blocks outbound network')}});
+    const {HubCharacters}=await import('@minke/harness-overlay/characters.ts');
+    const characters={host:ctx,registerModel:manager.registerModel,validate:HubCharacters.prototype.validate};
+    const admit=model=>HubCharacters.prototype.admit.call(characters,{route:{provider:'openrouter',model}});
+    await assert.rejects(characters.validate({route:{provider:'openrouter',model:'vendor/new-model'}}),/unknown model/);
+    await admit('vendor/new-model');
+    assert.deepEqual(rows.map(r=>r.id),['vendor/known','vendor/new-model'],'The models already in use stay');
+    await admit('vendor/new-model');assert.equal(rows.length,2);
+    await assert.rejects(admit('vendor/not-in-the-catalogue'),/unknown model/);assert.equal(rows.length,2);
+  }finally{disposers.forEach(d=>d());await rm(root,{recursive:true,force:true});}
+});
 test('model API rejects untrusted writes, validates identities and preserves unrelated settings/defaults',async()=>{
   const root=await mkdtemp(join(tmpdir(),'hub-model-api-'));let route;let selection;let defaults=0;const disposers=[];
   const ctx={llm:{listProviders:()=>[{id:'openai-codex',name:'Codex'}],async listModels(){return[{id:'gpt-5.6-luna',name:'Luna',provider:'openai-codex'}]},async resolveModelInfo(){return{reasoning:{efforts:[{id:'low',name:'Low'},{id:'high',name:'High'}]}}},async resolveCallConfig(s){return s}},
