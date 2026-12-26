@@ -2,6 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
+import {cpus,loadavg} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {validateRendererReceipt} from './renderer-receipt.mjs';
 import {readInstalledUI} from './installed-ui-bundle.mjs';
@@ -36,6 +37,18 @@ try{
  stage='build-for-testing';await writeFile(resolve(evidence,'build.log'),run('xcodebuild',['build-for-testing',...args],1500000));
  const embedded=await readInstalledUI(resolve(derived,'Build/Products/Debug-iphonesimulator/KeyboardAccessory.app/InstalledUI'));
  if(!embedded.document.equals(built.document)||!embedded.data.equals(built.data))throw Error('Built app does not embed exact verified renderer/manifest bytes.');
+ // A new iPhone looks through its sample photos for many minutes and starves
+ // the page under test: one question to the screen then took over 30 seconds.
+ // Nothing here needs those services, and the Mac gets time to become quiet.
+ stage='settle';
+ for(const service of ['com.apple.mediaanalysisd','com.apple.photoanalysisd'])for(const where of ['system','user/501','gui/501'])
+  try{run('xcrun',['simctl','spawn',device,'launchctl','bootout',where+'/'+service],20000);console.log('Stopped '+service);break;}catch{/* not there */}
+ const settle=async()=>{
+  const begin=Date.now(),calm=cpus().length*1.5;
+  while(Date.now()-begin<360000&&(Date.now()-begin<20000||loadavg()[0]>calm))await delay(10000);
+  console.log('Settled for '+Math.round((Date.now()-begin)/1000)+' s, load '+loadavg()[0].toFixed(1)+' on '+cpus().length+' cores');
+ };
+ await settle();
  stage='actual-renderer-ui-test';
  // One more try: a slow runner can fail the simulator, not the renderer. The
  // first failure stays in the evidence, and the second try must pass in full.
@@ -43,7 +56,7 @@ try{
  let log;
  try{log=uiTest(result);}catch(error){
   await writeFile(resolve(evidence,'first-try.log'),String(error.stdout??'')+String(error.stderr??''));
-  console.warn('Renderer UI test failed once; trying again.');await delay(5000);
+  console.warn('Renderer UI test failed once; trying again.');await settle();
   log=uiTest(resolve(evidence,'renderer-retry.xcresult'));
  }
  await writeFile(resolve(evidence,'xcodebuild.log'),log);
@@ -80,5 +93,8 @@ try{
  throw error;
 }finally{
  try{run('xcrun',['xcresulttool','export','attachments','--path',result,'--output-path',resolve(evidence,'attachments')],60000);}catch{}
- if(device&&/^[A-F0-9-]{36}$/iu.test(device))for(const action of ['shutdown','delete'])try{run('xcrun',['simctl',action,device],20000);}catch{}
+ if(device&&/^[A-F0-9-]{36}$/iu.test(device))for(const action of ['shutdown','delete'])try{run('xcrun',['simctl',action,device],120000);}catch{}
+ // Left alone, GitHub needed 14 minutes to clear away what the simulator leaves
+ // running. Only on its throwaway Macs.
+ if(process.env.GITHUB_ACTIONS==='true')try{run('pkill',['-9','-f','CoreSimulator'],20000);}catch{}
 }
