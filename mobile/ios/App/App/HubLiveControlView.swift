@@ -117,9 +117,14 @@ struct HubLiveControlView: View {
                 Button {
                     typing = false
                     withAnimation(.easeOut(duration: 0.15)) { clean.toggle() }
-                } label: { Image(systemName: clean ? "eye" : "eye.slash").font(.headline).frame(width: 44, height: 44) }
-                    .hubGlassCircle()
-                    .opacity(clean ? 0.45 : 1)
+                } label: {
+                    // Not glass: faded glass that changes under the finger loses touches.
+                    Image(systemName: clean ? "eye" : "eye.slash").font(.headline)
+                        .foregroundColor(.white.opacity(clean ? 0.6 : 1))
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(Color.black.opacity(clean ? 0.25 : 0.65)))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(clean ? 0.2 : 0.12)))
+                }
                     .accessibilityLabel(clean ? "Show the buttons" : "Hide the buttons")
                     .accessibilityIdentifier("hub.live.clean")
             }

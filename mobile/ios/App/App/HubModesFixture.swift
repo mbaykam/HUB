@@ -42,6 +42,8 @@ final class HubModesFixture {
         if request.httpMethod == "POST" {
             guard let command = body(), change(command) else { return nil }
             revision += 1
+            // HUB also says whether a choice waits for the running reply.
+            return json(settings().merging(["pending": false]) { old, _ in old })
         }
         return json(settings())
     }

@@ -129,6 +129,7 @@ final class HubWorkspaceUITests: XCTestCase {
                 XCTAssertTrue(left.exists && right.exists, "The mouse buttons stay")
                 XCTAssertFalse(app.buttons["hub.live.done"].exists)
                 capture("PC sideways without buttons")
+                XCTAssertEqual(app.buttons["hub.live.clean"].label, "Show the buttons")
                 app.buttons["hub.live.clean"].tap()
                 XCTAssertTrue(app.buttons["hub.live.done"].waitForExistence(timeout: 5))
                 // Typing zooms to the text; closing the keyboard shows everything again.
