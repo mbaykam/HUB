@@ -73,7 +73,7 @@ extension HubLiveChatView {
                 // While you type, the limit steps aside for the keyboard button.
                 if !composerFocused { HubUsageGauge(api: api, provider: usageRoute.provider, model: usageRoute.model) }
                 if let modelSlots, !modelSlots.choices.isEmpty {
-                    HubChatModeButton(api: api, picker: modelSlots, disabled: slotBusy || !modelSlots.canSelect || snapshot?.running == true) { mode in
+                    HubChatModeButton(api: api, picker: modelSlots, locked: slotBusy || !modelSlots.canSelect || snapshot?.running == true, replying: snapshot?.running == true) { mode in
                         composerFocused = false
                         Task { await setMode(mode) }
                     } reload: { Task { await loadModelSlots() } }

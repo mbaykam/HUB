@@ -8,6 +8,8 @@ final class HubWorkspaceUITests: XCTestCase {
     @MainActor
     override func tearDown() async throws {
         if (testRun?.failureCount ?? 0) > 0 { capture("Failed here") }
+        // A test that stopped sideways must not turn the next one.
+        XCUIDevice.shared.orientation = .portrait
     }
 
     /// Home is tiles; a tile opens its panel, a long press its options.
@@ -587,8 +589,21 @@ final class HubWorkspaceUITests: XCTestCase {
         let button = app.buttons["hub.chat.mode"].firstMatch
         XCTAssertTrue(waitUntilHittable(button, timeout: 15), "The chat shows its mode")
         XCTAssertEqual(button.label, "Mode: Smart")
+        // While a reply is written the list opens, but nothing can be chosen.
         button.tap()
-        XCTAssertTrue(app.buttons["Study"].firstMatch.waitForExistence(timeout: 5), "All modes are listed")
+        let study = app.buttons["Study"].firstMatch
+        XCTAssertTrue(study.waitForExistence(timeout: 5), "All modes are listed")
+        XCTAssertFalse(study.isEnabled)
+        sleep(1)
+        capture("Modes while it replies")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.75)).tap()
+        XCTAssertTrue(study.waitForNonExistence(timeout: 5))
+        let stop = app.buttons["hub.chat.stop"]
+        XCTAssertTrue(waitUntilHittable(stop, timeout: 8))
+        stop.tap()
+        XCTAssertTrue(app.staticTexts["Stopped"].waitForExistence(timeout: 8))
+        button.tap()
+        XCTAssertTrue(study.waitForExistence(timeout: 5) && study.isEnabled, "All modes can be chosen")
         sleep(1)
         capture("Modes in a chat")
         app.buttons["Edit modes"].firstMatch.tap()

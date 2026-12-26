@@ -47,7 +47,7 @@ struct HubModesView: View {
         .disabled(busy)
         .navigationTitle("Modes")
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 if settings?.modes != nil, modes.count > 1 { EditButton() }
             }
         }

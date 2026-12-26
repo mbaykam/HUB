@@ -261,8 +261,8 @@ struct HubLiveControlView: View {
 /// Out of sight and out of reach, while its place stays free.
 private struct HubLiveAway: ViewModifier {
     let away: Bool
-    func body(content: Content) -> some View {
-        content.opacity(away ? 0 : 1).allowsHitTesting(!away).accessibilityHidden(away)
+    @ViewBuilder func body(content: Content) -> some View {
+        if away { content.hidden() } else { content }
     }
 }
 
