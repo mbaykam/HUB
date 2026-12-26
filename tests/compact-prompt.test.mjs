@@ -92,6 +92,9 @@ test('HUB’s notes are never handed over as the user’s words',()=>{
  assert.match(long,/User: a\n\nHUB note: It is noon\.\n\nAssistant: b\n\nUser: c\n\nHUB note: It is one\./);
  // A background job has no user in it: its text is the request.
  assert.equal(conversationPrompt([note('Do the job.')]),'Do the job.');
+ const job={role:'user',source:{kind:'plugin',plugin:'hub-memory'},content:[{type:'text',text:'File this chat.'}]};
+ assert.equal(conversationPrompt([job,note('File rules.'),note('It is noon.')]),'<hub-note>\nFile rules.\n</hub-note>\n\n<hub-note>\nIt is noon.\n</hub-note>\n\nFile this chat.');
+ assert.equal(conversationPrompt([job]),'File this chat.');
 });
 
 test('Claude gets the everyday tools at once and may search for the rest',async()=>{
