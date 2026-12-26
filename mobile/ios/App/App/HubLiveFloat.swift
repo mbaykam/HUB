@@ -116,7 +116,8 @@ final class HubLiveFloatWindow: UIWindow {
 
     private func refresh() {
         let work = HubLiveScreen.open == nil ? link.floating.shown : nil
-        link.want(work.map(HubLiveFloatView.source).map { HubLiveScreenLink.Want(source: $0, full: false) }, for: .float)
+        // One line of text needs no picture, so none is sent.
+        link.want((shape.line ? nil : work).map(HubLiveFloatView.source).map { HubLiveScreenLink.Want(source: $0, full: false) }, for: .float)
         guard (work != nil) != shown else { if shown, !moving { place(animated: true) }; return }
         shown = work != nil
         if shown {

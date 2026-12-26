@@ -65,12 +65,12 @@
 "Voice" = "语音";
 "Send" = "发送";
 "Stop" = "停止";
-"Commands & skills" = "命令和技能";
+"Skills" = "命令和技能";
 "Files" = "文件";
 "Photos" = "照片";
 "Choose who answers" = "选择角色";
-"Research…" = "研究…";
-"Research tasks" = "研究任务";
+"New research" = "研究…";
+"Your research" = "研究任务";
 "Instructions" = "指令";
 "Conversation apps" = "对话应用";
 "Settings" = "设置";

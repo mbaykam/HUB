@@ -69,8 +69,7 @@ extension HubLiveChatView {
                                         }
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 10)
-                                        .background(HubChatPalette.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(accent.opacity(0.18)))
+                                        .background(HubChatPalette.userBubble, in: HubBubbleShape())
                                         .contextMenu {
                                             if !message.text.isEmpty {
                                                 Button { UIPasteboard.general.string = message.text } label: {
@@ -279,9 +278,16 @@ extension HubLiveChatView {
                     readingLatest = false
                     // Scrolling back through the chat puts the keyboard away.
                     if value.translation.height > 12, composerFocused { composerFocused = false }
-                }.onEnded { _ in
+                }.onEnded { value in
                     dragging = false
-                    if latestVisible { readingLatest = true } else { autoLoadEarlier() }
+                    guard latestVisible else { autoLoadEarlier(); return }
+                    // A flick rolls on after the finger has left. Taken for reading
+                    // the newest line, it was pulled straight back down.
+                    guard value.predictedEndTranslation.height > 60 else { readingLatest = true; return }
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        if !dragging, latestVisible { readingLatest = true }
+                    }
                 })
                 .onChange(of: snapshot?.messages.last?.id) { _ in
                     if readingLatest { scroll.scrollTo("latest", anchor: .bottom) }
@@ -320,17 +326,23 @@ extension HubLiveChatView {
                         historyAnchor = nil
                     }
                 }
+                .hubFadesAtBottom(!readingLatest && !latestVisible ? 56 : 26)
                 .overlay(alignment: .bottom) {
                     if !readingLatest && !latestVisible {
                         Button {
                             readingLatest = true
                             bottomRequest += 1
                         } label: {
-                            Image(systemName: "arrow.down").frame(width: 44, height: 44)
+                            // Small, in the faded strip above the bar, so it covers few words.
+                            Image(systemName: "arrow.down").font(.footnote.weight(.semibold))
+                                .frame(width: 32, height: 32)
+                                .background(panel, in: Circle())
+                                .overlay(Circle().strokeBorder(HubWorkspacePalette.line))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
+                        .offset(y: 5)
                         .accessibilityLabel("Jump to latest")
-                        .background(panel, in: Circle())
-                        .padding(12)
                     }
                 }
             }

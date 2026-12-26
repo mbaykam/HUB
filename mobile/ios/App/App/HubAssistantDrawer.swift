@@ -153,7 +153,7 @@ struct HubDrawer<Header: View, Content: View, Actions: View>: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let height = geometry.size.height * 0.88
+            let height = geometry.size.height * 0.94
             ZStack(alignment: .bottom) {
                 if mounted {
                     HubDrawerShade(motion: motion)
@@ -204,9 +204,8 @@ struct HubDrawer<Header: View, Content: View, Actions: View>: View {
         }
         .background {
             let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
-            shape.fill(Color(uiColor: HubWorkspacePalette.background))
-                .overlay(shape.fill(HubWorkspacePalette.tile))
-                .overlay(shape.strokeBorder(HubWorkspacePalette.border.opacity(0.14), lineWidth: 0.8))
+            shape.fill(Color(uiColor: HubThemeSettings.rgb(0x0C0C0D)))
+                .overlay(shape.strokeBorder(HubWorkspacePalette.border.opacity(0.11), lineWidth: 0.8))
                 // Past the bottom of the screen, so only the top corners show.
                 .padding(.bottom, -80)
         }
@@ -222,7 +221,7 @@ struct HubDrawer<Header: View, Content: View, Actions: View>: View {
     }
 }
 
-/// One of the round-cornered choices at the bottom of the drawer.
+/// One of the choices at the bottom of the drawer.
 struct HubDrawerAction: View {
     let title: LocalizedStringKey
     let icon: String
@@ -234,7 +233,6 @@ struct HubDrawerAction: View {
         }
         .foregroundStyle(Color.primary)
         .frame(maxWidth: .infinity, minHeight: 60)
-        .background(HubWorkspacePalette.border.opacity(0.09), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contentShape(Rectangle())
         // Four next to each other: beyond this size the words would not fit.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)

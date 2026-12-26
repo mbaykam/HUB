@@ -37,12 +37,16 @@ struct HubProjectPage: View {
                 results
                 rest(shelf)
             }
+            // The page fades out above the bar, so its words never mix with it.
+            .hubFadesAtBottom(under: true)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     HubThreadNotices(model: model)
                     askBar
                 }
             }
+            // The light at the bottom stays, also behind the bar.
+            .hubBackdrop()
             .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { await work.load(api, channel.id) }
@@ -86,7 +90,7 @@ struct HubProjectPage: View {
 
     private var header: some View {
         VStack(spacing: 10) {
-            HubProjectIcon(id: channel.id, size: 72)
+            HubProjectIcon(id: channel.id, name: name, size: 72)
             Text(name).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
             if let about, !about.isEmpty {
                 Text(about).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(3)
@@ -156,31 +160,26 @@ struct HubProjectPage: View {
                 HubMadeStrip(api: api, projectID: channel.id, made: made)
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
             } header: {
-                HStack {
-                    Text("Made here")
-                    Spacer()
-                    if made.count > 2 {
-                        NavigationLink { HubProjectAllPage(api: api, projectID: channel.id, kind: .made) } label: {
-                            Text("See all \(made.count)").font(.subheadline.weight(.medium)).foregroundStyle(HubWorkspacePalette.accent)
-                                .frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                        .accessibilityIdentifier("hub.project.made.all")
-                    }
-                }
+                heading("Made here", all: .made, made.count, over: 2)
             }
         }
         if let found = known?.found, !found.isEmpty {
             Section {
                 ForEach(found.prefix(3)) { HubFoundRow(found: $0) }
-                all(.found, found.count, over: 3)
-            } header: { Text("Found online") }
+            } header: { heading("Found online", all: .found, found.count, over: 3) }
         }
     }
 
-    @ViewBuilder private func all(_ kind: HubProjectAllPage.Kind, _ count: Int, over shown: Int) -> some View {
-        if count > shown {
-            NavigationLink { HubProjectAllPage(api: api, projectID: channel.id, kind: kind) } label: {
-                Text("See all \(count)").font(.subheadline.weight(.medium)).frame(minHeight: 36)
+    private func heading(_ title: LocalizedStringKey, all kind: HubProjectAllPage.Kind, _ count: Int, over shown: Int) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if count > shown {
+                NavigationLink { HubProjectAllPage(api: api, projectID: channel.id, kind: kind) } label: {
+                    Text("See all \(count)").font(.subheadline.weight(.medium)).foregroundStyle(HubWorkspacePalette.accent)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier(kind == .made ? "hub.project.made.all" : "hub.project.found.all")
             }
         }
     }
@@ -226,35 +225,23 @@ struct HubProjectPage: View {
 
     /// Back to the main chat, ready to type or to talk.
     private var askBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             Button { actions.ask(channel, .type) } label: {
                 Text("Ask about \(name)").foregroundStyle(.secondary).lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .padding(.horizontal, 18)
-                    .contentShape(Capsule())
+                    .padding(.leading, 18)
+                    .contentShape(Rectangle())
             }
-            .hubGlass(Capsule(), interactive: true)
             .accessibilityIdentifier("hub.project.ask")
-            Button { actions.ask(channel, .talk) } label: {
-                Image(systemName: "waveform").font(.body.weight(.semibold)).frame(width: 48, height: 48).contentShape(Circle())
-            }
-            .hubGlass(Circle(), interactive: true)
+            Button { actions.ask(channel, .talk) } label: { HubRoundFace(systemName: "waveform").padding(.trailing, 3) }
             .accessibilityLabel("Talk about \(name)")
             .accessibilityIdentifier("hub.project.talk")
         }
         .buttonStyle(.hub)
+        .hubGlass(Capsule())
         .disabled(!connected)
-        .padding(.horizontal, 16)
-        .padding(.top, 20)
-        .padding(.bottom, 8)
-        // The page fades out under the bar, so its words never mix with it.
-        .background {
-            LinearGradient(colors: [Color(uiColor: HubWorkspacePalette.background).opacity(0),
-                                    Color(uiColor: HubWorkspacePalette.background).opacity(0.94)],
-                           startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
-        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     private func remove(_ project: HubProject) {

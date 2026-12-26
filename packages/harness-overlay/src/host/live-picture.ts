@@ -207,7 +207,7 @@ public static class HubLivePicture {
     if (whole) { areas.Add(all); v.Rough = null; v.ChangedAt = clock.ElapsedMilliseconds; }
     else if (seen != v.Seen) {
       int count; var changed = Compare(now, v.Sent, w, h, out count);
-      if (count > 0) { v.ChangedAt = clock.ElapsedMilliseconds; if (scale < 1) areas.Add(all); else { areas = Areas(changed, w, h); if (quality < 70) { if (v.Rough == null) v.Rough = new bool[changed.Length]; for (int i = 0; i < changed.Length; i++) v.Rough[i] |= changed[i]; } } }
+      if (count > 0) { v.ChangedAt = clock.ElapsedMilliseconds; if (scale < 1) areas.Add(all); else { areas = Areas(changed, w, h); if (areas.Sum(r => (long)r.Width * r.Height) * 4 > (long)w * h) used = Math.Min(used, 45); if (used < 70) { if (v.Rough == null) v.Rough = new bool[changed.Length]; for (int i = 0; i < changed.Length; i++) v.Rough[i] |= changed[i]; } } }
     }
     if (whole && quality < 70 && scale == 1) v.Rough = Enumerable.Repeat(true, ((w + Side - 1) / Side) * ((h + Side - 1) / Side)).ToArray();
     // The screen is still: send what was coarse again, in good quality.

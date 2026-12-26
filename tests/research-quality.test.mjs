@@ -221,3 +221,32 @@ test("pages stay in memory for a while and are bounded", () => {
   assert.equal(memory.get("https://p0.example/"), undefined); assert.equal(memory.get("https://www.p4.example")?.url, "https://p4.example/");
   assert.equal(new PageMemory(-1).get("https://p0.example/"), undefined);
 });
+
+test("research calls of one answer run side by side, and hanging pages never keep a search waiting", async () => {
+  wakeSites();
+  const opened = [], hung = []; let n = 0, reading = 0, mostReading = 0;
+  const runtime = { async request(path, method, body) {
+    if (path === "/tabs" && method === "POST") {
+      const id = "t" + ++n; opened.push(body.url);
+      // Every ordinary page hangs until the end of the test, like a site that never finishes loading.
+      if (!body.url.includes("google.com")) { reading++; mostReading = Math.max(mostReading, reading); await new Promise(r => hung.push(r)); reading--; }
+      return { tabId: id, url: body.url };
+    }
+    if (path.endsWith("/evaluate")) return { result: { ready: "complete", page: "", results: Array.from({ length: 9 }, (_, i) => ({ title: `Harbour bridge ${i}`, url: `https://h${i}.example/bridge`, cite: `https://h${i}.example`, text: "" })) } };
+    return {};
+  } };
+  const tools = createResearchTools(runtime, async () => new Response("", { status: 403 }), externalWebUrl, () => false);
+  const stop = new AbortController(), exec = { agent: { id: "chat-side" }, signal: stop.signal };
+  const calls = ["harbour bridge", "harbour bridge height"].map((question, i) => tools.research({ question, queries: [question] }, { ...exec, callId: "side" + i }).catch(() => {}));
+  await new Promise(r => setTimeout(r, 600));
+  const live = researchLive("chat-side");
+  assert.deepEqual(live.searches.map(s => [s.query, s.state]), [["harbour bridge", "done"], ["harbour bridge height", "done"]], "both show in one live view");
+  assert.equal(live.endedAt, undefined);
+  assert.ok(mostReading >= 1 && mostReading <= 4, "tabs stay free for searching, saw " + mostReading);
+  const begun = Date.now(), answer = await tools.search("harbour bridge toll", "any", soon());
+  assert.ok(answer.results.length && Date.now() - begun < 2000, "a search still answers while pages hang");
+  stop.abort(); await Promise.all(calls);
+  assert.equal(researchLive("chat-side").phase, "stopped");
+  const drain = setInterval(() => { for (const go of hung.splice(0)) go(); }, 5); await new Promise(r => setTimeout(r, 100)); clearInterval(drain);
+  tools.dispose(); wakeSites();
+});

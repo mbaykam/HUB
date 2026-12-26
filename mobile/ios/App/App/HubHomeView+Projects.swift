@@ -8,7 +8,7 @@ extension HubHomeView {
     func prepareDrawer() {
         hideKeyboard()
         channels.query = ""
-        channels.showsArchived = false
+        channels.drawerPage = .projects
     }
 
     func openDrawer() {
@@ -42,7 +42,7 @@ extension HubHomeView {
         } content: {
             HubProjectsPanel(api: chatAPI(), channels: channels, visible: channels.drawerOpen && uncovered, connected: model.connection == .connected,
                              actions: projectActions, addInside: { naming = HubChannelNaming(parent: $0) }, reload: { await loadProjects() },
-                             query: $channels.query, archived: $channels.showsArchived)
+                             query: $channels.query, page: $channels.drawerPage)
                 .alert("Remove project?", isPresented: Binding(get: { projectToRemove != nil }, set: { if !$0 { projectToRemove = nil } }),
                        presenting: projectToRemove) { project in
                     Button("Remove", role: .destructive) { Task { _ = try? await changeProjects(.remove(id: project.id)) } }
@@ -52,34 +52,24 @@ extension HubHomeView {
                 }
         } actions: {
             // Nothing new is started from old chats or from a search.
-            if !channels.showsArchived, channels.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { drawerActions }
+            if channels.drawerPage != .archived, channels.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { drawerActions }
         }
     }
 
     var drawerHeader: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                if channels.showsArchived {
-                    Button {
+        VStack(spacing: 6) {
+            HStack(spacing: 20) {
+                ForEach(HubDrawerPage.allCases, id: \.self) { page in
+                    HubNameTab(title: page.title, selected: channels.drawerPage == page, font: .title3) {
                         hideKeyboard()
                         channels.query = ""
-                        channels.showsArchived = false
-                    } label: { HubRoundIcon(systemName: "chevron.left") }
-                        .buttonStyle(.hub)
-                        .accessibilityLabel("Back to projects")
-                        .accessibilityIdentifier("hub.projects.back")
+                        channels.drawerPage = page
+                    }
+                    .minimumScaleFactor(0.7)
+                    .accessibilityIdentifier("hub.projects.page.\(page.rawValue)")
                 }
-                Text(channels.showsArchived ? "Archived" : "Projects").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if !channels.showsArchived {
-                    Menu {
-                        Picker("Show", selection: $channels.showsArchived) {
-                            Label("Active", systemImage: "tray").tag(false)
-                            Label("Archived", systemImage: "archivebox").tag(true)
-                        }
-                    } label: { HubRoundIcon(systemName: "line.3.horizontal.decrease") }
-                        .accessibilityLabel("Show active or archived")
-                        .accessibilityIdentifier("hub.projects.filter")
+                Spacer(minLength: 0)
+                if channels.drawerPage == .projects {
                     Button { naming = HubChannelNaming(parent: nil) } label: { HubRoundIcon(systemName: "plus") }
                         .buttonStyle(.hub)
                         .disabled(model.connection != .connected)
@@ -88,6 +78,8 @@ extension HubHomeView {
                 }
             }
             .frame(minHeight: 44)
+            // Three names and a button on one line: beyond this size they no longer fit.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             TextField("Search projects and chats", text: $channels.query)
                 .submitLabel(.search)
                 .disableAutocorrection(true)

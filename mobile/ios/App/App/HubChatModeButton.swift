@@ -33,7 +33,6 @@ struct HubChatModeButton: View {
                 .font(.body.weight(.semibold))
                 .foregroundColor(warm ? HubTint.warm : nil)
                 .frame(width: 40, height: 40)
-                .hubGlass(Circle(), interactive: true, tint: warm ? HubTint.warm.opacity(0.2) : nil)
                 .contentShape(HubTouchArea())
         }
         .accessibilityLabel("Mode: \(current?.title ?? "")")

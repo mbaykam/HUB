@@ -491,7 +491,7 @@ private struct HubScreenPointView: View {
             } label: {
                 Text(sending ? "Sending…" : "Send to HUB").font(.headline).frame(maxWidth: .infinity, minHeight: 50)
             }
-            .buttonStyle(.borderedProminent)
+            .hubGlassButton(prominent: true)
             .tint(HubWorkspacePalette.accent)
             .disabled(strokes.isEmpty || sending)
             .padding(.horizontal)

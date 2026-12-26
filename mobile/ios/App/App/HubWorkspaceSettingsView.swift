@@ -27,6 +27,10 @@ struct HubWorkspaceSettingsView: View {
                             Label("Notifications", systemImage: "bell.badge")
                         }
                         .accessibilityIdentifier("hub.settings.notifications")
+                        NavigationLink(destination: HubBackupView(api: api)) {
+                            Label("Backup", systemImage: "externaldrive.badge.timemachine")
+                        }
+                        .accessibilityIdentifier("hub.settings.backup")
                         NavigationLink(destination: HubArchivedChatsView(api: api)) {
                             Label("Archived chats", systemImage: "archivebox")
                         }
@@ -149,7 +153,7 @@ private struct HubGeneralSettingsView: View {
                 if !settings.writable { Text("These preferences are read-only on this HUB.").font(.footnote) }
             }
             if busy { ProgressView() }
-            if error != nil && !busy { Button("Refresh settings") { Task { await load() } } }
+            if error != nil && !busy { HubActionButton("Refresh settings") { Task { await load() } } }
         }
         .navigationTitle("General")
         .task { await load() }
@@ -210,7 +214,7 @@ private struct HubThreeDSettingsView: View {
                 } else if busy {
                     ProgressView()
                 }
-                SecureField("Read token (hf_…)", text: $token)
+                SecureField("Read token (hf_…)", text: $token, prompt: Text.hint("Read token (hf_…)"))
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button(settings?.huggingFace.configured == true ? "Replace token" : "Save token") { save(token) }
                     .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
@@ -264,7 +268,7 @@ private struct HubKnowledgeSettingsView: View {
             if let status, let draft {
                 form(status, draft: draft)
             } else if !busy {
-                Button("Retry") { Task { await load() } }
+                HubActionButton("Retry") { Task { await load() } }
             }
         }
         .disabled(busy)
@@ -309,7 +313,7 @@ private struct HubKnowledgeSettingsView: View {
                         ForEach(efforts) { Text($0.name).tag($0.id) }
                     }
                 }
-                Button("Test model connection") { confirmModelCheck = true }
+                HubActionButton("Test model connection") { confirmModelCheck = true }
                     .disabled(draft.provider != status.settings.provider || draft.model != status.settings.model ||
                               draft.reasoningEffort != status.settings.reasoningEffort)
                 Picker("When to run", selection: setting(\.mode, fallback: draft.mode)) {
@@ -420,7 +424,7 @@ private struct HubKnowledgeSettingsView: View {
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity)
-                    Button("Retry") { Task { models = try? await api.modelCatalog() } }
+                    HubActionButton("Retry") { Task { models = try? await api.modelCatalog() } }
                 }
             }
             .navigationTitle("Knowledge AI model")
@@ -585,12 +589,12 @@ private struct HubKnowledgeProfileReviewView: View {
                             Text(suggestion.status.capitalized).font(.footnote).foregroundStyle(.secondary)
                             if let id = suggestion.conversationId { sourceLink(id) }
                             if suggestion.status == "pending" {
-                                Button("Apply to profile") { request = Pending(suggestion: suggestion, decision: .approve) }
+                                HubActionButton("Apply to profile") { request = Pending(suggestion: suggestion, decision: .approve) }
                                     .disabled(needsRefresh)
                                 Button("Reject", role: .destructive) { request = Pending(suggestion: suggestion, decision: .reject) }
                                     .disabled(needsRefresh)
                             } else if suggestion.status == "applied" {
-                                Button("Undo profile change") { request = Pending(suggestion: suggestion, decision: .undo) }
+                                HubActionButton("Undo profile change") { request = Pending(suggestion: suggestion, decision: .undo) }
                                     .disabled(needsRefresh)
                             }
                         } label: {
@@ -618,7 +622,7 @@ private struct HubKnowledgeProfileReviewView: View {
                     }
                 }
             }
-            Button("Refresh") { Task { await refresh() } }
+            HubActionButton("Refresh") { Task { await refresh() } }
         }
         .disabled(busy)
         .navigationTitle("Profile review")
@@ -717,7 +721,7 @@ private struct HubModelsView: View {
                         ForEach(Sort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     Toggle("Favorites", isOn: $favorites)
-                    Button("Refresh catalogue") { Task { await load(refresh: true) } }
+                    HubActionButton("Refresh catalogue") { Task { await load(refresh: true) } }
                 }
                 .disabled(busy)
                 if let warning = catalog.warning { Text(warning).foregroundStyle(.secondary) }
@@ -731,7 +735,7 @@ private struct HubModelsView: View {
                     if filtered.count > 100 { Text("Refine search to see more models.").foregroundStyle(.secondary) }
                 } header: { Text("\(filtered.count) models") }
             } else if !busy {
-                Button("Retry") { Task { await load() } }
+                HubActionButton("Retry") { Task { await load() } }
             }
         }
         .navigationTitle("All models")
@@ -865,7 +869,7 @@ struct HubInstructionsView: View {
                 }
             } else if let error {
                 Text(error)
-                Button("Retry") { attempt += 1 }
+                HubActionButton("Retry") { attempt += 1 }
             } else {
                 ProgressView()
             }
@@ -960,7 +964,7 @@ struct HubMailSettingsView: View {
         HubList {
             if let notice {
                 Text(notice).font(.footnote).foregroundStyle(.secondary)
-                if state == nil { Button("Try again") { self.notice = nil; Task { await load() } } }
+                if state == nil { HubActionButton("Try again") { self.notice = nil; Task { await load() } } }
             }
             if let state {
                 if !state.connected.isEmpty {
@@ -982,10 +986,10 @@ struct HubMailSettingsView: View {
                     }
                 }
                 Section {
-                    TextField("Gmail address", text: $address)
+                    TextField("Gmail address", text: $address, prompt: Text.hint("Gmail address"))
                         .textContentType(.emailAddress).keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("App password (16 letters)", text: $password)
+                    SecureField("App password (16 letters)", text: $password, prompt: Text.hint("App password (16 letters)"))
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("hub.mail.password")
                     Button(busy ? "Checking…" : state.connected.isEmpty ? "Connect" : "Add account") { Task { await connect() } }
@@ -1035,153 +1039,6 @@ struct HubMailSettingsView: View {
         catch { notice = "Could not disconnect. Try again." }
     }
 }
-
-/// Theme: everything about how HUB looks, changed in one place and shown live.
-@MainActor
-struct HubThemeSettingsView: View {
-    let api: HubConversationAPI?
-    let changed: (HubChatPreferences) -> Void
-    @ObservedObject private var store = HubThemeStore.shared
-    @State private var preferences: HubChatPreferences?
-    @State private var busy = false
-    @State private var error: String?
-
-    private var choice: HubThemeChoice { store.choice }
-
-    var body: some View {
-        Form {
-            Section { preview.listRowInsets(EdgeInsets()) } footer: { Text("Changes apply at once and are saved on this iPhone.").foregroundStyle(.secondary) }
-            Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 12)], spacing: 12) {
-                    ForEach(HubThemeChoice.Accent.allCases.filter { $0 != .custom }, id: \.self) { accent in
-                        swatch(accent)
-                    }
-                }
-                .padding(.vertical, 6)
-                ColorPicker("Custom color", selection: Binding(get: {
-                    Color(uiColor: HubThemeSettings.rgb(choice.customAccent))
-                }, set: { color in
-                    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-                    UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
-                    let hex = (UInt32(max(0, min(1, r)) * 255) << 16) | (UInt32(max(0, min(1, g)) * 255) << 8) | UInt32(max(0, min(1, b)) * 255)
-                    store.update { $0.accent = .custom; $0.customAccent = hex }
-                }), supportsOpacity: false)
-            } header: { Text("Accent color") } footer: { Text("Buttons, links, your messages and highlights use this color.").foregroundStyle(.secondary) }
-            Section {
-                Picker("Background", selection: Binding(get: { choice.background }, set: { value in store.update { $0.background = value } })) {
-                    Text("Plain").tag(HubThemeChoice.Background.plain)
-                    Text("Tinted").tag(HubThemeChoice.Background.tinted)
-                    Text("Glow").tag(HubThemeChoice.Background.glow)
-                }
-                .pickerStyle(.segmented)
-                if choice.background != .plain {
-                    HStack {
-                        Text("Subtle").font(.caption).foregroundStyle(.secondary)
-                        Slider(value: Binding(get: { choice.strength }, set: { value in store.update { $0.strength = value } }), in: 0...1)
-                        Text("Strong").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            } header: { Text("Background") }
-            Section {
-                Picker("Chat background", selection: Binding(get: { choice.chatTone }, set: { value in store.update { $0.chatTone = value } })) {
-                    Text("Soft").tag(HubThemeChoice.ChatTone.soft)
-                    Text("Same as app").tag(HubThemeChoice.ChatTone.app)
-                    Text("Paper").tag(HubThemeChoice.ChatTone.paper)
-                }
-                Picker("Your messages", selection: Binding(get: { choice.bubble }, set: { value in store.update { $0.bubble = value } })) {
-                    Text("Accent").tag(HubThemeChoice.Bubble.accent)
-                    Text("Neutral").tag(HubThemeChoice.Bubble.neutral)
-                }
-                if let preferences {
-                    Stepper("Text size · \(preferences.fontSize)", value: Binding(get: { preferences.fontSize }, set: { update(.fontSize($0)) }), in: 12...17)
-                        .disabled(busy || !preferences.writable)
-                }
-            } header: { Text("Chats") }
-            Section("Font") {
-                Picker("Font", selection: Binding(get: { choice.font }, set: { value in store.update { $0.font = value } })) {
-                    Text("Default").tag(HubThemeChoice.FontStyle.standard)
-                    Text("Rounded").tag(HubThemeChoice.FontStyle.rounded)
-                    Text("Serif").tag(HubThemeChoice.FontStyle.serif)
-                }
-                .pickerStyle(.segmented)
-            }
-            if let error { Section { Text(error).font(.footnote).foregroundStyle(.secondary) } }
-            Section {
-                Button("Reset to Default", role: .destructive) { store.reset() }
-                    .disabled(choice == HubThemeChoice())
-            }
-        }
-        .navigationTitle("Theme")
-        .task { await load() }
-    }
-
-    /// A small Home and chat drawn with the current choices.
-    private var preview: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Circle().fill(HubWorkspacePalette.accent).frame(width: 30, height: 30)
-                    .overlay(Image(systemName: "sparkles").font(.caption.weight(.bold)).foregroundStyle(HubWorkspacePalette.onAccent))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("HUB").font(.headline)
-                    Text("Good evening").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("New Note").font(.caption.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(HubWorkspacePalette.accent.opacity(0.14), in: Capsule()).foregroundStyle(HubWorkspacePalette.accent)
-            }
-            VStack(spacing: 8) {
-                HStack {
-                    Spacer(minLength: 40)
-                    Text("Can you plan my week?").font(.subheadline).padding(10)
-                        .background(HubChatPalette.userBubble, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                HStack {
-                    Text("Sure. Monday is free in the morning, so the noodle stand visit fits there.").font(.subheadline)
-                        .foregroundStyle(HubChatPalette.text)
-                    Spacer(minLength: 30)
-                }
-            }
-            .padding(12)
-            .background(HubChatPalette.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .padding(14)
-        .background(HubBackdrop())
-        .clipShape(RoundedRectangle(cornerRadius: 0))
-        .hubThemeFont(choice.font)
-        .id(choice)
-    }
-
-    private func swatch(_ accent: HubThemeChoice.Accent) -> some View {
-        let shades = HubThemeChoice.shades(accent, custom: choice.customAccent)
-        let color = Color(uiColor: HubThemeSettings.rgb(shades.dark))
-        return Button { store.update { $0.accent = accent } } label: {
-            Circle().fill(color).frame(width: 36, height: 36)
-                .overlay { if choice.accent == accent { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white) } }
-                .overlay(Circle().strokeBorder(Color.primary.opacity(choice.accent == accent ? 0.5 : 0.1), lineWidth: 2).padding(-4))
-        }
-        .buttonStyle(.hub)
-        .accessibilityLabel(accent.rawValue.capitalized)
-    }
-
-    private func load() async {
-        guard let api, !busy else { return }
-        busy = true
-        defer { busy = false }
-        do { let value = try await api.chatPreferences(); preferences = value; changed(value); error = nil }
-        catch { if !Task.isCancelled { self.error = "The text size can change when HUB is connected." } }
-    }
-
-    private func update(_ change: HubChatPreferences.Change) {
-        guard let api, !busy, let preferences, preferences.writable else { return }
-        busy = true
-        Task {
-            defer { busy = false }
-            do { let value = try await api.updateChatPreferences(change, from: preferences); self.preferences = value; changed(value); error = nil }
-            catch { self.error = "Could not save this on HUB. Try again." }
-        }
-    }
-}
-
 
 /// Settings → Assistant: the assistant's own name. HUB stays the name of the
 /// app and the PC system; the assistant answers to this name everywhere.

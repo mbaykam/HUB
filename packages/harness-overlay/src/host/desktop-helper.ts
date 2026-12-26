@@ -89,6 +89,8 @@ export type DesktopCommand =
 
 /** The screen cannot be used at all right now; another way of taking the picture will not help. */
 export class DesktopUnavailable extends Error {}
+/** A window with administrator rights is in front; showing the desktop gets past it. */
+export class DesktopBehind extends DesktopUnavailable {}
 
 /**
  * The Windows side. Actions run one after another on their own thread; reading
@@ -114,6 +116,8 @@ using System.Windows.Automation.Text;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
 public class Unavailable : Exception { public Unavailable(string message) : base(message) { } }
+/** A window with administrator rights is in front: Windows ignores everything HUB does until another one is. */
+public class Behind : Unavailable { public Behind(string message) : base(message) { } }
 
 public static class HubDesktop {
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
@@ -183,10 +187,10 @@ public static class HubDesktop {
   static void Reply(Map c) {
     var answer = new Map(); answer["id"] = c["id"];
     try { answer["value"] = Do((string)c["op"], c); answer["ok"] = true; }
-    catch (Exception e) { answer["ok"] = false; answer["error"] = e.Message; answer["unavailable"] = e is Unavailable; }
+    catch (Exception e) { answer["ok"] = false; answer["error"] = e.Message; answer["unavailable"] = e is Unavailable; answer["behind"] = e is Behind; }
     Write(Json().Serialize(answer));
   }
-  static readonly HashSet<string> queued = new HashSet<string> { "click", "move", "drag", "scroll", "type", "keys", "focus", "wake", "mark", "settle" };
+  static readonly HashSet<string> queued = new HashSet<string> { "click", "move", "drag", "scroll", "type", "keys", "focus", "wake", "mark", "settle", "aside" };
   public static void Run() {
     SetProcessDPIAware();
     output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
@@ -216,6 +220,7 @@ public static class HubDesktop {
       case "focused": return Limited(() => HubControls.Focused(), 900);
       case "frame": return Frame(I(c, "maxPixels"), (bool)c["jpeg"]);
       case "wake": return Wake();
+      case "aside": Ready(false); return Aside();
       case "mark": Ready(false); marked = Tiles(); wrote = false; return null;
       case "settle": return Settle(I(c, "min"));
       case "click": Ready(true); Click(I(c, "x"), I(c, "y"), (string)c["button"], I(c, "count")); return null;
@@ -254,9 +259,20 @@ public static class HubDesktop {
     if (Disconnected()) throw new Unavailable("The Windows session on this PC is disconnected (a remote desktop window was closed), so it has no screen. Nothing was done. It works again after a restart or a new remote desktop connection.");
     if (GetSystemMetrics(0) < 1 || GetSystemMetrics(80) < 1) throw new Unavailable("Windows has no display to draw on right now. Nothing was done.");
     if (acts) {
-      uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid);
-      if (pid != 0 && Elevated(pid) && !Elevated(0)) throw new Unavailable("The window in front runs as administrator, and Windows ignores clicks and keys from HUB there. Nothing was done. Bring another window to the front, or tell the user.");
+      if (Blocked()) throw new Behind("The window in front runs as administrator, and Windows ignores clicks and keys from HUB there. Nothing was done. Bring another window to the front, or tell the user.");
     }
+  }
+  static bool Blocked() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid != 0 && Elevated(pid) && !Elevated(0); }
+  // While such a window is in front not even the pointer can be moved. Windows
+  // Explorer can still show the desktop when asked, as its own button does.
+  // The window stays open; the taskbar brings it back.
+  static bool Aside() {
+    if (!Blocked()) return false;
+    var worker = new Thread(() => { try { var type = System.Type.GetTypeFromProgID("Shell.Application"); var shell = Activator.CreateInstance(type); type.InvokeMember("ToggleDesktop", System.Reflection.BindingFlags.InvokeMethod, null, shell, null); } catch { } });
+    worker.SetApartmentState(ApartmentState.STA); worker.IsBackground = true; worker.Start(); worker.Join(3000);
+    for (int i = 0; i < 60 && Blocked(); i++) Pause(25);
+    if (Blocked()) throw new Behind("The administrator window stayed in front. It has to be closed on the PC.");
+    return true;
   }
   static bool Elevated(uint pid) {
     var process = pid == 0 ? GetCurrentProcess() : OpenProcess(0x1000, false, pid);
@@ -338,7 +354,7 @@ public static class HubDesktop {
       else if (kind == "keys") Keys(Numbers(c["keys"]), Flags(c["extended"]));
       else if (kind == "release") Release();
       if (c.ContainsKey("id")) Write(Json().Serialize(new Map { {"id", c["id"]}, {"ok", true} }));
-    } catch (Exception e) { if (c.ContainsKey("id")) Write(Json().Serialize(new Map { {"id", c["id"]}, {"ok", false}, {"error", e.Message}, {"unavailable", e is Unavailable} })); }
+    } catch (Exception e) { if (c.ContainsKey("id")) Write(Json().Serialize(new Map { {"id", c["id"]}, {"ok", false}, {"error", e.Message}, {"unavailable", e is Unavailable}, {"behind", e is Behind} })); }
   }
   static int[] Numbers(object list) { return ((System.Collections.ArrayList)list).Cast<object>().Select(Convert.ToInt32).ToArray(); }
   static bool[] Flags(object list) { return ((System.Collections.ArrayList)list).Cast<object>().Select(Convert.ToBoolean).ToArray(); }
@@ -390,6 +406,7 @@ public static class HubDesktop {
   static void Focus(long handle) {
     var h = new IntPtr(handle);
     if (!IsWindow(h)) throw new Exception("That window is gone. Look again for the current window list.");
+    if (GetForegroundWindow() != h) Aside();
     if (IsIconic(h)) ShowWindow(h, 9);
     // A window that shows a dialog cannot come forward itself; its dialog does.
     var target = GetLastActivePopup(h); if (target == IntPtr.Zero || !IsWindowVisible(target)) target = h;
@@ -682,7 +699,7 @@ export class WindowsDesktopInput implements DesktopInputPort {
         if (!waiter) return;
         this.#pending.delete(message.id);
         const text = String(message.error ?? "Desktop action failed.");
-        if (message.ok) waiter.resolve(message.value); else waiter.reject(message.unavailable ? new DesktopUnavailable(text) : new Error(text));
+        if (message.ok) waiter.resolve(message.value); else waiter.reject(message.behind ? new DesktopBehind(text) : message.unavailable ? new DesktopUnavailable(text) : new Error(text));
       });
       const gone = () => {
         clearTimeout(timer);
@@ -761,6 +778,8 @@ export class WindowsDesktopInput implements DesktopInputPort {
    */
   async handReady(signal: AbortSignal): Promise<void> { await this.#ask({op: "hand", kind: "ready"}, signal, 5_000); }
   hand(event: DesktopHand): void { this.#child?.stdin.write(JSON.stringify({...event, op: "hand"}) + "\n"); }
+  /** Shows the desktop when an administrator window is in front; true when it did. */
+  async aside(signal: AbortSignal): Promise<boolean> { return (await this.#ask({op: "aside"}, signal, 8_000)) === true; }
   /** Closes a running screen saver, which otherwise makes every screen capture fail. */
   async wake(signal: AbortSignal): Promise<boolean> { return (await this.#act({op: "wake"}, signal)) === true; }
   dispose() { const child = this.#child; this.#child = undefined; this.#ready = undefined; child?.stdin.end(); child?.kill(); }

@@ -23,6 +23,10 @@ run('xcrun',['simctl','boot',device],180000);
 console.log('Starting '+type+' while the app compiles');
 await appendFile(envFile,'HUB_SIMULATOR_DEVICE='+device+'\n');
 run('xcrun',['simctl','bootstatus',device,'-b'],600000);
+// A new iPhone looks through its sample photos for many minutes and took more of
+// the Mac than the app under test. Nothing here needs it.
+for(const service of ['com.apple.mediaanalysisd','com.apple.photoanalysisd'])for(const where of ['system','user/501','gui/501'])
+  try{run('xcrun',['simctl','spawn',device,'launchctl','bootout',where+'/'+service],20000);console.log('Stopped '+service);break;}catch{/* not there */}
 console.log('The iPhone is ready; waiting for the build');
 
 const name='HUB-ui-test-build-'+sha,end=Date.now()+45*60000;

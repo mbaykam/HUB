@@ -4,18 +4,20 @@
 // again costs several seconds.
 import { readPage, isRobotCheck, pageDates, PageError, type ReadPage } from "./research-page.ts";
 import { encyclopediaSearch, googleAddress, GOOGLE_RESULTS_SCRIPT, isGoogleRedirect, isResting, newsSearch, paperSearch, parseGoogleResults, plainSearch, relevantHits, restSite, ROBOT_CHECK, type Freshness, type SearchAnswer, type SearchHit } from "./research-search.ts";
-import { currentResearchRun, startResearchRun } from "./research-live.ts";
+import { currentResearchRun, startResearchRun, type ResearchRun } from "./research-live.ts";
 import { checkClaims, claimReport, PageMemory, untilAborted, webResearch } from "./web-research.ts";
 import type { MeaningRanker } from "./research-rank.ts";
 
 interface Browser { request(path: string, method: string, body: unknown, signal: AbortSignal): Promise<any> }
-const USER = "hub-research", TABS = 7, KEEP_MS = 5 * 60_000;
+// Reading never takes every tab: a page that hangs would keep the next search waiting until it timed out.
+const USER = "hub-research", TABS = 7, READING_TABS = 4, KEEP_MS = 5 * 60_000;
 const PAGE_SCRIPT = `(()=>{const pick=[...document.querySelectorAll('article,main')].map(e=>e.innerText||'').sort((a,b)=>b.length-a.length)[0]||'',all=(document.body&&document.body.innerText)||'';return {url:location.href,title:document.title,text:(pick.length>1200&&pick.length>all.length*.25?pick:all).slice(0,300000),head:[...document.querySelectorAll('meta,script[type="application/ld+json"]')].map(e=>e.outerHTML).join('').slice(0,60000)};})()`;
 
 export class ResearchBrowser {
   /** Tabs being worked in, and tabs that are open and free for the next step. */
   private busy = 0; private free: string[] = []; private queue: (() => void)[] = [];
   private trim?: ReturnType<typeof setTimeout>; private idle?: ReturnType<typeof setTimeout>;
+  private reading = 0; private readers: (() => void)[] = [];
   private visible = false; private closed = false; private strays = false;
   /** Tabs known to be open. The first one is opened alone: two at once would share the new browser's blank page. */
   private live = new Set<string>(); private first?: Promise<unknown>;
@@ -52,14 +54,16 @@ export class ResearchBrowser {
   }
   private evaluate(tab: string, expression: string, signal: AbortSignal) { return this.runtime.request(`/tabs/${encodeURIComponent(tab)}/evaluate`, "POST", { userId: USER, expression }, signal).then(value => value?.result); }
   /** One of a few tabs; it goes back to the free ones afterwards. Closing the very last tab would close the browser. */
-  private async withTab<T>(signal: AbortSignal, get: () => Promise<string>, work: (tab: string) => Promise<T>): Promise<T> {
+  private async withTab<T>(signal: AbortSignal, get: (signal: AbortSignal) => Promise<string>, work: (tab: string, signal: AbortSignal) => Promise<T>, limitMs?: number): Promise<T> {
     while (this.busy >= TABS) await new Promise<void>(go => this.queue.push(go));
     this.busy++; clearTimeout(this.trim); clearTimeout(this.idle);
+    // The time limit starts now, so waiting for a tab does not use it up.
+    if (limitMs) signal = AbortSignal.any([signal, AbortSignal.timeout(limitMs)]);
     let tab: string | undefined;
     try {
       signal.throwIfAborted(); await this.display(signal);
-      tab = await get(); signal.throwIfAborted();
-      return await work(tab);
+      tab = await get(signal); signal.throwIfAborted();
+      return await work(tab, signal);
     } finally {
       if (tab && !this.closed && this.free.length < TABS) this.free.push(tab); else if (tab) void this.drop(tab);
       this.busy--; this.queue.shift()?.();
@@ -70,9 +74,9 @@ export class ResearchBrowser {
       }
     }
   }
-  async google(query: string, freshness: Freshness, signal: AbortSignal): Promise<SearchHit[]> {
+  async google(query: string, freshness: Freshness, outer: AbortSignal): Promise<SearchHit[]> {
     if (isResting("Google")) throw Error("Google asked for a human check earlier");
-    return this.withTab(signal, () => this.open(googleAddress(query, freshness)), async tab => {
+    return this.withTab(outer, () => this.open(googleAddress(query, freshness)), async (tab, signal) => {
       for (let i = 0; i < 24; i++) {
         const page = await this.evaluate(tab, GOOGLE_RESULTS_SCRIPT, signal);
         if (page?.results?.length && (page.ready !== "loading" || i > 4)) return parseGoogleResults(page.results);
@@ -82,7 +86,7 @@ export class ResearchBrowser {
         await new Promise(r => setTimeout(r, 250)); signal.throwIfAborted();
       }
       return [];
-    });
+    }, 13_000);
   }
   /** The real address behind a result link. Google's links lead through its own
    * redirect, which is for the browser that showed them. The page itself is not
@@ -110,6 +114,12 @@ export class ResearchBrowser {
   }
   /** Reads a page the way a person's browser shows it, for pages that need scripts. */
   async read(url: string, signal: AbortSignal): Promise<ReadPage> {
+    while (this.reading >= READING_TABS) await new Promise<void>(go => this.readers.push(go));
+    this.reading++;
+    try { signal.throwIfAborted(); return await this.readIn(url, signal); }
+    finally { this.reading--; this.readers.shift()?.(); }
+  }
+  private readIn(url: string, signal: AbortSignal): Promise<ReadPage> {
     return this.withTab(signal, () => this.open(this.allow(url)), async tab => {
       let page: any, last = -1;
       for (let i = 0; i < 24; i++) {
@@ -142,12 +152,25 @@ export function createResearchTools(runtime: Browser, fetcher: typeof fetch, all
   };
   const searchNow = async (query: string, freshness: Freshness, signal: AbortSignal): Promise<SearchAnswer> => {
     let why = "";
-    const google = browser.google(query, freshness, AbortSignal.any([signal, AbortSignal.timeout(13_000)])).catch(error => { why = String(error?.message ?? error).slice(0, 80); return [] as SearchHit[]; });
+    const google = browser.google(query, freshness, signal).catch(error => { why = String(error?.message ?? error).slice(0, 80); return [] as SearchHit[]; });
     const other = plainSearch(query, signal, fetcher).catch(() => undefined);
     const found = relevantHits(query, await untilAborted(google, signal)); if (found.length) return { engine: "Google", results: found.slice(0, 10) };
     const plain = await other; if (plain) return plain;
     const news = await newsSearch(query, signal, fetcher); if (news.results.length) return news;
     throw Error("No search engine answered" + (why ? ` (${why})` : ""));
+  };
+  // Research calls of one answer run side by side and show as one on the phone;
+  // the last one to finish says that the answer is being written.
+  const together = new Map<ResearchRun, { going: number; found: boolean }>();
+  const join = (chat: string, start: () => ResearchRun) => {
+    const known = chat ? currentResearchRun(chat) : undefined, run = known && together.get(known)?.going ? known : start();
+    const group = together.get(run) ?? { going: 0, found: false }; group.going++; together.set(run, group);
+    const leave = (ok: boolean) => { group.found ||= ok; if (--group.going) return; together.delete(run); run.phase(group.found ? "writing" : "stopped"); };
+    const shown: Pick<ResearchRun, "phase" | "search" | "page"> = {
+      phase: phase => { if (phase !== "writing" && (group.going < 2 || phase === "reading")) run.phase(phase); },
+      search: (query, state, results) => run.search(query, state, results), page: (url, state, detail) => run.page(url, state, detail),
+    };
+    return { shown, leave };
   };
   return {
     /** One search with direct links, about two or three seconds when the browser is open. */
@@ -185,15 +208,16 @@ export function createResearchTools(runtime: Browser, fetcher: typeof fetch, all
         run?.checked(claims.length); run?.phase("writing");
         return { claims: checks, report: claimReport(checks) };
       }
-      const run = startResearchRun({ id: exec.callId ?? "research-" + Date.now(), sessionId: parent ?? chat, also: [chat], kind: deep ? "deep" : "quick", question: String(a.question ?? "") });
+      const { shown: run, leave } = join(parent ?? chat, () => startResearchRun({ id: exec.callId ?? "research-" + Date.now(), sessionId: parent ?? chat, also: [chat], kind: deep ? "deep" : "quick", question: String(a.question ?? "") }));
       try {
-        return await webResearch({ question: a.question, queries: deep ? a.queries : a.queries?.slice(0, 3), urls: a.urls, maxPages: a.maxPages ?? (deep ? 24 : 8), readMs: deep ? 30_000 : 15_000, deep, freshness, pictures: a.pictures === true }, signal, fetcher,
+        const result = await webResearch({ question: a.question, queries: deep ? a.queries : a.queries?.slice(0, 3), urls: a.urls, maxPages: a.maxPages ?? (deep ? 24 : 8), readMs: deep ? 30_000 : 15_000, deep, freshness, pictures: a.pictures === true }, signal, fetcher,
           (query, limit) => search(query, freshness, limit), (url, limit) => browser.read(url, limit), {
             resolve: (url, limit) => browser.address(url, limit),
             also: [...(freshness === "any" ? [(q: string, s: AbortSignal) => encyclopediaSearch(q, s, fetcher)] : [(q: string, s: AbortSignal) => newsSearch(q, s, fetcher)]), ...(deep ? [(q: string, s: AbortSignal) => paperSearch(q, s, fetcher)] : [])],
             meaning: options.meaning, run, pages,
           });
-      } catch (error) { run.phase("stopped"); throw error; }
+        leave(true); return result;
+      } catch (error) { leave(false); throw error; }
     },
     dispose() { memories.clear(); void browser.dispose(); },
   };

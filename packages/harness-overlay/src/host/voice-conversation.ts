@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import {RESEARCH_RESULT_PLUGIN} from "../research-contract.ts";
 import type {ReplyLanguage} from "./voice-reply-language.ts";
+import {spokenFailure} from "./operation-failure.ts";
 export interface VoiceEvent {
   type: "text" | "tool-start" | "tool-end" | "end";
   utterance: number;
@@ -68,6 +69,7 @@ export function createVoiceConversation(ports: VoiceConversationPorts) {
     const clean = text.includes("</think>") ? text.split("</think>").at(-1)! : text;
     return clean.replace(/<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi, "").trim().slice(0, 12000);
   }
+  const inTurkish = (current: ActiveTurn) => lastLanguage ? lastLanguage === "tr" : /[çğışÇĞİŞ]/.test(current.input);
   function deliver(current: ActiveTurn, event: VoiceEvent) {
     // Audio/network observers must never throw into the native session writer.
     try { current.sink(event); } catch { /* Transport shutdown owns interruption. */ }
@@ -121,13 +123,14 @@ export function createVoiceConversation(ports: VoiceConversationPorts) {
       if (result?.type === "tool-result" && typeof result.toolCallId === "string") {
         emit({ type: "tool-end", callId: result.toolCallId, status: result.isError ? "error" : "completed" });
         if (!result.isError && ["hub_task", "hub_delegate"].includes(current.tasks.get(result.toolCallId) ?? "") && !publicSpeech(current.text)) {
-          const turkish = lastLanguage ? lastLanguage === "tr" : /[çğışÇĞİŞ]/.test(current.input);
-          const text = turkish ? "Bakıyorum, sonuç hazır olunca söylerim." : "I'm on it. I'll tell you when it's ready.";
+          const text = inTurkish(current) ? "Bakıyorum, sonuç hazır olunca söylerim." : "I'm on it. I'll tell you when it's ready.";
           current.text = text; emit({ type: "text", text });
         }
       }
     } else if (event.type === "turn/end") {
       const reason = data.reason?.kind;
+      // Silence would leave the user guessing: say why there is no answer.
+      if (reason === "error" && !publicSpeech(current.text)) { const text = spokenFailure(data.reason, inTurkish(current)); if (text) { current.text = text; emit({ type: "text", text }); } }
       finish(["completed", "aborted", "blocked", "error", "max-tokens", "interrupted"].includes(reason) ? reason : "error");
     }
   });

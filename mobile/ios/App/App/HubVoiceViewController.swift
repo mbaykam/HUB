@@ -140,7 +140,8 @@ final class HubVoiceViewController: UIViewController {
         attention.isEnabled = voice.canChangeAttention
         mute.isEnabled = voice.isActive; interrupt.isEnabled = voice.isActive; end.isEnabled = true
         end.setTitle(voice.isActive ? "End conversation" : "Resume conversation", for: .normal)
-        end.configuration?.baseBackgroundColor = voice.isActive ? .systemRed : .systemIndigo
+        end.configuration?.baseBackgroundColor = voice.isActive ? .systemRed : HubWorkspacePalette.accentUIColor
+        end.configuration?.baseForegroundColor = voice.isActive ? .white : UIColor(HubWorkspacePalette.onAccent)
         navigationItem.leftBarButtonItem?.title = voice.isActive ? "Hide" : "Close"
         if !voice.isActive { canvas.isHidden = true }
     }
@@ -203,7 +204,7 @@ private struct HubVoicePhotoView: View {
                             TextField("What should HUB look at?", text: $instruction)
                                 .textFieldStyle(.roundedBorder).disabled(attempted)
                             Button(attempted ? "Retry photo" : "Send to HUB") { send(photo) }
-                                .buttonStyle(.borderedProminent)
+                                .hubGlassButton(prominent: true)
                                 .disabled(sending || instruction.utf16.count > 4_000)
                         }
                     }

@@ -117,7 +117,7 @@ def execute(mode):
                      "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM=" + team, "CODE_SIGN_IDENTITY=" + identity,
                      "HUB_APP_PROFILE=" + mapping[bundle], "HUB_WIDGET_PROFILE=" + mapping[bundle + ".voice-widget"],
                      "HUB_SHARE_PROFILE=" + mapping[bundle + ".share"], "HUB_PUSH_ENVIRONMENT=production",
-                     "CURRENT_PROJECT_VERSION=" + os.environ["BUILD_NUMBER"], "archive"], timeout=1500)
+                     "CURRENT_PROJECT_VERSION=" + os.environ["BUILD_NUMBER"], "archive"], timeout=2700)
                 app = archive / "Products/Applications/App.app"
                 run(["codesign", "--verify", "--deep", "--strict", app])
                 info = plistlib.loads((app / "Info.plist").read_bytes())

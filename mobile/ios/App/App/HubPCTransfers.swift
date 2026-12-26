@@ -191,7 +191,6 @@ struct HubPCTransferList: View {
             .buttonStyle(.hub)
             .accessibilityLabel(item.active ? "Stop \(item.name)" : "Remove \(item.name) from this list")
         }
-        .padding(.leading, 14)
         .frame(minHeight: 60)
         .accessibilityElement(children: .contain)
     }
@@ -231,11 +230,21 @@ struct HubPCFileViewer: View {
     let url: URL
     @Environment(\.dismiss) private var dismiss
     @State private var sharing = false
+    /// Short plain text is shown here; the system's viewer is slow with it.
+    private let text: String?
+
+    init(url: URL) {
+        self.url = url
+        text = HubPlainText.read(url)
+    }
 
     var body: some View {
         HubNavigation {
-            HubQuickLookPreview(url: url)
-                .ignoresSafeArea(.container, edges: .bottom)
+            Group {
+                if let text { HubPlainTextPage(text: text) } else {
+                    HubQuickLookPreview(url: url).ignoresSafeArea(.container, edges: .bottom)
+                }
+            }
                 .navigationTitle(url.lastPathComponent)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -247,6 +256,23 @@ struct HubPCFileViewer: View {
                 }
         }
         .sheet(isPresented: $sharing) { HubShareSheet(file: url) }
+    }
+}
+
+private struct HubPlainTextPage: View {
+    let text: String
+
+    var body: some View {
+        ScrollView {
+            Text(verbatim: text.isEmpty ? String(localized: "This file is empty.") : text)
+                .font(.system(.subheadline, design: .monospaced))
+                .foregroundStyle(text.isEmpty ? Color.secondary : Color.white)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+        }
+        .background(Color(uiColor: HubWorkspacePalette.background))
+        .accessibilityIdentifier("hub.pc.text")
     }
 }
 

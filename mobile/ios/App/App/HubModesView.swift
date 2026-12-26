@@ -39,7 +39,7 @@ struct HubModesView: View {
                 }
                 if settings.modes != nil, modes.count > 1 { used(in: settings) }
             } else if failed {
-                Button("Retry loading modes") { failed = false; attempt += 1 }
+                HubActionButton("Retry loading modes") { failed = false; attempt += 1 }
             } else {
                 ProgressView().accessibilityLabel("Loading modes")
             }
@@ -63,7 +63,7 @@ struct HubModesView: View {
                     Text(model(of: mode, in: settings)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             } icon: {
-                Image(systemName: mode.icon).foregroundStyle(mode.unrestricted ? HubTint.warm : HubWorkspacePalette.accent)
+                Image(systemName: mode.icon).foregroundStyle(mode.unrestricted ? HubTint.warm : HubWorkspacePalette.icon)
             }
         }
         .disabled(settings.modes == nil)

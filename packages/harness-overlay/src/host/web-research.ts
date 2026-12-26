@@ -20,7 +20,7 @@ export interface WebResearchOptions {
   resolve?: (url: string, signal: AbortSignal) => Promise<string>;
   /** Further places to look: news with dates, an encyclopedia, papers. */
   also?: ((query: string, signal: AbortSignal) => Promise<SearchAnswer>)[];
-  meaning?: MeaningRanker; run?: ResearchRun; pages?: PageMemory;
+  meaning?: MeaningRanker; run?: Pick<ResearchRun, "phase" | "search" | "page">; pages?: PageMemory;
 }
 
 /** Pages read in the last while, so a second question or a claim check does not load them again. */
@@ -167,7 +167,7 @@ export async function webResearch(input: WebResearchInput, signal: AbortSignal, 
   run?.phase("reading");
   const readFor = Number.isSafeInteger(input.readMs) && input.readMs! > 0 ? Math.min(input.readMs!, WEB_RESEARCH_LIMITS.budgetMs) : Math.max(12000, WEB_RESEARCH_LIMITS.budgetMs - searchMs);
   const deadline = Date.now() + readFor, enough = new AbortController(), reading = AbortSignal.any([signal, enough.signal, AbortSignal.timeout(Math.max(5000, readFor + 8000))]);
-  let readCount = 0; const begun = Date.now(), target = Math.ceil(Math.min(maxPages, candidates.length) * 0.7), soft = Date.now() + (input.deep ? 14000 : 5500);
+  let readCount = 0; const begun = Date.now(), target = Math.ceil(Math.min(maxPages, candidates.length) * 0.7), soft = Date.now() + (input.deep ? 9000 : 5500);
   const check = setInterval(() => { const late = Date.now() - soft; if (late >= 0 && readCount >= Math.max(input.deep ? 8 : 4, late > soft - begun ? Math.ceil(target / 2) : target)) enough.abort(Error("enough pages")); }, 200);
   type Read = ReadPage & { candidate: Candidate; scored: Passage[] };
   const load = async (candidate: Candidate): Promise<ReadPage> => {

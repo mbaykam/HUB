@@ -73,9 +73,11 @@ final class HubLiveScreenLink: ObservableObject {
     @Published private(set) var available = true
     /// Why there is no picture.
     @Published private(set) var trouble: String?
-    @Published private(set) var control = Control.off
+    @Published private(set) var control = Control.off { didSet { if !controlling, behind { behind = false } } }
     /// Why control ended or did not start, or what stands in its way.
     @Published private(set) var controlNote: String?
+    /// An administrator window is in front, so the PC ignores every tap.
+    @Published private(set) var behind = false
     @Published private(set) var showing: Want?
     let store = HubLivePictureStore()
 
@@ -209,8 +211,10 @@ final class HubLiveScreenLink: ObservableObject {
             controlNote = HubLiveMessage.words(forEnd: why, text: text)
         case .inputDropped(let late):
             if late { controlNote = "The connection was slow, so your last step was not done." }
-        case .notice(let text):
-            if controlling { controlNote = text.isEmpty ? nil : text }
+        case .notice(let text, let behind):
+            guard controlling else { break }
+            controlNote = text.isEmpty ? nil : text
+            if self.behind != behind { self.behind = behind }
         case .beat, .unknown: break
         }
     }
@@ -286,6 +290,15 @@ final class HubLiveScreenLink: ObservableObject {
         say(.release)
     }
 
+    /// Gets past an administrator window, which stays open behind the desktop.
+    func showDesktop() {
+        guard controlling else { return }
+        #if DEBUG && targetEnvironment(simulator)
+        if sample { behind = false; controlNote = nil }
+        #endif
+        say(.aside)
+    }
+
     func send(_ inputs: [HubLiveInput]) {
         guard controlling, !inputs.isEmpty else { return }
         outbox.add(inputs)
@@ -313,7 +326,11 @@ final class HubLiveScreenLink: ObservableObject {
         sample = true
         connected = true; available = true
         floating.update(work, at: Self.now)
-        if on { control = .on("sample") }
+        if on {
+            control = .on("sample")
+            behind = true
+            controlNote = "The window in front runs as administrator, so Windows ignores your taps. Show the desktop to use the rest of the PC."
+        }
     }
     func showSample(_ image: CGImage) {
         var bytes = Data([1, 1, 0, 0, 0, 1])

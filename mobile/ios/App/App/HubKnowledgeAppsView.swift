@@ -94,7 +94,7 @@ struct HubAppTile: View {
     var size: CGFloat = 64
 
     var body: some View {
-        let tint = Color(hex: app.color) ?? HubWorkspacePalette.accent
+        let tint = Color(hex: app.color) ?? HubWorkspacePalette.muted
         RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
             .fill(LinearGradient(colors: [tint, tint.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing))
             .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 0.7))
@@ -259,7 +259,7 @@ struct HubAppsView: View {
             Button("Build an app", action: build).hubGlassButton().disabled(api == nil).padding(.top, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .hubTile(HubTint.warm)
+        .hubTile()
     }
 
     private struct IdentifiedURL: Identifiable { let url: URL; var id: String { url.absoluteString } }

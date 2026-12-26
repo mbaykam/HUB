@@ -48,12 +48,18 @@ struct HubLiveControlView: View {
                     // Always there: a tap that missed Close used to hide it.
                     topBar.modifier(HubLiveAway(away: strip))
                     notes
+                    if link.behind, !strip { behindButton }
                     Spacer(minLength: 0)
-                    if barsShown { bottomBar }
+                    // The camera sits in the middle of a side, where these are above a keyboard.
+                    if barsShown { bottomBar.padding(.leading, sideways && typing ? room.safeAreaInsets.leading : 0).padding(.trailing, sideways && typing ? room.safeAreaInsets.trailing : 0) }
                 }
                 .padding(.vertical, sideways ? 12 : 4)
                 // Sideways the buttons use the black edges beside the picture.
                 .ignoresSafeArea(.container, edges: sideways ? [.horizontal, .bottom] : [])
+                if link.controlling, !strip {
+                    HubLiveScrollRail { link.send([.wheel($0, horizontal: false)]) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                }
             }
         }
         .background(Color.black.ignoresSafeArea())
@@ -118,12 +124,7 @@ struct HubLiveControlView: View {
                     typing = false
                     withAnimation(.easeOut(duration: 0.15)) { clean.toggle() }
                 } label: {
-                    // Not glass: faded glass that changes under the finger loses touches.
-                    Image(systemName: clean ? "eye" : "eye.slash").font(.headline)
-                        .foregroundColor(.white.opacity(clean ? 0.6 : 1))
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(Color.black.opacity(clean ? 0.25 : 0.65)))
-                        .overlay(Circle().strokeBorder(Color.white.opacity(clean ? 0.2 : 0.12)))
+                    HubLiveFaintIcon(symbol: clean ? "eye" : "eye.slash", faint: clean)
                 }
                     .accessibilityLabel(clean ? "Show the buttons" : "Hide the buttons")
                     .accessibilityIdentifier("hub.live.clean")
@@ -143,7 +144,7 @@ struct HubLiveControlView: View {
                     HubLiveClipboardButtons(link: link) { say($0) }
                     Button("Done") { link.releaseControl() }
                         .font(.headline).padding(.horizontal, 16).frame(minHeight: 44)
-                        .hubGlass(Capsule(), interactive: true)
+                        .hubGlass(Capsule())
                         .accessibilityHint("Gives the PC back to the assistant")
                         .accessibilityIdentifier("hub.live.done")
                 }
@@ -164,10 +165,14 @@ struct HubLiveControlView: View {
                     Spacer(minLength: 0)
                     if !typing {
                         VStack(spacing: 8) {
-                            round("keyboard", "Show keyboard") { typing = true }
+                            // Stays when the other buttons are away: typing is what they are put away for.
+                            Button { typing = true } label: { HubLiveFaintIcon(symbol: "keyboard", faint: clean) }
+                                .buttonStyle(.hub)
+                                .accessibilityLabel("Show keyboard")
+                                .accessibilityIdentifier("hub.live.keyboard")
                             round(trackpad ? "hand.tap" : "rectangle.and.hand.point.up.left", trackpad ? "Tap directly on the screen" : "Use the phone as a trackpad") { trackpad.toggle() }
+                                .modifier(HubLiveAway(away: clean))
                         }
-                        .modifier(HubLiveAway(away: clean))
                     }
                 }
                 if typing {
@@ -184,10 +189,11 @@ struct HubLiveControlView: View {
                     if link.control == .starting { ProgressView() }
                     Text(link.control == .starting ? "Getting the PC ready" : "Take control").font(.headline)
                 }
+                .foregroundStyle(HubWorkspacePalette.onAccent)
                 .padding(.horizontal, 20).frame(minHeight: 48)
             }
             .buttonStyle(.hub)
-            .hubGlass(Capsule(), interactive: true, tint: HubWorkspacePalette.accent)
+            .hubGlass(Capsule(), tint: HubWorkspacePalette.accent)
             .disabled(link.control == .starting || !link.connected || link.trouble != nil)
             .accessibilityHint("The assistant waits while you have control")
             .accessibilityIdentifier("hub.live.control")
@@ -252,6 +258,12 @@ struct HubLiveControlView: View {
         }
         .allowsHitTesting(false)
     }
+    private var behindButton: some View {
+        Button { link.showDesktop() } label: { Text("Show the desktop").font(.headline).padding(.horizontal, 18).frame(minHeight: 44) }
+            .buttonStyle(.hub)
+            .hubGlass(Capsule())
+            .accessibilityIdentifier("hub.live.desktop")
+    }
     private func note(_ text: String, busy: Bool = false) -> some View {
         HStack(spacing: 8) {
             if busy { ProgressView().controlSize(.small) }
@@ -260,6 +272,57 @@ struct HubLiveControlView: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .padding(.horizontal, 24)
+    }
+}
+
+/// Not glass: faded glass that changes under the finger loses touches.
+private struct HubLiveFaintIcon: View {
+    let symbol: String
+    let faint: Bool
+    var body: some View {
+        Image(systemName: symbol).font(.headline)
+            .foregroundColor(.white.opacity(faint ? 0.6 : 1))
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(Color.black.opacity(faint ? 0.25 : 0.65)))
+            .overlay(Circle().strokeBorder(Color.white.opacity(faint ? 0.2 : 0.12)))
+            .contentShape(Circle())
+    }
+}
+
+/// A thin handle at the edge: pull it up or down and the PC scrolls, faster
+/// the faster it is pulled. It springs back, so there is always more to pull.
+private struct HubLiveScrollRail: View {
+    let turn: (Int) -> Void
+    @State private var pulled: CGFloat = 0
+    @State private var last: DragGesture.Value?
+    @State private var rest: CGFloat = 0
+
+    var body: some View {
+        Capsule().fill(Color.white.opacity(last == nil ? 0.4 : 0.85))
+            .overlay(Capsule().strokeBorder(Color.black.opacity(0.35), lineWidth: 0.5))
+            .frame(width: last == nil ? 4 : 6, height: 56)
+            .offset(y: max(-60, min(60, pulled)))
+            .frame(width: 30, height: 150)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 2).onChanged(pull).onEnded { _ in
+                withAnimation(.easeOut(duration: 0.2)) { pulled = 0; last = nil }
+                rest = 0
+            })
+            .accessibilityElement()
+            .accessibilityLabel("Scroll the PC")
+            .accessibilityAdjustableAction { turn($0 == .increment ? -360 : 360) }
+            .accessibilityIdentifier("hub.live.scroll")
+    }
+    private func pull(_ now: DragGesture.Value) {
+        let from = last?.translation.height ?? 0, step = now.translation.height - from
+        let time = max(now.time.timeIntervalSince(last?.time ?? now.time), 0.008)
+        // Like the handle beside a page: down shows what is further down.
+        rest -= step * (4 + min(abs(step) / CGFloat(time) / 60, 14))
+        last = now; pulled = now.translation.height
+        guard abs(rest) >= 12 else { return }
+        let whole = rest.rounded(.towardZero)
+        rest -= whole
+        turn(Int(max(-2_400, min(2_400, whole))))
     }
 }
 

@@ -87,7 +87,7 @@ struct HubCameraCallView: View {
     }
 
     private var controls: some View {
-        HubGlassGroup(spacing: 14) {
+        Group {
             HStack(spacing: 12) {
                 control(vision.voice?.muted == true ? "mic.slash.fill" : "mic.fill",
                         label: vision.voice?.muted == true ? "Unmute" : "Mute", action: mute)
@@ -101,7 +101,7 @@ struct HubCameraCallView: View {
                 Button(action: endCall) {
                     Image(systemName: "phone.down.fill").font(.title3.weight(.semibold))
                         .frame(width: 64, height: 54)
-                        .hubGlass(Capsule(), interactive: true, tint: .red)
+                        .hubGlass(Capsule(), tint: .red)
                 }
                 .buttonStyle(.hub)
                 .accessibilityLabel("End call")
@@ -468,7 +468,7 @@ struct HubOffscreenPointer: View {
                 .foregroundStyle(tint)
                 .rotationEffect(.radians(item.edgeAngle))
                 .frame(width: 44, height: 44)
-                .hubGlassCircle(interactive: false)
+                .hubGlassCircle()
                 .shadow(color: .black.opacity(0.35), radius: 3)
             if let text = item.label ?? item.step.map({ "Step \($0)" }) {
                 Text(text).font(.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)

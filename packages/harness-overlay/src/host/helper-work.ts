@@ -1,3 +1,4 @@
+import {isOutOfCredit} from "./operation-failure.ts";
 import {billingBasis, type BillingBasis, type HelperRouting} from "./helper-routing.ts";
 
 /** Public text and recorded operations only. Reasoning blocks are never exposed. */
@@ -54,6 +55,7 @@ export function plainStep(tool: string, detail?: string) {
 }
 export function plainFailure(code: string, message: string) {
   const all = code + " " + message;
+  if (isOutOfCredit(code, message)) return "This model's account is out of credit. Add credit, or pick another model in Settings > Modes.";
   if (/subscription-limit|quota|usage limit|hit your .*limit|credits/i.test(all)) return "The plan of this model is used up for now. Try again after it resets.";
   if (/auth|sign(?:ed)? ?in|log ?in|401|403/i.test(all)) return "This model is not signed in on the PC.";
   if (/step limit|max.?turns|max.?steps/i.test(all)) return "It needed more steps than allowed.";

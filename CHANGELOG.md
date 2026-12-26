@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.10.64
+
+- iPhone: a new look on plain black, with a faint light at the bottom edge. The colour of that light can be chosen or left to change slowly.
+- iPhone: Home tiles come in three sizes, and the Usage tile shows the limits you choose. The parts of Data can be swiped.
+- iPhone: talk into a note, undo and redo, and see notes by folder and day.
+- iPhone: projects and chats are easier to tell apart, with every chat by day and the archive one tap away.
+- Markets: save how many you own of a share or coin to see what it is worth and how it changed.
+- PC screen: quicker pictures with less data, the keyboard button stays with the buttons hidden, and a thin slider scrolls.
+- PC screen: an administrator window no longer blocks control. An optional small program, installed once on the PC, also lets the owner click inside such windows.
+- HUB copies its data once a day and keeps older copies. A Backup page in Settings shows them and brings one back into a new folder. The copies are on the same PC.
+- Several searches for one question run side by side.
+- Claude models show their exact version. Sonnet now uses 5.6 and Haiku 5.5.
+- When a model account is empty or a call has no answer, HUB says why in plain words. Chats that could not be learned from meanwhile are read later.
+- iPhone: a chat no longer jumps back to the end when you flick up, holding a tile never opens it, and a research page that does not load says so and can be tried again.
+
 ## 1.10.63
 
 - Modes: a model that was never used before can now be chosen for a mode. HUB registers it when the mode is saved; earlier the save failed.

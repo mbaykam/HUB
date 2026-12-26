@@ -34,7 +34,44 @@ public struct HubMarkets: Decodable, Equatable, Sendable {
         public let quote: Quote?
         /// The last look for a price did not work; `quote` may be older.
         public let failed: Bool?
+        /// How many you own; nothing when you only follow the price.
+        public let amount: Double?
         public var id: String { symbol }
+
+        /// What yours are worth now.
+        public var worth: Double? {
+            guard let amount, let quote else { return nil }
+            return amount * quote.price
+        }
+    }
+
+    /// What you own in one currency, at the prices now.
+    public struct Total: Decodable, Identifiable, Equatable, Sendable {
+        public let currency: String
+        public let value: Double
+        /// Since the last close.
+        public let change: Double
+        /// Owned, but without a price right now, so not counted.
+        public let missing: Int
+        public var id: String { currency }
+
+        public var changePercent: Double? {
+            let before = value - change
+            return before > 0 ? change / before : nil
+        }
+    }
+
+    /// "$1,234.50"; a currency code the phone does not know stays readable.
+    public static func money(_ value: Double, _ currency: String, signed: Bool = false, locale: Locale = .autoupdatingCurrent) -> String {
+        let style = FloatingPointFormatStyle<Double>.Currency(code: currency, locale: locale).precision(.fractionLength(2))
+        return signed ? value.formatted(style.sign(strategy: .always(showZero: false))) : value.formatted(style)
+    }
+
+    /// Reads "12.5" and "12,5"; nothing when it is not a number of things one can own.
+    public static func amount(from text: String) -> Double? {
+        let plain = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        guard let value = Double(plain), value.isFinite, value >= 0, value <= 1e12 else { return nil }
+        return value
     }
 
     /// A symbol found by name.
@@ -47,6 +84,8 @@ public struct HubMarkets: Decodable, Equatable, Sendable {
     }
 
     public let entries: [Entry]
+    /// Missing from a HUB that does not know about owning yet.
+    public let totals: [Total]?
     public let updatedAt: Double?
 }
 
@@ -78,6 +117,11 @@ extension HubConversationAPI {
 
     public func removeMarket(_ symbol: String) async throws -> HubMarkets {
         try JSONDecoder().decode(HubMarkets.self, from: await marketsPost(["action": "remove", "symbol": symbol]))
+    }
+
+    /// How many you own; 0 only follows the price.
+    public func holdMarket(_ symbol: String, amount: Double) async throws -> HubMarkets {
+        try JSONDecoder().decode(HubMarkets.self, from: await marketsPost(["action": "hold", "symbol": symbol, "amount": amount]))
     }
 
     public func moveMarket(_ symbol: String, to index: Int) async throws -> HubMarkets {

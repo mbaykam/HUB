@@ -56,6 +56,11 @@ final class HubMarketsModel: ObservableObject {
         _ = await change("Could not remove \(entry.name).") { try await $0.removeMarket(entry.symbol) }
     }
 
+    /// How many you own of it; 0 only follows the price.
+    func hold(_ entry: HubMarkets.Entry, amount: Double) async {
+        _ = await change("Could not save how many you own.") { try await $0.holdMarket(entry.symbol, amount: amount) }
+    }
+
     func moveToTop(_ entry: HubMarkets.Entry) async {
         _ = await change("Could not move \(entry.name).") { try await $0.moveMarket(entry.symbol, to: 0) }
     }
@@ -75,10 +80,9 @@ final class HubMarketsModel: ObservableObject {
     }
 }
 
-/// Today's prices as one line, or the area under it.
+/// Today's prices as one line.
 struct HubSparkline: Shape {
     let points: [Double]
-    var filled = false
 
     static func height(_ value: Double, in points: [Double], rect: CGRect) -> CGFloat {
         guard let low = points.min(), let high = points.max(), high > low else { return rect.midY }
@@ -93,11 +97,6 @@ struct HubSparkline: Shape {
                                 y: Self.height(value, in: points, rect: rect))
             if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
-        if filled {
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-            path.closeSubpath()
-        }
         return path
     }
 }
@@ -107,12 +106,8 @@ struct HubSparklineView: View {
     let tint: Color
 
     var body: some View {
-        ZStack {
-            HubSparkline(points: points, filled: true)
-                .fill(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0)], startPoint: .top, endPoint: .bottom))
-            HubSparkline(points: points).stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-        }
-        .accessibilityHidden(true)
+        HubSparkline(points: points).stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            .accessibilityHidden(true)
     }
 }
 
@@ -132,11 +127,14 @@ struct HubMarketsPanel: View {
     @State private var query = ""
     @State private var matches: [HubMarkets.Match]?
     @State private var searchFailed = false
+    @State private var owning: HubMarkets.Entry?
+    @State private var amount = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             let entries = model.value?.entries ?? []
             if let entry = entries.first(where: { $0.symbol == chosen }) ?? entries.first {
+                if let totals = model.value?.totals, !totals.isEmpty { HubMarketsOwned(totals: totals) }
                 chart(entry)
                 VStack(spacing: 0) {
                     ForEach(Array(entries.enumerated()), id: \.element.id) { index, item in
@@ -147,7 +145,7 @@ struct HubMarketsPanel: View {
             } else if model.value != nil {
                 Text("Search for a share, index, currency or coin to follow it here.").font(.subheadline).foregroundStyle(.secondary)
             } else if model.failed {
-                Button("Retry loading prices") { Task { await model.load() } }
+                HubActionButton("Retry loading prices") { Task { await model.load() } }
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 80)
             }
@@ -158,6 +156,15 @@ struct HubMarketsPanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(model.busy)
+        .alert("How many do you own?", isPresented: Binding(get: { owning != nil }, set: { if !$0 { owning = nil } }), presenting: owning) { entry in
+            TextField("Amount", text: $amount).keyboardType(.decimalPad)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                let text = amount.isEmpty ? "0" : amount
+                guard let value = HubMarkets.amount(from: text) else { model.error = "That is not a number."; return }
+                Task { await model.hold(entry, amount: value) }
+            }
+        } message: { entry in Text("\(entry.name). Leave it empty to only follow the price.") }
     }
 
     private func chart(_ entry: HubMarkets.Entry) -> some View {
@@ -216,10 +223,20 @@ struct HubMarketsPanel: View {
             withAnimation(.easeInOut(duration: 0.2)) { chosen = entry.symbol }
         } label: {
             HStack(spacing: 10) {
-                Text(entry.name).font(.body.weight(selected ? .semibold : .regular)).lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name).font(.body.weight(selected ? .semibold : .regular)).lineLimit(1)
+                    if let count = entry.amount {
+                        Text("\(count.formatted(.number.precision(.fractionLength(0...4)))) owned").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
                 Spacer(minLength: 8)
                 if let quote = entry.quote {
-                    Text(quote.text(quote.price)).font(.body.monospacedDigit()).foregroundStyle(.secondary)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(entry.worth.map { HubMarkets.money($0, quote.currency) } ?? quote.text(quote.price)).font(.body.monospacedDigit())
+                            .foregroundStyle(entry.worth == nil ? .secondary : .primary)
+                        if entry.worth != nil { Text(quote.text(quote.price)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
+                    }
+                    .lineLimit(1)
                     if let change = quote.changeText() {
                         Text(change).font(.body.weight(.semibold).monospacedDigit()).foregroundStyle(quote.tint).frame(minWidth: 62, alignment: .trailing)
                     }
@@ -232,6 +249,10 @@ struct HubMarketsPanel: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
+            Button {
+                amount = entry.amount.map { $0.formatted(.number.grouping(.never).precision(.fractionLength(0...6))) } ?? ""
+                owning = entry
+            } label: { Label(entry.amount == nil ? "I own this" : "Change how many I own", systemImage: "briefcase") }
             Button { Task { await model.moveToTop(entry) } } label: { Label("Show on Home", systemImage: "house") }
             HubDeleteAction(title: "Stop following") { Task { await model.remove(entry) } }
         }
@@ -239,7 +260,7 @@ struct HubMarketsPanel: View {
 
     @ViewBuilder private var search: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField("Add a share, currency or coin", text: $query)
+            TextField("Add a share, currency or coin", text: $query, prompt: Text.hint("Add a share, currency or coin"))
                 .hubSearchField(clearing: $query)
                 .submitLabel(.search)
                 .disableAutocorrection(true)
@@ -285,5 +306,30 @@ struct HubMarketsPanel: View {
         guard !Task.isCancelled else { return }
         matches = found
         searchFailed = found == nil
+    }
+}
+
+/// What everything you own is worth now, one line for each currency.
+struct HubMarketsOwned: View {
+    let totals: [HubMarkets.Total]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("What you own").font(.subheadline).foregroundStyle(.secondary)
+            ForEach(totals) { total in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(HubMarkets.money(total.value, total.currency)).font(.title.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer(minLength: 0)
+                    Text(HubMarkets.money(total.change, total.currency, signed: true)).font(.body.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(total.change > 0 ? HubTint.up : total.change < 0 ? HubTint.down : .secondary).lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Text("Change since the last close").font(.footnote).foregroundStyle(.secondary)
+            if let missing = totals.first?.missing, missing > 0 {
+                Text("\(missing) without a price right now, not counted.").font(.footnote).foregroundStyle(HubTint.warm)
+            }
+        }
+        .accessibilityIdentifier("hub.markets.owned")
     }
 }

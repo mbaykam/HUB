@@ -71,7 +71,7 @@ struct HubKnowledgeUploadRow: View {
             .accessibilityElement(children: .combine)
             Button("Cancel upload", role: .cancel) { upload.cancel() }
         } else {
-            Button("Add an archive", action: choose)
+            HubActionButton("Add an archive", action: choose)
             if let problem = upload.problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
         }
     }
@@ -90,7 +90,7 @@ struct HubKnowledgeAddAllSection: View {
     var body: some View {
         if waiting > 0 {
             Section {
-                Button("Add all \(waiting) conversations") { confirm = true }
+                HubActionButton("Add all \(waiting) conversations") { confirm = true }
                     .confirmationDialog("Add all conversations?", isPresented: $confirm, titleVisibility: .visible) {
                         Button("Add all") { Task { await add(learn) } }
                         Button("Cancel", role: .cancel) {}

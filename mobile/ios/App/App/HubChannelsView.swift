@@ -22,6 +22,19 @@ extension EnvironmentValues {
     }
 }
 
+/// The three lists of the panel.
+enum HubDrawerPage: String, CaseIterable {
+    case projects, chats, archived
+
+    var title: String {
+        switch self {
+        case .projects: return String(localized: "Projects")
+        case .chats: return String(localized: "Chats")
+        case .archived: return String(localized: "Archived")
+        }
+    }
+}
+
 /// How the main chat of a project is opened from its page.
 enum HubLeadStart { case type, talk }
 
@@ -35,7 +48,7 @@ final class HubChannelsModel: ObservableObject {
     @Published var drawerOpen = false
     let drawer = HubDrawerMotion()
     @Published var query = ""
-    @Published var showsArchived = false
+    @Published var drawerPage = HubDrawerPage.projects
     @Published var opening: String?
     @Published var error: String?
     /// The page to drag projects into another order.
@@ -137,12 +150,9 @@ enum HubDayDivider {
 struct HubDayDividerRow: View {
     let date: Date
     var body: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(HubWorkspacePalette.border.opacity(0.18)).frame(height: 1)
-            Text(HubDayDivider.title(date)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
-            Rectangle().fill(HubWorkspacePalette.border.opacity(0.18)).frame(height: 1)
-        }
-        .padding(.vertical, 4)
-        .accessibilityAddTraits(.isHeader)
+        Text(HubDayDivider.title(date)).font(.footnote).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .accessibilityAddTraits(.isHeader)
     }
 }

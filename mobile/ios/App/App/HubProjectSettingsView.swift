@@ -45,11 +45,12 @@ struct HubProjectSettingsView: View {
         HubNavigation(pushed: pushed) {
             HubForm {
                 Section("Name") {
-                    TextField("Project name", text: $name).accessibilityIdentifier("hub.project.name")
+                    TextField("Project name", text: $name, prompt: Text.hint("Project name")).accessibilityIdentifier("hub.project.name")
                 }
                 Section {
                     TextEditor(text: $instructions)
                         .frame(minHeight: 120)
+                        .hubWritingArea("What should it know or do in this project?", empty: instructions.isEmpty)
                         .accessibilityIdentifier("hub.project.instructions")
                 } header: { Text("Instructions") } footer: {
                     Text("For example \"Be formal, the deadline is 1 March.\"").foregroundStyle(.secondary)
@@ -57,6 +58,7 @@ struct HubProjectSettingsView: View {
                 Section {
                     TextEditor(text: $note)
                         .frame(minHeight: 220)
+                        .hubWritingArea("Nothing written yet", empty: note.isEmpty)
                         .accessibilityIdentifier("hub.project.note")
                 } header: { Text("Project note") } footer: {
                     Text("Every chat in this project reads it, and it is kept up to date as you work.").foregroundStyle(.secondary)

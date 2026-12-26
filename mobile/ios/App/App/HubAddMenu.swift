@@ -18,19 +18,18 @@ struct HubAddMenu: View {
         ScrollView {
             VStack(spacing: 16) {
                 HStack(spacing: 10) {
-                    if HubCameraPicker.available { big(.camera, "Camera", "camera.fill", HubTint.warm, id: "hub.chat.camera") }
-                    big(.photos, "Photos", "photo.fill.on.rectangle.fill", HubTint.lilac, id: "hub.chat.photos")
-                    big(.files, "Files", "folder.fill", HubTint.blue, id: "hub.chat.files")
+                    if HubCameraPicker.available { big(.camera, "Camera", "camera.fill", id: "hub.chat.camera") }
+                    big(.photos, "Photos", "photo.fill.on.rectangle.fill", id: "hub.chat.photos")
+                    big(.files, "Files", "folder.fill", id: "hub.chat.files")
                 }
                 VStack(spacing: 0) {
                     row(.paste, "Paste", "doc.on.clipboard", id: "hub.chat.paste").disabled(!canAttach)
-                    row(.commands, "Commands & skills", "terminal").disabled(!connected)
-                    row(.research, "Research…", "magnifyingglass").disabled(!canResearch)
-                    row(.researchTasks, "Research tasks", "list.bullet.rectangle")
+                    row(.commands, "Skills", "terminal").disabled(!connected)
+                    row(.research, "New research", "magnifyingglass").disabled(!canResearch)
+                    row(.researchTasks, "Your research", "list.bullet.rectangle")
                     row(.instructions, "Instructions", "text.alignleft")
-                    row(.outputs, "Conversation outputs", "tray.full")
+                    row(.outputs, "Made in this chat", "tray.full")
                 }
-                .background(HubWorkspacePalette.border.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .padding(.horizontal, 16)
             .padding(.top, 28)
@@ -42,14 +41,14 @@ struct HubAddMenu: View {
         .hubPanelSize()
     }
 
-    private func big(_ choice: HubAddChoice, _ title: LocalizedStringKey, _ symbol: String, _ tint: Color, id: String) -> some View {
+    private func big(_ choice: HubAddChoice, _ title: LocalizedStringKey, _ symbol: String, id: String) -> some View {
         Button { choose(choice) } label: {
             VStack(spacing: 10) {
-                Image(systemName: symbol).font(.title2).foregroundStyle(tint).frame(height: 28)
+                Image(systemName: symbol).font(.title2).foregroundStyle(HubWorkspacePalette.icon).frame(height: 28)
                 Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: 92)
-            .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.hub)
         .disabled(!canAttach)
@@ -59,7 +58,7 @@ struct HubAddMenu: View {
     private func row(_ choice: HubAddChoice, _ title: LocalizedStringKey, _ symbol: String, id: String? = nil) -> some View {
         Button { choose(choice) } label: {
             HStack(spacing: 14) {
-                Image(systemName: symbol).foregroundStyle(HubWorkspacePalette.accent).frame(width: 26).accessibilityHidden(true)
+                Image(systemName: symbol).foregroundStyle(HubWorkspacePalette.icon).frame(width: 26).accessibilityHidden(true)
                 Text(title)
                 Spacer(minLength: 0)
             }
@@ -78,6 +77,8 @@ extension HubLiveChatView {
             addMenuOpen = true
         } label: {
             Image(systemName: "plus")
+                .font(.title3)
+                .foregroundStyle(HubWorkspacePalette.icon)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .ignore)

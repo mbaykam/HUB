@@ -37,6 +37,8 @@ struct HubBuildView: View {
                 VStack(spacing: 0) {
                     viewer.frame(height: max(180, space.size.height * 0.52))
                     ScrollView { HubBuildPanels(page: page, apart: $apart, selected: $selected).padding(16).padding(.bottom, 16) }
+                        // Nothing of the panels shows through the words in the bar.
+                        .hubFadesAtBottom(under: true)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
@@ -166,9 +168,9 @@ struct HubBuildView: View {
                 .buttonStyle(.hub).accessibilityLabel("The change is about \(picked). Tap to clear.")
             }
             HStack(spacing: 8) {
-                TextField("Ask for a change", text: $words)
+                TextField("Ask for a change", text: $words, prompt: Text.hint("Ask for a change"))
                     .focused($typing).submitLabel(.send).onSubmit(send)
-                    .padding(.horizontal, 16).frame(minHeight: 46).hubGlass(Capsule(), interactive: true)
+                    .padding(.horizontal, 16).frame(minHeight: 46).hubGlass(Capsule())
                     .accessibilityIdentifier("hub.build.change")
                 if page.working && words.isEmpty {
                     Button { page.stop() } label: { HubRoundIcon(systemName: "stop.fill") }.buttonStyle(.hub).accessibilityLabel("Stop")
@@ -181,8 +183,6 @@ struct HubBuildView: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        // Solid, so nothing of the panels shows through the words.
-        .background(Color(uiColor: HubWorkspacePalette.background).ignoresSafeArea(edges: .bottom))
     }
 
     private func send() {

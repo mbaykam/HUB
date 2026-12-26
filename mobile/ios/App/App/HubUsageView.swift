@@ -23,7 +23,7 @@ struct HubUsageView: View {
             }
             if let usage {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 0) {
                         if let claude = usage.claudeCode, claude.state != "not-configured" {
                             claudeCode(claude)
                         }
@@ -117,7 +117,7 @@ struct HubUsageView: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
             } else if failed {
-                Button("Retry loading usage") { failed = false; attempt += 1 }
+                HubActionButton("Retry loading usage") { failed = false; attempt += 1 }
             } else {
                 ProgressView().frame(maxWidth: .infinity)
             }
@@ -152,16 +152,14 @@ struct HubUsageView: View {
                 else { Text(provider.message ?? provider.state.replacingOccurrences(of: "-", with: " ").capitalized).foregroundStyle(.secondary) }
                 if let warning = provider.warning { Text(warning).font(.footnote).foregroundStyle(.secondary) }
             }
-            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(HubWorkspacePalette.border.opacity(0.08)))
+            .hubTile(padding: 18)
         }
     }
 
     /// Every bar fills with what is used, like the tile on Home.
     private func limitTint(_ used: Double) -> Color {
-        used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : HubTint.blue
+        used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : Color.white
     }
 
     /// Claude subscription limits, as Claude Code reported them on HUB's last
@@ -196,10 +194,8 @@ struct HubUsageView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(HubWorkspacePalette.border.opacity(0.08)))
+        .hubTile(padding: 18)
         .accessibilityIdentifier("hub.usage.claude-code")
     }
 
@@ -287,14 +283,14 @@ struct HubUsageGauge: View {
                     ZStack {
                         Circle().stroke(Color.secondary.opacity(0.25), lineWidth: 3)
                         Circle().trim(from: 0, to: used / 100)
-                            .stroke(used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : HubWorkspacePalette.accent,
+                            .stroke(used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : Color.white,
                                     style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         Text("\(Int(used.rounded()))").font(.system(size: 10, weight: .semibold)).monospacedDigit()
                     }
                     .frame(width: 24, height: 24)
                     .frame(width: 40, height: 40)
-                    .hubGlassCircle()
+                    .contentShape(HubTouchArea())
                 }
                 .accessibilityLabel("Usage: \(Int(used.rounded())) percent of \(reading.label) used")
                 .accessibilityHint("Shows usage limits.")

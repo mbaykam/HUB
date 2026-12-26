@@ -314,7 +314,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         home.connection = .connected
         if Self.voiceBarFixture {
             home.voiceCall = HubVoiceCallSummary(sessionID: "fixture-work", status: "Listening", muted: false,
-                                                 hearing: "Can you show me where the reset button is")
+                                                 hearing: "Can you show me where the reset button is", startedAt: Date().addingTimeInterval(-43))
         }
         if ProcessInfo.processInfo.arguments.contains("--hub-native-read-fixture"),
            let fixtureServer = try? HubServer(address: "https://hub-workspace-fixture.invalid") {
@@ -1124,7 +1124,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         let active = voice?.isActive == true
         if home.hasActiveVoice != active { home.hasActiveVoice = active }
         let summary = voice.flatMap { model in
-            model.isActive ? HubVoiceCallSummary(sessionID: model.activeSessionID, status: model.status, muted: model.muted, hearing: model.hearing,
+            model.isActive ? HubVoiceCallSummary(sessionID: model.activeSessionID, status: model.status, muted: model.muted, hearing: model.hearing, saying: model.saying, startedAt: model.connectedAt,
                                                  sharingScreen: HubScreenShareStatus.active) : nil
         }
         if home.voiceCall != summary { home.voiceCall = summary }
@@ -1424,6 +1424,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
 
     private static let tilesLock = NSLock()
     private static var tilesRevision = 1, tilesHidden = HubHomeTiles.hiddenAtFirst, tilesOrder = HubHomeTiles.builtIn
+    private static var tilesSizes: [String: String] = [:]
     /// With this argument Home has tiles the assistant made, and a few seconds
     /// later the assistant swaps Stocks for another one.
     private static let madeTiles = ProcessInfo.processInfo.arguments.contains("--hub-native-tiles-fixture")
@@ -1446,7 +1447,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if madeTiles { order = [swapped ? "c-0000000e" : "stocks", "c-0000000a", "c-0000000b", "c-0000000c", "c-0000000d"] + order.filter { $0 != "stocks" } + (swapped ? ["stocks"] : []) }
         let value: [String: Any] = ["revision": tilesRevision, "order": order, "hidden": tilesHidden + (swapped ? ["stocks"] : []),
                                     "tiles": tiles.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) },
-                                    "removed": [Any](), "canUndo": tilesRevision > 1]
+                                    "removed": [Any](), "sizes": tilesSizes, "canUndo": tilesRevision > 1]
         return (try? JSONSerialization.data(withJSONObject: value)) ?? Data()
     }
 
@@ -1454,6 +1455,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if request.httpMethod == "POST" {
             guard let command = requestJSON(), let id = command["id"] as? String else { respond(with: nil); return }
             Self.tilesLock.lock()
+            if let size = command["size"] as? String { Self.tilesSizes[id] = size }
             Self.tilesHidden.removeAll { $0 == id }
             if command["action"] as? String == "hide" { Self.tilesHidden.append(id) }
             if command["action"] as? String == "move", let to = command["to"] as? Int, Self.tilesOrder.contains(id) {
@@ -1606,11 +1608,11 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if request.httpMethod == "GET", url.path == "/api/hub/markets", request.value(forHTTPHeaderField: "x-hub-markets") == "1" {
             let now = Int(Date().timeIntervalSince1970 * 1_000)
             return Data("""
-            {"updatedAt":\(now),"entries":[
+            {"updatedAt":\(now),"totals":[{"currency":"USD","value":15310,"change":-186,"missing":0}],"entries":[
              {"symbol":"XU100.IS","name":"BIST 100","by":"user","at":1,"quote":{"symbol":"XU100.IS","name":"BIST 100","currency":"TRY","price":10250.5,
               "previousClose":10169.1,"changePercent":0.8,"decimals":2,"at":\(now - 900_000),"open":true,"kind":"index",
               "points":[10169,10160,10182,10176,10195,10204,10190,10187,10208,10221,10215,10230,10226,10241,10236,10250]}},
-             {"symbol":"BTC-USD","name":"Bitcoin USD","by":"assistant","at":2,"quote":{"symbol":"BTC-USD","name":"Bitcoin USD","currency":"USD","price":61240,
+             {"symbol":"BTC-USD","name":"Bitcoin USD","by":"assistant","at":2,"amount":0.25,"quote":{"symbol":"BTC-USD","name":"Bitcoin USD","currency":"USD","price":61240,
               "previousClose":61984,"changePercent":-1.2,"decimals":0,"at":\(now - 60_000),"open":true,"kind":"cryptocurrency",
               "points":[61984,61900,62050,61820,61700,61760,61500,61420,61510,61300,61240]}},
              {"symbol":"USDTRY=X","name":"USD/TRY","by":"user","at":3,"failed":true}]}

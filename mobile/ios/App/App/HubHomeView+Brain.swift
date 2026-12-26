@@ -39,7 +39,7 @@ extension HubHomeView {
                     .font(.body)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 48)
-                    .hubGlass(Capsule(), interactive: true)
+                    .hubGlass(Capsule())
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.hub)

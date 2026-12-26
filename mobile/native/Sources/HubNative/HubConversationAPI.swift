@@ -2018,7 +2018,7 @@ struct HubChatStreamFrame: Decodable {
                 }
                 wasStopped = type == "turn/end" && payload?.reason?.kind == "aborted"
                 failure = type == "turn/end" && payload?.reason?.kind == "error"
-                    ? (payload?.reason?.message ?? "This turn failed.") : nil
+                    ? HubPlainFailure.text(payload?.reason?.message) : nil
                 announcesScreenshot = type == "tool/result" && payload?.meta?.kind == "hub-screenshot"
                 if type == "tool/result", let payload, payload.meta?.kind == "hub-file",
                    let result = payload.message?.content?.first, result.type == "tool-result", result.isError == false,
@@ -2070,7 +2070,7 @@ struct HubChatStreamFrame: Decodable {
                     detail = payload?.text
                 case "turn/end":
                     activityTitle = failure == nil ? nil : "This turn failed"
-                    detail = failure
+                    detail = failure == nil ? nil : payload?.reason?.message ?? failure
                 case "assistant/message":
                     let thought = (payload?.message?.content ?? payload?.content ?? [])
                         .filter { $0.type == "reasoning" }.compactMap(\.text).joined(separator: "\n")
@@ -2407,6 +2407,8 @@ public final class HubConversationAPI {
         case 404 where path == "api/hub/threads": throw HubThreadsMissing()
         case 409 where path == "api/hub/threads": throw HubThreadFailure(answer: data)
         case 400...499 where path.hasPrefix("api/hub/pc"), 507 where path.hasPrefix("api/hub/pc"): throw HubPCFailure(answer: data)
+        case let status where path == "api/hub/backup" && [400, 500, 507].contains(status): throw HubPCFailure(answer: data)
+        case let status where headers["x-hub-mode-change"] == "1" && [400, 409].contains(status): throw HubModeFailure(answer: data)
         case 400...599 where path == "api/hub/builds": throw HubBuildFailure(answer: data)
         case let status where path == "api/hub/uploads/send" && [400, 404, 409, 413, 422, 501].contains(status): throw HubSendFailure(answer: data)
         default: throw HubAttachmentError.unavailable

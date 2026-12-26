@@ -22,7 +22,7 @@ struct HubToolsView: View {
                 }
             } else if failed {
                 Text("Could not load the tools. Check that HUB is online.").foregroundStyle(.secondary)
-                Button("Try again") { attempt += 1 }
+                HubActionButton("Try again") { attempt += 1 }
             } else {
                 HStack { Spacer(); ProgressView(); Spacer() }
             }

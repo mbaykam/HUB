@@ -43,7 +43,7 @@ struct HubResearchView: View {
                     } else if let catalog {
                         if showJobs { jobList(catalog) } else { form(catalog) }
                     } else if !busy {
-                        Button("Retry") { Task { await loadCatalog() } }
+                        HubActionButton("Retry") { Task { await loadCatalog() } }
                     }
                 }
                 .padding(18)
@@ -51,7 +51,7 @@ struct HubResearchView: View {
                 .disabled(busy)
             }
             .hubBackdrop()
-            .navigationTitle(job != nil ? "Research progress" : (showJobs ? "Research tasks" : "Research"))
+            .navigationTitle(job != nil ? "Research progress" : (showJobs ? "Your research" : "Research"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { if !pushed { Button("Done") { dismiss() }.disabled(busy) } }
@@ -71,6 +71,7 @@ struct HubResearchView: View {
             Text("What would you like to find out?").font(.headline)
             TextEditor(text: $draft.question)
                 .frame(minHeight: 100)
+                .hubWritingArea("Write your question", empty: draft.question.isEmpty)
                 .accessibilityLabel("Research question")
             Picker("Depth", selection: $draft.depth) {
                 ForEach(HubResearchDraft.Depth.allCases, id: \.self) { depth in
@@ -100,15 +101,15 @@ struct HubResearchView: View {
             Text("Research goes on while HUB is online and may cost money, depending on the model.")
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Start research") { Task { await start() } }
-                .buttonStyle(.borderedProminent)
+                .hubGlassButton(prominent: true)
                 .disabled(draft.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.question.utf16.count > 12_000)
-            Button("Research tasks") { showJobs = true; Task { await loadCatalog() } }
+            HubActionButton("Your research") { showJobs = true; Task { await loadCatalog() } }
         }
     }
 
     private func jobList(_ catalog: HubResearchCatalog) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button("New research") { showJobs = false }
+            HubActionButton("New research") { showJobs = false }
             if catalog.jobs.isEmpty { Text("No research tasks yet.").foregroundStyle(.secondary) }
             ForEach(catalog.jobs) { item in
                 Button { Task { await loadJob(item.id) } } label: {
@@ -122,13 +123,13 @@ struct HubResearchView: View {
                 .buttonStyle(.hub)
                 Divider()
             }
-            Button("Refresh") { Task { await loadCatalog() } }
+            HubActionButton("Refresh") { Task { await loadCatalog() } }
         }
     }
 
     private func jobDetail(_ job: HubResearchJob) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button("All research") {
+            HubActionButton("All research") {
                 self.job = nil
                 showJobs = true
                 Task { await loadCatalog() }
@@ -141,25 +142,25 @@ struct HubResearchView: View {
             if let checkpoint = job.checkpoint { Text(checkpoint).textSelection(.enabled) }
             if let ledger = job.ledger { evidence(ledger) }
             if let session = job.sessionId {
-                Button("Open work session") {
+                HubActionButton("Open work session") {
                     dismiss()
                     openChat(HubConversationChoice(sessionId: session, title: job.title, updatedAt: 0))
                 }
             }
             HStack {
                 if job.state == "active" {
-                    Button("Pause") { Task { await change(.pause) } }
+                    HubActionButton("Pause") { Task { await change(.pause) } }
                 } else if job.state == "paused" {
-                    Button("Resume") { Task { await change(.resume) } }
+                    HubActionButton("Resume") { Task { await change(.resume) } }
                 }
                 if job.status == "waiting-credit" {
-                    Button("Credits restored") { Task { await change(.resumeCredit) } }
+                    HubActionButton("Credits restored") { Task { await change(.resumeCredit) } }
                 }
                 if ["active", "paused", "draft"].contains(job.state) {
                     Button("Stop", role: .destructive) { confirmStop = true }
                 }
             }
-            Button("Refresh") { Task { await loadJob(job.id) } }
+            HubActionButton("Refresh") { Task { await loadJob(job.id) } }
         }
     }
 
@@ -190,12 +191,12 @@ struct HubResearchView: View {
 
     private func steering(_ job: HubResearchJob) -> some View {
         HStack {
-            TextField("Change direction, for example: focus on prices", text: $guidance)
+            TextField("Change direction, for example: focus on prices", text: $guidance, prompt: Text.hint("Change direction, for example: focus on prices"))
                 .textFieldStyle(.roundedBorder)
                 .submitLabel(.send)
                 .onSubmit { Task { await steer(job) } }
                 .accessibilityIdentifier("research-guidance")
-            Button("Send") { Task { await steer(job) } }
+            HubActionButton("Send") { Task { await steer(job) } }
                 .disabled(guidance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
@@ -214,7 +215,7 @@ struct HubResearchView: View {
                 }
                 if !report.limitations.isEmpty { passages("Limits and gaps", report.limitations) }
                 if !report.conflicts.isEmpty { passages("Conflicting evidence", report.conflicts) }
-                Button("Copy report") { UIPasteboard.general.string = report.markdown }
+                HubActionButton("Copy report") { UIPasteboard.general.string = report.markdown }
             }
             DisclosureGroup("Sources and recorded passages") {
                 ForEach(ledger.observations) { source in

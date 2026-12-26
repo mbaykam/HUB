@@ -44,9 +44,9 @@ enum HubThreadWords {
         }
     }
 
-    static func time(_ updatedAt: Double) -> String {
+    static func time(_ updatedAt: Double, underItsDay: Bool = false) -> String {
         let date = Date(timeIntervalSince1970: updatedAt / 1_000)
-        if Calendar.current.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        if Calendar.current.isDateInToday(date) || (underItsDay && Calendar.current.isDateInYesterday(date)) { return date.formatted(date: .omitted, time: .shortened) }
         if Calendar.current.isDateInYesterday(date) { return String(localized: "Yesterday") }
         return date.formatted(.dateTime.day().month(.abbreviated))
     }
@@ -60,6 +60,8 @@ struct HubThreadRow: View {
     let shelf: HubThreadShelf
     /// Names the project under the title, where chats of several are mixed.
     var namesProject = false
+    /// Its day is written above it already.
+    var underItsDay = false
     /// A task of a project: how it stands is shown in front.
     var status = false
     /// What was searched for: marked in the name and in the words around it.
@@ -120,7 +122,7 @@ struct HubThreadRow: View {
 
     @ViewBuilder private var time: some View {
         if thread.updatedAt > 0 {
-            Text(HubThreadWords.time(thread.updatedAt)).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+            Text(HubThreadWords.time(thread.updatedAt, underItsDay: underItsDay)).font(.subheadline).foregroundStyle(.secondary).fixedSize()
         }
     }
 
@@ -137,7 +139,7 @@ struct HubThreadRow: View {
             (place + Self.marked(HubSearchMatch.excerpt(found, query: match))).foregroundColor(.secondary)
         } else if let state = HubThreadWords.state(thread.state) {
             Text(state.text).foregroundStyle(state.color)
-        } else if namesProject, let project = shelf.project(of: thread) {
+        } else if namesProject, let project = shelf.project(of: thread), project.name != title {
             Text(thread.snippet.map { "\(project.name) · \($0)" } ?? project.name).foregroundStyle(.secondary)
         } else if let words = thread.snippet ?? thread.line, !words.isEmpty {
             Text(words).foregroundStyle(.secondary)
@@ -220,7 +222,7 @@ struct HubProjectRow: View {
                     .padding(.leading, 18 + CGFloat(depth - 1) * 26)
                     .accessibilityHidden(true)
             }
-            HubProjectIcon(id: project.id, size: depth > 0 ? 30 : 36)
+            HubProjectIcon(id: project.id, name: project.name, size: depth > 0 ? 30 : 36)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if project.pinned == true {
@@ -233,10 +235,13 @@ struct HubProjectRow: View {
                     Text("“\(title)” did not finish").font(.subheadline).foregroundStyle(HubTint.down).lineLimit(1)
                 } else if let state = HubThreadWords.state(summary.state) {
                     Text(state.text).font(.subheadline).foregroundStyle(state.color).lineLimit(1)
+                } else if !namesParent || shelf.parent(of: project) == nil, let latest = shelf.latest(in: project.id), !latest.title.isEmpty {
+                    Text(verbatim: "\(latest.title) · \(HubThreadWords.time(latest.updatedAt))").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 } else if !detail.isEmpty {
                     Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
+            .hubLineStartsHere()
             Spacer(minLength: 8)
             if summary.unread > 0 {
                 Text("\(summary.unread)").font(.subheadline.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)

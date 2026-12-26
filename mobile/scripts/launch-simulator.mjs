@@ -1,5 +1,6 @@
 import {execFileSync,spawn} from 'node:child_process';
 import {copyFile,mkdir,readFile,readdir,writeFile,lstat,realpath} from 'node:fs/promises';
+import {cpus,loadavg} from 'node:os';
 import {resolve,sep} from 'node:path';
 import {selectSimulatorSeed,uiTestsToRetry} from './simulator-source.mjs';
 import {shardTests,uiTestNames} from './ui-test-shards.mjs';
@@ -160,6 +161,20 @@ try{
   stage='bootstatus';console.log('Waiting for native simulator startup');
   run('xcrun',['simctl','bootstatus',device,'-b'],480000);
   if(workspaceUITest){
+    if(screensOnly){
+      // The first launch on a new iPhone takes a minute, and its own start-up work
+      // left the app almost no time: the first test failed for that alone. So it is
+      // launched once before, and the Mac gets a few minutes to become quiet.
+      stage='settle';
+      try{
+        run('xcrun',['simctl','install',device,app],180000);
+        run('xcrun',['simctl','launch',device,'com.mbaykam.hub','--hub-native-home-fixture'],180000);
+      }catch(error){console.warn('No first launch before the tests: '+String(error.stderr||error.message).slice(0,200));}
+      const begin=Date.now(),calm=cpus().length*1.5;
+      while(Date.now()-begin<240000&&(Date.now()-begin<20000||loadavg()[0]>calm))await new Promise(done=>setTimeout(done,10000));
+      console.log('Settled for '+Math.round((Date.now()-begin)/1000)+' s, load '+loadavg()[0].toFixed(1)+' on '+cpus().length+' cores');
+      try{sim('terminate',device,'com.mbaykam.hub');}catch{}
+    }
     stage='xctest';
     console.log('Exercising the HUB workspace with XCUITest');
     await mkdir(resolve(folder,'screens'),{recursive:true});
@@ -173,9 +188,10 @@ try{
       '-parallel-testing-enabled','NO',
       // Collecting system diagnostics after each failure slows every later test.
       '-collect-test-diagnostics','never',
-      // A stuck test ends after eight minutes instead of using up the whole run,
-      // which would also lose every screenshot. The longest takes about five.
-      '-test-timeouts-enabled','YES','-default-test-execution-time-allowance','480','-maximum-test-execution-time-allowance','480',
+      // A stuck test ends after ten minutes instead of using up the whole run,
+      // which would also lose every screenshot. The longest takes about five,
+      // and twice that on a slow Mac.
+      '-test-timeouts-enabled','YES','-default-test-execution-time-allowance','600','-maximum-test-execution-time-allowance','600',
       ...(tests.length?tests.map(test=>'-only-testing:HubWorkspaceUITests/HubWorkspaceUITests/'+test):['-only-testing:HubWorkspaceUITests']),
       '-resultBundlePath',bundle,'CODE_SIGNING_ALLOWED=NO'],minutes*60000);
     const limit=Math.min(90,Number(process.env.HUB_UI_TEST_MINUTES)||30),wanted=onlyTest?[onlyTest]:shard?shardTests(uiTestNames(await readFile('mobile/ios/App/HubWorkspaceUITests/HubWorkspaceUITests.swift','utf8')),shard):[];

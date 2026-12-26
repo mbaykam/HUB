@@ -67,6 +67,71 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Home without Stocks")
     }
 
+    /// Holds something until its options show. The first hold can be lost while
+    /// a slow Mac still moves the page before it.
+    @MainActor
+    private func hold(_ element: XCUIElement, for option: XCUIElement) -> Bool {
+        element.press(forDuration: 2)
+        if option.waitForExistence(timeout: 15) { return true }
+        guard element.exists, element.isHittable else { return false }
+        element.press(forDuration: 2)
+        return option.waitForExistence(timeout: 15)
+    }
+
+    // On these Macs every tap in an open menu takes a minute, so sizes and
+    // limits each have a test of their own.
+    /// A larger tile shows more.
+    @MainActor
+    func testTilesGrow() {
+        let app = readFixtureApp()
+        let stocks = app.buttons["hub.tile.stocks"]
+        XCTAssertTrue(stocks.waitForExistence(timeout: 20))
+        let before = stocks.frame.width
+        sleep(1)
+        XCTAssertTrue(hold(stocks, for: app.buttons["Size"]))
+        app.buttons["Size"].tap()
+        XCTAssertTrue(app.buttons["Large"].waitForExistence(timeout: 8))
+        capture("Tile sizes")
+        app.buttons["Large"].tap()
+        sleep(2)
+        XCTAssertGreaterThan(stocks.frame.width, before * 1.5, "A large tile takes the whole row")
+        capture("Home with a large tile")
+    }
+
+    /// The Usage tile shows the limits you choose.
+    @MainActor
+    func testLimitsAreChosen() {
+        let app = readFixtureApp()
+        let usage = app.buttons["hub.tile.usage"]
+        XCTAssertTrue(usage.waitForExistence(timeout: 20))
+        if !waitUntilHittable(usage, timeout: 3) { app.swipeUp() }
+        sleep(1)
+        XCTAssertTrue(hold(usage, for: app.buttons["Choose limits"]))
+        app.buttons["Choose limits"].tap()
+        let fiveHours = app.switches["hub.usage.choose.claude:five_hour"]
+        XCTAssertTrue(fiveHours.waitForExistence(timeout: 10))
+        // The switch itself is at the end of the row.
+        let knob = fiveHours.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5))
+        knob.tap()
+        sleep(1)
+        // An overloaded Mac can lose one tap; a switch that does not work fails this too.
+        if fiveHours.value as? String != "1" { print("SECOND TAP on the limit switch"); knob.tap(); sleep(2) }
+        XCTAssertEqual(fiveHours.value as? String, "1", "The switch turns on")
+        capture("Choosing limits")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "hub.tile.usage", "34 percent")).firstMatch
+            .waitForExistence(timeout: 8), "The tile shows the chosen limit")
+        capture("Usage with a chosen limit")
+        usage.press(forDuration: 2)
+        XCTAssertTrue(app.buttons["Choose limits"].waitForExistence(timeout: 15))
+        app.buttons["Choose limits"].tap()
+        XCTAssertTrue(app.buttons["Let the tile choose"].waitForExistence(timeout: 10))
+        app.buttons["Let the tile choose"].tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "hub.tile.usage", "86 percent")).firstMatch
+            .waitForExistence(timeout: 8))
+    }
+
     /// Tiles the assistant made, and one it swaps while Home is open.
     @MainActor
     func testAssistantChangesHomeLive() {
@@ -79,8 +144,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["hub.tile.stocks"].exists)
         sleep(1)
         capture("Home after the assistant changed it")
-        shelf.press(forDuration: 2)
-        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 15))
+        XCTAssertTrue(hold(shelf, for: app.buttons["Remove"]), "A hold shows the options and opens nothing")
         capture("Made tile options")
     }
 
@@ -110,6 +174,11 @@ final class HubWorkspaceUITests: XCTestCase {
             XCTAssertEqual(app.buttons["hub.live.done"].exists, kind == "control")
             capture(kind == "control" ? name : "PC on the whole phone")
             if kind == "control" {
+                // An administrator window ignores every tap; one button gets past it.
+                app.buttons["hub.live.desktop"].tap()
+                let past = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["hub.live.desktop"])
+                XCTAssertEqual(XCTWaiter.wait(for: [past], timeout: 10), .completed)
+                XCTAssertTrue(app.descendants(matching: .any)["hub.live.scroll"].firstMatch.exists)
                 // As a trackpad there are two mouse buttons; they stay when the others go.
                 let left = app.buttons["hub.live.click.left"].firstMatch, right = app.buttons["hub.live.click.right"].firstMatch
                 if !left.exists { app.buttons["Use the phone as a trackpad"].tap() }
@@ -128,6 +197,7 @@ final class HubWorkspaceUITests: XCTestCase {
                 sleep(1)
                 XCTAssertTrue(left.exists && right.exists, "The mouse buttons stay")
                 XCTAssertFalse(app.buttons["hub.live.done"].exists)
+                XCTAssertTrue(app.buttons["hub.live.keyboard"].isHittable, "The keyboard stays too")
                 capture("PC sideways without buttons")
                 XCTAssertEqual(app.buttons["hub.live.clean"].label, "Show the buttons")
                 app.buttons["hub.live.clean"].tap()
@@ -137,6 +207,7 @@ final class HubWorkspaceUITests: XCTestCase {
                 XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
                 sleep(2)
                 capture("Typing on the PC sideways")
+                XCTAssertGreaterThan(app.buttons["Hide keyboard"].frame.minX, 50, "Clear of the camera")
                 app.buttons["Hide keyboard"].tap()
                 XCTAssertTrue(app.buttons["Show keyboard"].waitForExistence(timeout: 10))
                 sleep(1)
@@ -194,8 +265,13 @@ final class HubWorkspaceUITests: XCTestCase {
         let follow = app.buttons["hub.research.watch.follow"]
         XCTAssertTrue(follow.waitForExistence(timeout: 15))
         let page = app.webViews.firstMatch
-        // The words on that page are not ours and change.
-        XCTAssertTrue(page.staticTexts.firstMatch.waitForExistence(timeout: 30), "The real page")
+        // The words on that page are not ours and change. A page that does not
+        // open says so and can be asked for again.
+        let again = app.buttons["hub.research.watch.again"]
+        for _ in 0..<3 where !page.staticTexts.firstMatch.waitForExistence(timeout: 20) {
+            if again.exists { capture("A page that did not open"); again.tap() }
+        }
+        XCTAssertTrue(page.staticTexts.firstMatch.waitForExistence(timeout: 10), "The real page")
         capture("Watching research")
         page.swipeUp()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "hub.research.watch.follow", "Follow")).firstMatch
@@ -299,6 +375,7 @@ final class HubWorkspaceUITests: XCTestCase {
         model.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let picked = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "The change is about")).firstMatch
         XCTAssertTrue(picked.waitForExistence(timeout: 5), "A tap on the model picks a part")
+        sleep(1)
         capture("3D build with a part picked")
         picked.tap()
 
@@ -552,6 +629,23 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("General settings")
 
         app.navigationBars["General"].buttons["Settings"].tap()
+        let backup = app.buttons["hub.settings.backup"].firstMatch
+        XCTAssertTrue(backup.waitForExistence(timeout: 8))
+        backup.tap()
+        let copy = app.buttons["hub.backup.copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        capture("Backup")
+        copy.tap()
+        let getBack = app.buttons["Put it in Documents on the PC"].firstMatch
+        XCTAssertTrue(getBack.waitForExistence(timeout: 5))
+        getBack.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["hub.backup.restored"].firstMatch.waitForExistence(timeout: 8))
+        let showCode = app.buttons["hub.backup.showCode"].firstMatch
+        for _ in 0..<3 where !waitUntilHittable(showCode, timeout: 2) { app.swipeUp() }
+        showCode.tap()
+        XCTAssertTrue(app.staticTexts["hub.backup.code"].firstMatch.waitForExistence(timeout: 8))
+        capture("Backup in iCloud")
+        app.navigationBars["Backup"].buttons["Settings"].tap()
         // One assistant with the user's own modes instead of characters and personalities.
         // Settings rows are buttons; querying every descendant has timed out on hosted runners.
         let models = app.buttons["hub.settings.models"].firstMatch
@@ -562,6 +656,26 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["hub.modes.row.Study"].exists)
         capture("Modes")
         app.navigationBars["Modes"].buttons["Settings"].tap()
+        // The look: a colour, the glow and the way back to the original.
+        let theme = app.buttons["hub.settings.theme"].firstMatch
+        if !theme.isHittable { app.swipeDown() }
+        XCTAssertTrue(waitUntilHittable(theme, timeout: 8))
+        theme.tap()
+        XCTAssertTrue(app.buttons["Lime"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Lime"].isSelected, "Lime is the original colour")
+        sleep(1)
+        capture("Theme")
+        app.buttons["Blue"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["Lime"].isSelected)
+        app.swipeUp()
+        sleep(1)
+        capture("Theme changed")
+        let reset = app.buttons["hub.theme.reset"].firstMatch
+        for _ in 0..<3 where !reset.isHittable { app.swipeUp() }
+        XCTAssertTrue(reset.isEnabled)
+        reset.tap()
+        XCTAssertFalse(reset.isEnabled, "Back to the original look")
+        app.navigationBars["Theme"].buttons["Settings"].tap()
         let usage = app.buttons["hub.settings.usage"].firstMatch
         if !usage.isHittable { app.swipeUp() }
         XCTAssertTrue(usage.waitForExistence(timeout: 5))
@@ -691,7 +805,7 @@ final class HubWorkspaceUITests: XCTestCase {
         sleep(2)
         capture("Main chat of a project")
         let origin = app.buttons["hub.chat.origin"]
-        for _ in 0..<4 where !origin.isHittable { app.swipeDown() }
+        for _ in 0..<6 where !origin.isHittable { app.swipeDown() }
         XCTAssertTrue(waitUntilHittable(origin, timeout: 5), "A result says which thread it came from")
         XCTAssertTrue(origin.label.contains("Outline of chapter 2"))
         capture("Work that came back from a thread")
@@ -786,16 +900,22 @@ final class HubWorkspaceUITests: XCTestCase {
         undo.tap()
         XCTAssertTrue(drill.waitForExistence(timeout: 8), "Undo brings it back")
 
-        app.buttons["hub.projects.filter"].tap()
-        XCTAssertTrue(app.buttons["Archived"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Archived"].firstMatch.tap()
+        // Every chat by day, those of projects too.
+        app.buttons["hub.projects.page.chats"].tap()
+        let outline = app.buttons["hub.chat.fixture-outline"]
+        XCTAssertTrue(outline.waitForExistence(timeout: 5))
+        XCTAssertTrue(outline.label.contains("Thesis"), "It says which project it belongs to")
+        XCTAssertTrue(drill.exists)
+        sleep(1)
+        capture("Every chat by day")
+        app.buttons["hub.projects.page.archived"].tap()
         XCTAssertTrue(app.buttons["hub.chat.fixture-old-trip"].waitForExistence(timeout: 5))
         XCTAssertFalse(drill.exists)
         sleep(1)
         capture("Archived chats")
         XCTAssertFalse(app.buttons["hub.projects.new"].exists, "Nothing new is started from old chats")
-        app.buttons["hub.projects.back"].tap()
-        XCTAssertTrue(waitUntilHittable(drill, timeout: 5), "The arrow leads back to the projects")
+        app.buttons["hub.projects.page.projects"].tap()
+        XCTAssertTrue(waitUntilHittable(drill, timeout: 5), "And back to the projects")
 
         let search = app.textFields["hub.projects.search"]
         search.tap()
@@ -849,8 +969,22 @@ final class HubWorkspaceUITests: XCTestCase {
         let text = app.textViews["hub.note.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 8))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15), "A new note is ready to type in")
-        text.typeText("Packing list")
+        text.typeText("Packing list\n")
+        app.buttons["hub.note.checklist"].tap()
+        text.typeText("Socks")
+        XCTAssertTrue(app.buttons["hub.note.mic"].exists)
         capture("New note")
+        func says(_ word: String, _ expected: Bool) {
+            let format = expected ? "value CONTAINS %@" : "NOT (value CONTAINS %@)"
+            let there = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, word), object: text)
+            XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 5), .completed, "\(word): \(expected)")
+        }
+        says("Socks", true)
+        app.buttons["hub.note.undo"].tap()
+        says("Socks", false)
+        app.buttons["hub.note.redo"].tap()
+        says("Socks", true)
+        says("Packing list", true)
         app.navigationBars.buttons.firstMatch.tap()
         let note = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Packing list")).firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 10), "The note is in the list")
@@ -944,6 +1078,11 @@ final class HubWorkspaceUITests: XCTestCase {
         }
         sleep(1)
         capture("Files in Data")
+        // A swipe goes to the part beside it.
+        app.swipeRight()
+        let models = app.buttons["hub.data.models"]
+        let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: models)
+        XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 5), .completed, "Swiping back from Files opens 3D models")
     }
 
     /// A real finger lands beside the symbol and slides a little. Every such
@@ -1071,10 +1210,11 @@ final class HubWorkspaceUITests: XCTestCase {
 
         let more = app.buttons["hub.chat.more"], voice = app.buttons["hub.chat.voice"], stop = app.buttons["hub.chat.stop"]
         let dictate = app.buttons["hub.chat.dictate"]
-        XCTAssertTrue(more.exists && dictate.exists && voice.exists && stop.exists)
+        XCTAssertTrue(more.exists && dictate.exists && stop.exists)
+        XCTAssertFalse(voice.exists, "While it works the round button stops it")
         XCTAssertLessThanOrEqual(more.frame.maxX, dictate.frame.minX)
-        XCTAssertLessThanOrEqual(dictate.frame.maxX, voice.frame.minX)
-        XCTAssertLessThanOrEqual(voice.frame.maxX, stop.frame.minX)
+        XCTAssertLessThanOrEqual(dictate.frame.maxX, stop.frame.minX)
+        XCTAssertEqual(more.frame.midY, stop.frame.midY, accuracy: 4, "One slim row")
         capture("Conversation before Stop")
         let draft = app.descendants(matching: .any)["hub.chat.draft"].firstMatch
         draft.tap()
@@ -1108,10 +1248,10 @@ final class HubWorkspaceUITests: XCTestCase {
 
         more.tap()
         XCTAssertTrue(app.buttons["hub.chat.photos"].waitForExistence(timeout: 5) && app.buttons["hub.chat.files"].exists)
-        for title in ["Paste", "Commands & skills", "Research…", "Research tasks", "Instructions", "Conversation outputs"] { XCTAssertTrue(app.buttons[title].exists, title) }
+        for title in ["Paste", "Skills", "New research", "Your research", "Instructions", "Made in this chat"] { XCTAssertTrue(app.buttons[title].exists, title) }
         sleep(1)
         capture("Plus menu")
-        app.buttons["Conversation outputs"].tap()
+        app.buttons["Made in this chat"].tap()
         let file = app.buttons["hub.chat.output.\(String(repeating: "d", count: 64))"]
         XCTAssertTrue(file.waitForExistence(timeout: 5))
         file.tap()

@@ -5,6 +5,7 @@ import WebSocket from "ws";
 import {createLiveScreen, LinkPace, readHands} from "@minke/harness-overlay/host/live-screen.ts";
 import {PictureTrouble} from "@minke/harness-overlay/host/live-picture.ts";
 import {describeWork, WorkFeed} from "@minke/harness-overlay/host/live-work.ts";
+import {DesktopBehind} from "@minke/harness-overlay/host/desktop-helper.ts";
 import {DesktopLock} from "@minke/harness-overlay/host/desktop-lock.ts";
 import {CloudflareAccessGateway} from "../packages/remote-access/src/cloudflare.ts";
 
@@ -28,14 +29,14 @@ function screenPicture(whole) {
 
 async function setup(t, options = {}) {
   const hands = [], wishes = [], lock = new DesktopLock(), work = options.work ?? new WorkFeed();
-  const state = {signedIn: true, ready: undefined, trouble: undefined, watched: 0, woken: 0};
+  const state = {signedIn: true, ready: undefined, trouble: undefined, watched: 0, woken: 0, aside: 0, done: 0};
   const live = createLiveScreen({
     reject: request => request.headers.cookie === "fixture=allowed" && state.signedIn ? undefined : 401,
     picture: {
       async next(viewer, wish) { wishes.push({viewer, ...wish}); await wait(wish.whole ? 1 : 20); if (state.trouble) throw new PictureTrouble(state.trouble); return screenPicture(wish.whole); },
       forget() {}, dispose() {},
     },
-    hands: {async handReady() { if (state.ready) throw state.ready; }, hand: event => hands.push(event)},
+    hands: {async handReady() { if (state.ready) throw state.ready; }, hand: event => hands.push(event), async aside() { state.aside++; state.ready = undefined; }, done() { state.done++; }},
     lock, work, browser: options.browser, watched: () => state.watched++, wake: async () => { state.woken++; }, limits: options.limits,
   });
   const server = createServer((_, response) => { response.writeHead(404); response.end(); });
@@ -164,6 +165,22 @@ test("control that Windows refuses is explained and does not block the assistant
   phone.send({t: "control", key: phone.last("hello").key});
   const answer = await until(() => phone.last("control"), "answer");
   assert.deepEqual([answer.on, answer.why, answer.text], [false, "unavailable", "The window in front runs as administrator."]); assert.equal(lock.held, false);
+  assert.equal(state.done, 1);
+});
+
+test("an administrator window in front does not lock the owner out, and showing the desktop gets past it", async t => {
+  const {connect, control, state, lock} = await setup(t); state.ready = new DesktopBehind("In front.");
+  const phone = await connect(); phone.send({t: "aside"}); await control(phone); assert.equal(lock.held, true);
+  assert.equal((await until(() => phone.last("notice"), "told")).behind, true); assert.equal(state.aside, 0, "Only the owner in control can do this");
+  phone.send({t: "aside"}); await until(() => state.aside === 1, "desktop shown");
+  await until(() => phone.last("notice").text === "", "the note goes away"); assert.equal(phone.last("notice").behind, undefined);
+  assert.equal(state.done, 0); phone.send({t: "release"}); await until(() => state.done === 1, "the administrator program is let go");
+});
+
+test("the small window is a glance, not a film", async t => {
+  const {connect} = await setup(t, {limits: {smallEveryMs: 400}});
+  const phone = await connect(); phone.send({t: "watch", source: "pc", size: "small"}); await until(() => phone.pictures.length, "picture"); await wait(1_000);
+  assert.ok(phone.pictures.length <= 4, String(phone.pictures.length));
 });
 
 test("a click can hold Ctrl or Shift, and the keys are let go when the phone goes quiet", async t => {
@@ -242,6 +259,8 @@ test("a slow line gets coarser pictures and a good one keeps its quality", () =>
   assert.equal(good.quality, 78); assert.equal(slow.quality, 30); assert.equal(slow.slow, true);
   for (let i = 0; i < 20; i++) slow.confirmed(70, 40_000);
   assert.equal(slow.quality, 78, "It recovers");
+  assert.equal(new LinkPace().room, 1, "An unknown line starts carefully"); assert.equal(good.room, 5);
+  const bad = new LinkPace(); for (let i = 0; i < 20; i++) bad.confirmed(i ? 900 : 60, 40_000); assert.equal(bad.room, 1);
 });
 
 test("the assistant's browser is shown for the chat that works, and not sent again while it is still", async t => {

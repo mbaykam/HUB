@@ -86,6 +86,22 @@ test('quota recovery is persisted, bounded and retries the original job after a 
   now+=15*60*1000+1;await c.tick(true);assert.equal(calls,3);assert.equal(probeTokens,512);assert.equal(c.jobs.get('source-quota').status,'done');assert.equal(c.jobs.get('source-quota').source.content,original);assert.equal(await gate.reason(c.settings.provider),undefined);await c.dispose();
 });
 
+test('chats that failed on an empty account in an older version are learned from once there is credit',async t=>{
+  const {store}=await fixture(t);let now=Date.now(),calls=0,credit=false;t.mock.method(Date,'now',()=>now);
+  const unpaid=()=>Object.assign(Error('402: {"message":"This request requires more credits, or fewer max_tokens."}'),{code:'SERVER'});
+  const generate=async()=>{calls++;if(!credit)throw unpaid();return skip;};
+  let c=new KnowledgeCurator(store,generate);await c.initialize();
+  for(const id of ['one','two'])await c.enqueue({id,channel:'pwa',completedAt:now,content:'Original evidence '+id+'.'});
+  await c.enqueue({id:'other',channel:'pwa',completedAt:now,content:'Another failure.'});
+  for(const id of ['one','two','other']){const job=c.jobs.get(id);job.status='failed';job.error={phase:'model response',code:'SERVER',message:id==='other'?'Not valid JSON':unpaid().message};await c.saveJob(job);}
+  await c.dispose();
+  c=new KnowledgeCurator(store,generate);await c.initialize();
+  assert.deepEqual(['one','two','other'].map(id=>c.jobs.get(id).status),['waiting-credit','waiting-credit','failed']);
+  await c.tick(true);await c.tick(true);assert.equal(calls,1,'One small check while the account is empty');
+  credit=true;now+=15*60*1000+1;for(let i=0;i<4;i++)await c.tick(true);
+  assert.deepEqual(['one','two','other'].map(id=>c.jobs.get(id).status),['done','done','failed']);await c.dispose();
+});
+
 test('failed quota probes back off across restarts rather than spending on every queued note',async t=>{
   const {store}=await fixture(t);let now=Date.now(),calls=0;t.mock.method(Date,'now',()=>now);
   const generate=async()=>{calls++;throw quota();};let c=new KnowledgeCurator(store,generate);await c.initialize();await c.enqueue({id:'source-quota',channel:'pwa',completedAt:now,content:'Original evidence.'});await c.tick(true);now+=900001;await c.tick(true);assert.equal(calls,2);await c.dispose();

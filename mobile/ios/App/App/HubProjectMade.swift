@@ -21,7 +21,10 @@ struct HubMadeStrip: View {
                         .accessibilityIdentifier("hub.made.\(item.id)")
                 }
             }
+            // Starts below the heading and runs on to the edge of the screen.
+            .padding(.horizontal, 16)
         }
+        .padding(.trailing, -16)
         .fixedSize(horizontal: false, vertical: true)
         .sheet(item: $opened) { HubMadePage(api: api, projectID: projectID, item: $0) }
     }
@@ -137,7 +140,7 @@ struct HubMadePage: View {
                         if failed {
                             VStack(spacing: 12) {
                                 Text("This app could not be opened.").foregroundStyle(.secondary)
-                                Button("Try again") { Task { await run() } }.frame(minHeight: 44)
+                                HubActionButton("Try again") { Task { await run() } }.frame(minHeight: 44)
                             }
                         } else { ProgressView().accessibilityLabel("Opening \(item.title)") }
                     }
@@ -224,6 +227,7 @@ struct HubFoundRow: View {
                     Text([found.price, found.site].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 }
+                .hubLineStartsHere()
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(.tertiary)
             }

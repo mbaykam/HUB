@@ -201,7 +201,7 @@ private struct HubAttachmentChip: View {
                     HStack(spacing: 8) {
                         ZStack {
                             if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous)) }
-                            else { Image(systemName: isPicture ? "photo" : "doc.fill").font(.title3).foregroundStyle(HubWorkspacePalette.accent) }
+                            else { Image(systemName: isPicture ? "photo" : "doc.fill").font(.title3).foregroundStyle(HubWorkspacePalette.icon) }
                         }
                         .frame(width: 36, height: 48)
                         .overlay { progress(onPicture: false) }

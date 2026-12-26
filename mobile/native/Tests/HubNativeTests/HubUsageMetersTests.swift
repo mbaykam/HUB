@@ -20,6 +20,19 @@ final class HubUsageMetersTests: XCTestCase {
                                                 .init(id: "openrouter", used: 25, seconds: nil)])
     }
 
+    func testTheUserChoosesTheLimits() throws {
+        let value = try usage(
+            claude: #"{"state":"ready","windows":[{"id":"five_hour","usedPercent":34,"resetsAt":1797999999},{"id":"seven_day","usedPercent":86,"resetsAt":1798100000},{"id":"seven_day_opus","usedPercent":12,"resetsAt":1798100000}]}"#,
+            codex: #"{"state":"ready","rateLimits":[{"id":"codex","windows":[{"remainingPercent":42,"windowSeconds":18000},{"remainingPercent":90,"windowSeconds":604800}]}]}"#,
+            router: #"{"state":"ready","account":{"totalCredits":20,"totalUsage":5}}"#)
+        XCTAssertEqual(value.limits(now: now).map(\.id), ["claude:five_hour", "claude:seven_day", "claude:seven_day_opus", "codex:codex:18000", "codex:codex:604800", "openrouter:credit"])
+        let chosen = value.meters(chosen: ["openrouter:credit", "claude:seven_day_opus", "codex:gone:5", "claude:five_hour"], now: now)
+        XCTAssertEqual(chosen.map(\.used), [nil, 12, 25, nil], "Renewed or missing limits keep their place without a number")
+        XCTAssertEqual(chosen.map(\.service), ["claude", "claude", "openrouter", "codex"])
+        XCTAssertEqual(chosen[1].part, "Opus")
+        XCTAssertEqual(value.meters(chosen: [], now: now), value.meters(now: now))
+    }
+
     func testAnOldReadingIsNotShownAsZero() throws {
         let value = try usage(claude: #"{"state":"ready","windows":[{"id":"five_hour","usedPercent":97,"resetsAt":1797999999}]}"#)
         XCTAssertEqual(value.meters(now: now), [.init(id: "claude", used: nil, seconds: nil)])

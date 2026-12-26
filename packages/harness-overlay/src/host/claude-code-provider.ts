@@ -19,13 +19,14 @@ import {promptStyle,toolsOnDemand} from "./compact-prompt.ts";
  * back to it. So Claude Code behaves like any other model inside HUB. */
 export const CLAUDE_CODE_PROVIDER="claude-code";
 export const CLAUDE_CODE_MODELS=[
-  {id:"opus",name:"Claude Opus · Claude Code",description:"Anthropic's most capable model, on your Claude subscription."},
-  {id:"sonnet",name:"Claude Sonnet · Claude Code",description:"Fast and strong for most work, on your Claude subscription."},
-  {id:"haiku",name:"Claude Haiku · Claude Code",description:"Quickest and lightest, on your Claude subscription."},
+  {id:"opus",name:"Claude Opus 5.6 · Claude Code",description:"Anthropic's most capable model, on your Claude subscription."},
+  {id:"sonnet",name:"Claude Sonnet 5.6 · Claude Code",description:"Fast and strong for most work, on your Claude subscription."},
+  {id:"haiku",name:"Claude Haiku 5.5 · Claude Code",description:"Quickest and lightest, on your Claude subscription."},
+  {id:"claude-opus-5-5",name:"Claude Opus 5.5 · Claude Code",description:"The Opus before the newest one, on your Claude subscription."},
 ] as const;
-// The CLI's own "opus" name can lag behind the newest model, so name it in full.
-// HUB keeps "opus" as the saved id, so existing chats and settings carry over.
-const CLI_MODELS:Record<string,string>={opus:"claude-opus-5-6"};
+// The CLI's own short names can lag behind the newest models, so name them in
+// full. HUB keeps the short saved ids, so existing chats and settings carry over.
+const CLI_MODELS:Record<string,string>={opus:"claude-opus-5-6",sonnet:"claude-sonnet-5-6",haiku:"claude-haiku-5-5"};
 const EFFORTS=["low","medium","high","xhigh","max"];
 
 interface Tool {name:string;description:string;parameters:Record<string,unknown>}
@@ -100,8 +101,11 @@ const NOTE_PLUGINS=new Set(["@deepseek-ai/dsh-system-prompt","hub-memory","hub-v
 const isNote=(m:any)=>m.role==="user"&&(m.source?.kind==="agent-instructions"||m.source?.kind==="plugin"&&(!!m.source.form||NOTE_PLUGINS.has(m.source.plugin)));
 const hasText=(m:any)=>(m.content??[]).some((b:any)=>b.type==="text"&&b.text?.trim()||b.type==="image");
 export function conversationPrompt(messages:any[],labels?:Labels){
-  // Without somebody's request beside them, the notes are the request.
-  const asked=messages.some(m=>m.role==="user"&&!isNote(m)&&hasText(m)),note=(m:any)=>asked&&isNote(m);
+  // A background job has no user in it: its own text is the request, and the
+  // time and file rules beside it are still only notes. Claude once answered
+  // those instead of the job. Without any request, the notes are the request.
+  const asked=messages.some(m=>m.role==="user"&&!isNote(m)&&hasText(m)),beside=(m:any)=>isNote(m)&&(!!m.source.form||m.source.kind==="agent-instructions");
+  const job=!asked&&messages.some(m=>isNote(m)&&!beside(m)&&hasText(m)),note=(m:any)=>asked?isNote(m):job&&beside(m);
   const said=messages.filter(m=>m.role!=="system");
   // Only new words and notes, for a chat that starts or whose CLI is open: no transcript to read.
   if(said.some(note)&&said.every(m=>m.role==="user"&&!(m.content??[]).some((b:any)=>b.type==="tool-result"))){

@@ -248,10 +248,10 @@ struct HubNewBuildView: View {
                             .accessibilityLabel("What to build")
                             .accessibilityIdentifier("hub.builds.words")
                     }
-                    .hubTile(padding: 12)
+                    .hubField(padding: 12)
                     pictures
                     if !photos.isEmpty {
-                        TextField("One size you know, such as: 80 mm wide", text: $known).hubTile(padding: 14)
+                        TextField("One size you know, such as: 80 mm wide", text: $known, prompt: Text.hint("One size you know, such as: 80 mm wide")).hubField()
                     }
                     Text("Give the sizes that must fit, and say how it will be used.").font(.subheadline).foregroundStyle(.secondary)
                     if let problem { Label(problem, systemImage: "exclamationmark.triangle").font(.subheadline) }

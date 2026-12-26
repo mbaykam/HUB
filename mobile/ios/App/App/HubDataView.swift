@@ -24,8 +24,8 @@ extension HubHomeView {
     }
 
     var dataTab: some View {
-        HubDataView { section in
-            let visible = tab == .data && uncovered, api = connectedAPI == nil ? nil : chatAPI()
+        HubDataView { section, current in
+            let visible = tab == .data && uncovered && current, api = connectedAPI == nil ? nil : chatAPI()
             switch section {
             case .notes: HubNotesView(model: notesModel, visible: visible, searching: $todoFocused) { noteOpen = $0 }
             case .apps: appsPage(visible: visible)
@@ -48,9 +48,11 @@ extension HubHomeView {
     }
 }
 
-/// The parts of Data on top, the chosen one below. It remembers the last one.
+/// The parts of Data on top, the chosen one below: tap a name or swipe
+/// sideways. It remembers the last one.
 struct HubDataView<Content: View>: View {
-    @ViewBuilder let content: (HubDataSection) -> Content
+    /// The second value is true for the part that is open; its neighbours wait beside it.
+    @ViewBuilder let content: (HubDataSection, Bool) -> Content
     @AppStorage(HubDataSection.key) private var section = HubDataSection.notes
     @Namespace private var selection
 
@@ -63,8 +65,16 @@ struct HubDataView<Content: View>: View {
             .background(HubWorkspacePalette.border.opacity(0.07), in: Capsule())
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            content(section).frame(maxWidth: .infinity, maxHeight: .infinity)
+            TabView(selection: $section) {
+                ForEach(HubDataSection.allCases, id: \.self) { value in
+                    content(value, value == section).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityHidden(value != section)
+                        .tag(value)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
         }
+        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: section)
     }
 
     private func item(_ value: HubDataSection) -> some View {
@@ -119,7 +129,10 @@ struct HubSavedFilesView: View {
                     else if shown.isEmpty { Text("No files found").foregroundStyle(.secondary).padding(.vertical, 16) }
                     ForEach(shown) { file in row(file) }
                 } else if failed {
-                    Button("Retry loading files") { Task { await load() } }.hubGlassButton()
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Your files could not be loaded. Check the connection and try again.").foregroundStyle(.secondary)
+                        Button("Retry loading files") { Task { await load() } }.hubGlassButton()
+                    }
                 } else {
                     ProgressView().accessibilityLabel("Loading files").frame(maxWidth: .infinity).padding(.vertical, 48)
                 }
@@ -147,7 +160,7 @@ struct HubSavedFilesView: View {
             HStack(spacing: 12) {
                 Image(systemName: file.mediaType.hasPrefix("image/") ? "photo" : file.mediaType.hasPrefix("audio/") ? "waveform"
                       : file.mediaType.hasPrefix("video/") ? "film" : "doc.text")
-                    .foregroundStyle(HubWorkspacePalette.accent).frame(width: 28).accessibilityHidden(true)
+                    .foregroundStyle(HubWorkspacePalette.icon).frame(width: 28).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.name).lineLimit(1).truncationMode(.middle)
                     Text(ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file)).font(.footnote).foregroundStyle(.secondary)

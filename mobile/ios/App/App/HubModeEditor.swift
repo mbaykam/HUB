@@ -50,7 +50,7 @@ struct HubModeEditor: View {
         HubForm {
             if let notice { Text(notice).font(.footnote).foregroundStyle(HubTint.warm) }
             Section {
-                TextField("Name, for example Study", text: $title)
+                TextField("Name, for example Study", text: $title, prompt: Text.hint("Name, for example Study"))
                     .accessibilityLabel("Name")
                     .accessibilityIdentifier("hub.mode.name")
                 symbols
@@ -61,6 +61,7 @@ struct HubModeEditor: View {
             if let selected = models?.models.first(where: { $0.id == selectedModel }) { reply(selected) }
             Section {
                 TextEditor(text: $instructions).frame(minHeight: 140)
+                    .hubWritingArea("How should it answer in this mode?", empty: instructions.isEmpty)
                     .accessibilityLabel("Instructions")
                     .accessibilityIdentifier("hub.mode.instructions")
             } header: { Text("Instructions") } footer: { Text(hint).foregroundStyle(.secondary) }
@@ -176,7 +177,7 @@ struct HubModeEditor: View {
             HStack {
                 Text("Longest reply")
                 Spacer(minLength: 12)
-                TextField("No limit", text: $longest)
+                TextField("No limit", text: $longest, prompt: Text.hint("No limit"))
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
                     .accessibilityLabel("Longest reply")
@@ -186,7 +187,7 @@ struct HubModeEditor: View {
                 HStack {
                     Text("Creativity")
                     Spacer(minLength: 12)
-                    TextField("Model default", text: $temperature)
+                    TextField("Model default", text: $temperature, prompt: Text.hint("Model default"))
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .accessibilityLabel("Creativity")
@@ -235,8 +236,10 @@ struct HubModeEditor: View {
         do {
             didChange(try await change())
             dismiss()
+        } catch let failure as HubModeFailure {
+            notice = failure.message
         } catch {
-            notice = String(localized: "HUB did not confirm this. Go back and open the mode again to check.")
+            notice = String(localized: "The PC did not answer, so this may not be saved. Check the connection and try again.")
         }
     }
 }
