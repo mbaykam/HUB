@@ -170,6 +170,8 @@ export class HubCharacters extends Service {
   readonly instructions:InstructionFiles;
   /** The profile a chat starts with; Knowledge adds the other facts when they fit. */
   shortProfile?:(text:string)=>string;
+  /** Adds a catalogue model to the usable ones; the model catalogue sets it. */
+  registerModel?:(route:{provider:string;model:string})=>Promise<void>;
   readonly quota:ProviderGate;
   readonly background:BackgroundAdmission;
   goals?:GoalsStore;
@@ -431,6 +433,12 @@ export class HubCharacters extends Service {
     return true;
   }
   async validate(c:HubCharacter){if(c.route)await this.host.llm.resolveCallConfig(c.route);}
+  /** For a model the user just picked: one never used before is registered first. */
+  async admit(c:HubCharacter){
+    // A model outside the catalogue may still be usable; validate decides.
+    if(c.route)await this.registerModel?.(c.route).catch(()=>{});
+    await this.validate(c);
+  }
   async syncNativeRoute(agent:CharacterAgent,c:HubCharacter){
     const mount=this.mounts.get(agent.id);if(!mount||!c.route)return;
     const key=JSON.stringify(c.route);if(mount.nativeRoute===key)return;
@@ -556,7 +564,7 @@ export class HubCharacters extends Service {
         let size=0;const chunks:Buffer[]=[];for await(const chunk of req){size+=chunk.length;if(size>128000){send(413,{error:"body-too-large"});return;}chunks.push(chunk);}
         const command=characterCommandSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
         if(command.action==="select"){const {state,pending}=await this.selectFromUI(command);send(200,{...state,...modeView(state),pending});return;}
-        const result=await this.store.change(command,c=>this.validate(c));
+        const result=await this.store.change(command,c=>this.admit(c));
         let warning:string|undefined;
         try{
           if(command.action==="main"||(command.action==="save"&&command.character.id===result.mainId)||(command.action==="mode-save"&&command.id===result.mainId)){

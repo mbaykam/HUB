@@ -23,6 +23,7 @@ interface Context {
   connection: { requestRejection(request: IncomingMessage): 401 | 403 | undefined };
   webServer: { register(route: { kind: "exact"; path: string; handler(req: IncomingMessage, res: ServerResponse): Promise<void> }): () => void };
   effect(callback: () => () => void, label: string): unknown;
+  inject?(names: string[], callback: (scope: { hubCharacters: { registerModel?: (route: { provider: string; model: string }) => Promise<void> } }) => void): unknown;
 }
 function send(res: ServerResponse, code: number, data: unknown) { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" }); res.end(JSON.stringify(data)); }
 async function body(req: IncomingMessage) {
@@ -104,6 +105,13 @@ export function apply(ctx: Context, config: { root?: string; fetch?: typeof glob
     // Change exactly one model-list path; retain key, endpoint and all other providers.
     await ctx.settings.mutate("llm-pi-ai", [{ op: "set", path: ["providers", model.provider, "models"], value: [...existing.filter((x: any) => x.id !== model.id), row] }], revision);
   }
+  async function register(route: { provider: string; model: string }) {
+    const model = (await snapshot()).models.find(m => m.provider === route.provider && m.id === route.model);
+    if (!model) throw new Error("model-unavailable");
+    await enable(model);
+  }
+  // Saving a mode with a model that was never used registers it on the way.
+  ctx.inject?.(["hubCharacters"], scope => { scope.hubCharacters.registerModel = register; });
   const remove = ctx.webServer.register({ kind: "exact", path: "/api/hub/models", async handler(req, res) {
     const rejected = ctx.connection.requestRejection(req);
     if (rejected || req.headers["sec-fetch-site"] === "cross-site") { send(res, rejected ?? 403, { error: "unauthorized" }); return; }
