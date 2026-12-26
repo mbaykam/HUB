@@ -21,7 +21,7 @@ async function fixture(t, spare = 0) {
   await writeFile(join(home, "half.tmp"), "half");
   await writeFile(join(notes, "Çay.md"), "one\n");
   let now = START;
-  const make = () => new BackupService(base, [{name: "hub", path: home, skip: ["tools", "hub-backups", "old-copy-*"]}, {name: "notes", path: notes}, {name: "absent", path: join(root, "nothing")}], join(root, "restored"), () => now, spare);
+  const make = () => new BackupService(base, [{name: "hub", path: home, skip: ["tools", "hub-backups", "old-copy-*"]}, {name: "notes", path: notes}, {name: "absent", path: join(root, "nothing")}], join(root, "restored"), () => now, spare, join(root, "cloud"));
   const objects = async () => (await Promise.all((await readdir(join(base, "objects"))).map(d => readdir(join(base, "objects", d))))).flat();
   return {root, home, notes, base, service: make(), make, objects, later: ms => { now += ms; }};
 }
@@ -137,13 +137,16 @@ test("the phone's route", async t => {
     return {code: res.status, body: await res.json()};
   };
   assert.equal((await call("GET", undefined, {})).code, 403);
-  assert.deepEqual((await call("GET")).body, {running: false, last: null, next: null, error: null, items: [], restored: null});
+  assert.deepEqual((await call("GET")).body, {running: false, last: null, next: null, error: null, items: [], restored: null, away: {found: false, on: false, running: false, last: null, bytes: 0, error: null}});
   assert.equal((await call("POST", {action: "run"})).code, 200);
   await f.service.run().catch(() => {});
   const {body} = await call("GET");
   assert.ok(body.last.files === 3);
   assert.equal((await call("POST", {action: "restore", id: body.last.id})).body.restored, "HUB backup 2026-12-26");
   assert.equal((await call("POST", {action: "restore", id: "x"})).code, 404);
+  assert.equal((await call("POST", {action: "away", on: true})).code, 409, "no cloud folder yet");
+  assert.match((await call("POST", {action: "away-code"})).body.code, /^(\w{4}-){7}\w{4}$/);
+  assert.equal((await call("POST", {action: "away-restore"})).code, 404);
   assert.equal((await call("POST", {action: "erase"})).code, 400);
   reject = 401;
   assert.equal((await call("POST", {action: "run"})).code, 401);

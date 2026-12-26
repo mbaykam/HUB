@@ -275,7 +275,7 @@ const taskFiles = Object.freeze({
     "frontend-notices.test.mjs",
     "helper-model.test.mjs",
     "home-tiles.test.mjs",
-    "hub-backup.test.mjs",
+    "hub-backup.test.mjs","hub-backup-away.test.mjs",
     "hub-reach.test.mjs",
     "installed-ui-network.test.mjs",
     "installed-ui-shell.test.mjs",

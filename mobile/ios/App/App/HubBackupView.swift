@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import HubNative
 
 /// The daily copy of chats, notes, memory and settings: how it is doing, one
@@ -41,6 +42,7 @@ struct HubBackupView: View {
                             .accessibilityIdentifier("hub.backup.restored")
                     }
                 }
+                if let away = status.away { HubBackupAwaySection(api: api, away: away, busy: busy, act: act) }
             } else if problem == nil {
                 ProgressView()
             }
@@ -109,5 +111,79 @@ struct HubBackupView: View {
         do { status = try await operation(); problem = nil }
         catch let failure as HubPCFailure { problem = failure.message }
         catch { if !Task.isCancelled { problem = String(localized: "The PC did not answer. Backups need the newest HUB on the PC.") } }
+    }
+}
+
+/// The locked copy in iCloud: on or off, how it is doing, and the code that
+/// opens it on another PC.
+@MainActor
+struct HubBackupAwaySection: View {
+    let api: HubConversationAPI
+    let away: HubBackupStatus.Away
+    let busy: Bool
+    let act: (@escaping () async throws -> HubBackupStatus) -> Void
+    @State private var code: String?
+    @State private var codeFailed = false
+    @State private var copied = false
+    @State private var asking = false
+    @State private var typed = ""
+
+    var body: some View {
+        Section {
+            Toggle("Locked copy in iCloud", isOn: Binding(get: { away.on }, set: { on in act { try await api.keepAway(on) } }))
+                .disabled(busy || (!away.found && !away.on))
+                .accessibilityIdentifier("hub.backup.away")
+            if !away.found {
+                Text("iCloud is not set up on the PC yet. Install iCloud there, sign in and turn on iCloud Drive.").font(.subheadline).foregroundStyle(.secondary)
+            }
+            if away.on { state; codeRow }
+            if away.found { HubActionButton("Get it back from iCloud") { typed = ""; asking = true }.disabled(busy) }
+        } header: { Text("iCloud") } footer: {
+            Text("Locked on the PC before iCloud gets it. Only your recovery code opens it, so keep the code somewhere other than the PC, for example in the Passwords app. Nobody can make a new one for you.")
+                .foregroundStyle(.secondary)
+        }
+        .alert("Get it back from iCloud", isPresented: $asking) {
+            TextField("Recovery code", text: $typed).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("Open") { act { try await api.openAway(code: typed) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It goes in a new folder on the PC. What HUB uses now stays as it is. On the PC that made the copy you can leave the code empty.")
+        }
+    }
+
+    @ViewBuilder private var state: some View {
+        if let error = away.error {
+            Text(verbatim: error).font(.subheadline).foregroundStyle(HubTint.warm)
+        } else if away.running {
+            HStack { Text("Locking the copy"); Spacer(); ProgressView() }
+        } else if let date = away.date {
+            Text("Given to iCloud \(date.formatted(date: .abbreviated, time: .shortened)) · \(ByteCountFormatter.string(fromByteCount: Int64(away.bytes), countStyle: .file))")
+                .font(.subheadline).foregroundStyle(.secondary)
+        } else {
+            Text("Starts after the next backup.").font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var codeRow: some View {
+        if let code {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: code).font(.body.monospaced()).textSelection(.enabled).privacySensitive()
+                    .accessibilityIdentifier("hub.backup.code")
+                HubActionButton(copied ? "Copied" : "Copy code") {
+                    // Gone from the clipboard after two minutes, and never on other devices.
+                    UIPasteboard.general.setItems([["public.utf8-plain-text": code]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+                    copied = true
+                }
+                .buttonStyle(.borderless)
+            }
+        } else {
+            HubActionButton("Show recovery code") {
+                Task {
+                    do { code = try await api.awayCode(); codeFailed = false } catch { codeFailed = true }
+                }
+            }
+            .accessibilityIdentifier("hub.backup.showCode")
+            if codeFailed { Text("The PC did not answer. Try again.").font(.footnote).foregroundStyle(HubTint.warm) }
+        }
     }
 }

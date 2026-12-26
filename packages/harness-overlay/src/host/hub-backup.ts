@@ -6,16 +6,18 @@ import {homedir} from "node:os";
 import {basename,dirname,join} from "node:path";
 import {pipeline} from "node:stream/promises";
 import {DatabaseSync} from "node:sqlite";
+import {AwayBackup,placeIn,type AwayView} from "./hub-backup-away.ts";
 
 /** A copy of everything that cannot be downloaded again: chats, notes, memory,
  * settings, projects, pictures. Once a day, by itself. A file that did not
  * change is kept once and shared by all copies, so a day costs little room.
- * It is on the same disk: it undoes mistakes, it does not survive a dead disk. */
+ * It is on the same disk: it undoes mistakes. For a dead disk there is the
+ * locked copy in the owner's cloud folder, see hub-backup-away.ts. */
 export interface BackupRoot {name:string;path:string;skip?:readonly string[]}
 interface BackupFile {root:string;path:string;sha:string;bytes:number;mtime:number}
 interface Snapshot {format:"hub-backup";version:1;id:string;at:number;bytes:number;added:number;skipped:string[];files:BackupFile[]}
 export interface BackupEntry {id:string;at:number;files:number;bytes:number;added:number;skipped:number}
-export interface BackupView {running:boolean;last:BackupEntry|null;next:number|null;error:string|null;items:BackupEntry[];restored:string|null}
+export interface BackupView {running:boolean;last:BackupEntry|null;next:number|null;error:string|null;items:BackupEntry[];restored:string|null;away:AwayView}
 
 const DAY=86_400_000,SNAPSHOT=/^\d{8}-\d{6}-[0-9a-f]{8}\.json$/,SHA=/^[0-9a-f]{64}$/;
 /** Caches, programs and models that HUB makes or downloads again, and older
@@ -54,8 +56,11 @@ async function hashOf(path:string){
 
 export class BackupService {
   #running?:Promise<BackupEntry>;#error:string|null=null;#restored:string|null=null;#timer?:NodeJS.Timeout;#closed=false;
+  readonly away:AwayBackup;
   constructor(readonly base=join(process.env.DSH_HOME??join(homedir(),".dsh"),"hub-backups"),readonly roots=backupRoots(),
-    readonly restoreTo=join(homedir(),"Documents"),private readonly now=()=>Date.now(),private readonly spare=SPARE){}
+    readonly restoreTo=join(homedir(),"Documents"),private readonly now=()=>Date.now(),private readonly spare=SPARE,cloud?:string){
+    this.away=new AwayBackup(base,{newest:async()=>(await this.#snapshots())[0],object:sha=>this.#object(sha)},cloud,now);
+  }
 
   #object(sha:string){if(!SHA.test(sha))throw Error("bad object name");return join(this.base,"objects",sha.slice(0,2),sha);}
 
@@ -72,16 +77,18 @@ export class BackupService {
 
   async view():Promise<BackupView>{
     const items=(await this.#snapshots()).map(s=>this.#entry(s)),last=items[0]??null;
-    return {running:!!this.#running,last,next:last?last.at+DAY:null,error:this.#error,items,restored:this.#restored};
+    return {running:!!this.#running,last,next:last?last.at+DAY:null,error:this.#error,items,restored:this.#restored,away:await this.away.view()};
   }
 
   /** One at a time; asking again while it runs waits for the same one. */
   run():Promise<BackupEntry>{
-    this.#running??=this.#make().then(entry=>{this.#error=null;return entry;},error=>{
+    this.#running??=this.#make().then(entry=>{this.#error=null;this.#sendAway();return entry;},error=>{
       this.#error=error?.code==="ENOSPC"||error?.status===507?"There is not enough free space on the PC.":"The last backup did not finish.";throw error;
     }).finally(()=>{this.#running=undefined;});
     return this.#running;
   }
+
+  #sendAway(){void this.away.send().catch((error:any)=>{console.error("[hub-backup] cloud copy:",error?.code??error?.message);});}
 
   async #list(root:BackupRoot,skipped:string[]){
     const files:{path:string;full:string;size:number;mtime:number}[]=[];
@@ -179,22 +186,29 @@ export class BackupService {
   async restore(id:unknown):Promise<{folder:string;files:number}>{
     const snapshot=(await this.#snapshots()).find(s=>s.id===id);if(!snapshot)throw fail("There is no such backup.",404);
     const free=await statfs(this.base);if(free.bavail*free.bsize<snapshot.bytes+this.spare)throw fail("There is not enough free space on the PC.",507);
-    const day=new Date(snapshot.at).toISOString().slice(0,10);let folder=join(this.restoreTo,`HUB backup ${day}`);
-    for(let i=2;;i++){try{await lstat(folder);}catch{break;}folder=join(this.restoreTo,`HUB backup ${day} (${i})`);}
+    const folder=await this.#newFolder("HUB backup "+new Date(snapshot.at).toISOString().slice(0,10));
     for(const file of snapshot.files){
-      const parts=[file.root,...file.path.split("/")];
-      if(parts.some(p=>!p||p==="."||p===".."||/[\\:]/.test(p)))throw Error("Unsafe path in a backup");
-      const target=join(folder,...parts);await mkdir(dirname(target),{recursive:true});await copyFile(this.#object(file.sha),target);
+      const target=placeIn(folder,file);await mkdir(dirname(target),{recursive:true});await copyFile(this.#object(file.sha),target);
       if((await hashOf(target)).sha!==file.sha)throw Error("A restored file is not the same");
     }
     this.#restored=basename(folder);
     return {folder,files:snapshot.files.length};
   }
 
+  async #newFolder(name:string){
+    let folder=join(this.restoreTo,name);
+    for(let i=2;;i++){try{await lstat(folder);}catch{return folder;}folder=join(this.restoreTo,`${name} (${i})`);}
+  }
+  /** The same from the locked copy in the cloud folder. A new PC needs the recovery code. */
+  async restoreAway(code?:string):Promise<{folder:string;files:number}>{
+    const folder=await this.#newFolder("HUB backup from iCloud"),files=await this.away.restore(folder,code);
+    this.#restored=basename(folder);return {folder,files};
+  }
+
   /** Looks every hour whether a day has passed, first ten minutes after HUB opens. */
   start(first=600_000,every=3_600_000){
     const turn=async()=>{
-      try{const last=(await this.view()).last;if(!last||this.now()-last.at>=DAY)await this.run();}
+      try{const last=(await this.view()).last;if(!last||this.now()-last.at>=DAY)await this.run();else this.#sendAway();}
       catch(error:any){console.error("[hub-backup]",error?.code??error?.message);}
       if(!this.#closed){this.#timer=setTimeout(turn,every);this.#timer.unref();}
     };
@@ -218,6 +232,9 @@ export function installBackup(ctx:any,service=new BackupService()){
       // The phone does not wait for a copy to end; it asks how it is going.
       if(input?.action==="run"){void service.run().catch(()=>{});send(res,200,await service.view());return;}
       if(input?.action==="restore"){await service.restore(input.id);send(res,200,await service.view());return;}
+      if(input?.action==="away"){await service.away.turn(input.on===true);if(input.on===true)void service.away.send().catch(()=>{});send(res,200,await service.view());return;}
+      if(input?.action==="away-code"){send(res,200,{code:await service.away.code()});return;}
+      if(input?.action==="away-restore"){await service.restoreAway(typeof input.code==="string"&&input.code?input.code:undefined);send(res,200,await service.view());return;}
       throw fail("Unknown action.");
     }catch(error:any){if(!res.destroyed)send(res,error?.status??500,{error:error?.status?String(error.message).slice(0,300):"The backup could not be read or made."});}
   }});

@@ -9,6 +9,14 @@ final class HubBackupTests: XCTestCase {
         """#.utf8))
     }
 
+    func testTheCopyInICloudIsOptional() throws {
+        XCTAssertNil(try status().away, "an older HUB on the PC does not know it")
+        let value = #"{"running":false,"last":null,"next":null,"error":null,"items":[],"restored":null,"away":{"found":true,"on":true,"running":false,"last":1000000000,"bytes":12,"error":null}}"#
+        let away = try XCTUnwrap(JSONDecoder().decode(HubBackupStatus.self, from: Data(value.utf8)).away)
+        XCTAssertTrue(away.found && away.on)
+        XCTAssertEqual(away.date, Date(timeIntervalSince1970: 1_000_000))
+    }
+
     func testTellsHowTheBackupIsDoing() throws {
         let now = Date(timeIntervalSince1970: 1_000_000), hour = 3_600_000.0, today = 1_000_000_000.0
         XCTAssertEqual(try status().health(now: now), .none)

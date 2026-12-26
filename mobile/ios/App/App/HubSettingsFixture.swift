@@ -30,7 +30,10 @@ enum HubSettingsFixture {
         let items: [[String: Any]] = [0.3, 1.3, 2.3, 3.3, 9.3].map { days in
             ["id": "copy-\(days)", "at": now - days * 86_400_000, "files": 9_131, "bytes": 376_000_000 - Int(days * 2_000_000), "added": 4_200_000, "skipped": 0]
         }
-        var value: [String: Any] = ["running": false, "last": items[0], "next": now + 60_000_000, "items": items]
+        var value: [String: Any] = ["running": false, "last": items[0], "next": now + 60_000_000, "items": items,
+                                    "away": ["found": true, "on": true, "running": false, "last": now - 25_000_000, "bytes": 304_000_000],
+                                    // The answer to asking for the code.
+                                    "code": "0000-1111-2222-3333-4444-5555-6666-7777"]
         if opened { value["restored"] = "HUB backup sample" }
         return (try? JSONSerialization.data(withJSONObject: value)) ?? Data()
     }
