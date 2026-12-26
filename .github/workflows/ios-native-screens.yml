@@ -76,7 +76,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4, 5]
+        # GitHub runs five Macs at a time: four here and the one that compiles.
+        # With five here they can take every place and wait for a build that never starts.
+        group: [1, 2, 3, 4]
     runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
@@ -95,7 +97,7 @@ jobs:
           HUB_NATIVE_WORKSPACE_UI_TEST: '1'
           HUB_SCREENS_ONLY: '1'
           HUB_SCREENS_TEST: ${{ inputs.test }}
-          HUB_SCREENS_SHARD: ${{ matrix.group }}/5
+          HUB_SCREENS_SHARD: ${{ matrix.group }}/4
           HUB_UI_TEST_MINUTES: '40'
         run: node mobile/scripts/launch-simulator.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
