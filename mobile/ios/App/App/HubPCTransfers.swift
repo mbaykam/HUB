@@ -271,7 +271,7 @@ private struct HubPlainTextPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
         }
-        .background(HubWorkspacePalette.background)
+        .background(Color(uiColor: HubWorkspacePalette.background))
         .accessibilityIdentifier("hub.pc.text")
     }
 }
