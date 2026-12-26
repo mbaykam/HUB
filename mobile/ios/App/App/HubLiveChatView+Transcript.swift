@@ -326,11 +326,15 @@ extension HubLiveChatView {
                             readingLatest = true
                             bottomRequest += 1
                         } label: {
-                            Image(systemName: "arrow.down").frame(width: 44, height: 44)
+                            // Small, in the faded strip above the bar, so it covers few words.
+                            Image(systemName: "arrow.down").font(.footnote.weight(.semibold))
+                                .frame(width: 32, height: 32)
+                                .background(panel, in: Circle())
+                                .overlay(Circle().strokeBorder(HubWorkspacePalette.line))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .accessibilityLabel("Jump to latest")
-                        .background(panel, in: Circle())
-                        .padding(12)
                     }
                 }
             }

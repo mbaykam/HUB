@@ -76,6 +76,7 @@ extension View {
     @ViewBuilder func hubGroupedBackground() -> some View {
         if #available(iOS 16.0, *) {
             scrollContentBackground(.hidden)
+                .hubFadesAtTop()
                 .hubBackdrop()
         } else {
             self

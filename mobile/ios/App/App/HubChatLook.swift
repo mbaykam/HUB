@@ -45,6 +45,17 @@ struct HubRoundFace: View {
 }
 
 extension View {
+    /// Fades out the top of what scrolls, so its words never show behind the
+    /// title of the page.
+    func hubFadesAtTop(_ height: CGFloat = 10) -> some View {
+        mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: height)
+                Rectangle().ignoresSafeArea(edges: [.bottom, .horizontal])
+            }
+        }
+    }
+
     /// Fades out the bottom of what scrolls, so nothing is cut off hard above
     /// a bar. With `under`, nothing shows below it either.
     func hubFadesAtBottom(_ height: CGFloat = 26, under: Bool = false) -> some View {

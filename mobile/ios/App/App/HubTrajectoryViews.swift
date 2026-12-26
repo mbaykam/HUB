@@ -147,9 +147,7 @@ struct HubTrajectoryTurnCard: View {
                 }
             }
         }
-        .padding(12)
-        .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(HubWorkspacePalette.border.opacity(0.06)))
+        .hubTile(padding: 14)
     }
 
     private func icon(_ step: HubTrajectory.Step) -> (String, Color) {

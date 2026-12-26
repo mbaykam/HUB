@@ -23,7 +23,7 @@ struct HubUsageView: View {
             }
             if let usage {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 0) {
                         if let claude = usage.claudeCode, claude.state != "not-configured" {
                             claudeCode(claude)
                         }
@@ -152,10 +152,8 @@ struct HubUsageView: View {
                 else { Text(provider.message ?? provider.state.replacingOccurrences(of: "-", with: " ").capitalized).foregroundStyle(.secondary) }
                 if let warning = provider.warning { Text(warning).font(.footnote).foregroundStyle(.secondary) }
             }
-            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(HubWorkspacePalette.border.opacity(0.08)))
+            .hubTile(padding: 18)
         }
     }
 
@@ -196,10 +194,8 @@ struct HubUsageView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(HubWorkspacePalette.border.opacity(0.08)))
+        .hubTile(padding: 18)
         .accessibilityIdentifier("hub.usage.claude-code")
     }
 

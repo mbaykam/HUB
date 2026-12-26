@@ -205,7 +205,7 @@ struct HubLiveStepsView: View {
         .padding(.vertical, 10)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HubWorkspacePalette.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .animation(.easeOut(duration: 0.2), value: steps.map(\.id))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Working: " + steps.suffix(3).map(\.title).joined(separator: ", "))

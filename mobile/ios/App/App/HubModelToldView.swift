@@ -6,9 +6,9 @@ struct HubModelToldView: View {
     let told: HubModelTold
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("About \(told.instructionTokens.formatted()) tokens of instructions and \(told.toolTokens.formatted()) for \(told.toolCount) tools.")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 14)
             ForEach(told.parts) { part in
                 DisclosureGroup {
                     Text(part.text).font(.footnote).textSelection(.enabled)
@@ -23,8 +23,7 @@ struct HubModelToldView: View {
                     }
                     .frame(minHeight: 36)
                 }
-                .padding(.horizontal, 14).padding(.vertical, 6)
-                .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .hubTile(padding: 8)
             }
         }
         .accessibilityIdentifier("hub.model.told")

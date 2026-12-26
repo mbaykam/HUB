@@ -20,6 +20,7 @@ extension HubHomeView {
                 .erased()
             }
             .hubDismissesKeyboardOnScroll(hideKeyboard)
+            .hubFadesAtTop()
             .hubBackdrop()
             .navigationTitle("Calendar and to-dos")
             .navigationBarTitleDisplayMode(.inline)

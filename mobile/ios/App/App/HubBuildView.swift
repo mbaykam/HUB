@@ -37,6 +37,8 @@ struct HubBuildView: View {
                 VStack(spacing: 0) {
                     viewer.frame(height: max(180, space.size.height * 0.52))
                     ScrollView { HubBuildPanels(page: page, apart: $apart, selected: $selected).padding(16).padding(.bottom, 16) }
+                        // Nothing of the panels shows through the words in the bar.
+                        .hubFadesAtBottom(under: true)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
@@ -181,8 +183,6 @@ struct HubBuildView: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        // Solid, so nothing of the panels shows through the words.
-        .background(Color(uiColor: HubWorkspacePalette.background).ignoresSafeArea(edges: .bottom))
     }
 
     private func send() {

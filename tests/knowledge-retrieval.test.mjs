@@ -10,6 +10,8 @@ import {fuseKnowledgeRanks,knowledgeExcerptSpans,boundKnowledgePayload} from '..
 import {emptyKnowledgeDomains} from '../packages/harness-overlay/src/knowledge-domain-contract.ts';
 import {effectiveKnowledgeCharacter,characterAuthorityPersona} from '../packages/harness-overlay/src/host/knowledge-identity.ts';
 import {applyKnowledge} from '../packages/harness-overlay/src/host/knowledge.ts';
+// Never the owner's own notes, which are on the PC that runs this.
+process.env.HUB_NOTES_DIR=join(tmpdir(),'hub-no-notes-'+process.pid);
 const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000000002',at=1791900000000;
 async function fixture(t){const directory=await mkdtemp(join(tmpdir(),'hub-retrieval-'));t.after(()=>rm(directory,{recursive:true,force:true}));const store=new KnowledgeStore(join(directory,'vault'),join(directory,'state'));await store.initialize();return store;}
 test('rank fusion separates domain navigation from relevant evidence and keeps inactive bilingual domains searchable',()=>{
