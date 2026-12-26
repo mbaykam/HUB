@@ -110,6 +110,11 @@ final class HubWorkspaceUITests: XCTestCase {
             XCTAssertEqual(app.buttons["hub.live.done"].exists, kind == "control")
             capture(kind == "control" ? name : "PC on the whole phone")
             if kind == "control" {
+                // An administrator window ignores every tap; one button gets past it.
+                app.buttons["hub.live.desktop"].tap()
+                let past = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["hub.live.desktop"])
+                XCTAssertEqual(XCTWaiter.wait(for: [past], timeout: 10), .completed)
+                XCTAssertTrue(app.descendants(matching: .any)["hub.live.scroll"].firstMatch.exists)
                 // As a trackpad there are two mouse buttons; they stay when the others go.
                 let left = app.buttons["hub.live.click.left"].firstMatch, right = app.buttons["hub.live.click.right"].firstMatch
                 if !left.exists { app.buttons["Use the phone as a trackpad"].tap() }
@@ -128,6 +133,7 @@ final class HubWorkspaceUITests: XCTestCase {
                 sleep(1)
                 XCTAssertTrue(left.exists && right.exists, "The mouse buttons stay")
                 XCTAssertFalse(app.buttons["hub.live.done"].exists)
+                XCTAssertTrue(app.buttons["hub.live.keyboard"].isHittable, "The keyboard stays too")
                 capture("PC sideways without buttons")
                 XCTAssertEqual(app.buttons["hub.live.clean"].label, "Show the buttons")
                 app.buttons["hub.live.clean"].tap()
@@ -137,6 +143,7 @@ final class HubWorkspaceUITests: XCTestCase {
                 XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
                 sleep(2)
                 capture("Typing on the PC sideways")
+                XCTAssertGreaterThan(app.buttons["Hide keyboard"].frame.minX, 50, "Clear of the camera")
                 app.buttons["Hide keyboard"].tap()
                 XCTAssertTrue(app.buttons["Show keyboard"].waitForExistence(timeout: 10))
                 sleep(1)

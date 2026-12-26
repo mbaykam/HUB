@@ -105,7 +105,8 @@ public enum HubLiveMessage: Equatable {
     case controlEnded(why: String, text: String?)
     case inputDropped(late: Bool)
     /// Something about control the owner should know; empty when it is over.
-    case notice(String)
+    /// `behind`: a window of an administrator is in front, and showing the desktop helps.
+    case notice(String, behind: Bool)
     /// Said by a newer HUB.
     case unknown
 
@@ -122,6 +123,7 @@ public enum HubLiveMessage: Equatable {
         let on: Bool?
         let id: String?
         let why: String?
+        let behind: Bool?
     }
 
     public init?(_ text: String) {
@@ -137,7 +139,7 @@ public enum HubLiveMessage: Equatable {
             if wire.on == true, let id = wire.id { self = .control(id: id) }
             else { self = .controlEnded(why: wire.why ?? "", text: wire.text) }
         case "dropped": self = .inputDropped(late: wire.why == "late")
-        case "notice": self = .notice(wire.text ?? "")
+        case "notice": self = .notice(wire.text ?? "", behind: wire.behind ?? false)
         default: self = .unknown
         }
     }
@@ -249,6 +251,8 @@ public enum HubLiveRequest: Equatable {
     case unwatch
     case control(key: String)
     case release
+    /// Shows the desktop when an administrator window is in the way.
+    case aside
 
     public var text: String {
         var body: [String: Any]
@@ -266,6 +270,7 @@ public enum HubLiveRequest: Equatable {
         case .unwatch: body = ["t": "unwatch"]
         case .control(let key): body = ["t": "control", "key": key]
         case .release: body = ["t": "release"]
+        case .aside: body = ["t": "aside"]
         }
         let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)
