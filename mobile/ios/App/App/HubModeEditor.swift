@@ -235,8 +235,10 @@ struct HubModeEditor: View {
         do {
             didChange(try await change())
             dismiss()
+        } catch let failure as HubModeFailure {
+            notice = failure.message
         } catch {
-            notice = String(localized: "HUB did not confirm this. Go back and open the mode again to check.")
+            notice = String(localized: "The PC did not answer, so this may not be saved. Check the connection and try again.")
         }
     }
 }

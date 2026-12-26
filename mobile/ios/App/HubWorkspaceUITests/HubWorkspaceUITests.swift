@@ -603,6 +603,18 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("General settings")
 
         app.navigationBars["General"].buttons["Settings"].tap()
+        let backup = app.buttons["hub.settings.backup"].firstMatch
+        XCTAssertTrue(backup.waitForExistence(timeout: 8))
+        backup.tap()
+        let copy = app.buttons["hub.backup.copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        capture("Backup")
+        copy.tap()
+        let getBack = app.buttons["Put it in Documents on the PC"].firstMatch
+        XCTAssertTrue(getBack.waitForExistence(timeout: 5))
+        getBack.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["hub.backup.restored"].firstMatch.waitForExistence(timeout: 8))
+        app.navigationBars["Backup"].buttons["Settings"].tap()
         // One assistant with the user's own modes instead of characters and personalities.
         // Settings rows are buttons; querying every descendant has timed out on hosted runners.
         let models = app.buttons["hub.settings.models"].firstMatch

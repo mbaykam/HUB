@@ -111,7 +111,7 @@ extension HubConversationAPI {
     /// Every choice made in a chat counts the settings up too, so the change is
     /// made on what is saved right now.
     private func modeCommand(_ command: [String: Any]) async throws -> HubCharacterSettings {
-        let headers = ["x-hub-characters": "1"]
+        let headers = ["x-hub-characters": "1", "x-hub-mode-change": "1"]
         var command = command
         command["revision"] = try await characterSettings().revision
         let data = try await requestData("api/hub/characters", headers: headers, body: JSONSerialization.data(withJSONObject: command))

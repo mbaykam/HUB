@@ -19,13 +19,14 @@ import {promptStyle,toolsOnDemand} from "./compact-prompt.ts";
  * back to it. So Claude Code behaves like any other model inside HUB. */
 export const CLAUDE_CODE_PROVIDER="claude-code";
 export const CLAUDE_CODE_MODELS=[
-  {id:"opus",name:"Claude Opus · Claude Code",description:"Anthropic's most capable model, on your Claude subscription."},
-  {id:"sonnet",name:"Claude Sonnet · Claude Code",description:"Fast and strong for most work, on your Claude subscription."},
-  {id:"haiku",name:"Claude Haiku · Claude Code",description:"Quickest and lightest, on your Claude subscription."},
+  {id:"opus",name:"Claude Opus 5.6 · Claude Code",description:"Anthropic's most capable model, on your Claude subscription."},
+  {id:"sonnet",name:"Claude Sonnet 5.6 · Claude Code",description:"Fast and strong for most work, on your Claude subscription."},
+  {id:"haiku",name:"Claude Haiku 5.5 · Claude Code",description:"Quickest and lightest, on your Claude subscription."},
+  {id:"claude-opus-5-5",name:"Claude Opus 5.5 · Claude Code",description:"The Opus before the newest one, on your Claude subscription."},
 ] as const;
-// The CLI's own "opus" name can lag behind the newest model, so name it in full.
-// HUB keeps "opus" as the saved id, so existing chats and settings carry over.
-const CLI_MODELS:Record<string,string>={opus:"claude-opus-5-6"};
+// The CLI's own short names can lag behind the newest models, so name them in
+// full. HUB keeps the short saved ids, so existing chats and settings carry over.
+const CLI_MODELS:Record<string,string>={opus:"claude-opus-5-6",sonnet:"claude-sonnet-5-6",haiku:"claude-haiku-5-5"};
 const EFFORTS=["low","medium","high","xhigh","max"];
 
 interface Tool {name:string;description:string;parameters:Record<string,unknown>}

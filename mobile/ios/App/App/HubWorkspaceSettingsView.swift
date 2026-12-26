@@ -27,6 +27,10 @@ struct HubWorkspaceSettingsView: View {
                             Label("Notifications", systemImage: "bell.badge")
                         }
                         .accessibilityIdentifier("hub.settings.notifications")
+                        NavigationLink(destination: HubBackupView(api: api)) {
+                            Label("Backup", systemImage: "externaldrive.badge.timemachine")
+                        }
+                        .accessibilityIdentifier("hub.settings.backup")
                         NavigationLink(destination: HubArchivedChatsView(api: api)) {
                             Label("Archived chats", systemImage: "archivebox")
                         }

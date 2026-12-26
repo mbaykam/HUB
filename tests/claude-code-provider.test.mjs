@@ -60,7 +60,7 @@ test('a plain turn streams text, usage and a stop, with built-in tools off and o
 
 test('the saved "opus" choice runs Opus 5.6, and other models pass through unchanged',async()=>{
  const {spawn}=await import('node:child_process');
- for(const [saved,sent]of [['opus','claude-opus-5-6'],['haiku','haiku']]){
+ for(const [saved,sent]of [['opus','claude-opus-5-6'],['sonnet','claude-sonnet-5-6'],['haiku','claude-haiku-5-5'],['claude-opus-5-5','claude-opus-5-5']]){
   const {dir}=await fake();let args;
   const adapter=new ClaudeCodeAdapter(process.execPath,(command,list,options)=>{args=list;return spawn(command,[join(dir,'claude.mjs'),...list],{...options,stdio:['pipe','pipe','pipe']});});
   try{await collect(adapter.stream({model:saved,sessionId:'m-'+saved,messages:[user('hello')]}));assert.equal(args[args.indexOf('--model')+1],sent);}
@@ -159,6 +159,7 @@ test('a crashing CLI ends the turn with a readable error',async()=>{
 test('models and reasoning levels',async()=>{
  const adapter=new ClaudeCodeAdapter('claude');
  assert.deepEqual((await adapter.listModels('claude-code')).map(m=>m.id),CLAUDE_CODE_MODELS.map(m=>m.id));
+ assert.ok(CLAUDE_CODE_MODELS.every(m=>/ \d+\.\d+ /.test(m.name)),'each name says its version');
  const info=await adapter.resolveModel('claude-code','opus');
  assert.equal(info.context.contextWindow,200000);assert.ok(info.reasoning.efforts.some(e=>e.id==='max'));
  adapter.dispose();

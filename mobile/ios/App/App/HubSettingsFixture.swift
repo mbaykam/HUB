@@ -6,6 +6,7 @@ import Foundation
 enum HubSettingsFixture {
     static func data(for request: URLRequest) -> Data? {
         if let tidy = HubKnowledgeTidyFixture.data(for: request) { return tidy }
+        if request.url?.path == "/api/hub/backup", request.value(forHTTPHeaderField: "x-hub-backup") == "1" { return backup(opened: request.httpMethod == "POST") }
         guard request.httpMethod == "GET", let url = request.url, url.query == nil else { return nil }
         func asked(_ header: String) -> Bool { request.value(forHTTPHeaderField: header) == "1" }
         switch url.path {
@@ -22,6 +23,16 @@ enum HubSettingsFixture {
         case "/hub/bookmarks" where asked("x-hub-bookmarks"): return Data(#"{"revision":1,"sessionIds":["fixture-soup"]}"#.utf8)
         default: return nil
         }
+    }
+
+    private static func backup(opened: Bool) -> Data {
+        let now = Date().timeIntervalSince1970 * 1_000
+        let items: [[String: Any]] = [0.3, 1.3, 2.3, 3.3, 9.3].map { days in
+            ["id": "copy-\(days)", "at": now - days * 86_400_000, "files": 9_131, "bytes": 376_000_000 - Int(days * 2_000_000), "added": 4_200_000, "skipped": 0]
+        }
+        var value: [String: Any] = ["running": false, "last": items[0], "next": now + 60_000_000, "items": items]
+        if opened { value["restored"] = "HUB backup sample" }
+        return (try? JSONSerialization.data(withJSONObject: value)) ?? Data()
     }
 
     private static let hash = String(repeating: "a", count: 64)

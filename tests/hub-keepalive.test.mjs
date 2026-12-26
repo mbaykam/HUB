@@ -23,7 +23,12 @@ async function stand() {
   const ids = async () => (await powershell("-Command", `(Get-Process -Name ${name} -ErrorAction SilentlyContinue).Id -join ' '`)).split(" ").filter(Boolean).map(Number);
   return {
     root, data, ids,
-    log: () => readFile(join(data, "hub-keepalive", "keepalive.log"), "utf8").catch(() => ""),
+    /** What it says it did, in order. */
+    async did() {
+      const lines = (await readFile(join(data, "hub-keepalive", "keepalive.log"), "utf8").catch(() => "")).split(/\r?\n/).filter((line) => line.trim());
+      return lines.map((line) => /maintenance or an install is in progress/.test(line) ? "waited" : /was not running; started it/.test(line) ? "started"
+        : /did not answer three times in a row; started it again/.test(line) ? "started again" : line);
+    },
     lock: join(data, "hub-maintenance.lock"),
     run: () => powershell("-File", script, "-Data", data, "-App", app, "-ProcessName", name, "-AnswerSeconds", "1", "-SettleSeconds", "0", "-StartupMinutes", "0"),
     /** Listens; answers, or takes the connection and stays silent. */
@@ -48,11 +53,10 @@ test("HUB that is not running is started, except during maintenance", { skip }, 
   try {
     await writeFile(hub.lock, "install");
     await hub.run();
-    assert.match(await hub.log(), /maintenance or an install is in progress/);
-    assert.doesNotMatch(await hub.log(), /started it/);
+    assert.deepEqual(await hub.did(), ["waited"]);
     await rm(hub.lock);
     await hub.run();
-    assert.match(await hub.log(), /was not running; started it/);
+    assert.deepEqual(await hub.did(), ["waited", "started"]);
   } finally { await hub.clean(); }
 });
 
@@ -62,7 +66,7 @@ test("HUB that answers is left alone, also with only a refusal", { skip }, async
     const child = await hub.start(true);
     for (let i = 0; i < 4; i++) await hub.run();
     assert.deepEqual(await hub.ids(), [child.pid]);
-    assert.equal(await hub.log(), "");
+    assert.deepEqual(await hub.did(), []);
   } finally { await hub.clean(); }
 });
 
@@ -78,7 +82,7 @@ test("a frozen HUB is started again after three checks, never during an install"
     await rm(hub.lock);
     await hub.run();
     assert.equal((await hub.ids()).includes(child.pid), false, "The frozen one is gone");
-    assert.match(await hub.log(), /did not answer three times in a row; started it again/);
+    assert.equal((await hub.did()).at(-1), "started again");
     await assert.rejects(stat(hub.lock), "The maintenance lock is taken away again");
   } finally { await hub.clean(); }
 });
