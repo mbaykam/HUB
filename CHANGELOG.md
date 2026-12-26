@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.63
+
+- Modes: a model that was never used before can now be chosen for a mode. HUB registers it when the mode is saved; earlier the save failed.
+
 ## 1.10.62
 
 - Modes: make your own, each with a name, a symbol, a model and its own instructions, and choose one in a chat. The earlier three become the first modes.
