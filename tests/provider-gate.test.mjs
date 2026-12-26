@@ -34,3 +34,8 @@ test("a full plan is recognised as a usage limit, other errors are not", () => {
   assert.equal(isQuotaFailure({ code: "TIMEOUT", message: "The request hit a timeout" }), false);
   assert.equal(isQuotaFailure({ message: "File is over the 80 MB limit" }), false);
 });
+
+test("an empty pay-as-you-go account counts as used up, a normal mention of tokens does not", () => {
+  assert.equal(isQuotaFailure({ code: "INVALID_REQUEST", message: '402: {"message":"This request requires more credits, or fewer max_tokens."}' }), true);
+  assert.equal(isQuotaFailure({ code: "INVALID_REQUEST", message: "400: max_tokens is too large" }), false);
+});

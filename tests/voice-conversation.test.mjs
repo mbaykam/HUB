@@ -237,3 +237,18 @@ test('an agent relay can announce a result before its worker settles, but a mixe
  f.emit('assistant/message',{turn:2,message:{content:[{type:'text',text:'This is part of your answer.'}]}});f.emit('turn/end',{turn:2,reason:{kind:'completed'}});await spoken;
  assert.deepEqual(f.voice.notifications(1),{events:[]});await f.voice.close();
 });
+
+test("a call says why there is no answer, in the user's language, and never reads out the raw error", async () => {
+  const f=fixture(),raw='402: {"message":"This request requires more credits, or fewer max_tokens.","code":402}';
+  const first=f.voice.speak(1,"Can you hear me?",f.sink,"en");f.claim(1);
+  f.emit("turn/end",{turn:1,reason:{kind:"error",code:"INVALID_REQUEST",message:raw}});await first;
+  assert.match(f.output[0].text,/out of credit/);assert.equal(f.output[1].status,"error");assert.equal(f.output.length,2);
+  const second=f.voice.speak(2,"Beni duyuyor musun?",f.sink,"tr");f.claim(2);
+  f.emit("turn/end",{turn:2,reason:{kind:"error",message:"socket hang up at 10.0.0.1"}});await second;
+  assert.match(f.output[2].text,/cevap vermedi/);
+  const third=f.voice.speak(3,"Go on",f.sink,"en");f.claim(3);
+  f.emit("assistant/chunk",{turn:3,chunk:{type:"text-delta",text:"Half an answer"}});
+  f.emit("turn/end",{turn:3,reason:{kind:"error",message:raw}});await third;
+  assert.deepEqual(f.output.slice(4).map(e=>e.text??e.status),["Half an answer","error"]);
+  assert.doesNotMatch(JSON.stringify(f.output),/max_tokens|10\.0/);await f.voice.close();
+});
