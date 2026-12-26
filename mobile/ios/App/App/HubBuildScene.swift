@@ -62,6 +62,7 @@ struct HubBuildScene: UIViewRepresentable {
         coordinator.mark(selected)
         coordinator.measure(parts, visible: showsSizes, selected: selected, apart: apart)
         coordinator.reset(resets)
+        coordinator.redraw()
         view.accessibilityLabel = parts.isEmpty ? "3D model" : "3D model with " + parts.map(\.name).joined(separator: ", ")
     }
 
@@ -87,6 +88,7 @@ struct HubBuildScene: UIViewRepresentable {
         /// How much the camera sees from top to bottom, in degrees.
         private static let angle = 32.0
         private var measured = ""
+        private var settling: Task<Void, Never>?
 
         func attach(_ view: SCNView) {
             self.view = view
@@ -174,6 +176,17 @@ struct HubBuildScene: UIViewRepresentable {
             for (name, node) in nodes {
                 let faded = selected != nil && selected != name
                 node.opacity = faded ? 0.35 : 1
+            }
+        }
+
+        /// SceneKit now and then misses a change made while it rests, and keeps
+        /// the old picture. A moment of steady drawing always shows the new one.
+        func redraw() {
+            view?.rendersContinuously = true
+            settling?.cancel()
+            settling = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if !Task.isCancelled { self?.view?.rendersContinuously = false }
             }
         }
 

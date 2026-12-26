@@ -172,7 +172,7 @@ struct HubUsageChoice: View {
                     .accessibilityIdentifier("hub.usage.choose.\(meter.id)")
                 }
                 if !ids.isEmpty {
-                    Button("Let the tile choose") { chosen = "" }.frame(minHeight: 52)
+                    HubActionButton("Let the tile choose") { chosen = "" }.frame(minHeight: 52)
                 }
             } else if failed {
                 Text("Could not load your usage").foregroundStyle(.secondary)

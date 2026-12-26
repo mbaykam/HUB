@@ -47,10 +47,10 @@ struct HubNotificationPreferencesView: View {
                 }
                 .padding(.vertical, 4)
                 if !isOn {
-                    Button("Turn on notifications") { manager.turnOn(); refreshSoon() }
+                    HubActionButton("Turn on notifications") { manager.turnOn(); refreshSoon() }
                         .accessibilityIdentifier("hub.notifications.on")
                 } else if status.contains("failed") || status.contains("not allowed") || status.contains("Could not") {
-                    Button("Try again") { manager.turnOn(); refreshSoon() }
+                    HubActionButton("Try again") { manager.turnOn(); refreshSoon() }
                 }
                 Button {
                     Task { await test() }
@@ -112,7 +112,7 @@ struct HubNotificationPreferencesView: View {
                         : "Also when this is off, anything that can wait stays quiet from 23:00 to 07:30, unless you are using HUB then.").foregroundStyle(.secondary)
                 }
             } else if failed {
-                Section { Button("Retry loading preferences") { Task { await load() } } }
+                Section { HubActionButton("Retry loading preferences") { Task { await load() } } }
             } else if isOn {
                 Section { ProgressView("Loading preferences…") }
             }
@@ -120,7 +120,7 @@ struct HubNotificationPreferencesView: View {
                 Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
             Section {
-                Button("iPhone notification settings") {
+                HubActionButton("iPhone notification settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
                 if isOn {
@@ -236,7 +236,7 @@ struct HubArchivedChatsView: View {
                     .frame(minHeight: 44)
                 }
             } else if failed {
-                Button("Retry") { Task { await load() } }
+                HubActionButton("Retry") { Task { await load() } }
             } else {
                 ProgressView("Loading archived chats…")
             }

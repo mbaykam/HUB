@@ -33,6 +33,12 @@ extension View {
     /// iPhone; very long chains overflow it at launch.
     func erased() -> AnyView { AnyView(self) }
 
+    /// The line under a row of a list starts below this, not below the letter
+    /// in the icon before it.
+    @ViewBuilder func hubLineStartsHere() -> some View {
+        if #available(iOS 16.0, *) { alignmentGuide(.listRowSeparatorLeading) { $0[.leading] } } else { self }
+    }
+
     /// The deep backdrop every HUB screen sits on.
     func hubBackdrop() -> some View {
         background(HubBackdrop().ignoresSafeArea())

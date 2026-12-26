@@ -33,7 +33,7 @@ struct HubProjectFilesPage: View {
             } else if failed {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Could not load the files.").foregroundStyle(.secondary)
-                    Button("Try again") { Task { await load() } }.frame(minHeight: 44)
+                    HubActionButton("Try again") { Task { await load() } }.frame(minHeight: 44)
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel("Loading files")
@@ -84,7 +84,7 @@ struct HubChannelFilePage: View {
             } else if failed {
                 VStack(spacing: 12) {
                     Text("This file could not be opened.").foregroundStyle(.secondary)
-                    Button("Try again") { Task { await load() } }
+                    HubActionButton("Try again") { Task { await load() } }
                 }
             } else {
                 ProgressView().accessibilityLabel("Opening \(file.name)")

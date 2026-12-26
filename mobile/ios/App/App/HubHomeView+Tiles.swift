@@ -248,7 +248,7 @@ extension HubHomeView {
     // MARK: - Tiles
 
     var stocksTile: some View {
-        let size = tileSize(.stocks)
+        let size = shownSize(.stocks)
         return tile(.stocks, height: size == .small ? 162 : 104, action: { homePanel = .stocks }) {
             if size != .small, let entries = markets.value?.entries, !entries.isEmpty {
                 stocksRows(entries, count: size == .large ? 7 : 3)
@@ -321,7 +321,7 @@ extension HubHomeView {
 
     var comingTile: some View {
         let events = model.planner?.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "event" } ?? []
-        let size = tileSize(.coming), all = HubSpecialDays.upcoming(events, within: size == .small ? 90 : 365), next = all.first
+        let size = shownSize(.coming), all = HubSpecialDays.upcoming(events, within: size == .small ? 90 : 365), next = all.first
         return tile(.coming, height: size == .small ? 162 : 104, action: {
             if let next { agendaDate = next.date }
             planOpen = true
@@ -398,7 +398,7 @@ extension HubHomeView {
             }
             .accessibilityLabel("Complete \(item.title)")
             Button { plannerEditor = PlannerEdit(item: item, kind: .todo) } label: {
-                Text(item.title).font(.body).lineLimit(2).multilineTextAlignment(.leading)
+                Text(item.title).font(.body).lineLimit(textSize.isAccessibilitySize ? 4 : 2).multilineTextAlignment(.leading)
                     .hubStrikethrough(done).foregroundStyle(done ? Color.secondary : Color.primary)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }

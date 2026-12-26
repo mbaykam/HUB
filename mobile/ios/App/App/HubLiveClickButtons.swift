@@ -75,6 +75,6 @@ private final class HubLiveClickControl: UIControl {
         down = false; paint()
         press(false)
     }
-    /// Grey glass: it shows on a white page as well as on the black edges.
-    private func paint() { backgroundColor = UIColor(white: down ? 0.75 : 0.3, alpha: down ? 0.6 : 0.45) }
+    /// Dark glass: its white words can be read on a white page as well as on the black edges.
+    private func paint() { backgroundColor = UIColor(white: down ? 0.45 : 0.1, alpha: down ? 0.75 : 0.65) }
 }

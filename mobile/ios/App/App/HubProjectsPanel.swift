@@ -47,6 +47,8 @@ struct HubProjectsPanel: View {
         .accessibilityHidden(!visible)
         .hubClearList()
         .refreshable { await reload() }
+        // Rows fade out above the buttons instead of being cut through.
+        .hubFadesAtBottom()
         .safeAreaInset(edge: .bottom, spacing: 0) { HubThreadNotices(model: model) }
         .task(id: Watch(api: api.map { ObjectIdentifier($0) }, on: visible && connected)) {
             guard visible, connected, let api else { return }
@@ -101,7 +103,7 @@ struct HubProjectsPanel: View {
         }
         if !pinned.isEmpty { Section { ForEach(pinned) { threadRow($0, shelf, names: true) } } header: { heading(String(localized: "Pinned")) } }
         ForEach(HubDayGroup.groups(chats.filter { !$0.pinned }, at: \.updatedAt)) { day in
-            Section { ForEach(day.items) { threadRow($0, shelf, names: true) } } header: { heading(day.id.title) }
+            Section { ForEach(day.items) { threadRow($0, shelf, names: true, underItsDay: true) } } header: { heading(day.id.title) }
         }
     }
 
@@ -176,7 +178,7 @@ struct HubProjectsPanel: View {
         if let error {
             VStack(alignment: .leading, spacing: 4) {
                 Text(error).font(.body).foregroundStyle(.secondary)
-                Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
+                HubActionButton("Try again") { Task { await reload() } }.frame(minHeight: 44)
             }
         } else if connected {
             ProgressView().frame(maxWidth: .infinity, minHeight: 60).accessibilityLabel("Loading")
@@ -193,8 +195,8 @@ struct HubProjectsPanel: View {
                                     addInside: { addInside(HubChannelRef(project)) }))
     }
 
-    private func threadRow(_ thread: HubThread, _ shelf: HubThreadShelf, names: Bool = false) -> some View {
-        HubThreadRow(thread: thread, shelf: shelf, namesProject: names, match: searching ? query : "", model: model, snapshot: channels.snapshot, open: actions.openThread)
+    private func threadRow(_ thread: HubThread, _ shelf: HubThreadShelf, names: Bool = false, underItsDay: Bool = false) -> some View {
+        HubThreadRow(thread: thread, shelf: shelf, namesProject: names, underItsDay: underItsDay, match: searching ? query : "", model: model, snapshot: channels.snapshot, open: actions.openThread)
     }
 }
 

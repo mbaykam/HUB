@@ -44,7 +44,7 @@ struct HubConversationAppsView: View {
 
     var body: some View {
         content
-            .navigationTitle(selected?.name ?? selectedFile?.name ?? "Conversation outputs")
+            .navigationTitle(selected?.name ?? selectedFile?.name ?? "Made in this chat")
             .navigationBarTitleDisplayMode(.inline)
             // Inside an output, its own back button returns to the list of outputs.
             .navigationBarBackButtonHidden(pushed && !directFile && (selected != nil || selectedFile != nil))
@@ -66,7 +66,7 @@ struct HubConversationAppsView: View {
                             Label("Outputs", systemImage: "chevron.left")
                         }
                     }
-                    Text(selected?.name ?? selectedFile?.name ?? "Conversation outputs").font(.headline).lineLimit(1)
+                    Text(selected?.name ?? selectedFile?.name ?? "Made in this chat").font(.headline).lineLimit(1)
                     Spacer()
                     Button("Done") { dismiss() }
                 }
@@ -77,7 +77,7 @@ struct HubConversationAppsView: View {
             } else if let document {
                 HubContainedDocumentView(document: document.document)
             } else if failed {
-                Button("Retry") { failed = false; attempt += 1 }
+                HubActionButton("Retry") { failed = false; attempt += 1 }
                 Spacer()
             } else if selected != nil || artifacts == nil {
                 ProgressView().accessibilityLabel("Loading outputs").frame(maxHeight: .infinity)
@@ -114,7 +114,7 @@ struct HubConversationAppsView: View {
                                 .accessibilityIdentifier("hub.chat.output.\(file.id)")
                             }
                         } else if fileError {
-                            Button("Retry files") { attempt += 1 }
+                            HubActionButton("Retry files") { attempt += 1 }
                         } else if loadingFiles {
                             ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Loading files")
                         } else {
@@ -260,7 +260,7 @@ struct HubConversationAppsView: View {
         } else if fileError {
             Text(fileFailureMessage ?? "Could not load this output.")
                 .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
-            Button("Retry download") { attempt += 1 }
+            HubActionButton("Retry download") { attempt += 1 }
                 .frame(minHeight: 44)
             Spacer()
         } else {

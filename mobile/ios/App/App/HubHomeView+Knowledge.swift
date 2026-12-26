@@ -42,7 +42,7 @@ extension HubHomeView {
                     if let note = selectedNote {
                         knowledgeNote(note)
                     } else if noteLoadFailed {
-                        Button("Retry loading note") { noteLoadFailed = false; noteAttempt += 1 }
+                        HubActionButton("Retry loading note") { noteLoadFailed = false; noteAttempt += 1 }
                     } else {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                     }
@@ -60,7 +60,7 @@ extension HubHomeView {
             } else {
                 connectionRow
                 if model.connection == .connected && !model.refreshing && !model.incomplete {
-                    Button("Load Knowledge", action: connect)
+                    HubActionButton("Load Knowledge", action: connect)
                 }
             }
         }
@@ -328,7 +328,7 @@ extension HubHomeView {
         return ScrollView(.vertical, showsIndicators: true) {
             LazyVStack(alignment: .leading, spacing: 8) {
                 if knowledgeRefreshError {
-                    Button("Retry refreshing Knowledge") { Task { await refreshKnowledgeGraph() } }
+                    HubActionButton("Retry refreshing Knowledge") { Task { await refreshKnowledgeGraph() } }
                         .font(.footnote).frame(minHeight: 44)
                 }
                 HubKnowledgeSearchField(query: $knowledgeQuery, focusOnOpen: $knowledgeSearchOnOpen)
@@ -354,7 +354,7 @@ extension HubHomeView {
                 if query.utf16.count > 200 {
                     Text("Use 200 characters or fewer.").foregroundStyle(.secondary)
                 } else if !query.isEmpty, let response, response.nodes == nil {
-                    Button("Retry searching Knowledge") { knowledgeSearchRetry += 1 }
+                    HubActionButton("Retry searching Knowledge") { knowledgeSearchRetry += 1 }
                 } else if response == nil && !query.isEmpty {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 60)
                 } else if records.isEmpty {

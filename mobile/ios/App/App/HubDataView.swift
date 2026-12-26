@@ -129,7 +129,10 @@ struct HubSavedFilesView: View {
                     else if shown.isEmpty { Text("No files found").foregroundStyle(.secondary).padding(.vertical, 16) }
                     ForEach(shown) { file in row(file) }
                 } else if failed {
-                    Button("Retry loading files") { Task { await load() } }.hubGlassButton()
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Your files could not be loaded. Check the connection and try again.").foregroundStyle(.secondary)
+                        Button("Retry loading files") { Task { await load() } }.hubGlassButton()
+                    }
                 } else {
                     ProgressView().accessibilityLabel("Loading files").frame(maxWidth: .infinity).padding(.vertical, 48)
                 }

@@ -20,6 +20,16 @@ struct HubTileRow: View {
 // things, large a whole list.
 extension HubHomeView {
     func tileSize(_ tile: HomeTile) -> HubHomeTiles.Size { tileSize(tile.rawValue) }
+
+    /// A small tile with nothing beside it has the whole row, so it shows what
+    /// a wide one shows instead of an empty stretch.
+    func shownSize(_ tile: HomeTile) -> HubHomeTiles.Size {
+        let size = tileSize(tile)
+        guard size == .small, !textSize.isAccessibilitySize else { return size }
+        let alone = HubHomeTiles.rows(shownTiles, wide: isWide).contains { $0 == [tile.rawValue] }
+        return alone ? .wide : .small
+    }
+
     func tileSize(_ id: String) -> HubHomeTiles.Size {
         if let chosen = homeTiles.value.size(id) { return chosen }
         return HomeTile(rawValue: id)?.size ?? (homeTiles.value.tile(id)?.wide == true ? .wide : .small)

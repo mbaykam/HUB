@@ -173,7 +173,11 @@ struct HubTrajectoryTurnCard: View {
         let hasDetail = detail?.isEmpty == false || result?.isEmpty == false
         return HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 0) {
-                Image(systemName: symbol).font(.footnote).foregroundStyle(tint).frame(width: 18, height: 18)
+                Group {
+                    if step.kind == .tool, !step.failed, step.result == nil, running { ProgressView().controlSize(.small).tint(tint) }
+                    else { Image(systemName: symbol).font(.footnote).foregroundStyle(tint) }
+                }
+                .frame(width: 18, height: 18)
                 if !last { Rectangle().fill(HubWorkspacePalette.border.opacity(0.12)).frame(width: 1.5).frame(maxHeight: .infinity) }
             }
             VStack(alignment: .leading, spacing: 3) {
@@ -182,7 +186,8 @@ struct HubTrajectoryTurnCard: View {
                     if open { expanded.remove(step.id) } else { expanded.insert(step.id) }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(step.title).font(.footnote.weight(step.kind == .tool ? .semibold : .regular))
+                        Text(step.failed && step.kind == .tool ? String(localized: "\(step.title): did not work") : step.title)
+                            .font(.footnote.weight(step.kind == .tool ? .semibold : .regular))
                             .foregroundStyle(Color.primary).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         if hasDetail { Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(.secondary) }

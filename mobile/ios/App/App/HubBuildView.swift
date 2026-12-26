@@ -168,7 +168,7 @@ struct HubBuildView: View {
                 .buttonStyle(.hub).accessibilityLabel("The change is about \(picked). Tap to clear.")
             }
             HStack(spacing: 8) {
-                TextField("Ask for a change", text: $words)
+                TextField("Ask for a change", text: $words, prompt: Text.hint("Ask for a change"))
                     .focused($typing).submitLabel(.send).onSubmit(send)
                     .padding(.horizontal, 16).frame(minHeight: 46).hubGlass(Capsule())
                     .accessibilityIdentifier("hub.build.change")

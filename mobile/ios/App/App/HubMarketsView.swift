@@ -145,7 +145,7 @@ struct HubMarketsPanel: View {
             } else if model.value != nil {
                 Text("Search for a share, index, currency or coin to follow it here.").font(.subheadline).foregroundStyle(.secondary)
             } else if model.failed {
-                Button("Retry loading prices") { Task { await model.load() } }
+                HubActionButton("Retry loading prices") { Task { await model.load() } }
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 80)
             }
@@ -260,7 +260,7 @@ struct HubMarketsPanel: View {
 
     @ViewBuilder private var search: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField("Add a share, currency or coin", text: $query)
+            TextField("Add a share, currency or coin", text: $query, prompt: Text.hint("Add a share, currency or coin"))
                 .hubSearchField(clearing: $query)
                 .submitLabel(.search)
                 .disableAutocorrection(true)

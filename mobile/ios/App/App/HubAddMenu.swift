@@ -24,11 +24,11 @@ struct HubAddMenu: View {
                 }
                 VStack(spacing: 0) {
                     row(.paste, "Paste", "doc.on.clipboard", id: "hub.chat.paste").disabled(!canAttach)
-                    row(.commands, "Commands & skills", "terminal").disabled(!connected)
-                    row(.research, "Research…", "magnifyingglass").disabled(!canResearch)
-                    row(.researchTasks, "Research tasks", "list.bullet.rectangle")
+                    row(.commands, "Skills", "terminal").disabled(!connected)
+                    row(.research, "New research", "magnifyingglass").disabled(!canResearch)
+                    row(.researchTasks, "Your research", "list.bullet.rectangle")
                     row(.instructions, "Instructions", "text.alignleft")
-                    row(.outputs, "Conversation outputs", "tray.full")
+                    row(.outputs, "Made in this chat", "tray.full")
                 }
             }
             .padding(.horizontal, 16)

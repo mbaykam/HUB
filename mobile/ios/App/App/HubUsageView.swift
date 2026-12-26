@@ -117,7 +117,7 @@ struct HubUsageView: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
             } else if failed {
-                Button("Retry loading usage") { failed = false; attempt += 1 }
+                HubActionButton("Retry loading usage") { failed = false; attempt += 1 }
             } else {
                 ProgressView().frame(maxWidth: .infinity)
             }

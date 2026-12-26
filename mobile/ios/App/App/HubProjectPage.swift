@@ -45,6 +45,8 @@ struct HubProjectPage: View {
                     askBar
                 }
             }
+            // The light at the bottom stays, also behind the bar.
+            .hubBackdrop()
             .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { await work.load(api, channel.id) }

@@ -16,7 +16,8 @@ struct HubBackupView: View {
             if let status {
                 Section {
                     summary(status)
-                    Button { act { try await api.backUpNow() } } label: { Text(status.running ? "Backing up…" : "Back up now") }
+                    Button { act { try await api.backUpNow() } } label: { Text(status.running ? "Backing up…" : "Back up now")
+                        .foregroundStyle(busy || status.running ? HubWorkspacePalette.muted : HubWorkspacePalette.accent) }
                         .disabled(busy || status.running)
                         .accessibilityIdentifier("hub.backup.now")
                 } footer: {
@@ -45,7 +46,7 @@ struct HubBackupView: View {
             }
             if let problem {
                 Text(problem).font(.footnote).foregroundStyle(HubTint.warm)
-                if status == nil { Button("Try again") { act { try await api.backupStatus() } } }
+                if status == nil { HubActionButton("Try again") { act { try await api.backupStatus() } } }
             }
         }
         .navigationTitle("Backup")

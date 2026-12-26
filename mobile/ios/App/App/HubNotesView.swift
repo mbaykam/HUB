@@ -215,7 +215,7 @@ struct HubNotesView: View {
                 if query.isEmpty {
                     Image(systemName: "note.text").font(.largeTitle).foregroundStyle(.secondary)
                     Text(folder == .all ? "No notes yet" : "No notes in this folder").font(.headline)
-                    Button("New Note") { newNote() }.frame(minHeight: 44)
+                    HubActionButton("New Note") { newNote() }.frame(minHeight: 44)
                 } else {
                     Text("No notes found").font(.headline).foregroundStyle(.secondary)
                 }
@@ -269,11 +269,11 @@ struct HubNotesView: View {
             let notes = shown
             let pinned = notes.filter(\.pinned)
             if !pinned.isEmpty && query.isEmpty {
-                Section { ForEach(pinned) { row($0) } } header: { Label("Pinned", systemImage: "pin.fill") }
+                Section { ForEach(pinned) { row($0) } } header: { Label("Pinned", systemImage: "pin.fill").modifier(HubNotesHeading()) }
             }
             if query.isEmpty {
                 ForEach(HubDayGroup.groups(notes.filter { !$0.pinned }, at: \.updatedAt)) { group in
-                    Section { ForEach(group.items) { row($0) } } header: { Text(group.id.title) }
+                    Section { ForEach(group.items) { row($0) } } header: { Text(group.id.title).modifier(HubNotesHeading()) }
                 }
             } else {
                 Section { ForEach(notes) { row($0) } }
@@ -303,6 +303,7 @@ struct HubNotesView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .hubLineStartsHere()
                 if note.attachments > 0 { HubNoteThumbnail(summary: note, library: model.library, api: model.api) }
             }
             .padding(.vertical, 2)
@@ -604,5 +605,12 @@ struct HubNotePreviewCard: View, Equatable {
            let image = await Task.detached(priority: .utility, operation: { Self.thumbnail(data) }).value {
             cover = image
         }
+    }
+}
+
+/// A day above its notes, as quiet in the list as in the gallery.
+private struct HubNotesHeading: ViewModifier {
+    func body(content: Content) -> some View {
+        content.font(.subheadline.weight(.semibold)).foregroundStyle(HubWorkspacePalette.muted).textCase(nil)
     }
 }

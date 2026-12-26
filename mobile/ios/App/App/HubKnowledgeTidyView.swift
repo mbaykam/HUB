@@ -29,7 +29,7 @@ struct HubKnowledgeTidyView: View {
 
     private var start: some View {
         Section {
-            Button("Look for repeats") { Task { await look() } }
+            HubActionButton("Look for repeats") { Task { await look() } }
         } footer: {
             Text("HUB may have saved the same fact about you more than once. Your Knowledge AI model reads the saved facts once to find repeats. Nothing changes until you agree.")
                 .foregroundStyle(.secondary)
@@ -41,12 +41,14 @@ struct HubKnowledgeTidyView: View {
         if preview.remove == 0 {
             Section {
                 Text("No repeats among \(preview.facts) facts.")
-                Button("Look again") { Task { await look() } }
+                HubActionButton("Look again") { Task { await look() } }
             }
         } else {
             Section {
-                Button(preview.remove == 1 ? "Remove 1 repeat" : "Remove \(preview.remove) repeats") { Task { await apply(preview) } }
-                    .font(.body.weight(.semibold))
+                Button { Task { await apply(preview) } } label: {
+                    Text(preview.remove == 1 ? "Remove 1 repeat" : "Remove \(preview.remove) repeats")
+                        .font(.body.weight(.semibold)).foregroundStyle(HubTint.down)
+                }
                     .accessibilityIdentifier("hub.tidy.apply")
             } footer: {
                 Text("\(preview.facts) saved facts, \(preview.facts - preview.remove) after this. The facts that stay are not reworded.")
@@ -78,7 +80,7 @@ struct HubKnowledgeTidyView: View {
         Section("Last tidy-up") {
             Text("\(Date(timeIntervalSince1970: tidy.at / 1_000).formatted(date: .abbreviated, time: .shortened)) · \(tidy.removed) removed")
             if tidy.canUndo {
-                Button("Undo") { Task { await undo(tidy) } }.accessibilityIdentifier("hub.tidy.undo")
+                HubActionButton("Undo") { Task { await undo(tidy) } }.accessibilityIdentifier("hub.tidy.undo")
             } else {
                 Text("Undone. The facts are back.").foregroundStyle(.secondary)
             }

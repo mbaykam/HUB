@@ -326,7 +326,7 @@ extension HubLiveChatView {
                         historyAnchor = nil
                     }
                 }
-                .hubFadesAtBottom()
+                .hubFadesAtBottom(!readingLatest && !latestVisible ? 56 : 26)
                 .overlay(alignment: .bottom) {
                     if !readingLatest && !latestVisible {
                         Button {
@@ -341,6 +341,7 @@ extension HubLiveChatView {
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
+                        .offset(y: 5)
                         .accessibilityLabel("Jump to latest")
                     }
                 }

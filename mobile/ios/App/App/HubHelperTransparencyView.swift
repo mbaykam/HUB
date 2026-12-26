@@ -86,7 +86,7 @@ struct HubHelperTransparencyView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let error {
                     Text(error).font(.footnote).foregroundStyle(.orange)
-                    Button("Refresh") { Task { await load() } }.frame(minHeight: 44)
+                    HubActionButton("Refresh") { Task { await load() } }.frame(minHeight: 44)
                 }
                 if let work {
                     status(work)

@@ -41,7 +41,7 @@ struct HubPlannerEditor: View {
         NavigationView {
             HubForm {
                 if let error { Text(error).foregroundStyle(.secondary) }
-                TextField("Title", text: $draft.title)
+                TextField("Title", text: $draft.title, prompt: Text.hint("Title"))
                 if draft.kind == .todo {
                     Picker("When", selection: $draft.horizon) {
                         Text("Soon").tag(HubHomePlanner.Horizon.near)
@@ -59,7 +59,7 @@ struct HubPlannerEditor: View {
                         DatePicker("Date", selection: $selectedDate, displayedComponents: .date)
                     }
                     HStack {
-                        TextField("Place (optional)", text: $draft.location)
+                        TextField("Place (optional)", text: $draft.location, prompt: Text.hint("Place (optional)"))
                             .textContentType(.fullStreetAddress)
                             .accessibilityIdentifier("hub.planner.location")
                         if !draft.location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -83,7 +83,8 @@ struct HubPlannerEditor: View {
                         Text("To-do").tag(HubPlannerDraft.Kind.todo)
                         Text("Calendar event").tag(HubPlannerDraft.Kind.event)
                     }
-                    TextEditor(text: $draft.details).frame(minHeight: 76).accessibilityLabel("Details")
+                    TextEditor(text: $draft.details).frame(minHeight: 76)
+                        .hubWritingArea("Details", empty: draft.details.isEmpty, line: false).accessibilityLabel("Details")
                     if draft.kind == .event, timed {
                         TextField("Time zone", text: $draft.timeZone)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()

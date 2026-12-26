@@ -46,7 +46,7 @@ struct HubSpeechSettingsView: View {
                 installs(catalog)
                 sonioxSection
             } else if !loading {
-                Button("Retry") { Task { await load() } }
+                HubActionButton("Retry") { Task { await load() } }
             }
         }
         .disabled(busy)
@@ -197,7 +197,7 @@ struct HubSpeechSettingsView: View {
                 Text("Manually").tag(0)
                 ForEach([60, 120, 180, 300, 600], id: \.self) { Text("After \($0 / 60) min").tag($0) }
             }
-            TextField("Wake phrases, separated by commas", text: $wake)
+            TextField("Wake phrases, separated by commas", text: $wake, prompt: Text.hint("Wake phrases, separated by commas"))
             Picker("Recent context", selection: $context) {
                 Text("Off").tag(0)
                 ForEach([30, 60, 120], id: \.self) { Text("Last \($0) seconds").tag($0) }
@@ -211,18 +211,18 @@ struct HubSpeechSettingsView: View {
         Section("Speech models") {
             if let download { Text("\(download.model) · \(download.phase)") }
             ForEach((catalog.stt + catalog.tts).filter { !$0.available && $0.downloadable == true }) { option in
-                Button("Install \(option.model)") { Task { await install(option) } }
+                HubActionButton("Install \(option.model)") { Task { await install(option) } }
                     .disabled(download.map { ["starting", "downloading", "verifying"].contains($0.phase) } ?? false)
             }
-            Button("Refresh models") { Task { await refreshModels() } }
+            HubActionButton("Refresh models") { Task { await refreshModels() } }
         }
     }
 
     private var sonioxSection: some View {
         Section {
             if let soniox { Text(soniox ? "API key saved on HUB" : "Connection needs an API key") }
-            SecureField("Soniox API key", text: $sonioxKey).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Save API key") {
+            SecureField("Soniox API key", text: $sonioxKey, prompt: Text.hint("Soniox API key")).textInputAutocapitalization(.never).autocorrectionDisabled()
+            HubActionButton("Save API key") {
                 let value = sonioxKey.trimmingCharacters(in: .whitespacesAndNewlines)
                 sonioxKey = ""
                 Task { await saveKey(value) }

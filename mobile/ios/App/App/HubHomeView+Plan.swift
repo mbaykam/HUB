@@ -115,7 +115,7 @@ struct HubAutonomyCard: View {
                 .buttonStyle(.hub).foregroundStyle(HubWorkspacePalette.accent)
                 .accessibilityIdentifier("hub.plan.schedule")
             } else if failed {
-                Button("Retry loading") { Task { await load() } }.frame(minHeight: 44)
+                HubActionButton("Retry loading") { Task { await load() } }.frame(minHeight: 44)
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 60)
             }

@@ -88,11 +88,11 @@ struct HubChatCommandsView: View {
                     }
                 }
                 if !loading && (commands == nil || skills == nil || hubSkills == nil) {
-                    Button("Retry") { attempt += 1 }
+                    HubActionButton("Retry") { attempt += 1 }
                 }
             }
             .hubSearchBar("Find a command or skill", text: $query)
-            .navigationTitle("Commands & skills")
+            .navigationTitle("Skills")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
@@ -242,7 +242,7 @@ struct HubChatModelPicker: View {
             if loading { ProgressView().accessibilityLabel("Loading models") }
             if let error {
                 Text(error).foregroundStyle(.secondary)
-                Button("Retry") { attempt += 1 }
+                HubActionButton("Retry") { attempt += 1 }
             }
             if let catalog {
                 let search = query.trimmingCharacters(in: .whitespacesAndNewlines)

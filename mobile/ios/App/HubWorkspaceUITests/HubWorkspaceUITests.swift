@@ -1238,10 +1238,10 @@ final class HubWorkspaceUITests: XCTestCase {
 
         more.tap()
         XCTAssertTrue(app.buttons["hub.chat.photos"].waitForExistence(timeout: 5) && app.buttons["hub.chat.files"].exists)
-        for title in ["Paste", "Commands & skills", "Research…", "Research tasks", "Instructions", "Conversation outputs"] { XCTAssertTrue(app.buttons[title].exists, title) }
+        for title in ["Paste", "Skills", "New research", "Your research", "Instructions", "Made in this chat"] { XCTAssertTrue(app.buttons[title].exists, title) }
         sleep(1)
         capture("Plus menu")
-        app.buttons["Conversation outputs"].tap()
+        app.buttons["Made in this chat"].tap()
         let file = app.buttons["hub.chat.output.\(String(repeating: "d", count: 64))"]
         XCTAssertTrue(file.waitForExistence(timeout: 5))
         file.tap()

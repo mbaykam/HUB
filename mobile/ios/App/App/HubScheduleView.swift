@@ -50,7 +50,7 @@ struct HubReminderView: View {
                     Button { openSchedule() } label: { Label("Open Schedule", systemImage: "clock") }
                 } else if failed {
                     Text("Could not load the reminder. Check that HUB is online.").font(.subheadline).foregroundStyle(.secondary)
-                    Button("Retry") { failed = false; attempt += 1 }
+                    HubActionButton("Retry") { failed = false; attempt += 1 }
                 } else {
                     ProgressView("Loading the reminder…")
                 }
@@ -123,7 +123,7 @@ struct HubScheduleView: View {
                         }
                     }
                 } else if failed {
-                    Button("Retry loading the schedule") { failed = false; attempt += 1 }
+                    HubActionButton("Retry loading the schedule") { failed = false; attempt += 1 }
                 } else {
                     ProgressView("Loading the schedule…")
                 }
@@ -340,7 +340,7 @@ private struct HubScheduleJobEditor: View {
                          : "At the time, \(HubAssistantName.current) does this in the background and tells you only if something needs you.")
                 }
                 Section {
-                    TextField("Name", text: $draft.name)
+                    TextField("Name", text: $draft.name, prompt: Text.hint("Name"))
                     TextEditor(text: $draft.text)
                         .frame(minHeight: 90)
                         .accessibilityLabel(draft.kind == .reminder ? "Reminder text" : "What \(HubAssistantName.current) should do")
@@ -543,11 +543,11 @@ private struct HubTasksView: View {
                         taskSection("Routines", tasks.routines, routine: true)
                     }
                 }
-                Button("Refresh") { attempt += 1 }
+                HubActionButton("Refresh") { attempt += 1 }
                 if let outputError { Text(outputError).font(.footnote).foregroundStyle(.secondary) }
                 if changeError { Text("Could not confirm the change. Refresh the task before trying again.").font(.footnote) }
             } else if failed {
-                Button("Retry loading tasks") { failed = false; attempt += 1 }
+                HubActionButton("Retry loading tasks") { failed = false; attempt += 1 }
             } else {
                 ProgressView("Loading tasks…")
             }
@@ -674,7 +674,7 @@ private struct HubTasksView: View {
                         if let detail = run.result ?? run.summary ?? run.error {
                             Text(detail).lineLimit(4)
                         }
-                        Button("Open work session") {
+                        HubActionButton("Open work session") {
                             openChat(HubConversationChoice(sessionId: run.sessionId, title: task.title, updatedAt: run.at))
                         }
                     }

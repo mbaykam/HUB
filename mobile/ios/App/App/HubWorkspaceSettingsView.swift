@@ -153,7 +153,7 @@ private struct HubGeneralSettingsView: View {
                 if !settings.writable { Text("These preferences are read-only on this HUB.").font(.footnote) }
             }
             if busy { ProgressView() }
-            if error != nil && !busy { Button("Refresh settings") { Task { await load() } } }
+            if error != nil && !busy { HubActionButton("Refresh settings") { Task { await load() } } }
         }
         .navigationTitle("General")
         .task { await load() }
@@ -214,7 +214,7 @@ private struct HubThreeDSettingsView: View {
                 } else if busy {
                     ProgressView()
                 }
-                SecureField("Read token (hf_…)", text: $token)
+                SecureField("Read token (hf_…)", text: $token, prompt: Text.hint("Read token (hf_…)"))
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button(settings?.huggingFace.configured == true ? "Replace token" : "Save token") { save(token) }
                     .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
@@ -268,7 +268,7 @@ private struct HubKnowledgeSettingsView: View {
             if let status, let draft {
                 form(status, draft: draft)
             } else if !busy {
-                Button("Retry") { Task { await load() } }
+                HubActionButton("Retry") { Task { await load() } }
             }
         }
         .disabled(busy)
@@ -313,7 +313,7 @@ private struct HubKnowledgeSettingsView: View {
                         ForEach(efforts) { Text($0.name).tag($0.id) }
                     }
                 }
-                Button("Test model connection") { confirmModelCheck = true }
+                HubActionButton("Test model connection") { confirmModelCheck = true }
                     .disabled(draft.provider != status.settings.provider || draft.model != status.settings.model ||
                               draft.reasoningEffort != status.settings.reasoningEffort)
                 Picker("When to run", selection: setting(\.mode, fallback: draft.mode)) {
@@ -424,7 +424,7 @@ private struct HubKnowledgeSettingsView: View {
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity)
-                    Button("Retry") { Task { models = try? await api.modelCatalog() } }
+                    HubActionButton("Retry") { Task { models = try? await api.modelCatalog() } }
                 }
             }
             .navigationTitle("Knowledge AI model")
@@ -589,12 +589,12 @@ private struct HubKnowledgeProfileReviewView: View {
                             Text(suggestion.status.capitalized).font(.footnote).foregroundStyle(.secondary)
                             if let id = suggestion.conversationId { sourceLink(id) }
                             if suggestion.status == "pending" {
-                                Button("Apply to profile") { request = Pending(suggestion: suggestion, decision: .approve) }
+                                HubActionButton("Apply to profile") { request = Pending(suggestion: suggestion, decision: .approve) }
                                     .disabled(needsRefresh)
                                 Button("Reject", role: .destructive) { request = Pending(suggestion: suggestion, decision: .reject) }
                                     .disabled(needsRefresh)
                             } else if suggestion.status == "applied" {
-                                Button("Undo profile change") { request = Pending(suggestion: suggestion, decision: .undo) }
+                                HubActionButton("Undo profile change") { request = Pending(suggestion: suggestion, decision: .undo) }
                                     .disabled(needsRefresh)
                             }
                         } label: {
@@ -622,7 +622,7 @@ private struct HubKnowledgeProfileReviewView: View {
                     }
                 }
             }
-            Button("Refresh") { Task { await refresh() } }
+            HubActionButton("Refresh") { Task { await refresh() } }
         }
         .disabled(busy)
         .navigationTitle("Profile review")
@@ -721,7 +721,7 @@ private struct HubModelsView: View {
                         ForEach(Sort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     Toggle("Favorites", isOn: $favorites)
-                    Button("Refresh catalogue") { Task { await load(refresh: true) } }
+                    HubActionButton("Refresh catalogue") { Task { await load(refresh: true) } }
                 }
                 .disabled(busy)
                 if let warning = catalog.warning { Text(warning).foregroundStyle(.secondary) }
@@ -735,7 +735,7 @@ private struct HubModelsView: View {
                     if filtered.count > 100 { Text("Refine search to see more models.").foregroundStyle(.secondary) }
                 } header: { Text("\(filtered.count) models") }
             } else if !busy {
-                Button("Retry") { Task { await load() } }
+                HubActionButton("Retry") { Task { await load() } }
             }
         }
         .navigationTitle("All models")
@@ -869,7 +869,7 @@ struct HubInstructionsView: View {
                 }
             } else if let error {
                 Text(error)
-                Button("Retry") { attempt += 1 }
+                HubActionButton("Retry") { attempt += 1 }
             } else {
                 ProgressView()
             }
@@ -964,7 +964,7 @@ struct HubMailSettingsView: View {
         HubList {
             if let notice {
                 Text(notice).font(.footnote).foregroundStyle(.secondary)
-                if state == nil { Button("Try again") { self.notice = nil; Task { await load() } } }
+                if state == nil { HubActionButton("Try again") { self.notice = nil; Task { await load() } } }
             }
             if let state {
                 if !state.connected.isEmpty {
@@ -986,10 +986,10 @@ struct HubMailSettingsView: View {
                     }
                 }
                 Section {
-                    TextField("Gmail address", text: $address)
+                    TextField("Gmail address", text: $address, prompt: Text.hint("Gmail address"))
                         .textContentType(.emailAddress).keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("App password (16 letters)", text: $password)
+                    SecureField("App password (16 letters)", text: $password, prompt: Text.hint("App password (16 letters)"))
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("hub.mail.password")
                     Button(busy ? "Checking…" : state.connected.isEmpty ? "Connect" : "Add account") { Task { await connect() } }

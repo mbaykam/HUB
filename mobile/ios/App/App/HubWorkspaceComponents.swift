@@ -135,3 +135,38 @@ extension View {
     }
 }
 
+/// A button in a list or a form that is only words. The accent tells it from
+/// the text around it.
+struct HubActionButton: View {
+    let title: LocalizedStringKey
+    let action: @MainActor () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    init(_ title: LocalizedStringKey, action: @escaping @MainActor () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button { action() } label: { Text(title).foregroundStyle(enabled ? HubWorkspacePalette.accent : HubWorkspacePalette.muted) }
+    }
+}
+
+extension Text {
+    /// What an empty field asks for. The system's own grey is too dark on black.
+    static func hint(_ words: LocalizedStringKey) -> Text { Text(words).foregroundColor(HubWorkspacePalette.muted) }
+}
+
+extension View {
+    /// Shows where to write: words while it is empty, a line below, and text
+    /// that starts under its heading.
+    func hubWritingArea(_ hint: LocalizedStringKey, empty: Bool, line: Bool = true) -> some View {
+        overlay(alignment: .topLeading) {
+            if empty { Text.hint(hint).padding(.horizontal, 5).padding(.vertical, 8).allowsHitTesting(false).accessibilityHidden(true) }
+        }
+        .padding(.leading, -5)
+        .overlay(alignment: .bottom) {
+            if line { Rectangle().fill(HubWorkspacePalette.line).frame(height: 1).allowsHitTesting(false) }
+        }
+    }
+}

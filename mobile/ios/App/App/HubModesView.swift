@@ -39,7 +39,7 @@ struct HubModesView: View {
                 }
                 if settings.modes != nil, modes.count > 1 { used(in: settings) }
             } else if failed {
-                Button("Retry loading modes") { failed = false; attempt += 1 }
+                HubActionButton("Retry loading modes") { failed = false; attempt += 1 }
             } else {
                 ProgressView().accessibilityLabel("Loading modes")
             }
