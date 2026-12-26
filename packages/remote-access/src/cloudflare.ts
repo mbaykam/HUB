@@ -603,6 +603,7 @@ function classifyCloudflaredFailure(
 /** Own one foreground, locally configured named Cloudflare Tunnel. */
 export class CloudflareAccessService
 implements RemoteAccessLifecycle {
+  #lost: (() => void) | undefined;
   readonly #command: string | undefined;
   readonly #settings: RemoteSettings;
   readonly #enabled: boolean;
@@ -657,6 +658,10 @@ implements RemoteAccessLifecycle {
 
   read(): RemoteRuntimeSnapshot {
     return parseRemoteRuntimeSnapshot(this.#snapshot);
+  }
+
+  onLost(listener: () => void): void {
+    this.#lost = listener;
   }
 
   async prepare(): Promise<RemoteLaunchPlan> {
@@ -777,10 +782,13 @@ implements RemoteAccessLifecycle {
       if (this.#process !== child) return;
       this.#process = undefined;
       if (!this.#stopping) {
+        // A failure while starting is reported by start() itself.
+        const lost = this.#snapshot.state === "active";
         this.#publishError(
           classifyCloudflaredFailure(this.#output),
         );
         void gateway.stop();
+        if (lost) this.#lost?.();
       }
     });
 

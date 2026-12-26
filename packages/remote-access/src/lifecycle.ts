@@ -79,6 +79,8 @@ export interface RemoteAccessLifecycle {
   prepare(signal?: AbortSignal): Promise<RemoteLaunchPlan>;
   start(target: string, signal?: AbortSignal): Promise<void>;
   stop(): Promise<void>;
+  /** Called once when a running connection ends by itself. */
+  onLost?(listener: () => void): void;
 }
 
 export class RemoteAccessError extends Error {

@@ -1624,6 +1624,80 @@ test("remote runtime retries Tailscale in the background before exposing Harness
   await runtime.stop();
 });
 
+function cloudflareRuntime(behaviours, waits = []) {
+  const children = [];
+  const gateways = [];
+  const runtime = new RemoteAccessRuntime({
+    settings: { ...configuredCloudflare(), enabled: true },
+    async discoverCommands() {
+      return { cloudflared: "/usr/local/bin/cloudflared" };
+    },
+    async replaceTrustedHosts() {},
+    verifyCloudflareToken: async () => {},
+    createCloudflareGateway() {
+      const gateway = { open: false, async start() { this.open = true; }, setTarget() {}, async stop() { this.open = false; } };
+      gateways.push(gateway);
+      return gateway;
+    },
+    spawn() {
+      const child = foregroundProcess();
+      const works = behaviours[Math.min(children.length, behaviours.length - 1)];
+      children.push(child);
+      setImmediate(() => {
+        if (works) { child.stderr.write("INF Registered tunnel connection connIndex=0\n"); return; }
+        child.stderr.write("ERR lookup region1.example: no such host; Settings: config origin\n");
+        child.exitCode = 1;
+        child.emit("exit", 1, null);
+      });
+      return child;
+    },
+    retryDelaysMs: [5, 15],
+    async waitForRetry(delay, signal) {
+      waits.push([delay, runtime.read().state]);
+      await new Promise((resolve) => setImmediate(resolve));
+      if (signal.aborted) throw signal.reason;
+    },
+    startupTimeoutMs: 250,
+    shutdownTimeoutMs: 250,
+  });
+  return { runtime, children, gateways, waits };
+}
+
+test("the tunnel comes up by itself when the internet is late after a power cut", async () => {
+  const { runtime, children, gateways, waits } = cloudflareRuntime([false, false, true]);
+  await runtime.start(HARNESS_ORIGIN, HARNESS_LAUNCH_TOKEN);
+  assert.equal(children.length, 3);
+  assert.deepEqual(waits, [[5, "retrying"], [15, "retrying"]]);
+  assert.equal(runtime.read().state, "active");
+  assert.deepEqual(gateways.map((gateway) => gateway.open), [false, false, true]);
+  await runtime.stop();
+  assert.equal(gateways.at(-1).open, false);
+});
+
+test("a tunnel that dies later is started again, but not after it was turned off", async () => {
+  const { runtime, children, gateways, waits } = cloudflareRuntime([true]);
+  const states = [];
+  await runtime.start(HARNESS_ORIGIN, HARNESS_LAUNCH_TOKEN);
+  const again = new Promise((resolve) => runtime.subscribe(() => {
+    states.push(runtime.read().state);
+    if (states.at(-1) === "active") resolve();
+  }));
+  children[0].exitCode = 1;
+  children[0].emit("exit", 1, null);
+  await again;
+  assert.equal(children.length, 2);
+  assert.deepEqual(waits, [[5, "retrying"]], "It waits first, so a tunnel that keeps dying cannot spin");
+  assert.deepEqual(states, ["retrying", "starting", "active"]);
+  assert.deepEqual(gateways.map((gateway) => gateway.open), [false, true]);
+
+  await runtime.apply({ ...configuredCloudflare(), enabled: false });
+  children[1].emit("exit", 0, null);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(children.length, 2);
+  assert.equal(runtime.read().state, "disabled");
+  await runtime.stop();
+});
+
 test("remote runtime keeps provider targets clean and drops detached bootstrap capabilities", async () => {
   let providerTarget;
   let providerLaunchToken;

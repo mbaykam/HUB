@@ -147,4 +147,8 @@ implements RemoteAccessLifecycle {
   stop(): Promise<void> {
     return this.#active.stop();
   }
+
+  onLost(listener: () => void): void {
+    this.#active.onLost?.(listener);
+  }
 }

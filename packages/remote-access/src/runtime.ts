@@ -209,8 +209,10 @@ function runtimeError(error: unknown): RemoteRuntimeError {
  * Reconcile persisted remote settings with one already-running Harness.
  *
  * Start authorization precedes transport exposure. Teardown closes the
- * transport before revoking its exact authority. Tailscale status failures
- * retry in the background until settings change or the runtime stops.
+ * transport before revoking its exact authority. Tailscale status failures and
+ * every Cloudflare failure retry in the background until settings change or the
+ * runtime stops: after a power cut the PC is often up before the internet is,
+ * and nobody is at the PC to start the tunnel again.
  */
 export class RemoteAccessRuntime {
   readonly #discoverCommands:
@@ -394,7 +396,7 @@ export class RemoteAccessRuntime {
     }
   }
 
-  #schedule(): Promise<void> {
+  #schedule(lost?: RemoteRuntimeError): Promise<void> {
     this.#controller?.abort();
     const controller = new AbortController();
     this.#controller = controller;
@@ -406,6 +408,7 @@ export class RemoteAccessRuntime {
           await this.#reconcile(
             generation,
             controller.signal,
+            lost,
           );
         } catch (error) {
           if (isAbort(error, controller.signal)) return;
@@ -425,6 +428,7 @@ export class RemoteAccessRuntime {
   async #reconcile(
     generation: number,
     signal: AbortSignal,
+    lost?: RemoteRuntimeError,
   ): Promise<void> {
     await this.#deactivate();
     throwIfAborted(signal);
@@ -448,6 +452,10 @@ export class RemoteAccessRuntime {
     }
 
     let retryIndex = 0;
+    if (lost !== undefined) {
+      this.#publish(retrySnapshot(this.#settings, lost));
+      await this.#retry(retryIndex++, signal);
+    }
     while (
       generation === this.#generation &&
       !signal.aborted
@@ -488,14 +496,29 @@ export class RemoteAccessRuntime {
         throwIfAborted(signal);
         await provider.start(target, signal);
         throwIfAborted(signal);
+        provider.onLost?.(() => {
+          if (
+            generation !== this.#generation ||
+            this.#active !== provider
+          ) {
+            return;
+          }
+          const { error } = provider.read();
+          // #schedule publishes its own failures.
+          this.#schedule(
+            error ?? "cloudflare-tunnel",
+          ).catch(() => {});
+        });
         this.#publish(provider.read());
         return;
       } catch (error) {
         await this.#deactivate();
         if (isAbort(error, signal)) throw error;
         const kind = runtimeError(error);
+        // cloudflared mentions its config in every log, so an unplugged router
+        // can look like a wrong config: any failure is worth another try.
         if (
-          this.#settings.method === "tailscale" &&
+          this.#settings.method === "cloudflare" ||
           kind === "status"
         ) {
           this.#publish(

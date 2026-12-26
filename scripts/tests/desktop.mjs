@@ -34,6 +34,7 @@ const taskFiles = Object.freeze({
     "harness-startup-recovery.test.mjs",
     "main-window-devtools.test.mjs",
     "macos-tray.test.mjs",
+    "hub-keepalive.test.mjs",
     "minke-config.test.mjs",
     "navigation-policy.test.mjs",
     "package-artifact.test.mjs",
