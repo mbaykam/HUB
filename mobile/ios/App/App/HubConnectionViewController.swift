@@ -314,7 +314,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         home.connection = .connected
         if Self.voiceBarFixture {
             home.voiceCall = HubVoiceCallSummary(sessionID: "fixture-work", status: "Listening", muted: false,
-                                                 hearing: "Can you show me where the reset button is")
+                                                 hearing: "Can you show me where the reset button is", startedAt: Date().addingTimeInterval(-43))
         }
         if ProcessInfo.processInfo.arguments.contains("--hub-native-read-fixture"),
            let fixtureServer = try? HubServer(address: "https://hub-workspace-fixture.invalid") {
@@ -1124,7 +1124,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         let active = voice?.isActive == true
         if home.hasActiveVoice != active { home.hasActiveVoice = active }
         let summary = voice.flatMap { model in
-            model.isActive ? HubVoiceCallSummary(sessionID: model.activeSessionID, status: model.status, muted: model.muted, hearing: model.hearing,
+            model.isActive ? HubVoiceCallSummary(sessionID: model.activeSessionID, status: model.status, muted: model.muted, hearing: model.hearing, saying: model.saying, startedAt: model.connectedAt,
                                                  sharingScreen: HubScreenShareStatus.active) : nil
         }
         if home.voiceCall != summary { home.voiceCall = summary }

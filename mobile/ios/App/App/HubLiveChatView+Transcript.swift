@@ -69,8 +69,7 @@ extension HubLiveChatView {
                                         }
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 10)
-                                        .background(HubChatPalette.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(accent.opacity(0.18)))
+                                        .background(HubChatPalette.userBubble, in: HubBubbleShape())
                                         .contextMenu {
                                             if !message.text.isEmpty {
                                                 Button { UIPasteboard.general.string = message.text } label: {
@@ -320,6 +319,7 @@ extension HubLiveChatView {
                         historyAnchor = nil
                     }
                 }
+                .hubFadesAtBottom()
                 .overlay(alignment: .bottom) {
                     if !readingLatest && !latestVisible {
                         Button {

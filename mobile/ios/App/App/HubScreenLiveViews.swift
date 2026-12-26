@@ -28,7 +28,7 @@ struct HubScreenLiveCard: View {
                 if !open { image = nil; failed = false }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "display").foregroundStyle(HubWorkspacePalette.accent)
+                    Image(systemName: "display").foregroundStyle(HubWorkspacePalette.icon)
                     Text("PC screen").font(.subheadline.weight(.semibold))
                     if open, link.available ? link.connected && link.showing?.source == .pc && link.trouble == nil : updated != nil {
                         Circle().fill(Color.red).frame(width: 6, height: 6).accessibilityHidden(true)

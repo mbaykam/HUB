@@ -63,7 +63,7 @@ struct HubModesView: View {
                     Text(model(of: mode, in: settings)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             } icon: {
-                Image(systemName: mode.icon).foregroundStyle(mode.unrestricted ? HubTint.warm : HubWorkspacePalette.accent)
+                Image(systemName: mode.icon).foregroundStyle(mode.unrestricted ? HubTint.warm : HubWorkspacePalette.icon)
             }
         }
         .disabled(settings.modes == nil)

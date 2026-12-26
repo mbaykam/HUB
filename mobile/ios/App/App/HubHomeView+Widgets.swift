@@ -148,7 +148,7 @@ extension HubHomeView {
     func libraryPlanCard(_ plan: HubHomeKnowledge.Library.Plan) -> some View {
         Button { libraryPlanOpen = plan } label: {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "books.vertical").font(.title3).foregroundStyle(HubWorkspacePalette.accent)
+                Image(systemName: "books.vertical").font(.title3).foregroundStyle(HubWorkspacePalette.icon)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("A plan to tidy your library").font(.headline)
                     Text("\(plan.changes.count) changes for you to check").font(.subheadline).foregroundStyle(.secondary)
@@ -157,7 +157,7 @@ extension HubHomeView {
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             }
             .padding(12)
-            .background(HubWorkspacePalette.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.hub)
         .accessibilityIdentifier("hub.knowledge.libraryPlan")

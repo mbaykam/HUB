@@ -132,7 +132,7 @@ extension HubHomeView {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .hubTile(HubTint.warm)
+        .hubTile()
     }
 
     func eventRow(_ item: HubHomePlanner.Item) -> some View {

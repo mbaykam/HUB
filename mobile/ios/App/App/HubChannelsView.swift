@@ -137,12 +137,9 @@ enum HubDayDivider {
 struct HubDayDividerRow: View {
     let date: Date
     var body: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(HubWorkspacePalette.border.opacity(0.18)).frame(height: 1)
-            Text(HubDayDivider.title(date)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
-            Rectangle().fill(HubWorkspacePalette.border.opacity(0.18)).frame(height: 1)
-        }
-        .padding(.vertical, 4)
-        .accessibilityAddTraits(.isHeader)
+        Text(HubDayDivider.title(date)).font(.footnote).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .accessibilityAddTraits(.isHeader)
     }
 }

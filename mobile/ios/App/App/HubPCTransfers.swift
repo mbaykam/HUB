@@ -191,7 +191,6 @@ struct HubPCTransferList: View {
             .buttonStyle(.hub)
             .accessibilityLabel(item.active ? "Stop \(item.name)" : "Remove \(item.name) from this list")
         }
-        .padding(.leading, 14)
         .frame(minHeight: 60)
         .accessibilityElement(children: .contain)
     }

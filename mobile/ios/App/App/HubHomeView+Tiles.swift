@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 enum HomeTile: String, CaseIterable, Hashable {
     case stocks, coming, todo, usage, work, pc, steps, notes
 
-    var wide: Bool { self == .usage || self == .work || self == .notes }
+    var wide: Bool { self == .todo || self == .usage || self == .work || self == .notes }
 
     var name: String {
         switch self {
@@ -107,7 +107,7 @@ extension HubHomeView {
                 .frame(minHeight: 44)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .hubTile(HubTint.down)
+            .hubTile()
         }
     }
 
@@ -117,7 +117,7 @@ extension HubHomeView {
                 Text(error).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
                 Button("Dismiss") { homeTiles.error = nil }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }
-            .hubTile(HubTint.down)
+            .hubTile()
         }
     }
 
@@ -145,9 +145,9 @@ extension HubHomeView {
     }
 
     var tileGrid: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             ForEach(HubHomeTiles.rows(shownTiles, wide: isWide), id: \.self) { row in
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: 20) {
                     ForEach(row, id: \.self) { id in
                         homeTile(id)
                             .contextMenu { tileMenu(id) }
@@ -215,17 +215,17 @@ extension HubHomeView {
     }
 
     /// A tile that opens something when tapped.
-    func tile<Content: View>(_ tile: HomeTile, height: CGFloat, tint: Color, action: @escaping () -> Void,
+    func tile<Content: View>(_ tile: HomeTile, height: CGFloat, action: @escaping () -> Void,
                              @ViewBuilder content: () -> Content) -> some View {
-        self.tile(tile.rawValue, height: height, tint: tint, action: action, content: content)
+        self.tile(tile.rawValue, height: height, action: action, content: content)
     }
 
-    func tile<Content: View>(_ id: String, height: CGFloat, tint: Color, action: @escaping () -> Void,
+    func tile<Content: View>(_ id: String, height: CGFloat, action: @escaping () -> Void,
                              @ViewBuilder content: () -> Content) -> some View {
         Button(action: action) {
             content()
                 .frame(maxWidth: .infinity, minHeight: height - 32, maxHeight: .infinity, alignment: .topLeading)
-                .hubTile(tint)
+                .hubTile()
         }
         .buttonStyle(HubTilePress())
         .accessibilityElement(children: .combine)
@@ -236,14 +236,14 @@ extension HubHomeView {
     // MARK: - Tiles
 
     var stocksTile: some View {
-        tile(.stocks, height: 162, tint: HubTint.teal, action: { homePanel = .stocks }) {
+        tile(.stocks, height: 162, action: { homePanel = .stocks }) {
             if let entry = markets.value?.entries.first {
                 VStack(alignment: .leading, spacing: 4) {
-                    HubTileLabel(title: "Stocks", icon: "chart.line.uptrend.xyaxis", tint: HubTint.teal)
+                    HubTileLabel(title: "Stocks")
                     if let quote = entry.quote {
                         HubSparklineView(points: quote.points, tint: quote.tint).frame(maxHeight: .infinity).padding(.vertical, 4)
                         Text(quote.changeText() ?? quote.text(quote.price))
-                            .font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(quote.tint).lineLimit(1).minimumScaleFactor(0.7)
+                            .font(.largeTitle.weight(.semibold).monospacedDigit()).foregroundStyle(quote.tint).lineLimit(1).minimumScaleFactor(0.7)
                     } else {
                         Spacer(minLength: 0)
                         Text("No price right now").font(.subheadline).foregroundStyle(.secondary)
@@ -251,15 +251,14 @@ extension HubHomeView {
                     Text(entry.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             } else {
-                emptyTile("Stocks", icon: "chart.line.uptrend.xyaxis", tint: HubTint.teal,
-                          text: markets.value != nil ? "Follow a share, a currency or a coin"
+                emptyTile("Stocks", text: markets.value != nil ? "Follow a share, a currency or a coin"
                               : markets.failed ? "Could not load prices" : nil)
             }
         }
     }
 
     var usageTile: some View {
-        tile(.usage, height: 112, tint: HubTint.blue, action: { usageOpen = true }) {
+        tile(.usage, height: 112, action: { usageOpen = true }) {
             HubUsageSummary(api: model.connection == .connected ? chatAPI() : nil, saved: saved.usage, visible: homeVisible)
         }
     }
@@ -289,32 +288,25 @@ extension HubHomeView {
 
     var workTile: some View {
         let line = workLine
-        let tint = line.state == .failed ? HubTint.down : HubTint.warm
-        return tile(.work, height: 88, tint: tint, action: { homePanel = .work }) {
-            HStack(spacing: 14) {
-                ZStack {
-                    Circle().fill(tint.opacity(0.14))
-                    if line.state == .running { ProgressView().tint(tint) }
-                    else {
-                        Image(systemName: line.state == .failed ? "exclamationmark" : line.state == .done ? "checkmark" : "bolt")
-                            .font(.body.weight(.semibold)).foregroundStyle(tint)
-                    }
+        return tile(.work, height: 88, action: { homePanel = .work }) {
+            VStack(alignment: .leading, spacing: 4) {
+                HubTileLabel(title: line.state == .running ? "Working on" : "Work")
+                HStack(spacing: 10) {
+                    Text(line.title).font(.title3).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if line.state == .running { ProgressView() }
                 }
-                .frame(width: 48, height: 48)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(line.title).font(.headline).lineLimit(1)
-                    if !line.detail.isEmpty { Text(line.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                if !line.detail.isEmpty {
+                    Text(line.detail).font(.subheadline).foregroundStyle(line.state == .failed ? HubTint.down : Color.secondary).lineLimit(1)
                 }
-                Spacer(minLength: 0)
             }
-            .frame(maxHeight: .infinity)
         }
     }
 
     var comingTile: some View {
         let events = model.planner?.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "event" } ?? []
         let next = HubSpecialDays.upcoming(events, within: 90).first
-        return tile(.coming, height: 162, tint: HubTint.warm, action: {
+        return tile(.coming, height: 162, action: {
             if let next { agendaDate = next.date }
             planOpen = true
         }) {
@@ -322,20 +314,20 @@ extension HubHomeView {
                 let calendar = Calendar.current
                 let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: next.date)).day ?? 0
                 VStack(alignment: .leading, spacing: 4) {
-                    HubTileLabel(title: "Coming up", icon: next.symbol, tint: HubTint.warm)
+                    HubTileLabel(title: "Coming up")
                     Spacer(minLength: 0)
                     if days > 1 {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text(days, format: .number).font(.system(size: 40, weight: .semibold))
+                            Text(days, format: .number).font(.largeTitle.weight(.semibold))
                             Text("days").font(.title3.weight(.medium)).foregroundStyle(.secondary)
                         }
                     } else {
-                        Text(HubSpecialDays.countdown(to: next.date)).font(.title.weight(.semibold)).minimumScaleFactor(0.7)
+                        Text(HubSpecialDays.countdown(to: next.date)).font(.largeTitle.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     }
-                    Text(next.title).font(.subheadline.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(next.title).font(.body).lineLimit(2).multilineTextAlignment(.leading)
                 }
             } else {
-                emptyTile("Coming up", icon: "calendar", tint: HubTint.warm, text: model.planner == nil ? nil : "Nothing in the next months")
+                emptyTile("Coming up", text: model.planner == nil ? nil : "Nothing in the next months")
             }
         }
     }
@@ -348,7 +340,7 @@ extension HubHomeView {
         }.sorted { ($0.date ?? "9999") < ($1.date ?? "9999") }
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                Button { planOpen = true } label: { HubTileLabel(title: "To do", icon: "checklist", tint: HubTint.blue).frame(minHeight: 36) }
+                Button { planOpen = true } label: { HubTileLabel(title: "To do").frame(minHeight: 36) }
                     .accessibilityIdentifier("hub.tile.todo")
                 Spacer(minLength: 0)
                 Button { plannerEditor = PlannerEdit(item: nil, kind: .todo) } label: {
@@ -363,18 +355,18 @@ extension HubHomeView {
                 if model.planner != nil { Text("All clear").font(.subheadline).foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
             }
-            ForEach(todos.prefix(2)) { compactTodo($0) }
-            if todos.count > 2 {
+            ForEach(todos.prefix(3)) { compactTodo($0) }
+            if todos.count > 3 {
                 Button { planOpen = true } label: {
-                    Text("\(todos.count - 2) more").font(.footnote).foregroundStyle(.secondary).frame(minHeight: 24)
+                    Text("\(todos.count - 3) more").font(.footnote).foregroundStyle(.secondary).frame(minHeight: 24)
                 }
             }
             Spacer(minLength: 0)
         }
         .buttonStyle(.hub)
-        .frame(maxWidth: .infinity, minHeight: 142, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
-        .hubTile(HubTint.blue, padding: 0)
+        .frame(maxWidth: .infinity, minHeight: 84, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.top, 8).padding(.bottom, 10)
+        .hubTile(padding: 0)
     }
 
     func compactTodo(_ item: HubHomePlanner.Item) -> some View {
@@ -387,7 +379,7 @@ extension HubHomeView {
             }
             .accessibilityLabel("Complete \(item.title)")
             Button { plannerEditor = PlannerEdit(item: item, kind: .todo) } label: {
-                Text(item.title).font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
+                Text(item.title).font(.body).lineLimit(2).multilineTextAlignment(.leading)
                     .hubStrikethrough(done).foregroundStyle(done ? Color.secondary : Color.primary)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
@@ -398,9 +390,9 @@ extension HubHomeView {
 
     var pcTile: some View {
         let connected = model.connection == .connected
-        return tile(.pc, height: 104, tint: HubTint.teal, action: { if connected { tab = .pc } else { connect() } }) {
+        return tile(.pc, height: 104, action: { if connected { tab = .pc } else { connect() } }) {
             VStack(alignment: .leading, spacing: 4) {
-                HubTileLabel(title: "Mini PC", icon: "display", tint: HubTint.teal)
+                HubTileLabel(title: "Mini PC")
                 Spacer(minLength: 0)
                 Text(connected ? "Connected" : model.connection == .connecting ? "Connecting" : "Not connected").font(.title3.weight(.semibold)).lineLimit(1)
             }
@@ -408,7 +400,7 @@ extension HubHomeView {
     }
 
     var stepsTile: some View {
-        tile(.steps, height: 104, tint: HubTint.up, action: {
+        tile(.steps, height: 104, action: {
             switch steps.state {
             case .ask: steps.load(asking: true)
             case .denied: if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -416,10 +408,10 @@ extension HubHomeView {
             }
         }) {
             VStack(alignment: .leading, spacing: 4) {
-                HubTileLabel(title: "Steps", icon: "figure.walk", tint: HubTint.up)
+                HubTileLabel(title: "Steps")
                 Spacer(minLength: 0)
                 switch steps.state {
-                case .ready(let count): Text(count, format: .number).font(.title3.weight(.semibold).monospacedDigit())
+                case .ready(let count): Text(count, format: .number).font(.title.weight(.semibold).monospacedDigit())
                 case .denied: Text("Off in iPhone Settings").font(.subheadline).foregroundStyle(.secondary)
                 case .ask, .unavailable: Text("Show today's steps").font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -429,25 +421,20 @@ extension HubHomeView {
 
     var notesTile: some View {
         let note = notesModel.index.notes.first
-        return tile(.notes, height: 88, tint: HubTint.lilac, action: { noteOpen = note.map { HubOpenNote(id: $0.id, isNew: false) } ?? .new() }) {
-            HStack(spacing: 14) {
-                Image(systemName: note?.pinned == true ? "pin" : "note.text").font(.body.weight(.semibold)).foregroundStyle(HubTint.lilac)
-                    .frame(width: 48, height: 48).background(Circle().fill(HubTint.lilac.opacity(0.14)))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(note?.title ?? String(localized: "Write a note")).font(.headline).lineLimit(1)
-                    Text(note.map { $0.snippet.isEmpty ? HubNotesView.when($0.updatedAt) : $0.snippet } ?? String(localized: "Your notes are kept here"))
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
+        return tile(.notes, height: 88, action: { noteOpen = note.map { HubOpenNote(id: $0.id, isNew: false) } ?? .new() }) {
+            VStack(alignment: .leading, spacing: 4) {
+                HubTileLabel(title: "Notes", icon: note?.pinned == true ? "pin.fill" : nil)
+                Text(note?.title ?? String(localized: "Write a note")).font(.title3).lineLimit(1)
+                Text(note.map { $0.snippet.isEmpty ? HubNotesView.when($0.updatedAt) : $0.snippet } ?? String(localized: "Your notes are kept here"))
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
-            .frame(maxHeight: .infinity)
         }
     }
 
     /// A tile with nothing in it yet: what it is for, or a spinner while it loads.
-    func emptyTile(_ title: LocalizedStringKey, icon: String, tint: Color, text: LocalizedStringKey?) -> some View {
+    func emptyTile(_ title: LocalizedStringKey, text: LocalizedStringKey?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HubTileLabel(title: title, icon: icon, tint: tint)
+            HubTileLabel(title: title)
             Spacer(minLength: 0)
             if let text { Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
             else if model.connection == .connected { ProgressView() }

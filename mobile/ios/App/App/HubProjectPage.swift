@@ -233,12 +233,12 @@ struct HubProjectPage: View {
                     .padding(.horizontal, 18)
                     .contentShape(Capsule())
             }
-            .hubGlass(Capsule(), interactive: true)
+            .hubGlass(Capsule())
             .accessibilityIdentifier("hub.project.ask")
             Button { actions.ask(channel, .talk) } label: {
                 Image(systemName: "waveform").font(.body.weight(.semibold)).frame(width: 48, height: 48).contentShape(Circle())
             }
-            .hubGlass(Circle(), interactive: true)
+            .hubGlass(Circle())
             .accessibilityLabel("Talk about \(name)")
             .accessibilityIdentifier("hub.project.talk")
         }

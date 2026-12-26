@@ -50,120 +50,11 @@ extension HubLiveChatView {
             if !queueAvailable && !connectionLost {
                 Button("Refresh message queue") { attempt += 1 }.font(.footnote)
             }
-            VStack(alignment: .leading, spacing: 0) {
             HubAttachmentStrip(files: fileDrafts, context: attachments(), preparing: attachmentBusy,
                                locked: sending || deliveryUncertain, dictating: dictation.isActive, draft: $draft,
                                tools: .shared, remove: { file in Task { await removeFile(file) } },
                                add: { items in Task { await stagePicked(items) } })
-            VStack(alignment: .leading, spacing: 2) {
-                HubComposerField(text: $draft, focus: $composerFocused, identifier: "hub.chat.draft", live: dictation.isActive) {
-                    send()
-                }
-                .submitLabel(.send)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-
-                // Keep controls below the field so long messages use the full width.
-                HStack(spacing: 6) {
-                    // While voice typing only the microphone (to stop) and Send stay.
-                    if !dictation.isActive {
-                        addButton
-                    }
-                    Spacer(minLength: 0)
-                    HubDictationButton(dictation: dictation, identifier: "hub.chat.dictate") {
-                        if !dictation.isActive { dictationBase = draft }
-                        dictation.toggle(api: api)
-                    }
-                    .disabled(!dictation.isActive && connectionLost)
-                    if !dictation.isActive && !callActive {
-                        // One button for sharing: the menu asks camera or screen.
-                        Menu {
-                            Button {
-                                composerFocused = false
-                                videoCall()
-                            } label: { Label("Share camera", systemImage: "camera") }
-                            .accessibilityIdentifier("hub.chat.video")
-                            #if canImport(ScreenCaptureKit)
-                            if #available(iOS 27.0, *) {
-                                // Starts a call in this chat (no voice screen) and opens Apple's screen picker.
-                                Button {
-                                    composerFocused = false
-                                    voiceInChat(.screen)
-                                } label: { Label("Share iPhone screen", systemImage: "rectangle.on.rectangle") }
-                                .accessibilityIdentifier("hub.chat.shareScreen")
-                            }
-                            #endif
-                        } label: {
-                            Image(systemName: "video")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityElement(children: .ignore)
-                        }
-                        .disabled(connectionLost)
-                        .accessibilityLabel("Share camera or screen")
-                        .accessibilityHint("Starts a call where HUB sees your camera or iPhone screen.")
-                        .accessibilityIdentifier("hub.chat.share")
-                    }
-                    if !dictation.isActive {
-                        Button {
-                            dictation.cancel()
-                            composerFocused = false
-                            voice()
-                        } label: {
-                            Image(systemName: "waveform")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityElement(children: .ignore)
-                        }
-                        // A call needs the chat to be there already.
-                        .disabled(snapshot == nil && HubNewChats.shared.isUnused(chat.sessionId))
-                        .accessibilityLabel("Voice")
-                        .accessibilityIdentifier("hub.chat.voice")
-                    }
-                    let working = snapshot?.running == true || awaitingAfter != nil
-                    // With something to send, the round button sends and Stop
-                    // stands apart, smaller: nobody stops the work by mistake.
-                    if working {
-                        Button {
-                            // The second tap of a quick double tap on Send lands here.
-                            if deliveredAt.map({ Date().timeIntervalSince($0) > 0.8 }) ?? true { stop() }
-                        } label: {
-                            Image(systemName: "stop.fill")
-                                .font(hasDraft ? .caption : .body)
-                                .foregroundColor(hasDraft ? HubWorkspacePalette.muted : HubWorkspacePalette.onAccent)
-                                .frame(width: hasDraft ? 30 : 40, height: hasDraft ? 30 : 40)
-                                .background(Circle().fill(hasDraft ? accent.opacity(0.14) : accent))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityElement(children: .ignore)
-                        }
-                        .accessibilityLabel("Stop")
-                        .accessibilityIdentifier("hub.chat.stop")
-                        .disabled(stopRequest != nil)
-                        .padding(.trailing, hasDraft ? 6 : 0)
-                    }
-                    if !working || hasDraft {
-                        Button { send() } label: {
-                            Image(systemName: "arrow.up")
-                                .font(.body.weight(.bold))
-                                .foregroundColor(canSubmit ? HubWorkspacePalette.onAccent : HubWorkspacePalette.muted)
-                                .frame(width: 40, height: 40)
-                                .background(Circle().fill(canSubmit ? accent : accent.opacity(0.10)))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityElement(children: .ignore)
-                                .animation(.easeOut(duration: 0.15), value: canSubmit)
-                        }
-                        .accessibilityLabel("Send")
-                        .accessibilityIdentifier("hub.chat.send")
-                        .disabled(!canSubmit)
-                    }
-                }
-            }
-            .buttonStyle(.hub)
-            .padding(5)
-            .hubGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
-            }
+            messageBar
             if deliveryUncertain {
                 Button("I checked the conversation") {
                     deliveryUncertain = false
@@ -173,12 +64,112 @@ extension HubLiveChatView {
                 .disabled(connectionLost)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .onReceive(dictation.$text) { spoken in
             if dictation.isActive { draft = HubDictationTranscript.join(dictationBase, spoken) }
         }
         .onDisappear { dictation.cancel() }
+    }
+
+    /// One slim row that grows with the text; the buttons stay at its bottom.
+    var messageBar: some View {
+        let working = snapshot?.running == true || awaitingAfter != nil
+        return HStack(alignment: .bottom, spacing: 0) {
+            // While voice typing only the microphone (to stop) and Send stay.
+            if !dictation.isActive { addButton }
+            HubComposerField(text: $draft, focus: $composerFocused, identifier: "hub.chat.draft", live: dictation.isActive) { send() }
+                .submitLabel(.send)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, dictation.isActive ? 12 : 2)
+            HubDictationButton(dictation: dictation, identifier: "hub.chat.dictate") {
+                if !dictation.isActive { dictationBase = draft }
+                dictation.toggle(api: api)
+            }
+            .disabled(!dictation.isActive && connectionLost)
+            // Writing while it works needs the room for both Stop and Send.
+            if !dictation.isActive && !(working && hasDraft) { shareMenu }
+            if working { stopButton }
+            if hasDraft { sendButton } else if !working && !dictation.isActive { callButton }
+        }
+        .foregroundStyle(HubWorkspacePalette.icon)
+        .buttonStyle(.hub)
+        .padding(.vertical, 3)
+        .padding(.leading, 4)
+        .padding(.trailing, 4)
+        .hubGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .animation(.easeOut(duration: 0.15), value: hasDraft)
+    }
+
+    /// One button for sharing: the menu asks camera or screen.
+    private var shareMenu: some View {
+        Menu {
+            Button {
+                composerFocused = false
+                videoCall()
+            } label: { Label("Share camera", systemImage: "camera") }
+            .accessibilityIdentifier("hub.chat.video")
+            #if canImport(ScreenCaptureKit)
+            if #available(iOS 27.0, *) {
+                // Starts a call in this chat (no voice screen) and opens Apple's screen picker.
+                Button {
+                    composerFocused = false
+                    voiceInChat(.screen)
+                } label: { Label("Share iPhone screen", systemImage: "rectangle.on.rectangle") }
+                .accessibilityIdentifier("hub.chat.shareScreen")
+            }
+            #endif
+        } label: {
+            Image(systemName: "video")
+                .foregroundStyle(HubWorkspacePalette.icon)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore)
+        }
+        .disabled(connectionLost)
+        .accessibilityLabel("Share camera or screen")
+        .accessibilityHint("Starts a call where HUB sees your camera or iPhone screen.")
+        .accessibilityIdentifier("hub.chat.share")
+    }
+
+    private var callButton: some View {
+        Button {
+            dictation.cancel()
+            composerFocused = false
+            voice()
+        } label: { HubRoundFace(systemName: "waveform") }
+        // A call needs the chat to be there already.
+        .disabled(snapshot == nil && HubNewChats.shared.isUnused(chat.sessionId))
+        .accessibilityLabel("Voice")
+        .accessibilityIdentifier("hub.chat.voice")
+    }
+
+    /// With something to send, Stop stands apart, smaller: nobody stops the
+    /// work by mistake.
+    private var stopButton: some View {
+        Button {
+            // The second tap of a quick double tap on Send lands here.
+            if deliveredAt.map({ Date().timeIntervalSince($0) > 0.8 }) ?? true { stop() }
+        } label: {
+            if hasDraft {
+                Image(systemName: "stop.fill").font(.caption)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(HubWorkspacePalette.border.opacity(0.12)))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .ignore)
+            } else { HubRoundFace(systemName: "stop.fill") }
+        }
+        .accessibilityLabel("Stop")
+        .accessibilityIdentifier("hub.chat.stop")
+        .disabled(stopRequest != nil)
+    }
+
+    private var sendButton: some View {
+        Button { send() } label: { HubRoundFace(systemName: "arrow.up") }
+            .accessibilityLabel("Send")
+            .accessibilityIdentifier("hub.chat.send")
+            .disabled(!canSubmit)
     }
 
     /// Jumps to the newest message. The chat list builds rows lazily, so the
@@ -205,7 +196,7 @@ extension HubLiveChatView {
             HStack(spacing: 12) {
                 Image(systemName: HubModel3DView.canShow(receipt.file.name) ? "cube.transparent"
                       : HubImageFileView.canShow(receipt.file.name) ? "photo" : "doc.fill")
-                    .font(.title3).foregroundStyle(accent)
+                    .font(.title3).foregroundStyle(HubWorkspacePalette.icon)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(receipt.file.name).font(.subheadline.weight(.semibold)).lineLimit(2)
                     Text(ByteCountFormatter.string(fromByteCount: Int64(receipt.file.bytes), countStyle: .file) +
@@ -247,7 +238,7 @@ extension HubLiveChatView {
                     Text(message.text.isEmpty ? "Photo" : message.text)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(HubChatPalette.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .background(HubChatPalette.userBubble, in: HubBubbleShape())
                 }
             } else if !message.text.isEmpty {
                 HubMarkdownText(source: message.text)
@@ -300,9 +291,7 @@ extension HubLiveChatView {
                 Text(verbatim: text)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(accent.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                    .background(HubChatPalette.userBubble.opacity(0.6), in: HubBubbleShape())
                 HStack(spacing: 4) {
                     Image(systemName: "clock").imageScale(.small)
                     Text(caption)

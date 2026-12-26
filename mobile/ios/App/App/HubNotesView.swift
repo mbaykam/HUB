@@ -296,7 +296,7 @@ struct HubNotesView: View {
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) { Task { await model.delete(note.id) } } label: { Label("Delete", systemImage: "trash") }
-            Button { movingNote = note } label: { Label("Move", systemImage: "folder") }.tint(.indigo)
+            Button { movingNote = note } label: { Label("Move", systemImage: "folder") }.tint(.gray)
         }
         .contextMenu {
             Button { Task { await model.setPinned(note, !note.pinned) } } label: { Label(note.pinned ? "Unpin Note" : "Pin Note", systemImage: "pin") }

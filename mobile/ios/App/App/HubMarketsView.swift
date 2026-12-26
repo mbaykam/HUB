@@ -75,10 +75,9 @@ final class HubMarketsModel: ObservableObject {
     }
 }
 
-/// Today's prices as one line, or the area under it.
+/// Today's prices as one line.
 struct HubSparkline: Shape {
     let points: [Double]
-    var filled = false
 
     static func height(_ value: Double, in points: [Double], rect: CGRect) -> CGFloat {
         guard let low = points.min(), let high = points.max(), high > low else { return rect.midY }
@@ -93,11 +92,6 @@ struct HubSparkline: Shape {
                                 y: Self.height(value, in: points, rect: rect))
             if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
-        if filled {
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-            path.closeSubpath()
-        }
         return path
     }
 }
@@ -107,12 +101,8 @@ struct HubSparklineView: View {
     let tint: Color
 
     var body: some View {
-        ZStack {
-            HubSparkline(points: points, filled: true)
-                .fill(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0)], startPoint: .top, endPoint: .bottom))
-            HubSparkline(points: points).stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-        }
-        .accessibilityHidden(true)
+        HubSparkline(points: points).stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            .accessibilityHidden(true)
     }
 }
 

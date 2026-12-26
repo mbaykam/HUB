@@ -157,7 +157,6 @@ struct HubHomeView: View {
     @State var calendarExpanded = false
     @State var confirmClearPlanner = false
     @State var plannerEditor: PlannerEdit?
-    @State var chatBackdropEnergy: Double = 0
     /// Calendar and to-dos, and the Schedule page opened from there.
     @State var planOpen = false
     @State var planScheduleOpen = false
@@ -237,7 +236,7 @@ struct HubHomeView: View {
                 }
                     .environment(\.hubThread, threadContext(for: selectedChat.request.choice.sessionId))
                     .id(selectedChat.request.choice.sessionId)
-                    .background(HubChatPalette.background.ignoresSafeArea())
+                    .background(HubBackdrop())
                     .transition(.opacity)
                     .modifier(HubChatSwipeLayer(swipe: chatSwipe))
             }
@@ -247,8 +246,6 @@ struct HubHomeView: View {
         .foregroundStyle(.primary)
         .tint(accent)
         .hubBackdrop()
-        .environment(\.hubBackdropEnergy, model.voiceCall != nil ? 1 : chatBackdropEnergy)
-        .onPreferenceChange(HubBackdropEnergyPreference.self) { chatBackdropEnergy = $0 }
         .environment(\.locale, chatPreferences.interfaceLanguage.map(Locale.init(identifier:)) ?? .autoupdatingCurrent)
     }
 

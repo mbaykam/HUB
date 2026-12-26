@@ -143,7 +143,7 @@ struct HubLiveControlView: View {
                     HubLiveClipboardButtons(link: link) { say($0) }
                     Button("Done") { link.releaseControl() }
                         .font(.headline).padding(.horizontal, 16).frame(minHeight: 44)
-                        .hubGlass(Capsule(), interactive: true)
+                        .hubGlass(Capsule())
                         .accessibilityHint("Gives the PC back to the assistant")
                         .accessibilityIdentifier("hub.live.done")
                 }
@@ -184,10 +184,11 @@ struct HubLiveControlView: View {
                     if link.control == .starting { ProgressView() }
                     Text(link.control == .starting ? "Getting the PC ready" : "Take control").font(.headline)
                 }
+                .foregroundStyle(HubWorkspacePalette.onAccent)
                 .padding(.horizontal, 20).frame(minHeight: 48)
             }
             .buttonStyle(.hub)
-            .hubGlass(Capsule(), interactive: true, tint: HubWorkspacePalette.accent)
+            .hubGlass(Capsule(), tint: HubWorkspacePalette.accent)
             .disabled(link.control == .starting || !link.connected || link.trouble != nil)
             .accessibilityHint("The assistant waits while you have control")
             .accessibilityIdentifier("hub.live.control")

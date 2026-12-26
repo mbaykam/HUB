@@ -398,31 +398,7 @@ struct HubLiveChatView: View {
         }
         .foregroundStyle(.primary)
         .tint(accent)
-        // Home's living backdrop shows through; it comes alive while you type
-        // and while HUB works.
-        .preference(key: HubBackdropEnergyPreference.self, value: composerFocused || snapshot?.running == true ? 1 : 0)
     }
-}
-
-/// The chat's own colours: a softer charcoal than the app's near-black, with
-/// off-white text, so long reading is easier on the eyes.
-enum HubChatPalette {
-    /// The chat background from the Theme page: soft (default), the app's own, or warm paper.
-    static let background = Color(uiColor: UIColor { traits in
-        let dark = traits.userInterfaceStyle == .dark
-        switch HubThemeSettings.current.chatTone {
-        case .soft: return HubThemeSettings.rgb(dark ? 0x10121A : 0xF4F5F8)
-        case .app: return HubWorkspacePalette.background.resolvedColor(with: traits)
-        case .paper: return HubThemeSettings.rgb(dark ? 0x24211C : 0xFBF7EE)
-        }
-    })
-    /// Your own messages: tinted with the accent, or neutral grey.
-    static var userBubble: Color {
-        HubThemeSettings.current.bubble == .neutral ? Color(uiColor: .tertiarySystemFill) : HubWorkspacePalette.accent.opacity(0.16)
-    }
-    static let text = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(white: 0.86, alpha: 1) : UIColor(white: 0.13, alpha: 1)
-    })
 }
 
 /// Unsent text per chat, kept on the phone so leaving a chat and coming back

@@ -1878,7 +1878,7 @@ struct HubKnowledgeActivityView: View {
             HStack(spacing: 14) {
                 if let source = entry.source { sourceRow(source).font(.subheadline).frame(minHeight: 44) }
                 if entry.status == "review" {
-                    Button("Review changes") { reviewEntry = entry }.font(.footnote.weight(.semibold)).buttonStyle(.borderedProminent)
+                    Button("Review changes") { reviewEntry = entry }.font(.footnote.weight(.semibold)).hubGlassButton(prominent: true)
                 }
             }
             DisclosureGroup("Details") {

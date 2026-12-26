@@ -81,7 +81,7 @@ struct HubPCView: View {
     // MARK: Quick actions
 
     private func actions(_ api: HubConversationAPI) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 20), GridItem(.flexible(), spacing: 20)], spacing: 0) {
             action("Send photos", "photo.on.rectangle", id: "photos") { photos = true }.disabled(overview?.arrivals == nil)
             action("Send files", "doc", id: "files") { files = true }.disabled(overview?.arrivals == nil)
             action("Paste to PC", "arrow.up.doc.on.clipboard", id: "paste") { copyToPC(api) }.disabled(copying)
@@ -92,7 +92,7 @@ struct HubPCView: View {
     private func action(_ title: LocalizedStringKey, _ symbol: String, id: String, run: @escaping () -> Void) -> some View {
         Button(action: run) {
             HStack(spacing: 10) {
-                Image(systemName: symbol).font(.body.weight(.medium)).foregroundStyle(HubWorkspacePalette.accent).frame(width: 26)
+                Image(systemName: symbol).font(.body.weight(.medium)).foregroundStyle(HubWorkspacePalette.icon).frame(width: 26)
                 Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
@@ -142,12 +142,11 @@ struct HubPCView: View {
                 ForEach(overview.places) { place in
                     Button { folder = place } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: Self.icon(place.name)).foregroundStyle(HubWorkspacePalette.accent).frame(width: 28)
+                            Image(systemName: Self.icon(place.name)).foregroundStyle(HubWorkspacePalette.icon).frame(width: 28)
                             Text(place.name)
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                         }
-                        .padding(.horizontal, 14)
                         .frame(minHeight: 48)
                     }
                     .buttonStyle(.hub)
@@ -164,7 +163,7 @@ struct HubPCView: View {
                 Text("Newest files").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
                     ForEach(overview.recent) { entry in
-                        Button { HubPCTransfers.shared.fetch(entry, api: api) } label: { HubPCRow(entry: entry).padding(.horizontal, 14) }
+                        Button { HubPCTransfers.shared.fetch(entry, api: api) } label: { HubPCRow(entry: entry) }
                             .buttonStyle(.hub)
                     }
                 }
@@ -196,7 +195,7 @@ struct HubPCRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: icon).foregroundStyle(entry.folder ? HubWorkspacePalette.accent : Color.secondary).frame(width: 28)
+            Image(systemName: icon).foregroundStyle(entry.folder ? HubWorkspacePalette.icon : HubWorkspacePalette.muted).frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name).lineLimit(1).truncationMode(.middle)

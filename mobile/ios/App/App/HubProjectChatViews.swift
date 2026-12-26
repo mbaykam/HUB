@@ -106,11 +106,8 @@ struct HubLeadTitle: View {
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 14)
         .frame(minHeight: 44)
-        .hubGlass(Capsule(), interactive: true)
-        .contentShape(Capsule())
+        .contentShape(Rectangle())
         .task(id: projectID) { await threads.follow(api) { nil } }
         .task(id: Load(id: projectID, answering: answering, working: working)) { await HubProjectWorkModel.shared.load(api, projectID) }
     }

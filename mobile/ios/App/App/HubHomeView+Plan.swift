@@ -49,7 +49,7 @@ extension HubHomeView {
         let open = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "event" }
         let ahead = HubSpecialDays.upcoming(open, within: 90).filter { !Calendar.current.isDate($0.date, inSameDayAs: agendaDate) }
         let todos = planner.items.filter { !$0.deleted && $0.state == "open" && $0.kind == "todo" }
-        homeCalendar(open).frame(maxWidth: .infinity, alignment: .leading).hubTile(HubTint.warm)
+        homeCalendar(open).frame(maxWidth: .infinity, alignment: .leading).hubTile()
         if !ahead.isEmpty { comingUp(Array(ahead.prefix(5))) }
         VStack(alignment: .leading, spacing: 10) {
             Text("To do").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
@@ -61,7 +61,7 @@ extension HubHomeView {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .hubTile(HubTint.blue)
+        .hubTile()
     }
 }
 
@@ -121,7 +121,7 @@ struct HubAutonomyCard: View {
             if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .hubTile(HubTint.lilac)
+        .hubTile()
         .task(id: visible) { if visible { await load() } }
     }
 

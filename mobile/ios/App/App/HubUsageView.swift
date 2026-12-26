@@ -161,7 +161,7 @@ struct HubUsageView: View {
 
     /// Every bar fills with what is used, like the tile on Home.
     private func limitTint(_ used: Double) -> Color {
-        used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : HubTint.blue
+        used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : Color.white
     }
 
     /// Claude subscription limits, as Claude Code reported them on HUB's last
@@ -287,14 +287,14 @@ struct HubUsageGauge: View {
                     ZStack {
                         Circle().stroke(Color.secondary.opacity(0.25), lineWidth: 3)
                         Circle().trim(from: 0, to: used / 100)
-                            .stroke(used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : HubWorkspacePalette.accent,
+                            .stroke(used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : Color.white,
                                     style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         Text("\(Int(used.rounded()))").font(.system(size: 10, weight: .semibold)).monospacedDigit()
                     }
                     .frame(width: 24, height: 24)
                     .frame(width: 40, height: 40)
-                    .hubGlassCircle()
+                    .contentShape(HubTouchArea())
                 }
                 .accessibilityLabel("Usage: \(Int(used.rounded())) percent of \(reading.label) used")
                 .accessibilityHint("Shows usage limits.")

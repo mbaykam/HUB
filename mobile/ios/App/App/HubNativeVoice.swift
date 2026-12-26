@@ -16,6 +16,12 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
     /// it; cleared once HUB starts answering or a little after they stop.
     private(set) var hearing = ""
     private var hearingClear: DispatchWorkItem?
+    /// What the assistant is saying right now; cleared a little after it stops.
+    private(set) var saying = ""
+    private var sayingClear: DispatchWorkItem?
+    /// When the assistant first listened in this call.
+    private(set) var connectedAt: Date?
+    private var loudness: Task<Void, Never>?
     private(set) var isActive = false
     private(set) var muted = false
     private let api: HubVoiceAPI
@@ -106,6 +112,49 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
         }
         notify()
     }
+    private func say(_ text: String) {
+        sayingClear?.cancel()
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        let joined = saying.isEmpty || words.first?.isPunctuation == true ? saying + words : saying + " " + words
+        saying = String(joined.suffix(260))
+        notify()
+    }
+    private func clearSaying(after seconds: TimeInterval) {
+        sayingClear?.cancel()
+        guard seconds > 0 else { saying = ""; return }
+        let clear = DispatchWorkItem { [weak self] in self?.saying = ""; self?.notify() }
+        sayingClear = clear
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: clear)
+    }
+
+    /// The light at the bottom of the screen rises with whoever is talking.
+    private func followLoudness() {
+        guard loudness == nil else { return }
+        loudness = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.isActive, !self.ending else { break }
+                if self.ready, let peer = self.peer, UIApplication.shared.applicationState == .active {
+                    let mine = !self.muted && !self.listeningInBackground
+                    peer.statistics { [weak self] report in
+                        let loud = Self.loudness(report, mine: mine)
+                        DispatchQueue.main.async { if self?.isActive == true, self?.ending == false { HubGlowLevel.shared.set(loud) } }
+                    }
+                }
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+            HubGlowLevel.shared.set(0)
+            self?.loudness = nil
+        }
+    }
+    /// 0 to 1 from WebRTC's own reading of the microphone and the reply.
+    nonisolated private static func loudness(_ report: RTCStatisticsReport, mine: Bool) -> CGFloat {
+        let kinds: Set<String> = mine ? ["media-source", "inbound-rtp"] : ["inbound-rtp"]
+        let levels = report.statistics.values.filter { kinds.contains($0.type) }.compactMap { ($0.values["audioLevel"] as? NSNumber)?.doubleValue }
+        // Room noise stays dark; normal speech reaches most of the way.
+        return CGFloat(max(0, min(1, ((levels.max() ?? 0).squareRoot() - 0.08) * 2.2)))
+    }
+
     private func update(_ value: String) { status = value; notify() }
     func waitForStartup() async -> Bool { await starting?.value; return isActive && lease != nil && peer != nil }
     func conversationDestination() -> HubNotificationDestination? {
@@ -129,7 +178,7 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
 
     func start() {
         guard !isActive, starting == nil, lease == nil else { return }
-        ending = false; isActive = true; transcript = ""; hearing = ""; muted = false
+        ending = false; isActive = true; transcript = ""; hearing = ""; saying = ""; connectedAt = nil; muted = false
         tappedAt = Date()
         RTCAudioSession.sharedInstance().isAudioEnabled = false
         update("Connecting…")
@@ -590,11 +639,11 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
             guard let self, self.channel === dataChannel, !self.ending else { return }
             switch event.type {
             case "bot-ready":
-                self.ready = true; self.readyAt = Date(); self.connectionGivenUp = false; self.closeReplacedPeers(); self.readyTimeout?.cancel(); self.update(self.listeningStatus); self.monitorAttention()
+                self.ready = true; self.readyAt = Date(); if self.connectedAt == nil { self.connectedAt = Date() }; self.followLoudness(); self.connectionGivenUp = false; self.closeReplacedPeers(); self.readyTimeout?.cancel(); self.update(self.listeningStatus); self.monitorAttention()
                 self.step("ready"); self.deliverEarlyWords()
-            case "bot-stopped-speaking": self.update(self.listeningStatus)
+            case "bot-stopped-speaking": self.clearSaying(after: 4); self.update(self.listeningStatus)
             case "bot-started-speaking": self.hear(""); self.update("Speaking")
-            case "bot-llm-started": self.update("Thinking…")
+            case "bot-llm-started": self.clearSaying(after: 0); self.update("Thinking…")
             case "error":
                 self.update(event.fatal == false
                     ? "Part of the reply had a problem. You can keep talking; check HUB before repeating a task."
@@ -602,8 +651,9 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
                 if event.fatal != false { self.connectionLost("voice service") }
             case "user-transcription", "bot-tts-text":
                 if event.type == "user-transcription", let text = event.text {
+                    if !text.isEmpty { self.clearSaying(after: 0) }
                     self.hear(text, final: event.final)
-                }
+                } else if let text = event.text { self.say(text) }
                 if let text = event.text, event.final {
                     self.transcript += "\(event.type == "user-transcription" ? "You" : "Assistant"): \(text)\n\n"
                     self.transcript = String(self.transcript.suffix(24_000)); self.notify()

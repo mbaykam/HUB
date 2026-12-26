@@ -22,7 +22,7 @@ struct HubUsageSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HubTileLabel(title: "Usage", icon: "chart.bar.xaxis", tint: HubTint.blue)
+            HubTileLabel(title: "Usage")
             if let usage = usage ?? saved {
                 let meters = usage.meters()
                 if meters.isEmpty {
@@ -30,7 +30,7 @@ struct HubUsageSummary: View {
                 } else if textSize.isAccessibilitySize {
                     ForEach(meters) { meter($0) }
                 } else {
-                    HStack(alignment: .top, spacing: 14) { ForEach(meters) { meter($0) } }
+                    HStack(alignment: .top, spacing: 20) { ForEach(meters) { meter($0) } }
                 }
             } else if failed || api == nil {
                 Text(api == nil ? "Not connected" : "Could not load your usage").font(.subheadline).foregroundStyle(.secondary)
@@ -57,20 +57,18 @@ struct HubUsageSummary: View {
 
     private func meter(_ meter: HubUsageSnapshot.Meter) -> some View {
         let used = meter.used ?? 0
-        let tint = used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : HubTint.blue
-        return VStack(alignment: .leading, spacing: 4) {
+        let tint = used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : Color.white
+        return VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: Self.name(meter.id)).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(verbatim: meter.used == nil ? "–" : "\(Int(used.rounded()))%").font(.title3.weight(.semibold).monospacedDigit())
-                Text(meter.used == nil ? String(localized: "no new number") : Self.window(meter.seconds)).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            }
+            Text(verbatim: meter.used == nil ? "–" : "\(Int(used.rounded()))%").font(.title2.weight(.semibold).monospacedDigit())
+            Text(meter.used == nil ? String(localized: "no new number") : Self.window(meter.seconds)).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(HubWorkspacePalette.border.opacity(0.12))
-                    if meter.used != nil { Capsule().fill(tint).frame(width: max(5, geometry.size.width * used / 100)) }
+                    if meter.used != nil { Capsule().fill(tint).frame(width: max(3, geometry.size.width * used / 100)) }
                 }
             }
-            .frame(height: 5)
+            .frame(height: 3).padding(.top, 6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)

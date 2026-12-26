@@ -43,7 +43,7 @@ extension HubLiveChatView {
                 Button { composerFocused = false; back(deliveryUncertain || sending ? "" : draft) } label: {
                     Image(systemName: "chevron.left").font(.body.weight(.semibold))
                         .frame(width: 40, height: 40)
-                        .hubGlassCircle()
+                        .contentShape(HubTouchArea())
                 }
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("hub.chat.home")
@@ -83,7 +83,7 @@ extension HubLiveChatView {
                     Button { withAnimation(.easeInOut(duration: 0.2)) { tab = .chat } } label: {
                         Image(systemName: "text.bubble").font(.body.weight(.semibold))
                             .frame(width: 40, height: 40)
-                            .hubGlassCircle()
+                            .contentShape(HubTouchArea())
                     }
                     .accessibilityLabel("Back to chat")
                 }
@@ -139,7 +139,7 @@ extension HubLiveChatView {
                 } label: {
                     Image(systemName: "ellipsis").font(.body.weight(.semibold))
                         .frame(width: 40, height: 40)
-                        .hubGlassCircle()
+                        .contentShape(HubTouchArea())
                 }
                 .accessibilityLabel("Chat options")
             }

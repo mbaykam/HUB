@@ -36,7 +36,7 @@ struct HubCustomTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HubTileLabel(title: "\(tile.title)", icon: Self.icons[tile.icon] ?? "star", tint: color)
+            HubTileLabel(title: "\(tile.title)", icon: Self.icons[tile.icon] ?? "star")
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -61,7 +61,7 @@ struct HubCustomTile: View {
             Spacer(minLength: 0)
             let progress = min(1, max(0, tile.progress ?? 0))
             Text(tile.value ?? progress.formatted(.percent.precision(.fractionLength(0))))
-                .font(.title3.weight(.semibold).monospacedDigit()).lineLimit(1)
+                .font(.title.weight(.semibold).monospacedDigit()).lineLimit(1)
             ProgressView(value: progress).tint(color).accessibilityHidden(true)
             detail
         case "chart":
@@ -93,7 +93,7 @@ struct HubCustomTile: View {
             let days = tile.days(from: context.date) ?? 0
             if days > 1 {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(days, format: .number).font(.system(size: 40, weight: .semibold))
+                    Text(days, format: .number).font(.largeTitle.weight(.semibold))
                     Text("days").font(.title3.weight(.medium)).foregroundStyle(.secondary)
                 }
             } else {
@@ -106,7 +106,7 @@ struct HubCustomTile: View {
 
 extension HubHomeView {
     func customTile(_ tile: HubHomeTiles.Tile) -> some View {
-        self.tile(tile.id, height: HubCustomTile.height(tile.kind), tint: HubCustomTile.tint(tile.tint), action: { openTile(tile) }) {
+        self.tile(tile.id, height: HubCustomTile.height(tile.kind), action: { openTile(tile) }) {
             HubCustomTile(tile: tile)
         }
         .overlay { if openingTile == tile.id { ProgressView() } }

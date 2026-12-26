@@ -14,7 +14,6 @@ extension HubHomeView {
     /// at once and where you left it.
     var workspaceContent: some View {
         AnyView(ZStack {
-            HubAurora(tab: tab, moving: uncovered)
             ForEach(HubTab.allCases, id: \.self) { value in
                 if value == tab || seenTabs.contains(value) {
                     tabContent(value)
@@ -27,6 +26,8 @@ extension HubHomeView {
                 }
             }
         }
+        // What scrolls fades out above the bar; the light behind stays.
+        .hubFadesAtBottom(under: true)
         .overlay(alignment: .top) { HubStatusBarShade() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // While typing, the keyboard has the bottom of the screen.

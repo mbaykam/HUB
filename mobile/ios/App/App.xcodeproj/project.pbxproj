@@ -76,6 +76,9 @@
 		A3E100000000000000000107 /* HubLiveControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E100000000000000000106 /* HubLiveControlView.swift */; };
 		A3E100000000000000000109 /* HubLiveFloat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E100000000000000000108 /* HubLiveFloat.swift */; };
 		A20000000000000000000032 /* HubModelToldView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000033 /* HubModelToldView.swift */; };
+		A20000000000000000000050 /* HubChatLook.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000051 /* HubChatLook.swift */; };
+		A20000000000000000000048 /* HubThemeSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000049 /* HubThemeSettingsView.swift */; };
+		A20000000000000000000046 /* HubUnderglow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000047 /* HubUnderglow.swift */; };
 		A20000000000000000000044 /* HubLiveClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000045 /* HubLiveClipboard.swift */; };
 		A20000000000000000000042 /* HubLiveClickButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000043 /* HubLiveClickButtons.swift */; };
 		A20000000000000000000040 /* HubModesFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000041 /* HubModesFixture.swift */; };
@@ -221,6 +224,9 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A3E100000000000000000106 /* HubLiveControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveControlView.swift; sourceTree = "<group>"; };
 		A3E100000000000000000108 /* HubLiveFloat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveFloat.swift; sourceTree = "<group>"; };
 		A20000000000000000000033 /* HubModelToldView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubModelToldView.swift; sourceTree = "<group>"; };
+		A20000000000000000000051 /* HubChatLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubChatLook.swift; sourceTree = "<group>"; };
+		A20000000000000000000049 /* HubThemeSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubThemeSettingsView.swift; sourceTree = "<group>"; };
+		A20000000000000000000047 /* HubUnderglow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubUnderglow.swift; sourceTree = "<group>"; };
 		A20000000000000000000045 /* HubLiveClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveClipboard.swift; sourceTree = "<group>"; };
 		A20000000000000000000043 /* HubLiveClickButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveClickButtons.swift; sourceTree = "<group>"; };
 		A20000000000000000000041 /* HubModesFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubModesFixture.swift; sourceTree = "<group>"; };
@@ -411,6 +417,9 @@ A17000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A3E100000000000000000106 /* HubLiveControlView.swift */,
 				A3E100000000000000000108 /* HubLiveFloat.swift */,
 				A20000000000000000000033 /* HubModelToldView.swift */,
+				A20000000000000000000051 /* HubChatLook.swift */,
+				A20000000000000000000049 /* HubThemeSettingsView.swift */,
+				A20000000000000000000047 /* HubUnderglow.swift */,
 				A20000000000000000000045 /* HubLiveClipboard.swift */,
 				A20000000000000000000043 /* HubLiveClickButtons.swift */,
 				A20000000000000000000041 /* HubModesFixture.swift */,
@@ -682,6 +691,9 @@ A17000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 				A3E100000000000000000107 /* HubLiveControlView.swift in Sources */,
 				A3E100000000000000000109 /* HubLiveFloat.swift in Sources */,
 				A20000000000000000000032 /* HubModelToldView.swift in Sources */,
+				A20000000000000000000050 /* HubChatLook.swift in Sources */,
+				A20000000000000000000048 /* HubThemeSettingsView.swift in Sources */,
+				A20000000000000000000046 /* HubUnderglow.swift in Sources */,
 				A20000000000000000000044 /* HubLiveClipboard.swift in Sources */,
 				A20000000000000000000042 /* HubLiveClickButtons.swift in Sources */,
 				A20000000000000000000040 /* HubModesFixture.swift in Sources */,

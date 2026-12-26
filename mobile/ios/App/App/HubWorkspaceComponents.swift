@@ -3,43 +3,31 @@ import UIKit
 import HubNative
 import UniformTypeIdentifiers
 
+/// The app's colours. It is dark only.
 enum HubWorkspacePalette {
-    /// A plain modern charcoal in dark mode, a cool off-white in light mode.
-    static let background = UIColor { traits in
-        let dark = traits.userInterfaceStyle == .dark
-        return HubThemeSettings.background(dark: dark, base: dark ? 0x07080F : 0xF2F3F8)
-    }
-    /// Solid surfaces: list rows, sheets, chips.
-    static let panel = Color(uiColor: dynamic(light: 0xFFFFFF, dark: 0x16181D))
-    /// Glass tiles on the main tabs: the soft light behind shows through.
-    static let tile = Color(uiColor: dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.72, darkAlpha: 0.07))
-    /// Home cards: one step lighter than the background.
-    static let card = Color(uiColor: dynamic(light: 0xFFFFFF, dark: 0x14161B, lightAlpha: 0.9, darkAlpha: 0.96))
-    /// The accent from the Theme page (indigo unless the user picked another).
-    static let accentUIColor = UIColor { traits in HubThemeSettings.accent(dark: traits.userInterfaceStyle == .dark) }
+    static let background = UIColor { _ in HubThemeSettings.background }
+    /// Solid surfaces that need one: cards in a chat, fields, chips.
+    static let panel = Color(uiColor: HubThemeSettings.rgb(0x151517))
+    static let tile = Color.white.opacity(0.05)
+    /// The thin lines between things.
+    static let line = Color(uiColor: HubThemeSettings.rgb(0x242426))
+    /// The accent from the Theme page.
+    static let accentUIColor = UIColor { _ in HubThemeSettings.accent }
     static let accent = Color(uiColor: accentUIColor)
-    static let onAccent = Color(uiColor: UIColor { traits in HubThemeSettings.onAccent(dark: traits.userInterfaceStyle == .dark) })
-    static let muted = Color(uiColor: dynamic(light: 0x5A6275, dark: 0x8D94A7))
-    static let border = Color(uiColor: dynamic(light: 0x172233, dark: 0xFFFFFF))
-
-    private static func dynamic(light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> UIColor {
-        UIColor { traits in
-            let isDark = traits.userInterfaceStyle == .dark
-            let rgb = isDark ? dark : light
-            return UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
-                           green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255,
-                           alpha: isDark ? darkAlpha : lightAlpha)
-        }
-    }
+    static let onAccent = Color(uiColor: UIColor { _ in HubThemeSettings.readable(on: HubThemeSettings.accent) })
+    static let muted = Color(uiColor: HubThemeSettings.rgb(0x85858A))
+    /// Symbols in rows and bars.
+    static let icon = Color(uiColor: HubThemeSettings.rgb(0xBDBDC2))
+    static let border = Color.white
 }
 
-/// System forms and lists drawn in the HUB workspace colors, so settings and
-/// editors match Home instead of the neutral system gray.
+/// System forms and lists without boxes: rows on the backdrop with thin lines
+/// between them, like Home.
 struct HubForm<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        Form { Group(content: content).listRowBackground(HubWorkspacePalette.panel) }
+        Form { Group(content: content).listRowBackground(Color.clear).listRowSeparatorTint(HubWorkspacePalette.line) }
             .hubGroupedBackground()
     }
 }
@@ -48,7 +36,7 @@ struct HubList<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        List { Group(content: content).listRowBackground(HubWorkspacePalette.panel) }
+        List { Group(content: content).listRowBackground(Color.clear).listRowSeparatorTint(HubWorkspacePalette.line) }
             .hubGroupedBackground()
     }
 }
@@ -125,7 +113,7 @@ extension View {
                 .hubSearchField(clearing: text)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(Color(uiColor: HubWorkspacePalette.background).opacity(0.94))
+                .background(Color(uiColor: HubWorkspacePalette.background))
         }
     }
 }

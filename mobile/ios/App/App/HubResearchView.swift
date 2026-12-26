@@ -100,7 +100,7 @@ struct HubResearchView: View {
             Text("Research goes on while HUB is online and may cost money, depending on the model.")
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Start research") { Task { await start() } }
-                .buttonStyle(.borderedProminent)
+                .hubGlassButton(prominent: true)
                 .disabled(draft.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.question.utf16.count > 12_000)
             Button("Research tasks") { showJobs = true; Task { await loadCatalog() } }
         }

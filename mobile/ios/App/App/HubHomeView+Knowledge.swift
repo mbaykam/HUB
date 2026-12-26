@@ -466,7 +466,7 @@ extension HubHomeView {
             Text(knowledgeGraphModeName).font(.caption.weight(.semibold))
                 .padding(.horizontal, 12)
                 .frame(minWidth: 44, minHeight: 36)
-                .hubGlass(Capsule(), interactive: true)
+                .hubGlass(Capsule())
                 .frame(minHeight: 44)
         }
         .padding(6)

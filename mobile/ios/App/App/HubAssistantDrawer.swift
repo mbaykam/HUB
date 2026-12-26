@@ -204,9 +204,8 @@ struct HubDrawer<Header: View, Content: View, Actions: View>: View {
         }
         .background {
             let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
-            shape.fill(Color(uiColor: HubWorkspacePalette.background))
-                .overlay(shape.fill(HubWorkspacePalette.tile))
-                .overlay(shape.strokeBorder(HubWorkspacePalette.border.opacity(0.14), lineWidth: 0.8))
+            shape.fill(Color(uiColor: HubThemeSettings.rgb(0x0C0C0D)))
+                .overlay(shape.strokeBorder(HubWorkspacePalette.border.opacity(0.11), lineWidth: 0.8))
                 // Past the bottom of the screen, so only the top corners show.
                 .padding(.bottom, -80)
         }

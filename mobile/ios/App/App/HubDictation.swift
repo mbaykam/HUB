@@ -438,7 +438,7 @@ struct HubComposerField: View {
     @State private var lastSubmit = Date.distantPast
 
     var body: some View {
-        let prompt = Text("Chat…").foregroundColor(HubWorkspacePalette.accent.opacity(0.75))
+        let prompt = Text("Message").foregroundColor(HubWorkspacePalette.muted)
         Group {
             if live {
                 ScrollViewReader { scroll in
@@ -459,11 +459,12 @@ struct HubComposerField: View {
                 }
                 .accessibilityIdentifier(identifier + ".live")
             } else if #available(iOS 16.0, *) {
-                TextField("Chat…", text: $text, prompt: prompt, axis: .vertical).lineLimit(1...5)
+                TextField("Message", text: $text, prompt: prompt, axis: .vertical).lineLimit(1...5)
             } else {
-                TextField("Chat…", text: $text, prompt: prompt)
+                TextField("Message", text: $text, prompt: prompt)
             }
         }
+        .foregroundStyle(Color.white)
         .focused(focus)
         .accessibilityIdentifier(identifier)
         .frame(minHeight: 44)

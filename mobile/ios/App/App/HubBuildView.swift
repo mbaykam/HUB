@@ -168,7 +168,7 @@ struct HubBuildView: View {
             HStack(spacing: 8) {
                 TextField("Ask for a change", text: $words)
                     .focused($typing).submitLabel(.send).onSubmit(send)
-                    .padding(.horizontal, 16).frame(minHeight: 46).hubGlass(Capsule(), interactive: true)
+                    .padding(.horizontal, 16).frame(minHeight: 46).hubGlass(Capsule())
                     .accessibilityIdentifier("hub.build.change")
                 if page.working && words.isEmpty {
                     Button { page.stop() } label: { HubRoundIcon(systemName: "stop.fill") }.buttonStyle(.hub).accessibilityLabel("Stop")

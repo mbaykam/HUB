@@ -147,7 +147,7 @@ struct HubSavedFilesView: View {
             HStack(spacing: 12) {
                 Image(systemName: file.mediaType.hasPrefix("image/") ? "photo" : file.mediaType.hasPrefix("audio/") ? "waveform"
                       : file.mediaType.hasPrefix("video/") ? "film" : "doc.text")
-                    .foregroundStyle(HubWorkspacePalette.accent).frame(width: 28).accessibilityHidden(true)
+                    .foregroundStyle(HubWorkspacePalette.icon).frame(width: 28).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.name).lineLimit(1).truncationMode(.middle)
                     Text(ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file)).font(.footnote).foregroundStyle(.secondary)

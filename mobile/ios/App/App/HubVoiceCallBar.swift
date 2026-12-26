@@ -1,15 +1,18 @@
 import SwiftUI
 import UIKit
 import HubNative
-import UniformTypeIdentifiers
 
-/// What the chat's voice bar shows while a call is running.
+/// What the call bar shows while a call is running.
 struct HubVoiceCallSummary: Equatable {
     var sessionID: String?
     var status: String
     var muted: Bool
     /// The user's words, live, while they speak.
     var hearing = ""
+    /// The assistant's words, live, while it speaks.
+    var saying = ""
+    /// When the assistant started to listen.
+    var startedAt: Date?
     /// HUB sees the screen. Inside HUB there is no sharing panel, so the call
     /// bar's screen button stops sharing.
     var sharingScreen = false
@@ -17,22 +20,32 @@ struct HubVoiceCallSummary: Equatable {
     var waitingForName = false
     var wakeName = ""
 
-    @MainActor init(sessionID: String?, status: String, muted: Bool, hearing: String = "", sharingScreen: Bool = false) {
+    @MainActor init(sessionID: String?, status: String, muted: Bool, hearing: String = "", saying: String = "", startedAt: Date? = nil,
+                    sharingScreen: Bool = false) {
         self.sessionID = sessionID; self.status = status; self.muted = muted
-        self.hearing = hearing; self.sharingScreen = sharingScreen
+        self.hearing = hearing; self.saying = saying; self.startedAt = startedAt; self.sharingScreen = sharingScreen
         let voice = HubAssistantCoordinator.shared.voice
         waitingForName = voice?.listeningInBackground == true
         wakeName = voice?.wakePhrase ?? HubAssistantName.current
     }
+
+    /// One or two words for the bar; a longer message is told in full.
+    fileprivate var state: String {
+        if muted { return String(localized: "Muted") }
+        if waitingForName { return String(localized: "Waiting") }
+        let short = status.replacingOccurrences(of: "…", with: "")
+        return short.count <= 20 ? short : String(localized: "Call")
+    }
+    fileprivate var message: String? { !waitingForName && status.count > 20 ? status : nil }
 }
 
 enum HubVoiceCallControl {
     case open, mute, end, camera, screen
 }
 
-/// The running call, at the bottom within thumb reach: what HUB is doing, the
-/// user's own words as they are recognised, and the call's controls,
-/// including the camera and screen sharing.
+/// The running call, at the bottom within thumb reach: what the assistant is
+/// doing, how long the call lasts, and its controls. In the call's own chat
+/// the words appear large above it as they are spoken.
 struct HubVoiceCallBar: View {
     let call: HubVoiceCallSummary
     let inThisChat: Bool
@@ -47,66 +60,36 @@ struct HubVoiceCallBar: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // The message box of a call: what you say is written here as you
-            // speak, like dictation in other assistants.
-            // Outside that chat the bar stays one line, with the words in it.
-            if inThisChat { HStack(spacing: 8) {
-                Image(systemName: call.muted ? "mic.slash" : call.waitingForName ? "ear" : "waveform")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(call.muted ? Color.orange : HubTint.up)
-                    .symbolEffectPulse(active: !call.muted && !call.waitingForName && call.hearing.isEmpty)
-                    .accessibilityHidden(true)
-                Text(call.muted ? "Muted. Tap the microphone to talk." : call.waitingForName ? "Say \u{201C}\(call.wakeName)\u{201D} to talk" : call.hearing.isEmpty ? "Speak, your words appear here" : call.hearing)
-                    .font(.body)
-                    .foregroundStyle(call.hearing.isEmpty || call.muted ? Color.secondary : Color.primary)
-                    .lineLimit(3)
-                    .truncationMode(.head)
-                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-                    .padding(.trailing, 36)
-                    .animation(nil, value: call.hearing)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(HubWorkspacePalette.border.opacity(0.07)))
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(call.hearing.isEmpty ? Text("Listening") : Text("You said: \(call.hearing)"))
-            .accessibilityIdentifier("hub.voice.hearing")
-            .overlay(alignment: .trailing) { HubVoiceWaitButton(waiting: call.waitingForName) }
-            .padding(.top, 4)
-            .padding(.trailing, 4) }
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 14) {
+            if inThisChat { HubVoiceCallWords(call: call).padding(.horizontal, 8) }
+            else if let message = call.message { Text(message).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 8) }
+            HStack(spacing: 0) {
                 Button { control(.open) } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: call.muted ? "mic.slash.fill" : "waveform")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(HubWorkspacePalette.onAccent)
-                            .frame(width: 32, height: 32)
-                            .background(Circle().fill(call.muted ? Color.orange : HubTint.up))
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(inThisChat ? "Call · this chat" : "Voice call")
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
-                            Text(call.muted ? String(localized: "Muted") : !inThisChat && !call.hearing.isEmpty ? call.hearing : call.status)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(!inThisChat && !call.hearing.isEmpty ? .head : .tail)
+                        Image(systemName: call.muted ? "mic.slash" : call.waitingForName ? "ear" : "waveform")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(call.muted ? HubTint.warm : HubWorkspacePalette.accent)
+                            .symbolEffectPulse(active: !call.muted && !call.waitingForName)
+                            .frame(width: 24)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(call.state).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                            detail.font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Open voice controls")
                 .accessibilityIdentifier("hub.voice.bar")
+                HubVoiceWaitButton(waiting: call.waitingForName)
                 Button { control(.mute) } label: {
-                    Image(systemName: call.muted ? "mic.slash" : "mic")
-                        .frame(width: 44, height: 44)
+                    Image(systemName: call.muted ? "mic.slash.fill" : "mic").foregroundStyle(call.muted ? HubTint.warm : HubWorkspacePalette.icon)
+                        .frame(width: 40, height: 44)
                 }
                 .accessibilityLabel(call.muted ? "Unmute" : "Mute")
                 Button { control(.camera) } label: {
-                    Image(systemName: "video.fill")
-                        .frame(width: 44, height: 44)
+                    Image(systemName: "video").foregroundStyle(HubWorkspacePalette.icon).frame(width: 40, height: 44)
                 }
                 .accessibilityLabel("Camera")
                 .accessibilityHint("Shows HUB your camera, with pointers placed in the room.")
@@ -114,31 +97,71 @@ struct HubVoiceCallBar: View {
                 if canShareScreen {
                     Button { control(.screen) } label: {
                         Image(systemName: call.sharingScreen ? "rectangle.slash" : "rectangle.inset.filled.and.person.filled")
-                            .foregroundStyle(call.sharingScreen ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tint))
-                            .frame(width: 44, height: 44)
+                            .foregroundStyle(call.sharingScreen ? Color.red : HubWorkspacePalette.icon)
+                            .frame(width: 40, height: 44)
                     }
                     .accessibilityLabel(call.sharingScreen ? "Stop sharing screen" : "Share screen")
                     .accessibilityHint(call.sharingScreen ? "HUB stops seeing your screen." : "Lets HUB see your iPhone screen while you use other apps.")
                     .accessibilityIdentifier("hub.voice.screen")
                 }
                 Button { control(.end) } label: {
-                    Image(systemName: "phone.down.fill")
-                        .foregroundStyle(.white)
-                        .frame(width: 38, height: 38)
-                        .background(Circle().fill(Color.red))
-                        .frame(width: 44, height: 44)
+                    Image(systemName: "phone.down.fill").foregroundStyle(.white)
+                        .frame(width: 46, height: 38)
+                        .background(Capsule().fill(Color(uiColor: HubThemeSettings.rgb(0xFF4B46))))
+                        .frame(height: 44)
+                        .padding(.leading, 6)
                 }
                 .accessibilityLabel("End voice call")
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .buttonStyle(.hub)
+            .padding(.leading, 14)
+            .padding(.trailing, 6)
+            .padding(.vertical, 3)
+            .hubGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
         }
-        .buttonStyle(.hub)
-        .padding(.leading, 8)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
-        .hubGlass(RoundedRectangle(cornerRadius: 26, style: .continuous), tint: HubTint.up.opacity(0.1))
-        .animation(.easeOut(duration: 0.2), value: call.hearing.isEmpty)
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
+    }
+
+    /// Outside the call's chat the line shows what you say; else the time.
+    @ViewBuilder private var detail: some View {
+        if !inThisChat && !call.hearing.isEmpty { Text(call.hearing).truncationMode(.head) }
+        else if let started = call.startedAt { Text(started, style: .timer).monospacedDigit() }
+        else { Text("Voice call") }
+    }
+}
+
+/// The words of a call as they are spoken, yours or the assistant's.
+private struct HubVoiceCallWords: View {
+    let call: HubVoiceCallSummary
+
+    private var spoken: (who: String, words: String)? {
+        if !call.hearing.isEmpty { return (String(localized: "You"), call.hearing) }
+        return call.saying.isEmpty ? nil : (HubAssistantName.current, call.saying)
+    }
+
+    private var note: String {
+        if call.muted { return String(localized: "You are muted. Tap the microphone to talk.") }
+        if call.waitingForName { return String(localized: "Say “\(call.wakeName)” to talk") }
+        return call.message ?? String(localized: "Your words appear here")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let spoken {
+                Text(spoken.who).font(.subheadline).foregroundStyle(.secondary)
+                Text(spoken.words).font(.system(size: 25, weight: .semibold)).lineSpacing(3)
+                    .lineLimit(5).truncationMode(.head)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(note).font(.body).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(nil, value: call)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("hub.voice.hearing")
     }
 }
 
@@ -149,13 +172,8 @@ private struct HubVoiceWaitButton: View {
 
     var body: some View {
         Button { HubAssistantCoordinator.shared.voice?.toggleAttention() } label: {
-            Image(systemName: waiting ? "play.fill" : "moon.zzz")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            Image(systemName: waiting ? "play.fill" : "moon").foregroundStyle(HubWorkspacePalette.icon).frame(width: 40, height: 44)
         }
-        .buttonStyle(.hub)
         .accessibilityLabel(waiting ? "Talk again" : "Wait until I say your name")
         .accessibilityIdentifier("hub.voice.wait")
     }

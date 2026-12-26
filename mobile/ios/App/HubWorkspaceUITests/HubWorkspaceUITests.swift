@@ -562,6 +562,26 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["hub.modes.row.Study"].exists)
         capture("Modes")
         app.navigationBars["Modes"].buttons["Settings"].tap()
+        // The look: a colour, the glow and the way back to the original.
+        let theme = app.buttons["hub.settings.theme"].firstMatch
+        if !theme.isHittable { app.swipeDown() }
+        XCTAssertTrue(waitUntilHittable(theme, timeout: 8))
+        theme.tap()
+        XCTAssertTrue(app.buttons["Lime"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Lime"].isSelected, "Lime is the original colour")
+        sleep(1)
+        capture("Theme")
+        app.buttons["Blue"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["Lime"].isSelected)
+        app.swipeUp()
+        sleep(1)
+        capture("Theme changed")
+        let reset = app.buttons["hub.theme.reset"].firstMatch
+        for _ in 0..<3 where !reset.isHittable { app.swipeUp() }
+        XCTAssertTrue(reset.isEnabled)
+        reset.tap()
+        XCTAssertFalse(reset.isEnabled, "Back to the original look")
+        app.navigationBars["Theme"].buttons["Settings"].tap()
         let usage = app.buttons["hub.settings.usage"].firstMatch
         if !usage.isHittable { app.swipeUp() }
         XCTAssertTrue(usage.waitForExistence(timeout: 5))
@@ -1071,10 +1091,11 @@ final class HubWorkspaceUITests: XCTestCase {
 
         let more = app.buttons["hub.chat.more"], voice = app.buttons["hub.chat.voice"], stop = app.buttons["hub.chat.stop"]
         let dictate = app.buttons["hub.chat.dictate"]
-        XCTAssertTrue(more.exists && dictate.exists && voice.exists && stop.exists)
+        XCTAssertTrue(more.exists && dictate.exists && stop.exists)
+        XCTAssertFalse(voice.exists, "While it works the round button stops it")
         XCTAssertLessThanOrEqual(more.frame.maxX, dictate.frame.minX)
-        XCTAssertLessThanOrEqual(dictate.frame.maxX, voice.frame.minX)
-        XCTAssertLessThanOrEqual(voice.frame.maxX, stop.frame.minX)
+        XCTAssertLessThanOrEqual(dictate.frame.maxX, stop.frame.minX)
+        XCTAssertEqual(more.frame.midY, stop.frame.midY, accuracy: 4, "One slim row")
         capture("Conversation before Stop")
         let draft = app.descendants(matching: .any)["hub.chat.draft"].firstMatch
         draft.tap()
