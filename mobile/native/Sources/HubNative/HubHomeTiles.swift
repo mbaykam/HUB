@@ -5,7 +5,7 @@ import Foundation
 /// the assistant made.
 public struct HubHomeTiles: Codable, Equatable, Sendable {
     /// Tiles the app draws itself, in their first order.
-    public static let builtIn = ["stocks", "news", "coming", "todo", "usage", "work", "pc", "steps", "notes"]
+    public static let builtIn = ["stocks", "coming", "todo", "usage", "work", "pc", "steps", "notes"]
     /// Tiles that wait in the menu until they are asked for.
     public static let hiddenAtFirst = ["pc", "steps", "notes"]
 

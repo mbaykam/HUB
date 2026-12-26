@@ -15,7 +15,7 @@ final class HubWebSourcesTests: XCTestCase {
                                             ["n": 2, "title": "bad", "url": "javascript:alert(1)", "site": ""]]])
         let web = try XCTUnwrap(event.activity?.web)
         XCTAssertEqual(web.sources.map(\.site), ["coindesk.com"], "Only web links are kept")
-        XCTAssertEqual(event.activity?.detail, "Read 1 page in 14 s · 2 not readable · about 3.1k tokens")
+        XCTAssertEqual(event.activity?.detail, "Read 1 page in 14 s · 2 not readable")
     }
 
     func testMalformedResearchMetaNeverBreaksTheEvent() throws {

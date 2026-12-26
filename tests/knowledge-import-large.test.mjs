@@ -1,4 +1,6 @@
 import test from "node:test";
+import {setFlagsFromString} from "node:v8";
+import {runInNewContext} from "node:vm";
 import assert from "node:assert/strict";
 import {mkdtemp, readdir, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -22,21 +24,23 @@ async function fixture(t) {
 test("an export of more than 100 MB is read in steady memory", async t => {
   const {imports} = await fixture(t), COUNT = 420;
   let bytes = 0, most = 0;
-  const used = () => { const m = process.memoryUsage(); return m.heapUsed + m.external; };
+  // Only what is still held counts; how late a busy computer tidies up does not.
+  setFlagsFromString("--expose-gc"); const collect = runInNewContext("gc");
+  const used = () => { collect(); const m = process.memoryUsage(); return m.heapUsed + m.external; };
   async function *file() {
-    const give = text => { const part = Buffer.from(text); bytes += part.length; most = Math.max(most, used()); return part; };
+    const give = text => { const part = Buffer.from(text); bytes += part.length; return part; };
     yield give("[");
     for (let n = 0; n < COUNT; n++) yield give((n ? "," : "") + chat(n, 10_000));
     yield give("]");
   }
-  const before = used(), watch = setInterval(() => { most = Math.max(most, used()); }, 10);
+  const before = used(), watch = setInterval(() => { most = Math.max(most, used()); }, 50);
   const batch = await imports.stage(file(), "conversations.json").finally(() => clearInterval(watch));
   assert.ok(bytes > 100_000_000, String(bytes));
   assert.notEqual(batch.state, "failed");
   const last = await imports.preview(batch.id, COUNT - 1);
   assert.deepEqual([last.records.length, last.records[0].title, last.nextOffset], [1, "Old chat " + (COUNT - 1), null]);
   t.diagnostic(`file ${Math.round(bytes / 1e6)} MB, memory +${Math.round((most - before) / 1e6)} MB`);
-  assert.ok(most - before < 90_000_000, `memory grew by ${most - before}`);
+  assert.ok(most - before < 60_000_000, `memory grew by ${most - before}`);
 });
 
 test("a slow upload does not hold up a backup or a note, and a cancelled one leaves nothing behind", async t => {

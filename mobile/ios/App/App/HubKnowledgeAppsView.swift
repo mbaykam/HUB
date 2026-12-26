@@ -131,9 +131,9 @@ private struct HubShareLinkSheet: UIViewControllerRepresentable {
 }
 
 extension HubHomeView {
-    /// The Apps tab. "New app" opens a chat with the request started.
-    var appsTab: some View {
-        HubAppsView(api: connectedAPI == nil ? nil : chatAPI(), kept: chatAPI(), visible: tab == .apps && uncovered,
+    /// Apps, a part of Data. "New app" opens a chat with the request started.
+    func appsPage(visible: Bool) -> some View {
+        HubAppsView(api: connectedAPI == nil ? nil : chatAPI(), kept: chatAPI(), visible: visible,
                     signedOut: model.connection == .needsSetup || model.connection == .signInRequired,
                     webPage: attachments()?.server.origin.appendingPathComponent("apps"), connection: AnyView(connectionRow)) {
             newChat(draft: String(localized: "Build me an app that "))
@@ -141,7 +141,7 @@ extension HubHomeView {
     }
 }
 
-/// The Apps tab: every app the assistant made, plus web files saved in Knowledge.
+/// Every app the assistant made, plus web files saved in Knowledge.
 @MainActor
 struct HubAppsView: View {
     /// Nil until HUB is connected; apps already shown stay on screen.
@@ -183,7 +183,7 @@ struct HubAppsView: View {
                         } label: { HubRoundIcon(systemName: "ellipsis") }
                             .accessibilityLabel("Apps options")
                         Button(action: build) { HubRoundIcon(systemName: "plus") }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.hub)
                             .accessibilityLabel("New app")
                             .accessibilityHint("Opens a chat where you say what to build.")
                             .accessibilityIdentifier("hub.apps.new")
@@ -197,7 +197,6 @@ struct HubAppsView: View {
                         .hubTile()
                         .transition(.opacity)
                 }
-                HubBuildsEntry(api: api)
                 if let snapshot {
                     if snapshot.apps.isEmpty && knowledge.isEmpty { empty }
                     if !snapshot.apps.isEmpty {
@@ -244,7 +243,7 @@ struct HubAppsView: View {
         .alert("Remove app?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { app in
             Button("Remove", role: .destructive) { Task { await change(app, .remove) } }
             Button("Cancel", role: .cancel) {}
-        } message: { app in Text("\(app.title) will be removed from your Apps page.") }
+        } message: { app in Text("\(app.title) will be removed from your apps.") }
         .alert("here.now account key", isPresented: $keyOpen) {
             SecureField("API key", text: $key)
             Button("Save") { Task { await change(nil, .accountKey(key.trimmingCharacters(in: .whitespacesAndNewlines))) } }
@@ -283,7 +282,7 @@ struct HubAppsView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .disabled(busy != nil)
         .contextMenu {
             Button { Task { await run(app) } } label: { Label("Open", systemImage: "play.fill") }
@@ -315,7 +314,7 @@ struct HubAppsView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .disabled(busy != nil)
         .contextMenu {
             Button { Task { await runFile(asset) } } label: { Label("Open", systemImage: "play.fill") }

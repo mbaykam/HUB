@@ -18,7 +18,10 @@ test('preferences are validated and quiet hours hold all but time-sensitive aler
  assert.equal(quietRelease(night,prefs,'active'),Date.UTC(2026,10,19,7,0));
  assert.equal(quietRelease(night,prefs,'time-sensitive'),night);
  assert.equal(quietRelease(day,prefs,'active'),day);
- assert.equal(quietRelease(night,{...prefs,quiet:{...prefs.quiet,enabled:false}},'active'),night);
+ const off={...prefs,quiet:{...prefs.quiet,enabled:false}};
+ assert.equal(quietRelease(night,off,'active',undefined,true),night,'Quiet hours off and the owner is using HUB');
+ assert.equal(quietRelease(night,off,'active'),Date.UTC(2026,10,19,7,30),'Asleep: nights stay quiet by themselves');
+ assert.equal(quietRelease(day,off,'active'),day);
 });
 
 test('each kind gets sensible text, buttons and urgency',()=>{

@@ -63,8 +63,11 @@ struct HubProjectsPanel: View {
                 Text("Make a project for each part of your life or work. Each one keeps its own threads, files and notes.")
                     .font(.body).foregroundStyle(.secondary)
             }
-            ForEach(shelf.topProjects) { projectRow($0, shelf) }
-        } header: { heading("Projects") }
+            ForEach(shelf.topProjects) { top in
+                projectRow(top, shelf)
+                ForEach(shelf.below(top.id)) { projectRow($0.project, shelf, depth: $0.depth) }
+            }
+        }
         Section {
             let chats = shelf.quickChats()
             if model.threads == nil {
@@ -94,13 +97,13 @@ struct HubProjectsPanel: View {
             .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("hub.chat.main")
         .listRowSeparator(.hidden)
         .contextMenu {
-            Button { actions.openProject(.main) } label: { Label("Files", systemImage: "folder") }
+            Button { actions.showProject(.main) } label: { Label("Files", systemImage: "folder") }
             if let main, model.complete {
                 Button { Task { await model.change(.unread(main.sessionId, !main.unread)) } } label: {
                     Label(main.unread ? "Mark as read" : "Mark as unread", systemImage: main.unread ? "envelope.open" : "envelope.badge")
@@ -153,11 +156,11 @@ struct HubProjectsPanel: View {
         }
     }
 
-    private func projectRow(_ project: HubProject, _ shelf: HubThreadShelf) -> some View {
+    private func projectRow(_ project: HubProject, _ shelf: HubThreadShelf, depth: Int = 0) -> some View {
         Button { actions.openProject(HubChannelRef(project)) } label: {
-            HubProjectRow(project: project, shelf: shelf, namesParent: true)
+            HubProjectRow(project: project, shelf: shelf, namesParent: depth == 0, depth: depth)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .modifier(HubProjectOptions(project: project, actions: actions,
                                     order: shelf.topProjects.count > 1 && shelf.parent(of: project) == nil ? { channels.ordering = true } : nil,
                                     addInside: { addInside(HubChannelRef(project)) }))

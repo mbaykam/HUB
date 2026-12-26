@@ -18,9 +18,27 @@ enum HubLiveSteps {
         var callID: String? = nil
         /// A step on the PC, which says itself what it did.
         var onPC = false
+        /// A search or a page, to watch live.
+        var web: HubResearchWatch? = nil
+        /// Its result is there. Tools can run side by side, so the order says nothing.
+        var finished = false
+
+        var isRunning: Bool { !failed && !finished && !thought && callID != nil }
+        /// "Reading a web page" while it runs, "Read a web page" after.
+        var words: String { failed || isRunning ? title : HubLiveSteps.past(title) }
     }
 
     static let shown = 8
+
+    /// The first word of what a tool does, once it is done.
+    static func past(_ title: String) -> String {
+        let done = ["Looking": "Looked", "Using": "Used", "Taking": "Took", "Searching": "Searched", "Asking": "Asked", "Checking": "Checked",
+                    "Pointing": "Pointed", "Building": "Built", "Researching": "Researched", "Handing": "Handed", "Messaging": "Messaged",
+                    "Stopping": "Stopped", "Switching": "Switched", "Updating": "Updated", "Planning": "Planned", "Saving": "Saved",
+                    "Reading": "Read", "Opening": "Opened", "Writing": "Wrote", "Editing": "Edited", "Running": "Ran", "Retrying": "Retried"]
+        let first = String(title.prefix(while: { $0 != " " }))
+        return done[first].map { $0 + title.dropFirst(first.count) } ?? title
+    }
 
     static func steps(_ entries: [HubChatActivity]) -> [Step] {
         var result: [Step] = []
@@ -30,8 +48,11 @@ enum HubLiveSteps {
             switch entry.title {
             case "System prompt", "Context updated", "Command finished", "This turn failed": continue
             case "Tool result":
-                if let id = entry.callID, let words = entry.detail, let index = result.lastIndex(where: { $0.onPC && $0.callID == id }) {
-                    result[index] = Step(id: result[index].id, title: HubComputerWords.done(words), detail: nil, failed: false, callID: id, onPC: true)
+                if let id = entry.callID, let index = result.lastIndex(where: { $0.callID == id }) {
+                    if result[index].onPC, let words = entry.detail {
+                        result[index] = Step(id: result[index].id, title: HubComputerWords.done(words), detail: nil, failed: false, callID: id, onPC: true)
+                    }
+                    result[index].finished = true
                 }
             case "Tool failed":
                 // Several tools can run at once, so the failure goes to the call it names.
@@ -39,7 +60,7 @@ enum HubLiveSteps {
                 if let index = named ?? result.lastIndex(where: { !$0.thought && ($0.callID == nil || entry.callID == nil) }) {
                     let last = result[index]
                     let reason = entry.detail.map { "Failed: " + $0 }
-                    result[index] = Step(id: last.id, title: last.title, detail: reason ?? last.detail, failed: true, callID: last.callID)
+                    result[index] = Step(id: last.id, title: last.title, detail: reason ?? last.detail, failed: true, callID: last.callID, web: last.web)
                 }
             case "Waiting to retry model request", "Retrying model request":
                 result.append(Step(id: entry.sequence, title: "Retrying the model", detail: short(entry.detail), failed: false))
@@ -52,10 +73,21 @@ enum HubLiveSteps {
             default:
                 let doing = HubComputerWords.doing(entry.title, arguments: entry.detail, controls: controls)
                 result.append(Step(id: entry.sequence, title: doing ?? describe(tool: entry.title),
-                                   detail: doing == nil ? subject(of: entry.detail) : nil, failed: entry.failed, callID: entry.callID, onPC: doing != nil))
+                                   detail: doing == nil ? subject(of: entry.detail) : nil, failed: entry.failed, callID: entry.callID, onPC: doing != nil,
+                                   web: watch(tool: entry.title, arguments: entry.detail)))
             }
         }
         return result
+    }
+
+    /// What a web step opens: its own page, or the research that is going on.
+    private static func watch(tool: String, arguments: String?) -> HubResearchWatch? {
+        let key = tool.lowercased()
+        guard ["web_search", "web_research", "web_fetch"].contains(where: { key.contains($0) }) else { return nil }
+        guard key.contains("web_fetch") else { return HubResearchWatch() }
+        let object = arguments.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
+        guard let url = (object?["url"] as? String).flatMap({ URL(string: $0) }), ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { return nil }
+        return HubResearchWatch(page: url)
     }
 
     /// The part of a tool call's arguments that says what it is about.
@@ -146,6 +178,7 @@ struct HubLiveStepsView: View {
     let steps: [HubLiveSteps.Step]
     /// What the model is thinking right now, when it shares it.
     var thinking: String = ""
+    var watch: (HubResearchWatch) -> Void = { _ in }
     @State private var showAll = false
     @State private var opened: Set<Int> = []
     @State private var thoughtOpen = false
@@ -154,16 +187,17 @@ struct HubLiveStepsView: View {
         let hidden = showAll ? 0 : max(0, steps.count - HubLiveSteps.shown)
         let visible = Array(steps.suffix(steps.count - hidden))
         let thought = thinking.trimmingCharacters(in: .whitespacesAndNewlines)
+        let busy = steps.contains { $0.isRunning }
         VStack(alignment: .leading, spacing: 8) {
             if hidden > 0 {
                 Button("\(hidden) earlier step\(hidden == 1 ? "" : "s")") { withAnimation { showAll = true } }
                     .font(.caption.weight(.semibold))
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .foregroundStyle(HubWorkspacePalette.accent)
                     .accessibilityIdentifier("hub.chat.liveSteps.earlier")
             }
             ForEach(Array(visible.enumerated()), id: \.element.id) { index, step in
-                let current = thought.isEmpty && index == visible.count - 1
+                let current = step.isRunning || !busy && thought.isEmpty && index == visible.count - 1
                 row(step, current: current)
             }
             if !thought.isEmpty { thinkingRow(thought) }
@@ -192,7 +226,7 @@ struct HubLiveStepsView: View {
             }
             .frame(width: 16, height: 16)
             VStack(alignment: .leading, spacing: 2) {
-                Text(step.title)
+                Text(current ? step.title : step.words)
                     .font(.footnote.weight(current ? .semibold : .regular))
                     .foregroundStyle(current ? Color.primary : Color.secondary)
                     .lineLimit(1)
@@ -205,9 +239,19 @@ struct HubLiveStepsView: View {
                 }
             }
             Spacer(minLength: 0)
+            if let web = step.web, !step.failed {
+                Button { watch(web) } label: {
+                    Label(current ? LocalizedStringKey("Watch") : LocalizedStringKey("Open"), systemImage: "globe").font(.footnote.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
+                        .padding(.horizontal, 10).frame(minHeight: 32)
+                        .background(HubWorkspacePalette.accent.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.hub)
+                .accessibilityIdentifier("hub.chat.step.watch")
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture {
+            if let web = step.web, !step.failed { watch(web); return }
             guard step.detail != nil else { return }
             withAnimation(.easeOut(duration: 0.15)) {
                 if open { opened.remove(step.id) } else { opened.insert(step.id) }

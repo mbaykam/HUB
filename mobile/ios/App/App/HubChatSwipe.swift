@@ -43,7 +43,6 @@ struct HubChatSwipeGesture: ViewModifier {
     let width: CGFloat
     /// A chat is open and no page covers it.
     let enabled: () -> Bool
-    let touched: () -> Void
     let leave: () -> Void
     @GestureState private var dragging = false
 
@@ -52,7 +51,6 @@ struct HubChatSwipeGesture: ViewModifier {
             .simultaneousGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
                 .updating($dragging) { _, state, _ in state = true }
                 .onChanged { value in
-                    touched()
                     let dx = value.translation.width
                     if swipe.leaving { swipe.offset = max(0, dx); return }
                     guard HubChatSwipe.keepOut?.contains(value.startLocation) != true else { return }
@@ -64,7 +62,8 @@ struct HubChatSwipeGesture: ViewModifier {
                 .onEnded { value in
                     guard swipe.leaving else { return }
                     swipe.leaving = false
-                    if HubEdgeSwipe.leaves(dx: value.translation.width, predicted: value.predictedEndTranslation.width, width: width) {
+                    let dx = value.translation.width, predicted = value.predictedEndTranslation.width
+                    if HubEdgeSwipe.leaves(dx: dx, predicted: predicted, width: width) || HubEdgeSwipe.wasBack(from: value.startLocation, dx: dx, predicted: predicted) {
                         withAnimation(.easeOut(duration: 0.2)) { swipe.offset = width }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                             leave()

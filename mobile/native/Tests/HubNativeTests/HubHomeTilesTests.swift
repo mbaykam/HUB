@@ -11,28 +11,28 @@ final class HubHomeTilesTests: XCTestCase {
 
     func testReadsTheSharedLayoutAndTilesTheAssistantMade() throws {
         let value = try JSONDecoder().decode(HubHomeTiles.self, from: Data(#"""
-        {"revision":4,"order":["news","c-0a1b2c3d","stocks","later","news"],"hidden":["stocks"],"canUndo":true,"removed":[],
+        {"revision":4,"order":["todo","c-0a1b2c3d","stocks","news","todo"],"hidden":["stocks"],"canUndo":true,"removed":[],
          "tiles":[{"id":"c-0a1b2c3d","kind":"progress","title":"Shelf","tint":"warm","icon":"hammer","wide":true,"progress":0.4,
                    "detail":"Sanding","open":{"type":"calendar"},"by":"assistant","createdAt":1,"updatedAt":2}]}
         """#.utf8))
-        XCTAssertEqual(value.known, ["news", "c-0a1b2c3d", "stocks", "coming", "todo", "usage", "work", "pc", "steps", "notes"])
-        XCTAssertEqual(value.shown.prefix(3), ["news", "c-0a1b2c3d", "coming"])
+        XCTAssertEqual(value.known, ["todo", "c-0a1b2c3d", "stocks", "coming", "usage", "work", "pc", "steps", "notes"])
+        XCTAssertEqual(value.shown.prefix(3), ["todo", "c-0a1b2c3d", "coming"])
         XCTAssertEqual(value.tile("c-0a1b2c3d")?.progress, 0.4)
         XCTAssertEqual(try JSONDecoder().decode(HubHomeTiles.self, from: JSONEncoder().encode(value)), value)
     }
 
     func testMovesShowsAndHides() {
-        XCTAssertEqual(HubHomeTiles().shown, ["stocks", "news", "coming", "todo", "usage", "work"], "The rest waits in the menu")
+        XCTAssertEqual(HubHomeTiles().shown, ["stocks", "coming", "todo", "usage", "work"], "The rest waits in the menu")
         var value = HubHomeTiles(hidden: [])
         XCTAssertEqual(value.move("notes", to: "stocks"), 0)
         XCTAssertEqual(value.order.first, "notes")
-        XCTAssertEqual(value.move("notes", to: "coming"), 3)
-        XCTAssertEqual(Array(value.order.prefix(4)), ["stocks", "news", "coming", "notes"])
+        XCTAssertEqual(value.move("notes", to: "coming"), 2)
+        XCTAssertEqual(Array(value.order.prefix(4)), ["stocks", "coming", "notes", "todo"])
         XCTAssertNil(value.move("notes", to: "notes"))
-        value.show("news", false)
-        value.show("news", false)
-        XCTAssertEqual(value.hidden, ["news"])
-        value.show("news", true)
+        value.show("stocks", false)
+        value.show("stocks", false)
+        XCTAssertEqual(value.hidden, ["stocks"])
+        value.show("stocks", true)
         XCTAssertEqual(value.hidden, [])
     }
 

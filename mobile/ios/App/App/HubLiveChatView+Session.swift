@@ -35,46 +35,24 @@ extension HubLiveChatView {
         modelSlots = value
     }
 
-    static func modeTitle(_ mode: HubChatCharacterPicker.Mode) -> String {
-        switch mode {
-        case .smart: return "Smart"
-        case .fast: return "Fast"
-        case .unrestricted: return "Unrestricted"
-        }
-    }
-
-    static func modeIcon(_ mode: HubChatCharacterPicker.Mode) -> String {
-        switch mode {
-        case .smart: return "sparkles"
-        case .fast: return "bolt"
-        case .unrestricted: return "lock.open.fill"
-        }
-    }
-
-    @discardableResult
-    func setUnlocked(_ unlocked: Bool) async -> Bool {
-        await setMode(unlocked ? .unrestricted : .smart)
-    }
-
     /// Switches which model answers in this chat.
     @discardableResult
-    func setMode(_ mode: HubChatCharacterPicker.Mode) async -> Bool {
+    func setMode(_ mode: HubMode) async -> Bool {
         guard !slotBusy else { return false }
         slotBusy = true
         defer { slotBusy = false }
         do {
             let current = try await api.chatCharacters(sessionID: chat.sessionId)
-            guard let target = current.characterID(for: mode) else { return false }
             // Switch whenever the chosen model is not the one answering: after a
             // voice call the fast voice model can still be answering this chat.
-            if !current.isAnswering(target) {
-                _ = try await api.selectChatCharacter(sessionID: chat.sessionId, id: target, revision: current.revision)
+            if !current.isAnswering(mode.id) {
+                _ = try await api.selectChatCharacter(sessionID: chat.sessionId, id: mode.id, revision: current.revision)
             }
             modelSlots = try await api.chatCharacters(sessionID: chat.sessionId)
             error = nil
             return true
         } catch {
-            self.error = "Could not switch the model. Check that HUB is online and try again."
+            self.error = "Could not switch the mode. Check that HUB is online and try again."
             return false
         }
     }
@@ -85,7 +63,7 @@ extension HubLiveChatView {
         guard let index = messages.firstIndex(where: { $0.id == message.id }),
               let question = messages[..<index].last(where: { $0.role == "user" && !$0.text.isEmpty })?.text else { return }
         Task {
-            guard await setUnlocked(true) else { return }
+            guard let mode = modelSlots?.retry, await setMode(mode) else { return }
             draft = question
             send()
         }

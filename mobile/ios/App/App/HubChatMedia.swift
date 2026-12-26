@@ -49,7 +49,7 @@ struct HubChatImageView: View {
                             } label: {
                                 Image(systemName: "square.and.arrow.down").frame(width: 44, height: 44)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.hub)
                             .accessibilityLabel("Save screenshot to Files")
                         }
                         if exportFailed { Text("Could not save the screenshot.").font(.footnote).foregroundStyle(.secondary) }
@@ -99,7 +99,7 @@ struct HubShareFileButton: View {
 
     var body: some View {
         Button { share() } label: { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .accessibilityLabel(Text(label))
             .sheet(isPresented: $sharing, onDismiss: clearSharedFile) {
                 if let sharedFile { HubShareSheet(file: sharedFile) }
@@ -133,7 +133,7 @@ struct HubShareFileButton: View {
     }
 }
 
-private struct HubShareSheet: UIViewControllerRepresentable {
+struct HubShareSheet: UIViewControllerRepresentable {
     let file: URL
     @Environment(\.dismiss) private var dismiss
 

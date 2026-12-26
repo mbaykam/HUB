@@ -21,7 +21,7 @@ test('Voice typing gets a short-lived Soniox key and never the stored one',async
   key='fixture-private-key-123';
   const ready=await post();assert.equal(ready.status,200);assert.equal(ready.headers.get('cache-control'),'no-store, private');
   const body=await ready.json();
-  assert.equal(body.url,'wss://stt-rt.soniox.com/transcribe-websocket');assert.equal(body.config.api_key,'temp:fixture-short-lived');
+  assert.equal(body.url,'wss://stt-rt.soniox.com/transcribe-websocket');assert.equal(body.config.api_key,'temp:fixture-short-lived');assert.equal(body.config.model,'stt-rt-v6');
   assert.deepEqual(body.config.language_hints,['en','tr']);assert.equal(body.config.audio_format,'pcm_s16le');assert.equal(body.config.sample_rate,16000);
   assert.ok(!JSON.stringify(body).includes(key));
   assert.equal(calls[0].url,'https://api.soniox.com/v1/auth/temporary-api-key');assert.equal(calls[0].init.headers.authorization,'Bearer '+key);

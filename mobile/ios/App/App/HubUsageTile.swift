@@ -56,24 +56,25 @@ struct HubUsageSummary: View {
     }
 
     private func meter(_ meter: HubUsageSnapshot.Meter) -> some View {
-        let tint = meter.used >= 90 ? HubTint.down : meter.used >= 75 ? HubTint.warm : HubTint.blue
+        let used = meter.used ?? 0
+        let tint = used >= 90 ? HubTint.down : used >= 75 ? HubTint.warm : HubTint.blue
         return VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: Self.name(meter.id)).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(verbatim: "\(Int(meter.used.rounded()))%").font(.title3.weight(.semibold).monospacedDigit())
-                Text(Self.window(meter.seconds)).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                Text(verbatim: meter.used == nil ? "–" : "\(Int(used.rounded()))%").font(.title3.weight(.semibold).monospacedDigit())
+                Text(meter.used == nil ? String(localized: "no new number") : Self.window(meter.seconds)).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(HubWorkspacePalette.border.opacity(0.12))
-                    Capsule().fill(tint).frame(width: max(5, geometry.size.width * meter.used / 100))
+                    if meter.used != nil { Capsule().fill(tint).frame(width: max(5, geometry.size.width * used / 100)) }
                 }
             }
             .frame(height: 5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(Self.name(meter.id)): \(Int(meter.used.rounded())) percent used"))
+        .accessibilityLabel(meter.used == nil ? Text("\(Self.name(meter.id)): no new number yet") : Text("\(Self.name(meter.id)): \(Int(used.rounded())) percent used"))
     }
 
     private static func name(_ id: String) -> String {

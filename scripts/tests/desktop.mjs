@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { access } from "node:fs/promises";
+import { access, readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -116,7 +116,6 @@ const taskFiles = Object.freeze({
     "maps.test.mjs",
     "siri.test.mjs",
     "knowledge-multimodal-recall.test.mjs",
-    "briefing-and-name.test.mjs",
     "character-request.test.mjs",
     "voice-titles.test.mjs",
     "conversation-titles.test.mjs",
@@ -199,6 +198,7 @@ const taskFiles = Object.freeze({
     "daily-use-ui.test.mjs",
     "chat-currency.test.mjs",
     "characters-store.test.mjs",
+    "modes.test.mjs",
     "camofox.test.mjs",
     "media-inspection.test.mjs",
     "agent-activity.test.mjs",
@@ -259,6 +259,57 @@ const taskFiles = Object.freeze({
     "voice-character-handoff.test.mjs",
     "voice-profiles.test.mjs",
     "voice-task-continuation.test.mjs",
+  ]),
+  assistant: Object.freeze([
+    "assistant-name.test.mjs",
+    "background-admission.test.mjs",
+    "character-handoff.test.mjs",
+    "chat-quota-resume.test.mjs",
+    "check-in.test.mjs",
+    "composer-upload-focus.test.mjs",
+    "conversation-title-stability.test.mjs",
+    "daily-use-list-cache.test.mjs",
+    "file-text.test.mjs",
+    "frontend-notices.test.mjs",
+    "helper-model.test.mjs",
+    "home-tiles.test.mjs",
+    "hub-reach.test.mjs",
+    "installed-ui-network.test.mjs",
+    "installed-ui-shell.test.mjs",
+    "knowledge-activity-ui.test.mjs",
+    "knowledge-activity.test.mjs",
+    "knowledge-call-timeout.test.mjs",
+    "knowledge-distillation.test.mjs",
+    "knowledge-file-memory.test.mjs",
+    "knowledge-graph-assets.test.mjs",
+    "knowledge-library.test.mjs",
+    "knowledge-life-categories.test.mjs",
+    "knowledge-projection-isolation.test.mjs",
+    "knowledge-relink.test.mjs",
+    "knowledge-resilience.test.mjs",
+    "knowledge-steward.test.mjs",
+    "mail.test.mjs",
+    "markets.test.mjs",
+    "mobile-session-navigation.test.mjs",
+    "model-stream-native.test.mjs",
+    "native-file-handoff.test.mjs",
+    "native-voice-entry.test.mjs",
+    "notes.test.mjs",
+    "openrouter-speed.test.mjs",
+    "pc-files.test.mjs",
+    "phone-context.test.mjs",
+    "profile-core.test.mjs",
+    "project-work.test.mjs",
+    "quota-resume-authority.test.mjs",
+    "research-foreground.test.mjs",
+    "result-cards.test.mjs",
+    "screen-shapes.test.mjs",
+    "ui-host-source.test.mjs",
+    "ui-installed-assets.test.mjs",
+    "unlid-catalog.test.mjs",
+    "voice-camera-overlay.test.mjs",
+    "voice-screen-highlight.test.mjs",
+    "web-routes.test.mjs",
   ]),
 });
 
@@ -330,6 +381,13 @@ async function assertTaskCatalog() {
       owner.set(file, task);
       await access(join(projectRoot, "tests", file));
     }
+  }
+  // A test file outside every group would never run and nobody would notice.
+  const forgotten = (await readdir(join(projectRoot, "tests"))).filter(
+    (name) => name.endsWith(".test.mjs") && !owner.has(name),
+  );
+  if (forgotten.length > 0) {
+    throw new Error(`not in any desktop test group: ${forgotten.join(", ")}`);
   }
 }
 

@@ -266,8 +266,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     #if DEBUG && targetEnvironment(simulator)
     private func seedHomeFixture() {
         // What an earlier test typed or moved does not belong to this one.
+        let keepsPlace = ProcessInfo.processInfo.arguments.contains("--hub-keep-place")
         for key in UserDefaults.standard.dictionaryRepresentation().keys
-        where key.hasPrefix("hub.chat.draft.") || ["hub.chats.unused", "hub.live.small", "hub.live.corner"].contains(key) {
+        where key.hasPrefix("hub.chat.draft.") && !keepsPlace || ["hub.chats.unused", "hub.live.small", "hub.live.corner"].contains(key) {
             UserDefaults.standard.removeObject(forKey: key)
         }
         let decoder = JSONDecoder()
@@ -1500,6 +1501,10 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respond(with: answer.data, mediaType: answer.type)
             return
         }
+        if let answer = HubModesFixture.shared.answer(for: request, body: requestJSON) {
+            respond(with: answer)
+            return
+        }
         if let answer = HubProjectsFixture.shared.answer(for: request, body: requestJSON) {
             respond(with: answer)
             return
@@ -1542,6 +1547,10 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if request.url?.path == "/apps/run/6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01", request.httpMethod == "GET" {
             let page = "<!doctype html><meta name=viewport content='width=device-width'><body style='background:#14161f;color:#eee;font:20px system-ui;padding:24px'><h1>Water tracker</h1><p>4 of 8 glasses today</p></body>"
             respond(with: Data(page.utf8), mediaType: "text/html")
+            return
+        }
+        if request.url?.path == "/api/hub/pc/file", request.httpMethod == "GET" {
+            respond(with: Data("Milk, bread, oranges".utf8), mediaType: "application/octet-stream")
             return
         }
         respond(with: HubSettingsFixture.data(for: request) ?? request.url.flatMap(responseData))
@@ -1610,18 +1619,8 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if url.path == "/api/hub/check-in", request.value(forHTTPHeaderField: "x-hub-check-in") == "1" {
             return Data(#"{"enabled":true,"perDay":2,"said":[],"lastCheckAt":null,"lastError":null}"#.utf8)
         }
-        if request.httpMethod == "GET", url.path == "/api/hub/briefing", request.value(forHTTPHeaderField: "x-hub-briefing") == "1" {
-            let now = Int(Date().timeIntervalSince1970 * 1_000)
-            return Data("""
-            {"topics":[{"id":"t1","title":"Technology","by":"user","at":1},{"id":"t2","title":"Science","by":"assistant","at":2}],
-             "refreshing":false,"stale":false,"writing":false,"briefing":null,
-             "written":{"at":\(now - 7_200_000),"by":"Fixture","intro":"Two quiet stories today.","sections":[
-              {"topicId":"t1","title":"Technology","stories":[{"title":"Small models now run well on ordinary phones",
-               "summary":"A sample story for the screenshots.","source":"Fixture Daily","url":"https://hub-workspace-fixture.invalid/a"}]},
-              {"topicId":"t2","title":"Science","stories":[{"title":"A telescope finds water vapour around a distant world",
-               "summary":"Another sample story.","source":"Fixture Science","url":"https://hub-workspace-fixture.invalid/b"}]}]}}
-            """.utf8)
-        }
+        if url.path == "/api/hub/pc", request.httpMethod == "GET" { return HubLiveScreenSample.files(url) }
+        if url.path == "/api/hub/research", url.query?.contains("live=1") == true { return HubLiveScreenSample.research }
         if request.httpMethod == "GET", url.path == "/api/hub/apps", request.value(forHTTPHeaderField: "x-hub-apps") == "1" {
             return Data(#"""
             {"sharing":{"accountKey":false},"apps":[
@@ -1672,20 +1671,6 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             if url.query == nil {
                 return Data(#"{"providers":[{"id":"fixture","name":"Fixture Provider"}],"tools":[{"name":"hub_view_screen","description":"Read one consented frame"}],"speech":\#(HubSettingsFixture.speechCatalog)}"#.utf8)
             }
-        }
-        if request.httpMethod == "GET", url.path == "/api/hub/characters", url.query == nil,
-           request.value(forHTTPHeaderField: "x-hub-characters") == "1" {
-            return Data(#"""
-            {"revision":7,"mainId":"11111111-1111-4111-8111-111111111111","voiceId":"22222222-2222-4222-8222-222222222222",
-             "characters":[
-                {"id":"11111111-1111-4111-8111-111111111111","name":"Fixture Mira","avatar":"mint",
-                 "description":"Plans the day and keeps work moving","instructions":"Be concise.",
-                 "route":{"provider":"fixture","model":"fixture-model"},"tools":{"mode":"inherit"}},
-                {"id":"22222222-2222-4222-8222-222222222222","name":"Fixture voice","avatar":"mint",
-                 "description":"Voice companion","instructions":"Use short replies.",
-                 "tools":{"mode":"allow","names":["hub_view_screen"]},"delegateTo":"11111111-1111-4111-8111-111111111111"}],
-             "tools":[{"name":"hub_view_screen","description":"Read one consented frame"}]}
-            """#.utf8)
         }
         if request.httpMethod == "GET", url.path.hasPrefix("/api/hub/presentation"),
            request.value(forHTTPHeaderField: "x-hub-session") == "fixture-work",
@@ -1750,7 +1735,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
            url.query == "characterId=11111111-1111-4111-8111-111111111111" {
             return Data(#"""
             {"record":{"characterId":"11111111-1111-4111-8111-111111111111","sessionId":"fixture-work","at":1763359200000,"bytes":118,
-                       "json":"{\n  \"model\": \"fixture-model\",\n  \"system\": \"Be concise.\",\n  \"messages\": [\n    {\"role\": \"user\", \"content\": \"Fixture request\"}\n  ]\n}"},
+                       "json":"{\n  \"model\": \"fixture-model\",\n  \"system\": \"You are the assistant in HUB.\\n\\n# How you behave\\nBe calm and direct. Say so when something is not known.\\n\\n# About the user\\nLikes woodworking. Studies in the mornings.\\n\\n# Projects\\nBigger work gets its own thread, and the result comes back to the project.\",\n  \"tools\": [{\"name\": \"web_search\", \"description\": \"Search the web.\"}, {\"name\": \"hub_planner\", \"description\": \"Add or change events and to-dos.\"}],\n  \"messages\": [\n    {\"role\": \"user\", \"content\": \"Fixture request\"}\n  ]\n}"},
              "boundary":"Complete HUB request at LLM dispatch, before provider-adapter translation.",
              "retention":"Latest conversational request per character since this host started; kept in memory only."}
             """#.utf8)
@@ -1868,7 +1853,7 @@ private actor HubWorkspaceChatFixture {
 
     nonisolated func frames(_ session: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
-            guard session.hasPrefix("session-") || ["fixture-work", "fixture-thesis-thread", "fixture-old-trip"].contains(session) else {
+            guard session.hasPrefix("session-") || ["fixture-work", "fixture-thesis-thread", "fixture-outline", "fixture-old-trip"].contains(session) else {
                 continuation.finish(throwing: URLError(.resourceUnavailable))
                 return
             }
@@ -1890,8 +1875,13 @@ private actor HubWorkspaceChatFixture {
             return
         }
         let now = Int(Date().timeIntervalSince1970 * 1000), day = 86_400_000
-        if session == "fixture-thesis-thread" {
-            // A channel's thread over two days, for its day dividers.
+        if session == "fixture-thesis-thread", let lead = HubProjectsFixture.leadChat(now: now) {
+            if case .terminated = continuation.yield(lead) { return }
+            observers[id] = continuation
+            return
+        }
+        if session == "fixture-outline" {
+            // A project's thread over two days, for its day dividers.
             let thread = #"""
             {"type":"snapshot","records":[
              {"event":{"type":"user/message","seq":1,"time":\#(now - day),"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Can you outline chapter 2 from the survey results?"}]}}},

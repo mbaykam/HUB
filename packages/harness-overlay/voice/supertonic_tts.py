@@ -5,6 +5,9 @@ from lingua import Language, LanguageDetectorBuilder
 from speech_settings import supertonic_path, SUPERTONIC_VOICES
 
 
+NORMAL_SPEED = 1.05  # The engine's own.
+
+
 @lru_cache(maxsize=1)
 def supertonic_runtime():
     from supertonic import TTS
@@ -14,11 +17,13 @@ def supertonic_runtime():
 
 class SupertonicSynthesizer:
     def __init__(self, settings):
-        if settings.get('voice') not in SUPERTONIC_VOICES:
+        turkish = settings.get('turkishVoice', settings.get('voice'))
+        if settings.get('voice') not in SUPERTONIC_VOICES or turkish not in SUPERTONIC_VOICES:
             raise ValueError('Unsupported multilingual voice')
         self.settings = settings
         self.runtime = supertonic_runtime()
         self.style = self.runtime.get_voice_style(settings['voice'])
+        self.turkish_style = self.style if turkish == settings['voice'] else self.runtime.get_voice_style(turkish)
         self.detector = LanguageDetectorBuilder.from_languages(Language.ENGLISH, Language.TURKISH).build()
 
     def language(self, text, hint='en'):
@@ -29,8 +34,9 @@ class SupertonicSynthesizer:
         return 'tr' if found == Language.TURKISH else 'en' if found == Language.ENGLISH else hint
 
     def synthesize(self, text, hint='en'):
-        samples, _ = self.runtime.synthesize(text, voice_style=self.style,
-            lang=self.language(text, hint), total_steps=self.settings.get('steps', 6))
+        language = self.language(text, hint)
+        samples, _ = self.runtime.synthesize(text, voice_style=self.turkish_style if language == 'tr' else self.style,
+            lang=language, total_steps=self.settings.get('steps', 6), speed=self.settings.get('speed', NORMAL_SPEED))
         samples = np.asarray(samples, dtype=np.float32).reshape(-1)
         if not np.isfinite(samples).all():
             raise RuntimeError('Invalid speech audio')

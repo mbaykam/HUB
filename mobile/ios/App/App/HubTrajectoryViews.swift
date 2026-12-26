@@ -191,7 +191,7 @@ struct HubTrajectoryTurnCard: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 if let reason, !reason.isEmpty, reason != "Failed" {
                     Text(reason).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }

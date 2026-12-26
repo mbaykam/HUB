@@ -67,16 +67,15 @@ public struct HubLivePicture: Equatable {
 
 /// Something the assistant is doing right now.
 public struct HubLiveWork: Decodable, Equatable, Identifiable {
-    public enum Kind: String { case pc, browser, research }
+    public enum Kind: String { case pc, browser }
     public let id: String
     public let kind: Kind
     public let sessionId: String
     /// The current step in plain words.
     public let text: String
     public let ended: Bool
-    public let research: HubResearchProgress?
 
-    private enum Keys: String, CodingKey { case id, kind, sessionId, text, endedAt, research }
+    private enum Keys: String, CodingKey { case id, kind, sessionId, text, endedAt }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
         id = try values.decode(String.self, forKey: .id)
@@ -87,11 +86,10 @@ public struct HubLiveWork: Decodable, Equatable, Identifiable {
         sessionId = try values.decodeIfPresent(String.self, forKey: .sessionId) ?? ""
         text = try values.decodeIfPresent(String.self, forKey: .text) ?? ""
         ended = try values.decodeIfPresent(Double.self, forKey: .endedAt) != nil
-        research = try? values.decodeIfPresent(HubResearchProgress.self, forKey: .research)
     }
 
-    public init(id: String, kind: Kind, sessionId: String = "", text: String = "", ended: Bool = false, research: HubResearchProgress? = nil) {
-        self.id = id; self.kind = kind; self.sessionId = sessionId; self.text = text; self.ended = ended; self.research = research
+    public init(id: String, kind: Kind, sessionId: String = "", text: String = "", ended: Bool = false) {
+        self.id = id; self.kind = kind; self.sessionId = sessionId; self.text = text; self.ended = ended
     }
 }
 

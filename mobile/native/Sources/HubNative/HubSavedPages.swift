@@ -5,7 +5,7 @@ import Foundation
 /// Running work, helpers and approvals are left out on purpose: an old copy of
 /// those would claim something is still going on.
 public enum HubSavedPage: String, CaseIterable, Sendable {
-    case knowledge, planner, usage, markets, briefing, projects, schedule, bookmarks
+    case knowledge, planner, usage, markets, projects, schedule, bookmarks
     case assistant, models, tools, instructions, knowledgeSettings, mail, apps, threads
 
     private var path: String {
@@ -14,7 +14,6 @@ public enum HubSavedPage: String, CaseIterable, Sendable {
         case .planner: return "api/hub/planner"
         case .usage: return "minke/api/usage"
         case .markets: return "api/hub/markets"
-        case .briefing: return "api/hub/briefing"
         case .projects: return "api/hub/projects"
         case .schedule: return "api/hub/schedule"
         case .bookmarks: return "hub/bookmarks"

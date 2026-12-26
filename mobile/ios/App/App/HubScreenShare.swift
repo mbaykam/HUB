@@ -434,7 +434,7 @@ private struct HubScreenPanel: View {
                 .accessibilityLabel("Stop sharing")
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
     }
 }
 

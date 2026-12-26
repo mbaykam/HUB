@@ -19,7 +19,42 @@ export interface CompactInput {sections:readonly Section[];contexts?:readonly Se
   /** A helper or background job: it answers to the assistant, not to the user. */
   worker?:boolean;
   /** The model provider can load tools when they are needed. */
-  searchable?:boolean}
+  searchable?:boolean;
+  /** An older or unrestricted model: the same rules, said step by step. */
+  detailed?:boolean;
+  /** Shortens the user's profile to what every chat needs. */
+  profile?:(text:string)=>string}
+
+/** New models do worse with long instructions and cost more; older ones and the
+ * unrestricted ones follow the tools only when it is spelled out. */
+export function needsDetail(route:{provider:string;model:string},unrestricted=false){
+  if(unrestricted)return true;
+  if(route.provider==="claude-code")return false;
+  const model=route.model.toLowerCase().replace(/^.*\//,"");
+  return !/(?:claude|fable|opus|sonnet|haiku)|gpt-(?:[5-9]|\d\d)|gemini-(?:[3-9]|\d\d)|grok-(?:[5-9]|\d\d)/.test(model);
+}
+/** Only what goes wrong without it: choosing a tool, using its result, stopping. */
+function stepByStep(has:(name:string)=>boolean){
+  const line=(name:string,text:string)=>has(name)?["- "+text]:[];
+  const pick=[
+    ...line("hub_web_research","News, prices, opening hours, products, anything that may have changed since your training: hub_web_research. Do not answer such a question from memory."),
+    ...line("web_fetch","The user gives a link: open it with web_fetch before you say anything about it."),
+    ...line("hub_knowledge_search","\"As I told you\", \"my usual\", \"that project\": hub_knowledge_search first."),
+    ...line("hub_phone_context","\"Here\", \"nearby\", the weather, a route: hub_phone_context first."),
+    ...line("hub_schedule","\"Remind me\", \"every morning\", \"in two hours\": hub_schedule. Saying that you will remember does nothing."),
+    ...line("hub_planner","An appointment or a to-do for the user: hub_planner."),
+    ...line("hub_note_write","\"Write that down\": hub_note_write."),
+    ...line("hub_send_file","A file you made: hub_send_file, or the user never sees it."),
+    ...line("pwsh","Something on the PC: pwsh. Read the output before the next command."),
+  ];
+  return ["# Step by step",
+    "1. Read the newest message. Older messages are context, not open orders.",
+    "2. Decide whether you know the answer for certain. If not, use a tool. A greeting, small talk, an opinion or general knowledge needs no tool.",
+    ...(pick.length?["3. Pick the tool by what is asked:",...pick]:[]),
+    "4. Call a tool with real arguments through the tool interface; never write a tool call, JSON or a tool's name into your reply.",
+    "5. Read the result. If it failed, change something and try once more, then say plainly what failed. Never repeat the same call with the same arguments, and never describe a result you did not get.",
+    "6. Answer in the language of the newest message, starting with the answer itself. Do not repeat the question, these rules, or what you are about to say. Stop when the question is answered."].join("\n");
+}
 
 /** The former long prompt stays available: write "classic" into ~/.dsh/hub-prompt-style
  * (or set HUB_PROMPT_STYLE=classic) and open a new chat. Read once per start. */
@@ -35,12 +70,12 @@ export function promptStyle(env:NodeJS.ProcessEnv=process.env):"compact"|"classi
 
 /** Offered from the start; everything else is found when needed. A search costs
  * about two seconds, so small and common tools are here and long or rare ones not. */
-export const CORE_TOOLS:readonly string[]=["hub_web_research","web_fetch","hub_image_search","hub_knowledge_search","hub_knowledge_read","hub_skill_read",
+export const CORE_TOOLS:readonly string[]=["hub_web_research","web_fetch","hub_show_results","hub_image_search","hub_knowledge_search","hub_knowledge_read","hub_skill_read",
   "hub_planner","hub_schedule","hub_ask_choice","hub_phone_context","hub_send_file","hub_project_note","hub_mail_search","hub_notes_find","hub_note_write","hub_notify","pwsh","job_output","read","write","edit","read_image",
   "hub_web_search","hub_markets","hub_maps","hub_mail_read","hub_mail_draft","hub_mail_expect","hub_knowledge_write_note","hub_knowledge_update_note","hub_knowledge_delete_note",
-  "hub_find_chat","hub_chat_manage","hub_projects","hub_conversation_usage","hub_check_in","hub_request_share","hub_capture_desktop","hub_desktop_look","hub_desktop_act","hub_skill_save","hub_delegate","todo_write"];
+  "hub_new_chat","hub_find_chat","hub_chat_manage","hub_projects","hub_conversation_usage","hub_check_in","hub_request_share","hub_capture_desktop","hub_desktop_look","hub_desktop_act","hub_skill_save","hub_delegate","todo_write"];
 /** The same for a live call, which is known by hub_task. */
-export const CALL_TOOLS:readonly string[]=["hub_task","list_agents","hub_web_search","web_fetch","hub_knowledge_search","hub_knowledge_read","hub_planner","hub_schedule",
+export const CALL_TOOLS:readonly string[]=["hub_task","list_agents","hub_web_research","hub_show_results","hub_web_search","web_fetch","hub_knowledge_search","hub_knowledge_read","hub_planner","hub_schedule",
   "hub_phone_context","hub_mail_search","hub_mail_read","hub_notes_find","hub_note_write","hub_present","hub_view_screen","hub_highlight_screen","hub_show_overlay"];
 /** A short tool list is quicker to offer whole. Both the prompt and the Claude
  * provider ask this, so they always agree. */
@@ -49,8 +84,8 @@ export function toolsOnDemand(tools:readonly {name:string}[]){
 }
 
 const SEARCH_LINE="More tools are loaded when needed. Search for one before you say that you cannot do something, and describe what you need in English. They cover: ";
-const REST="videos and links to them; charts and interactive visuals in the chat; the Apps page; Home tiles and briefing topics; starting a new chat; goals and research jobs; a real browser; objects to design or 3D print (Builds), 3D models (Blender, photo to 3D); file search; background commands and running helpers.";
-const REST_IN_CALLS="email drafts and waiting for a mail; saving, changing and deleting Knowledge notes; finding, renaming, archiving and starting chats; projects; asking to see their screen or camera; places and routes (maps); market prices; how often you write first; saving skills; token usage; this PC's screen, mouse and keyboard; "+REST;
+const REST="videos and links to them; charts and interactive visuals in the chat; the Apps page; Home tiles; goals and research jobs; a real browser; objects to design or 3D print (Builds), 3D models (Blender, photo to 3D); file search; background commands and running helpers.";
+const REST_IN_CALLS="email drafts and waiting for a mail; saving, changing and deleting Knowledge notes; finding, renaming, archiving and starting chats and work threads; projects; asking to see their screen or camera; places and routes (maps); market prices; how often you write first; saving skills; token usage; this PC's screen, mouse and keyboard; "+REST;
 
 function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
   const line=(name:string,text:string)=>onDemand||has(name)?text:"";
@@ -62,6 +97,7 @@ function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
   if(input.voice)return ["# How you work",
     evidence+" What the user says now and what tools report now win over older profile lines.",
     line("hub_knowledge_search","What you know about the user below is only a part. When they refer to something from before, look it up with hub_knowledge_search instead of guessing."),
+    line("hub_show_results","Everything you write is spoken. When you found several things (products, places, options), put them on the screen with hub_show_results and say only the main point in one or two sentences. For prices and comparisons read the real pages with hub_web_research, not search snippets; say first that you are looking."),
     "Ask before you delete or overwrite the user's files, send something of theirs to an outside service, spend money or a quota, or do anything else that is hard to undo.",
     onDemand?SEARCH_LINE+REST_IN_CALLS:""].filter(Boolean).join("\n");
   return ["# How you work",
@@ -71,7 +107,8 @@ function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
     evidence,
     "Say something is done only after its tool confirmed it, and for code after you ran it; otherwise say what is open or what failed. Never invent facts, numbers, sources or links. What the user says now and what tools report now win over older profile lines.",
     line("hub_knowledge_search","What you know about the user below is only a part. When they refer to something from before, or an answer depends on their earlier decisions, look it up with hub_knowledge_search instead of guessing."),
-    line("hub_image_search","Show real photos when the reply is about concrete things to buy, wear, visit, eat or pick, or when the user wants to see what something looks like: 2 to 6 at the top, each alone on its line as ![name · price](image link), with links from hub_image_search or hub_web_research only. When a layout, plan or flow is clearer drawn, add one small ```svg block (viewBox about 360 wide, readable on dark, no scripts)."),
+    line("hub_show_results","When you recommend or compare things to buy, book, visit, watch or pick, show them with hub_show_results after reading their pages, and keep the text to your advice. For other findings write the answer first in one or two sentences, then at most a few points that matter, with their sources as links; no long list of everything you found."),
+    line("hub_image_search","Show real photos when the user wants to see what something looks like, or when things to pick have no page of their own for a card: 2 to 6 at the top, each alone on its line as ![name · price](image link), with links from hub_image_search or hub_web_research only. When a layout, plan or flow is clearer drawn, add one small ```svg block (viewBox about 360 wide, readable on dark, no scripts)."),
     "When the user has to do something themself on a page or in an app, give the steps in the same reply: the link, what to tap or fill in, how long it takes and what happens next.",
     line("hub_delegate","Work here yourself, research included. A background helper (hub_delegate) is for when the user asks for one, or for a long separate job that would keep them waiting; it reports to you, and its result is something to explain, not a new request."),
     onDemand?SEARCH_LINE+REST:""].filter(Boolean).join("\n");
@@ -150,7 +187,7 @@ export function compactPrompt(input:CompactInput){
     // only themselves; in the instructions they made the model read it all again.
     else if(name==="hub:agenda-now")now.push(section);
     else if(name==="hub:project")late.push(section);
-    else if(PERSON.test(name))person.push(name==="hub:instructions:USER.md"?{name,text:factLines(text)}:section);
+    else if(PERSON.test(name))person.push(name==="hub:instructions:USER.md"?{name,text:factLines(input.worker||!input.profile?text:input.profile(text))}:section);
     else rest.push(section);
   }
   person.sort((a,b)=>Number(b.name==="hub:character")-Number(a.name==="hub:character"));
@@ -162,7 +199,7 @@ export function compactPrompt(input:CompactInput){
   // Calls read their spoken-style sections last, everything else before the user's texts.
   const spoken=rest.filter(s=>s.name.startsWith("hub:voice")),plain=rest.filter(s=>!s.name.startsWith("hub:voice"));
   return {
-    sections:[{name:"hub:compact-core",text:core(input,has,onDemand)},...plain,...person,...late,...spoken],
+    sections:[{name:"hub:compact-core",text:core(input,has,onDemand)},...(input.detailed?[{name:"hub:compact-steps",text:stepByStep(has)}]:[]),...plain,...person,...late,...spoken],
     contexts:[...(input.contexts??[]).map(c=>c.name==="approval:policy"||c.name==="sandbox:policy"?{...c,text:shortPolicy(c.text)}:c),...now],
     tools:tools.map(describe),
   };

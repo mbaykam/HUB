@@ -188,11 +188,16 @@ export function buildStatus(build: Build, live: Live | undefined, agent: any): {
   return said ? { state: "waiting", text: said, tries } : { state: "empty", text: "", tries };
 }
 
+/** The builds of the running HUB, for a project's page. */
+let shownBuilds: () => { id: string; title: string; updatedAt: number; sessionId?: string; current: number }[] = () => [];
+export const listedBuilds = () => shownBuilds();
+
 export function installBuilds(ctx: any, options: { root?: string; engine?: BuildEngine } = {}): () => Promise<void> {
   if (!ctx.webServer?.register) return async () => {};
   const root = options.root ?? buildsRoot();
   const builds = new Builds(new BuildsStore(root), options.engine ?? new BuildEngine(join(root, "engine")));
-  const off: (() => void)[] = [], stop = new AbortController();
+  const off: (() => void)[] = [], stop = new AbortController(), shown = () => builds.store.list();
+  shownBuilds = shown;
   const agentOf = (id?: string) => { try { return id ? ctx.agents?.get?.(id) : undefined; } catch { return undefined; } };
   const sessionOf = (exec: any) => { const h = exec.agent?.session?.header; return (h?.origin === "subagent" && h.parentSession ? h.parentSession : h?.id) as string | undefined; };
   const reg = (spec: any) => { const remove = ctx.tools?.register?.(spec); if (typeof remove === "function") off.push(remove); };
@@ -340,7 +345,7 @@ export function installBuilds(ctx: any, options: { root?: string; engine?: Build
     const build = builds.store.ofSession(session?.header?.id); if (build) builds.live.delete(build.id);
   }, { global: true });
   if (typeof offTurn === "function") off.push(offTurn);
-  return async () => { stop.abort(); off.forEach(f => f()); await builds.dispose(); };
+  return async () => { stop.abort(); if (shownBuilds === shown) shownBuilds = () => []; off.forEach(f => f()); await builds.dispose(); };
 }
 
 /** Sizes the user set with the sliders, for a new script that still has them. */

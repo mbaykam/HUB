@@ -17,6 +17,10 @@ struct HubLiveControlView: View {
     @State private var typing = false
     @State private var keys = HubScreenKeys()
     @State private var hint = false
+    /// The owner put the buttons away to see everything.
+    @State private var clean = false
+    @State private var pressed = false
+    @State private var said: String?
 
     init(browserSession: String?, startWithBrowser: Bool, close: @escaping () -> Void) {
         self.browserSession = browserSession
@@ -25,23 +29,31 @@ struct HubLiveControlView: View {
     }
 
     private var mode: HubScreenGestures.Mode { !link.controlling ? .watch : trackpad ? .trackpad : .touch }
+    /// Sideways the keyboard leaves only a strip; nothing lies over the text there.
+    private var strip: Bool { typing && link.controlling && UIScreen.main.bounds.width > UIScreen.main.bounds.height }
     private var barsShown: Bool { bars || link.controlling || link.control == .starting }
 
     var body: some View {
         GeometryReader { room in
+            let sideways = room.size.width > room.size.height
             ZStack {
-                HubLiveCanvas(mode: mode, covered: covered(room.safeAreaInsets), typing: typing && link.controlling,
+                HubLiveCanvas(mode: mode, covered: covered(room.safeAreaInsets, sideways: sideways), typing: typing && link.controlling,
+                              pressed: pressed,
                               tapped: { withAnimation(.easeOut(duration: 0.15)) { bars.toggle() } },
                               touched: { keys.held.isEmpty ? $0 : keys.touch($0) },
                               typed: { link.send(keys.type($0)) }, deleted: { link.send(keys.press("backspace")) },
                               typingEnded: { typing = false })
                     .ignoresSafeArea()
                 VStack(spacing: 8) {
-                    if barsShown { topBar }
+                    // Always there: a tap that missed Close used to hide it.
+                    topBar.modifier(HubLiveAway(away: strip))
                     notes
                     Spacer(minLength: 0)
                     if barsShown { bottomBar }
                 }
+                .padding(.vertical, sideways ? 12 : 4)
+                // Sideways the buttons use the black edges beside the picture.
+                .ignoresSafeArea(.container, edges: sideways ? [.horizontal, .bottom] : [])
             }
         }
         .background(Color.black.ignoresSafeArea())
@@ -58,17 +70,30 @@ struct HubLiveControlView: View {
         }
         .onChange(of: link.controlling) { on in
             keys.clear()
-            if !on { typing = false; bars = true }
+            pressed = false
+            if !on { typing = false; bars = true; clean = false }
             showHint(on)
         }
-        .onChange(of: trackpad) { _ in showHint(link.controlling) }
+        .onChange(of: trackpad) { _ in pressed = false; showHint(link.controlling) }
     }
 
     private func watch() { link.want(HubLiveScreenLink.Want(source: browser ? .browser(sessionID: browserSession) : .pc, full: true), for: .fullScreen) }
-    private func covered(_ safe: EdgeInsets) -> UIEdgeInsets {
-        // While only watching the picture may use the whole screen.
-        guard link.controlling else { return UIEdgeInsets(top: safe.top, left: safe.leading, bottom: safe.bottom, right: safe.trailing) }
-        return UIEdgeInsets(top: safe.top + 52, left: safe.leading, bottom: safe.bottom + 52, right: safe.trailing)
+    /// The picture gets the whole phone except the camera; the buttons lie over it.
+    private func covered(_ safe: EdgeInsets, sideways: Bool) -> UIEdgeInsets {
+        let keyboard = typing && link.controlling ? safe.bottom + 52 : 0
+        return UIEdgeInsets(top: sideways ? 0 : safe.top, left: safe.leading, bottom: keyboard, right: safe.trailing)
+    }
+    private func say(_ text: String) {
+        withAnimation { said = text; hint = false }
+        Task {
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            if said == text { withAnimation { said = nil } }
+        }
+    }
+    private func click(_ button: HubLiveInput.Button, _ down: Bool) {
+        pressed = down
+        let input = HubLiveInput.down(button)
+        link.send(down ? (keys.held.isEmpty ? [input] : keys.touch([input])) : [.up(button)])
     }
     private func showHint(_ on: Bool) {
         withAnimation { hint = on }
@@ -87,8 +112,24 @@ struct HubLiveControlView: View {
                 .hubGlassCircle()
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("hub.live.close")
+                .modifier(HubLiveAway(away: clean))
+            if link.controlling {
+                Button {
+                    typing = false
+                    withAnimation(.easeOut(duration: 0.15)) { clean.toggle() }
+                } label: {
+                    // Not glass: faded glass that changes under the finger loses touches.
+                    Image(systemName: clean ? "eye" : "eye.slash").font(.headline)
+                        .foregroundColor(.white.opacity(clean ? 0.6 : 1))
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(Color.black.opacity(clean ? 0.25 : 0.65)))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(clean ? 0.2 : 0.12)))
+                }
+                    .accessibilityLabel(clean ? "Show the buttons" : "Hide the buttons")
+                    .accessibilityIdentifier("hub.live.clean")
+            }
             Spacer()
-            if browserSession != nil {
+            if browserSession != nil, !link.controlling {
                 Picker("What to watch", selection: $browser) {
                     Text("Browser").tag(true)
                     Text("PC").tag(false)
@@ -98,31 +139,45 @@ struct HubLiveControlView: View {
                 Spacer()
             }
             if link.controlling {
-                Button("Done") { link.releaseControl() }
-                    .font(.headline).padding(.horizontal, 16).frame(minHeight: 44)
-                    .hubGlass(Capsule(), interactive: true)
-                    .accessibilityHint("Gives the PC back to the assistant")
-                    .accessibilityIdentifier("hub.live.done")
+                HStack(spacing: 8) {
+                    HubLiveClipboardButtons(link: link) { say($0) }
+                    Button("Done") { link.releaseControl() }
+                        .font(.headline).padding(.horizontal, 16).frame(minHeight: 44)
+                        .hubGlass(Capsule(), interactive: true)
+                        .accessibilityHint("Gives the PC back to the assistant")
+                        .accessibilityIdentifier("hub.live.done")
+                }
+                .modifier(HubLiveAway(away: clean))
             } else {
                 Color.clear.frame(width: 44, height: 44)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .padding(.horizontal, 12)
-        .padding(.top, 4)
     }
 
     @ViewBuilder private var bottomBar: some View {
         if link.controlling {
-            HStack(spacing: 8) {
-                round(typing ? "keyboard.chevron.compact.down" : "keyboard", typing ? "Hide keyboard" : "Show keyboard") { typing.toggle() }
-                if typing { keyRow } else { Spacer() }
-                if !typing {
-                    round(trackpad ? "hand.tap" : "rectangle.and.hand.point.up.left", trackpad ? "Tap directly on the screen" : "Use the phone as a trackpad") { trackpad.toggle() }
+            VStack(spacing: 8) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    if trackpad, !strip { HubLiveClickButtons(press: click).padding(.bottom, typing ? 0 : 28) }
+                    Spacer(minLength: 0)
+                    if !typing {
+                        VStack(spacing: 8) {
+                            round("keyboard", "Show keyboard") { typing = true }
+                            round(trackpad ? "hand.tap" : "rectangle.and.hand.point.up.left", trackpad ? "Tap directly on the screen" : "Use the phone as a trackpad") { trackpad.toggle() }
+                        }
+                        .modifier(HubLiveAway(away: clean))
+                    }
+                }
+                if typing {
+                    HStack(spacing: 8) {
+                        round("keyboard.chevron.compact.down", "Hide keyboard") { typing = false }
+                        keyRow
+                    }
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.bottom, 4)
         } else if !browser {
             Button { link.takeControl() } label: {
                 HStack(spacing: 8) {
@@ -131,7 +186,7 @@ struct HubLiveControlView: View {
                 }
                 .padding(.horizontal, 20).frame(minHeight: 48)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .hubGlass(Capsule(), interactive: true, tint: HubWorkspacePalette.accent)
             .disabled(link.control == .starting || !link.connected || link.trouble != nil)
             .accessibilityHint("The assistant waits while you have control")
@@ -142,7 +197,7 @@ struct HubLiveControlView: View {
 
     private func round(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.headline).frame(width: 44, height: 44) }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .hubGlassCircle()
             .accessibilityLabel(label)
     }
@@ -189,8 +244,9 @@ struct HubLiveControlView: View {
             VStack(spacing: 6) {
                 if let text = link.trouble ?? old { note(text, busy: !link.connected) }
                 if let text = link.controlNote { note(text) }
+                if let said { note(said) }
                 if hint, link.controlNote == nil {
-                    note(trackpad ? "Move with one finger, tap to click, two fingers to scroll. The assistant waits." : "Tap to click, hold for a right click, two fingers to scroll. The assistant waits.")
+                    note(trackpad ? "Move with one finger, tap to click, two fingers to scroll. Hold Left while you move to drag. The assistant waits." : "Tap to click, hold for a right click, two fingers to scroll. The assistant waits.")
                 }
             }
         }
@@ -204,6 +260,14 @@ struct HubLiveControlView: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .padding(.horizontal, 24)
+    }
+}
+
+/// Out of sight and out of reach, while its place stays free.
+private struct HubLiveAway: ViewModifier {
+    let away: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if away { content.hidden() } else { content }
     }
 }
 
@@ -229,16 +293,11 @@ enum HubLiveScreen {
         switch work.kind {
         case .pc: show(browserSession: nil, browser: false)
         case .browser: show(browserSession: work.sessionId, browser: true)
-        case .research:
-            guard open == nil, let top else { return }
-            let page = UIHostingController(rootView: HubLiveResearchView(work: work) { open?.dismiss(animated: true) })
-            open = page
-            top.present(page, animated: true)
         }
     }
     private static func show(browserSession: String?, browser: Bool) {
         guard open == nil, let top else { return }
-        let page = HubLiveControlController(rootView: HubLiveControlView(browserSession: browserSession, startWithBrowser: browser) { open?.dismiss(animated: true) })
+        let page = HubLiveControlController(rootView: HubLiveControlView(browserSession: browserSession, startWithBrowser: browser) { open?.presentingViewController?.dismiss(animated: true) })
         page.modalPresentationStyle = .fullScreen
         page.view.backgroundColor = .black
         open = page

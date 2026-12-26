@@ -193,7 +193,7 @@ public struct HubThreadShelf {
     }
 
     /// What a project's row tells about its threads, and those of the projects inside it.
-    public func summary(of projectID: String) -> (state: HubThread.State, unread: Int) {
+    public func summary(of projectID: String) -> (state: HubThread.State, unread: Int, failed: String?) {
         var ids: Set<String> = [], next = [projectID]
         while let id = next.popLast() {
             guard ids.insert(id).inserted else { continue }
@@ -202,7 +202,7 @@ public struct HubThreadShelf {
         let own = threads.filter { !$0.archived && ids.contains($0.projectId ?? "") }
         // What needs the user goes before what runs by itself.
         let state = [HubThread.State.waiting, .working, .failed].first { value in own.contains { $0.state == value } } ?? .idle
-        return (state, own.filter(\.unread).count)
+        return (state, own.filter(\.unread).count, own.first { $0.state == .failed }?.title)
     }
 
     /// Projects and threads whose name has every word, archived ones too.

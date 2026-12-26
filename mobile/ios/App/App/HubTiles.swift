@@ -36,8 +36,8 @@ struct HubAurora: View {
         let teal = Color(red: 0.11, green: 0.50, blue: 0.56), copper = Color(red: 0.70, green: 0.42, blue: 0.29)
         switch tab {
         case .home: return [violet, blue, teal, copper]
-        case .notes: return [blue, teal, violet, violet]
-        case .apps: return [copper, violet, blue, teal]
+        case .pc: return [blue, teal, violet, violet]
+        case .data: return [copper, violet, blue, teal]
         case .brain: return [violet, teal, blue, violet]
         }
     }
@@ -116,6 +116,36 @@ struct HubTilePress: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.7), value: configuration.isPressed)
     }
+}
+
+/// What a finger may hit: all of the button, and at least 44 by 44 points.
+struct HubTouchArea: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: min(0, (rect.width - 44) / 2), dy: min(0, (rect.height - 44) / 2)))
+    }
+}
+
+/// HUB's own plain button. The system's plain style only reacts to what is
+/// drawn, so a tap next to the symbol went to whatever lay behind it. This one
+/// takes the whole area and shows at once that it was touched.
+struct HubPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+
+    private struct Face: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            configuration.label
+                .contentShape(HubTouchArea())
+                .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.5 : 1)
+                .animation(configuration.isPressed ? nil : .easeOut(duration: 0.18), value: configuration.isPressed)
+        }
+    }
+}
+
+extension ButtonStyle where Self == HubPress {
+    static var hub: HubPress { HubPress() }
 }
 
 /// "Delete" or "Remove" in a press-and-hold menu: words and icon in one red.

@@ -1,18 +1,56 @@
 import SwiftUI
 import UIKit
+import HubNative
 
-/// The assistant in the middle of the bar. A tap opens a quick chat;
-/// holding it, or swiping up from it, brings up projects and earlier chats.
+/// The assistant's chosen name, as last loaded from HUB (Settings → Assistant).
+enum HubAssistantName {
+    static let key = "hub.assistantName"
+    static var current: String {
+        let name = UserDefaults.standard.string(forKey: key)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "HUB" : name
+    }
+}
+
+/// How far the drawer is up. Its own small model, so only the panel's place
+/// changes with the finger and nothing inside it is drawn again.
+@MainActor
+final class HubDrawerMotion: ObservableObject {
+    /// 0 is closed, 1 is all the way up.
+    @Published fileprivate(set) var shown: CGFloat = 0
+    fileprivate var height: CGFloat = 700
+
+    /// Exactly where the finger is.
+    func follow(points: CGFloat) { shown = max(0.001, min(1, points / max(1, height))) }
+
+    func settle(open: Bool) {
+        guard open, shown == 0 else { glide(open ? 1 : 0); return }
+        // The panel has to be there before it can move.
+        shown = 0.001
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in self?.glide(1) }
+    }
+
+    fileprivate func glide(_ value: CGFloat) {
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { shown = value }
+    }
+}
+
+/// The assistant in the middle of the bar. A tap opens a quick chat. Swiping up
+/// from it, or holding it first, pulls up projects and earlier chats: the panel
+/// stays with the finger and goes back down with it.
 @MainActor
 struct HubAssistantButton: View {
     let name: String
     let opening: Bool
+    let motion: HubDrawerMotion
     let open: () -> Void
+    /// A finger starts to pull: the drawer shows its first page.
+    let liftDrawer: () -> Void
     let openDrawer: () -> Void
     @GestureState private var pressing = false
-    /// This press already brought up the drawer, so letting go opens nothing more.
-    @State private var raised = false
+    @State private var lifting = false
+    @State private var held = false
     @State private var hold: Task<Void, Never>?
+    private static let peek: CGFloat = 90
 
     var body: some View {
         HubAssistantMark(busy: opening)
@@ -26,11 +64,21 @@ struct HubAssistantButton: View {
                 if down {
                     hold = Task {
                         do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
-                        raise()
+                        guard !lifting else { return }
+                        held = true
+                        begin()
+                        motion.follow(points: 1)
+                        do { try await Task.sleep(nanoseconds: 20_000_000) } catch { return }
+                        if !lifting { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { motion.follow(points: Self.peek) } }
                     }
                 } else {
                     // A press the system took away never reaches its end.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { raised = false }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        guard !pressing, lifting || held else { return }
+                        lifting = false
+                        held = false
+                        motion.settle(open: false)
+                    }
                 }
             }
             .accessibilityElement()
@@ -43,59 +91,97 @@ struct HubAssistantButton: View {
     }
 
     private var press: some Gesture {
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($pressing) { _, state, _ in state = true }
             .onChanged { value in
-                if abs(value.translation.width) > 40 { hold?.cancel() }
-                if !raised, value.translation.height < -24 { raise() }
+                let up = -value.translation.height
+                if !held, abs(value.translation.width) > 40 { hold?.cancel() }
+                if !lifting, up > 12 {
+                    lifting = true
+                    hold?.cancel()
+                    if !held { begin() }
+                }
+                // The top edge catches up with the finger, then stays with it.
+                if lifting { motion.follow(points: up + (held ? Self.peek : min(60, up))) }
             }
             .onEnded { value in
                 hold?.cancel()
+                let up = -value.translation.height, predicted = -value.predictedEndTranslation.height
                 let still = abs(value.translation.width) < 30 && abs(value.translation.height) < 30
-                if !raised, still { open() }
-                raised = false
+                if lifting ? HubDrawerMove.opens(up: up, predicted: predicted) : held { openDrawer() }
+                else if lifting || held { motion.settle(open: false) }
+                else if still { open() }
+                lifting = false
+                held = false
             }
     }
 
-    private func raise() {
-        guard !raised else { return }
-        raised = true
-        hold?.cancel()
+    private func begin() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        openDrawer()
+        liftDrawer()
     }
+}
+
+/// The panel's place while it moves.
+@MainActor
+private struct HubDrawerLift: ViewModifier {
+    @ObservedObject var motion: HubDrawerMotion
+    let height: CGFloat
+
+    func body(content: Content) -> some View { content.offset(y: height * 1.12 * (1 - motion.shown)) }
+}
+
+@MainActor
+private struct HubDrawerShade: View {
+    @ObservedObject var motion: HubDrawerMotion
+
+    var body: some View { Color.black.opacity(0.5 * motion.shown).ignoresSafeArea() }
 }
 
 /// A panel that rises over the tabs and the bar. Pages opened from it slide
 /// over it, so Back returns to it.
 struct HubDrawer<Header: View, Content: View, Actions: View>: View {
     let isOpen: Bool
+    let motion: HubDrawerMotion
     let close: () -> Void
     @ViewBuilder var header: () -> Header
     @ViewBuilder var content: () -> Content
     /// Stays at the bottom, next to the thumb.
     @ViewBuilder var actions: () -> Actions
-    @State private var pulled: CGFloat = 0
+    /// Built when a finger starts to pull, gone once it is down again.
+    @State private var mounted = false
 
     var body: some View {
         GeometryReader { geometry in
+            let height = geometry.size.height * 0.88
             ZStack(alignment: .bottom) {
-                if isOpen {
-                    Color.black.opacity(0.5).ignoresSafeArea()
+                if mounted {
+                    HubDrawerShade(motion: motion)
+                        .contentShape(Rectangle())
                         .onTapGesture(perform: close)
                         .accessibilityHidden(true)
-                        .transition(.opacity)
                     panel
-                        .frame(height: geometry.size.height * 0.88)
-                        .offset(y: pulled)
-                        .transition(.move(edge: .bottom))
-                        .accessibilityAddTraits(.isModal)
+                        .frame(height: height)
+                        .modifier(HubDrawerLift(motion: motion, height: height))
+                        .accessibilityAddTraits(isOpen ? .isModal : [])
                         .accessibilityAction(.escape, close)
+                        .accessibilityHidden(!isOpen)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .allowsHitTesting(isOpen)
+            .onAppear { motion.height = height }
+            .onChange(of: height) { motion.height = $0 }
         }
-        .onChange(of: isOpen) { open in if open { pulled = 0 } }
+        .onReceive(motion.$shown) { shown in
+            if shown > 0 {
+                if !mounted { mounted = true }
+            } else if mounted {
+                // Once it has gone down, unless it was pulled up again.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if motion.shown == 0 { mounted = false } }
+            }
+        }
+        .onChange(of: isOpen) { motion.settle(open: $0) }
     }
 
     private var panel: some View {
@@ -106,7 +192,7 @@ struct HubDrawer<Header: View, Content: View, Actions: View>: View {
                         .frame(maxWidth: .infinity, minHeight: 30)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("hub.drawer.close")
                 header()
@@ -127,11 +213,11 @@ struct HubDrawer<Header: View, Content: View, Actions: View>: View {
     }
 
     private var pull: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { pulled = max(0, $0.translation.height) }
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { motion.follow(points: motion.height - max(0, $0.translation.height)) }
             .onEnded { value in
-                if value.translation.height > 90 || value.predictedEndTranslation.height > 260 { close() }
-                else { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { pulled = 0 } }
+                if HubDrawerMove.closes(down: value.translation.height, predicted: value.predictedEndTranslation.height) { close() }
+                else { motion.settle(open: true) }
             }
     }
 }

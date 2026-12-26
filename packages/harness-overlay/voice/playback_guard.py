@@ -43,6 +43,8 @@ class PlaybackGate:
         self.segments = []          # (text, seconds) in the order they play
         self.played_seconds = 0.0
         self.unspoken = ''          # what an interruption left unsaid
+        self.told = 0               # segments the recognizer was told about
+        self.cut = False            # the rest of these segments is never said
 
     @property
     def input_blocked(self):
@@ -60,10 +62,34 @@ class PlaybackGate:
         self.spoken_text = ''
         self.segments.clear()
         self.played_seconds = 0.0
+        self.told = 0
+        self.cut = False
 
     def note_segment(self, text, seconds):
         self.segments.append((text.strip(), seconds))
-        del self.segments[:-400]
+        extra = max(0, len(self.segments) - 400)
+        # Forgetting the oldest also takes back the time they played.
+        self.played_seconds = max(0.0, self.played_seconds - sum(s for _, s in self.segments[:extra]))
+        self.told = max(0, self.told - extra)
+        del self.segments[:extra]
+
+    def about_to_say(self, ahead=.8):
+        """Words that start playing within this time and were not told yet."""
+        if self.cut:
+            return []
+        start = sum(seconds for _, seconds in self.segments[:self.told])
+        words = []
+        while self.told < len(self.segments) and start <= self.played_seconds + ahead:
+            text, seconds = self.segments[self.told]
+            self.told += 1
+            start += seconds
+            if text and start > self.played_seconds - .5:
+                words.append(text)
+        return words
+
+    @property
+    def reply_over(self):
+        return self.cut or not self.speaking and not self.pending_replies
 
     def remaining_text(self):
         """The reply from the start of the clause that was being said."""
@@ -167,6 +193,7 @@ class PlaybackGate:
         # Explicit Interrupt cancels queued synthesis. Actual playback still
         # needs its transport stop signal and acoustic tail before unmuting.
         self.pending_replies.clear()
+        self.cut = True
 
     def observe(self, frame):
         if isinstance(frame, BotStartedSpeakingFrame) and not self.speaking:
@@ -209,6 +236,8 @@ class SpokenReplyProbe(FrameProcessor):
                     self.reply_id = frame.id
                 self.gate.begin_reply(self.reply_id)
             elif isinstance(frame, TTSSpeakFrame) and frame.text.strip():
+                if self.gate.cut:
+                    self.gate.begin_spoken()
                 self.gate.remember_spoken(' ' + frame.text)
                 self.gate.begin_reply(frame.id)
                 await self.push_frame(frame, direction)

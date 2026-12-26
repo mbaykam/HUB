@@ -17,6 +17,8 @@ import {randomUUID,createHash} from "node:crypto";
 import type {IncomingMessage,ServerResponse} from "node:http";
 import {createUserMessage} from "@deepseek-ai/dsh-llm";
 import {installThreads,type Threads} from "./threads.ts";
+import {installProjectWork} from "./project-work.ts";
+import {RESULTS_TOOL} from "./result-cards.ts";
 import {createBackgroundDelivery,createThreadOpener,channelFilesHandler,threadPrompt,readThreadState,writeThreadState,isBackgroundResultTurn,BACKGROUND_RESULT_PLUGIN,MAX_THREAD_STATE} from "./channels.ts";
 
 export interface HubProject {
@@ -310,7 +312,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
     if (typeof id !== "string" || id.startsWith("hub-")) return "";
     const project = projectOf(scope?.session?.header ?? {id});
     const thread = store.threadOf(id), parts = [project ? projectPrompt(project, store.readNoteNow(project)) : ""];
-    if (thread) parts.push(threadPrompt(store.channelName(thread), store.folderOf(thread) ?? "", readThreadState(store, thread)));
+    if (thread) parts.push(threadPrompt(store.channelName(thread), store.folderOf(thread) ?? "", readThreadState(store, thread), Date.now(), thread !== MAIN_CHANNEL));
     return parts.filter(Boolean).join("\n\n");
   }});
   const offThreadState = ctx.tools.register({
@@ -343,7 +345,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
   });
   const recovery = setTimeout(() => { void ready.then(() => delivery.recover()).catch(() => {}); }, 20_000); recovery.unref?.();
   // A thread answering a background result explains it; it starts no tools.
-  const offGuard = ctx.tools.guard?.((exec: any) => isBackgroundResultTurn(exec.agent) ? "This is a background result. Explain it to the user; do not start tools or new work." : undefined) ?? (() => {});
+  const offGuard = ctx.tools.guard?.((exec: any) => exec.name !== RESULTS_TOOL && isBackgroundResultTurn(exec.agent) ? "This is a background result. Explain it to the user; do not start tools or new work." : undefined) ?? (() => {});
   const offFinished = ctx.on?.("session/event", (session: any, event: any) => {
     if (event?.type === "turn/end" && delivery.pending(session?.header?.id)) void delivery.finished(session.header.id, session.snapshotEvents()).catch(() => {});
   }, {global: true}) ?? (() => {});
@@ -368,6 +370,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
   });
   const threads = installThreads(ctx, characters, store, ready);
   const chatTools = installChatTools(ctx, characters, store, ready, projectOf, output, threads, delivery);
+  const offWork = installProjectWork(ctx, characters, store, threads, ready);
   const offFiles = ctx.webServer.register({kind: "exact", path: "/api/hub/channel-files", handler: channelFilesHandler(ctx, store, ready)});
   const offRoute = ctx.webServer.register({kind: "exact", path: "/api/hub/projects", async handler(req: IncomingMessage, res: ServerResponse) {
     const send = (code: number, data: unknown) => { res.writeHead(code, {"content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff"}); res.end(JSON.stringify(data)); };
@@ -396,16 +399,17 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
       send(200, {revision: snapshot.revision, main: snapshot.main ?? {}, projects: await Promise.all(snapshot.projects.map(async p => ({...p, note: await store.readNote(p).catch(() => "")})))});
     } catch (error) { send(409, {error: "project-operation-failed", detail: (error as Error).message.slice(0, 300)}); }
   }});
-  return async () => { clearTimeout(recovery); offRoute(); offFiles(); offTool(); offThreadState(); offGuard(); offFinished(); chatTools(); threads.dispose(); offPrompt(); await ready.catch(() => {}); await threads.marks.settled(); };
+  return async () => { clearTimeout(recovery); offRoute(); offFiles(); offWork(); offTool(); offThreadState(); offGuard(); offFinished(); chatTools(); threads.dispose(); offPrompt(); await ready.catch(() => {}); await threads.marks.settled(); };
 }
 
-/** True when the newest message in this chat came from the user, not a tool or automation. */
+/** True when this turn answers the user, not a tool or automation. Notes that
+ * HUB adds to the user's message, such as recalled memory, do not change that. */
 export function userAskedNow(agent: any): boolean {
   const events = agent?.session?.snapshotEvents?.() ?? [];
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
     if (event.type === "turn/end") return false;
-    if (event.type === "user/message") return event.data?.source?.kind === "user" && !event.data?.source?.rpcId?.startsWith("hub-quota-resume-");
+    if (event.type === "user/message" && event.data?.source?.kind === "user") return !event.data?.source?.rpcId?.startsWith("hub-quota-resume-");
   }
   return false;
 }
@@ -421,7 +425,7 @@ export function findProject(projects: HubProject[], ref: unknown): HubProject | 
  * Lets a chat open new chats and organise projects for the user. These act
  * only on the user's own request in the current turn, from a top-level chat.
  */
-function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready: Promise<void>, projectOf: (header: any) => HubProject | undefined, output: any, threads: Threads, delivery?: {track(sessionId: string, thread: string, brief: string): void}) {
+function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready: Promise<void>, projectOf: (header: any) => HubProject | undefined, output: any, threads: Threads, delivery?: {track(sessionId: string, thread: string, brief: string, busy?: boolean): void; pending(sessionId: string): unknown}) {
   const controller = () => characters.host?.sessionController ?? ctx.sessionController;
   const topLevel = (exec: any) => {
     const header = exec.agent?.session?.header;
@@ -432,9 +436,10 @@ function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready
   const opened = new Map<string, number>();
   const offNew = ctx.tools.register({
     name: "hub_new_chat",
-    description: "From a channel's thread: start long or multi-step work in the background; it runs out of sight and its result comes back into this thread. From an older chat: open a new, separate chat for the user when they ask (\"start a new chat about X\", \"continue this in a fresh chat\"). message is the first message of the new chat: a self-contained brief with everything it needs, because the new chat cannot see this one. project: a project name or id to put it in, \"same\" (default: this chat's project, if any) or \"none\". The new chat starts working on the brief right away and appears in the user's chat list. Tell the user it was opened; do not do its work here too.",
-    parameters: {type: "object", properties: {message: {type: "string"}, project: {type: "string"}}, required: ["message"], additionalProperties: false},
-    output,
+    description: "From the main chat or a project's main chat: start a piece of work in its own thread; its result comes back here. From any other chat: open a new, separate chat, only when the user asks for one. message is the whole brief, because the new thread cannot see this chat. title: 2 to 6 words in the user's language, what it is about. thread: the sessionId of an earlier thread of this project, to change or continue that work instead of starting anew. project: a name or id to put it in, \"same\" (default) or \"none\". It starts at once; do not do its work here too.",
+    parameters: {type: "object", properties: {message: {type: "string"}, title: {type: "string"}, thread: {type: "string"}, project: {type: "string"}}, required: ["message"], additionalProperties: false},
+    // The phone shows work that was handed out as a card with its state.
+    output: {...output, presentationMeta: (_a: any, v: any) => v?.background ? {kind: "hub-thread", sessionId: v.sessionId, ...(v.title ? {title: v.title} : {})} : undefined},
     async execute(args: any, exec: any) {
       const header = topLevel(exec);
       const brief = cleanText(args.message, 12_000, "The message").trim();
@@ -443,6 +448,22 @@ function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready
       const count = (opened.get(turnKey) ?? 0) + 1;
       if (count > 3) throw Error("At most three new chats per request");
       await ready;
+      // Work that was handed out is done where it is, never handed on.
+      if (delivery?.pending(header.id)) throw Error("This thread is the work itself. Do it here and end with your result.");
+      const title = typeof args.title === "string" ? args.title.replace(/[\u0000-\u001f\s]+/g, " ").trim().slice(0, 80) : "";
+      const lead = store.threadOf(header.id) !== undefined, workNote = "(Work handed out by the main chat of this project. Do it completely and end with a short report of the result: what you made or found and anything still open. The report is passed back to that chat.)";
+      const earlier = typeof args.thread === "string" ? args.thread.trim() : "";
+      if (earlier) {
+        if (!lead) throw Error("Only a project's main chat can continue its threads.");
+        const known = (await threads.list()).threads.find(t => t.sessionId === earlier);
+        if (!known || earlier === header.id || store.threadOf(earlier) !== undefined || store.channelOf(earlier) !== store.threadOf(header.id)) throw Error("No such thread in this project. Leave thread out to start a new one.");
+        const sessions = controller();
+        if (!sessions?.prompt) throw Error("This HUB cannot continue threads from a conversation.");
+        opened.set(turnKey, count);
+        delivery?.track(earlier, header.id, brief, known.state === "working");
+        await sessions.prompt({requestId: randomUUID(), sessionId: earlier, mode: "queue", content: [{type: "text", text: `${workNote}\n\n${brief}`}]}, AbortSignal.timeout(30_000));
+        return {started: true, background: true, continued: true, sessionId: earlier, title: known.title, notice: "It goes on in its thread; its result comes back here."};
+      }
       const ref = typeof args.project === "string" ? args.project.trim() : "same";
       const target = ref.toLowerCase() === "none" ? undefined : ref.toLowerCase() === "same" || !ref ? projectOf(header) : findProject(store.snapshot().projects, ref);
       if (ref && !["same", "none"].includes(ref.toLowerCase()) && !target) throw Error(`No project called "${ref}". Use hub_projects list, or create it first.`);
@@ -456,8 +477,10 @@ function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready
       // From a channel's thread this is background work: its result comes back here.
       const fromThread = store.threadOf(header.id) !== undefined;
       if (fromThread) delivery?.track(sessionId, header.id, brief);
-      await sessions.prompt({requestId: randomUUID(), sessionId, mode: "queue", content: [{type: "text", text: fromThread ? `(Background work HUB started from the user's channel thread. Do the work and end with a short report of the result; it is passed back to that thread.)\n\n${brief}` : `(Opened by HUB from another chat at your request.)\n\n${brief}`}]}, AbortSignal.timeout(30_000));
-      return fromThread ? {started: true, background: true, sessionId, project: target?.name ?? null, notice: "Running in the background; its result comes back into this thread."} : {opened: true, sessionId, project: target?.name ?? null};
+      // A name from the start: the list and the chat show what is being worked on.
+      if (title) await sessions.rename?.({sessionId, title})?.catch?.(() => {});
+      await sessions.prompt({requestId: randomUUID(), sessionId, mode: "queue", content: [{type: "text", text: fromThread ? `${workNote}\n\n${brief}` : `(Opened by HUB from another chat at your request.)\n\n${brief}`}]}, AbortSignal.timeout(30_000));
+      return fromThread ? {started: true, background: true, sessionId, ...(title ? {title} : {}), project: target?.name ?? null, notice: "Running in its own thread; its result comes back here."} : {opened: true, sessionId, ...(title ? {title} : {}), project: target?.name ?? null};
     },
   });
   // "We talked about this before": find that chat and send the user back to it

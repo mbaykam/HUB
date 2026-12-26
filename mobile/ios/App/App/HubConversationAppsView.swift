@@ -293,7 +293,7 @@ struct HubFullScreenPage: View {
                     .frame(width: 36, height: 36)
                     .background(.ultraThinMaterial, in: Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .padding(.trailing, 14).padding(.top, 6)
             .accessibilityLabel("Exit full screen")
             .accessibilityIdentifier("hub.output.exitFullScreen")
@@ -648,7 +648,7 @@ struct HubQuickLookFileView: View {
     }
 }
 
-private struct HubQuickLookPreview: UIViewControllerRepresentable {
+struct HubQuickLookPreview: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> QLPreviewController {

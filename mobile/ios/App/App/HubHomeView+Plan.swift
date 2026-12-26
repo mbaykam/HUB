@@ -111,7 +111,7 @@ struct HubAutonomyCard: View {
                     Text(live.count > jobs.count ? "All \(live.count) reminders and jobs" : "Open Schedule")
                         .font(.body).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).foregroundStyle(HubWorkspacePalette.accent)
+                .buttonStyle(.hub).foregroundStyle(HubWorkspacePalette.accent)
                 .accessibilityIdentifier("hub.plan.schedule")
             } else if failed {
                 Button("Retry loading") { Task { await load() } }.frame(minHeight: 44)

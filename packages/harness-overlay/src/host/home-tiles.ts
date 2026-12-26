@@ -10,7 +10,7 @@ import {join} from "node:path";
 export const HOME_TILES_TOOLS=["hub_home_tiles"] as const;
 export const HOME_TILES_MAX=12,HOME_TILES_REMOVED_MAX=10,HOME_TILES_UNDO_MAX=20,HOME_TILES_WAIT_MS=20_000;
 /** In default order, with the names the phone shows. */
-const BUILT_IN:Record<string,string>={stocks:"Stocks",news:"News",coming:"Coming up",todo:"To do",usage:"Usage",work:"Work",pc:"Mini PC",steps:"Steps",notes:"Notes"};
+const BUILT_IN:Record<string,string>={stocks:"Stocks",coming:"Coming up",todo:"To do",usage:"Usage",work:"Work",pc:"Mini PC",steps:"Steps",notes:"Notes"};
 /** The second list waits in the menu until it is asked for. */
 export const HOME_BUILT_IN=Object.keys(BUILT_IN),HOME_HIDDEN_AT_FIRST=["pc","steps","notes"];
 const KINDS=["number","countdown","list","progress","chart","shortcut"] as const,TINTS=["warm","lilac","blue","teal","green","red"] as const;

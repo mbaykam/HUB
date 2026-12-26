@@ -40,7 +40,7 @@ struct HubScreenLiveCard: View {
                 .frame(minHeight: 40)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .accessibilityIdentifier("hub.work.screen")
             if open {
                 Button { if link.available { HubLiveScreen.watchPC() } else { fullScreen = true } } label: {
@@ -65,7 +65,7 @@ struct HubScreenLiveCard: View {
                     }
                     .aspectRatio(16 / 9, contentMode: .fit)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .accessibilityLabel("PC screen. Tap for full screen.")
             }
         }

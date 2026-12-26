@@ -144,7 +144,7 @@ export function installApps(ctx:any,characters:any,effectiveCharacter:(ctx:any,a
   }});
   const page=(res:ServerResponse)=>{res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"});res.end(APPS_PAGE);};
   const offPage=ctx.webServer.register({kind:"exact",path:"/apps",handler(req:IncomingMessage,res:ServerResponse){if(guard(req,res))page(res);}});
-  const offFiles=ctx.webServer.register({kind:"prefix",path:"/apps/",async handler(req:IncomingMessage,res:ServerResponse){
+  const offFiles=registerAppFiles(ctx.webServer,async(req,res)=>{
     if(!guard(req,res))return;
     const path=new URL(req.url??"/","http://hub.invalid").pathname;
     if(path==="/apps/"){page(res);return;}
@@ -159,6 +159,12 @@ export function installApps(ctx:any,characters:any,effectiveCharacter:(ctx:any,a
         "content-security-policy":"sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock"});
       res.end(html);
     }catch{res.writeHead(404,{"content-type":"text/plain"});res.end("This app was removed.");}
-  }});
+  });
   return async()=>{offTools.forEach(off=>off());offPrompt();offApi();offPage();offFiles();void credentialScope.dispose();if(characters.apps===store)characters.apps=undefined;await ready.catch(()=>{});await store.drain();};
+}
+
+type AppFilesHandler=(req:IncomingMessage,res:ServerResponse)=>Promise<void>;
+/** Everything below /apps. No slash at the end: with one the web server finds nothing. */
+export function registerAppFiles(webServer:{register(route:{kind:"prefix";path:string;handler:AppFilesHandler}):()=>void},handler:AppFilesHandler){
+  return webServer.register({kind:"prefix",path:"/apps",handler});
 }

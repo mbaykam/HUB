@@ -133,6 +133,45 @@ class HybridTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(b'\x07\x00'*1600,self.sockets[0].sent)
         self.assertEqual(self.stt.preroll,bytearray())
 
+    def told(self,socket=0):
+        return [m for m in (json.loads(v) for v in self.sockets[socket].sent if isinstance(v,str)) if m.get('type')=='agent_text']
+
+    async def test_only_words_about_to_be_heard_are_told_and_the_end_is_marked(self):
+        await self.feed();self.assertEqual(self.told(),[])
+        self.assertTrue(json.loads(self.sockets[0].sent[0])['enable_agent_text_input'])
+        self.gate.barge_in=True;self.gate.begin_spoken();self.gate.begin_reply(1);self.gate.speaking=True
+        self.gate.note_segment('A plaid jacket,',2.);self.gate.note_segment('or a coat?',1.)
+        await self.feed();await self.feed()
+        self.assertEqual([m['text'] for m in self.told()],['A plaid jacket, '])
+        self.gate.played_seconds=1.5;await self.feed()
+        self.assertEqual([m['text'] for m in self.told()][1:],['or a coat? '])
+        self.gate.speaking=False;self.gate.pending_replies.clear();await self.feed();await self.feed()
+        self.assertEqual([m.get('end_of_segment') for m in self.told()],[None,None,True])
+
+    async def test_words_cut_off_by_the_caller_are_never_told(self):
+        await self.feed();self.gate.barge_in=True;self.gate.begin_spoken();self.gate.begin_reply(1);self.gate.speaking=True
+        self.gate.note_segment('First part.',3.);self.gate.note_segment('A private second part.',3.)
+        await self.feed();self.gate.interrupt_reply();self.gate.played_seconds=9;await self.feed()
+        self.assertNotIn('private',json.dumps(self.told()));self.assertTrue(self.told()[-1]['end_of_segment'])
+
+    async def test_a_long_reply_is_told_to_its_end(self):
+        await self.feed();self.gate.barge_in=True;self.gate.begin_spoken();self.gate.begin_reply(1);self.gate.speaking=True
+        for n in range(450):
+            self.gate.note_segment(f'Part {n}.',1.);self.gate.played_seconds+=1;await self.feed()
+        self.assertEqual(self.told()[-1]['text'],'Part 449. ')
+
+    async def test_nothing_is_told_while_only_the_wake_word_listens(self):
+        await self.feed();await self.stt.set_attention('background')
+        self.gate.note_segment('Private words.',2.);await self.feed()
+        self.assertEqual(len(self.sockets),1);self.assertEqual(self.told(),[])
+
+    async def test_a_refusal_of_spoken_words_keeps_the_call_listening(self):
+        await self.feed();self.sockets[0].queue.put_nowait({'error_code':400,'error_message':'not supported'})
+        await self.settle();self.stt.retry_at=0;await self.feed()
+        self.assertEqual(self.attention.mode,'active');self.assertEqual(len(self.sockets),2)
+        self.assertNotIn('enable_agent_text_input',json.loads(self.sockets[1].sent[0]))
+        self.gate.note_segment('Hello.',1.);await self.feed();self.assertEqual(self.told(1),[])
+
     async def test_thats_all_returns_to_wake_listening_without_a_model_turn(self):
         await self.feed()
         await self.emit([{'text':"Okay, that's all",'is_final':True,'language':'en'},{'text':'<end>','is_final':True}])
@@ -273,6 +312,9 @@ class HybridTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.finals(),[])
         await self.emit([{'text':'son iki sayfası da dahil.','is_final':True,'language':'tr'},{'text':'<end>','is_final':True}])
         self.assertEqual([f.text for f in self.finals()],['Please find the latest report, son iki sayfası da dahil.'])
+        self.assertEqual(soniox_config('en-tr')['model'],'stt-rt-v6')
+        self.assertEqual(soniox_config('en-tr',['Nova'])['context']['terms'],['Nova'])
+        self.assertNotIn('terms',soniox_config('en-tr')['context'])
         self.assertEqual(soniox_config('en-tr')['endpoint_latency_adjustment_level'],0)
         self.assertEqual(soniox_config('en-tr')['endpoint_sensitivity'],-.3)
         self.assertEqual(soniox_config('en-tr')['max_endpoint_delay_ms'],2000)

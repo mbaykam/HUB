@@ -119,7 +119,7 @@ struct HubResearchView: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 Divider()
             }
             Button("Refresh") { Task { await loadCatalog() } }

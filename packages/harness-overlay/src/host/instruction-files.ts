@@ -1,3 +1,4 @@
+import {modeTitle} from "./modes.ts";
 import {readFile,mkdir,writeFile,rename,lstat} from "node:fs/promises";
 import {join,dirname} from "node:path";
 import {randomUUID} from "node:crypto";
@@ -85,7 +86,7 @@ export function installInstructionFiles(ctx:any,characters:HubCharacters,files=n
       const sessionId=new URL(req.url??"/", "http://hub.invalid").searchParams.get("sessionId");
       let lastRequest:any;
       if(sessionId&&sessionId.length<=200){const found=await ctx.sessionController.resolveAgent(sessionId);if(found.agent){const agent=found.agent,header=agent.session.requestHeader?.();const workspace=agent.session.snapshotEvents().filter((e:any)=>e.type==="user/message"&&e.data?.source?.kind==="agent-instructions").slice(-8).map((e:any)=>e.data.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n"));lastRequest={sessionId,model:header?.config?.model,provider:header?.config?.provider,system:redactKnowledgeSecrets(header?.system??"").slice(0,100000),workspace:workspace.map((s:string)=>redactKnowledgeSecrets(s).slice(0,32000))};}}
-      send(res,200,{shared:[...files.files(),{id:"native-agents",name:"AGENTS.md",path:nativePath,content:nativeText,editable:false,scope:"Native global workspace instructions; project files may add further rules"}],characters:state.characters.map(c=>({id:c.id,name:c.name,role:c.id===state.mainId?"Main":c.id===state.voiceId?"Voice":"Specialist",route:c.route,instructions:{id:"character:"+c.id,name:c.name+" instructions",path:join(characters.store.root,"characters.json")+" → instructions",content:c.instructions,hash:digest(c.instructions),editable:true,scope:c.name+" only; follows this character across model changes"}})),lastRequest});
+      send(res,200,{shared:[...files.files(),{id:"native-agents",name:"AGENTS.md",path:nativePath,content:nativeText,editable:false,scope:"Native global workspace instructions; project files may add further rules"}],characters:state.characters.map(c=>({id:c.id,name:c.name,role:modeTitle(state,c.id)??"Specialist",route:c.route,instructions:{id:"character:"+c.id,name:c.name+" instructions",path:join(characters.store.root,"characters.json")+" → instructions",content:c.instructions,hash:digest(c.instructions),editable:true,scope:c.name+" only; follows this character across model changes"}})),lastRequest});
     }catch(error){send(res,409,{error:"instructions-operation-failed",detail:redactKnowledgeSecrets((error as Error).message).slice(0,600)});}
   }});
   return ()=>{offRoute();offRefresh();offCanvas();for(const off of offs)off();};

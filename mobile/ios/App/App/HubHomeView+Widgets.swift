@@ -20,7 +20,7 @@ extension HubHomeView {
     /// that started them) and what finished recently.
     func workSummary(_ work: HubHomeWork) -> some View {
         let now = Date().timeIntervalSince1970 * 1_000
-        let all = work.byId.map { (id: $0.key, item: $0.value) }
+        let all = work.shown.map { (id: $0.key, item: $0.value) }
         let top = all.filter { $0.item.origin != "subagent" }
         let helpers = all.filter { $0.item.origin == "subagent" }
         let needsYou = top.filter { $0.item.failed && now - $0.item.updatedAt < 2 * 3_600_000 }.sorted { $0.item.updatedAt > $1.item.updatedAt }
@@ -81,14 +81,14 @@ extension HubHomeView {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             if stop, item.running, let api = chatAPI() {
                 Button {
                     Task { try? await api.cancelChat(sessionID: id); refreshWork() }
                 } label: {
                     Image(systemName: "stop.circle").font(.title3).frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Stop \(item.title ?? "this work")")
             }
@@ -159,7 +159,7 @@ extension HubHomeView {
             .padding(12)
             .background(HubWorkspacePalette.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.knowledge.libraryPlan")
     }
 

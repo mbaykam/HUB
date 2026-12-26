@@ -15,16 +15,17 @@ extension HubHomeView {
         homePanel = nil
     }
 
-    /// Opens a project's page, or the ongoing conversation (Main). A known
-    /// conversation opens at once; HUB makes it the first time.
-    func openChannel(_ channel: HubChannelRef) {
-        guard channel.isMain else { channels.info = channel; return }
+    /// Opens the main chat of a project, or the ongoing conversation (Main).
+    /// A known one opens at once; HUB makes it the first time.
+    func openChannel(_ channel: HubChannelRef, start: HubLeadStart? = nil) {
         guard channels.opening == nil, let api = chatAPI() else { return }
-        if let known = channels.mainID {
-            showChat(HubNativeChatRequest(choice: HubConversationChoice(sessionId: known, title: HubAssistantName.current, updatedAt: 0)),
-                     keepingDrawer: channels.drawerOpen)
-            return
+        func show(_ id: String) {
+            let name = channel.isMain ? HubAssistantName.current : channel.name
+            showChat(HubNativeChatRequest(choice: HubConversationChoice(sessionId: id, title: name, updatedAt: 0),
+                                          composerAction: start == .type ? .type : nil), keepingDrawer: channels.drawerOpen)
+            if start == .talk { voiceInChat(id, nil) }
         }
+        if let known = channel.isMain ? channels.mainID : channels.leadID(of: channel.id) { show(known); return }
         channels.opening = channel.id
         Task {
             defer { channels.opening = nil }
@@ -33,8 +34,7 @@ extension HubHomeView {
                 guard chatAPI() === api else { return }
                 channels.snapshot = snapshot
                 projects = snapshot.projects
-                let request = HubNativeChatRequest(choice: HubConversationChoice(sessionId: sessionID, title: channel.name, updatedAt: 0))
-                withAnimation(Self.channelSpring) { showChat(request, keepingDrawer: channels.drawerOpen) }
+                withAnimation(Self.channelSpring) { show(sessionID) }
             } catch {
                 guard chatAPI() === api else { return }
                 let message = String(localized: "Could not open the conversation. Check the connection, and that HUB on your PC is up to date.")
@@ -43,16 +43,23 @@ extension HubHomeView {
         }
     }
 
-    /// Leaves the chat, back to the tab or the drawer it was opened from.
+    /// Leaves the chat: from a thread to the main chat of its project, else to
+    /// the tab or the drawer it was opened from.
     func goHome() {
         hideKeyboard()
+        if let lead = channels.behind {
+            channels.behind = nil
+            showChat(HubNativeChatRequest(choice: lead), keepingDrawer: channels.drawerOpen)
+            return
+        }
         withAnimation(Self.channelSpring) { selectedChat = nil }
     }
 
     func threadContext(for sessionID: String) -> HubThreadContext? {
         let channels = self.channels
         guard let channel = channels.channel(for: sessionID) else { return nil }
-        var context = HubThreadContext(channelID: channel.id, name: channel.isMain ? HubAssistantName.current : channel.name, isMain: channel.isMain)
+        var context = HubThreadContext(channelID: channel.id, name: channel.isMain ? HubAssistantName.current : channel.name, isMain: channel.isMain,
+                                       isLead: !channel.isMain && channels.leadID(of: channel.id) == sessionID)
         let info: () -> Void = { channels.info = channel }
         context.info = info
         return context
@@ -78,7 +85,7 @@ extension HubHomeView {
         }
     }
 
-    /// A project's page, Main's quiet timer and opening on Home.
+    /// A project's page, the order of projects and the place to come back to.
     func channelPages(_ content: AnyView) -> AnyView {
         AnyView(content
             .hubPage(item: $channels.info) { channel, pushed in channelInfo(channel, pushed: pushed) }
@@ -86,17 +93,23 @@ extension HubHomeView {
                 HubProjectOrderPage(channels: channels, pushed: pushed) { try await changeProjects($0) }
             }
             .onChange(of: model.mainThreadID) { id in if let id { channels.mainThreadID = id } }
-            .task(id: selectedChat?.request.choice.sessionId) { await waitForQuietMain() }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-                channels.backgroundedAt = Date()
+            // Coming back shows what was open. iOS may end the app meanwhile,
+            // so the place is also written down.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in rememberPlace() }
+            .overlay(alignment: .topLeading) { placeNotes })
+    }
+
+    /// Read by the walkthrough about coming back; never in the real app.
+    @ViewBuilder private var placeNotes: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--hub-keep-place") {
+            TimelineView(.periodic(from: Date(), by: 1)) { _ in
+                Text((HubPlaceStore.notes + ["now \(selectedChat?.request.choice.sessionId ?? "none")"]).joined(separator: "; "))
+                    .font(.system(size: 4)).opacity(0.02).allowsHitTesting(false)
+                    .accessibilityIdentifier("hub.place.notes")
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-                // Coming back to the app always lands on Home. Unsent text
-                // stays in its channel's message box.
-                guard channels.backgroundedAt != nil, model.voiceCall == nil else { return }
-                channels.backgroundedAt = nil
-                returnToHome()
-            })
+        }
+        #endif
     }
 
     func returnToHome() {
@@ -108,29 +121,9 @@ extension HubHomeView {
         settingsOpen = false
         knowledgeActivityOpen = false
         closePlan()
-        briefingTopicsOpen = false
         noteOpen = nil
+        channels.behind = nil
         selectedChat = nil
         tab = .home
-    }
-
-    /// After a chat in Main, Home opens up again once nothing has happened
-    /// for a while: no touch, no reply running and nothing left unsent.
-    func waitForQuietMain() async {
-        guard let id = selectedChat?.request.choice.sessionId, id == channels.mainID else { return }
-        channels.lastTouch = Date()
-        while !Task.isCancelled {
-            do { try await Task.sleep(nanoseconds: 10_000_000_000) } catch { return }
-            guard selectedChat?.request.choice.sessionId == id else { return }
-            if model.work?.byId[id]?.running == true || pageOpen || !HubChatDrafts.load(id).isEmpty {
-                channels.lastTouch = Date()
-                continue
-            }
-            if Date().timeIntervalSince(channels.lastTouch) >= HubChannelsModel.quietBeforeHome {
-                channels.drawerOpen = false
-                goHome()
-                return
-            }
-        }
     }
 }

@@ -27,7 +27,7 @@ function screenPicture(whole) {
 }
 
 async function setup(t, options = {}) {
-  const hands = [], wishes = [], lock = new DesktopLock(), work = options.work ?? new WorkFeed({latest: () => null, wait: (_s, _n, signal) => new Promise(resolve => signal.addEventListener("abort", () => resolve(null), {once: true}))});
+  const hands = [], wishes = [], lock = new DesktopLock(), work = options.work ?? new WorkFeed();
   const state = {signedIn: true, ready: undefined, trouble: undefined, watched: 0, woken: 0};
   const live = createLiveScreen({
     reject: request => request.headers.cookie === "fixture=allowed" && state.signedIn ? undefined : 401,
@@ -280,20 +280,16 @@ test("work is told in plain words without typed text or page content", () => {
 });
 
 test("work appears with the first step, follows it, ends with the reply and then leaves", async t => {
-  let now = 1000, research = null; const wakes = [];
-  const feed = new WorkFeed({now: () => now, latest: () => research, wait: (_s, _since, signal) => new Promise(resolve => { wakes.push(() => resolve(research)); signal.addEventListener("abort", () => resolve(null), {once: true}); })});
+  let now = 1000;
+  const feed = new WorkFeed({now: () => now});
   let changes = 0; t.after(feed.listen(() => changes++));
   const chat = {header: {id: "chat-1"}}, call = (name, args, seq) => feed.event(chat, {type: "tool/call", seq, data: {name, arguments: args}});
   call("read", {}, 1); assert.deepEqual(feed.list(), []);
   call("hub_desktop_look", {}, 2); now = 2000; call("hub_desktop_act", {action: "scroll"}, 3);
   assert.equal(feed.list().length, 1); assert.equal(feed.list()[0].text, "Scrolling"); assert.equal(feed.list()[0].startedAt, 1000);
   feed.event({header: {id: "hub-eval-1"}}, {type: "tool/call", seq: 1, data: {name: "browser_open"}}); assert.equal(feed.list().length, 1);
-  now = 3000;
-  research = {version: 1, id: "r1", sessionId: "chat-2", kind: "deep", question: "Q", phase: "reading", text: "Reading, 2 pages so far", startedAt: 3000, updatedAt: 3000, seq: 4, searches: [], pages: [], counts: {}};
-  await until(() => wakes.length, "follows research"); wakes[0](); await until(() => feed.list().length === 2, "research shown");
-  assert.deepEqual(feed.list().map(work => work.kind), ["research", "pc"], "Newest first");
-  feed.event(chat, {type: "turn/end", seq: 9}); assert.equal(feed.list()[1].endedAt, 3000); assert.equal(feed.list()[1].text, "Done");
-  now = 12_000; assert.deepEqual(feed.list().map(work => work.kind), ["research"]);
+  now = 3000; feed.event(chat, {type: "turn/end", seq: 9}); assert.equal(feed.list()[0].endedAt, 3000); assert.equal(feed.list()[0].text, "Done");
+  now = 12_000; assert.deepEqual(feed.list(), []);
   call("hub_desktop_look", {}, 20); assert.notEqual(feed.list()[0].id, "pc:chat-1:2", "New work has a new id"); assert.ok(changes > 3);
   now = 60_000; assert.ok(feed.list().find(work => work.kind === "pc").endedAt, "Work that went quiet ends");
 });

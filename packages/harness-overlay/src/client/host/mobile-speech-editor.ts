@@ -25,7 +25,7 @@ export function createSpeechEditor(root: Document, seed: LocalSpeechConfig | nul
   const turkish = button("▶ Türkçe · DFKI voice", () => void audition("tr")); panel.append(turkish);
   const voiceMapping = el("p"); voiceMapping.setAttribute("data-speech-voice-mapping", ""); panel.append(voiceMapping);
   let audio = el("audio"); audio.controls = true; audio.hidden = true; audio.setAttribute("playsinline", ""); panel.append(audio, status);
-  panel.append(el("p", "Local engines run on your PC. Soniox sends foreground audio to its speech service; Background uses a local wake word model and closes the paid stream. Changes apply to the next call."));
+  panel.append(el("p", "Local engines run on your PC. Soniox gets your voice and the words the assistant says aloud in a call; Background uses a local wake word model and closes the paid stream. Changes apply to the next call."));
   const models = el("details"); models.append(el("summary", "Install speech models")); const downloads = el("div"); models.append(downloads); panel.append(models);
   let catalog: LocalSpeechCatalog | undefined, selectedVoice = seed?.tts.voice ?? "F5", poll: number | undefined, samplePoll: number | undefined;
   const samples = new Map<string, { url: string; audio: HTMLAudioElement }>(), flights = new Map<string, Promise<void>>();

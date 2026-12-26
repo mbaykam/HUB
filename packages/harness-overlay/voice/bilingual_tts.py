@@ -48,6 +48,29 @@ def phone_loudness(audio, rate, target=-14.):
     samples[over] = np.sign(samples[over]) * (.7 + .28 * np.tanh((np.abs(samples[over]) - .7) / .28))
     return np.rint(samples * 32767).astype('<i2').tobytes()
 
+def spoken_pause(text):
+    """Seconds of rest after a piece: what its last sign asks for."""
+    end = text.rstrip().rstrip('"\'”’)»')[-1:]
+    return .38 if end in ('.', '!', '?', '…') else .25 if end in (';', ':') else .16 if end == ',' else .05
+
+def natural_pause(audio, rate, text, pauses=1.):
+    """The voices put about half a second of silence on both sides of every
+    piece, so each comma became a full second of nothing. Keep the words with
+    their soft edges and rest as long as a person would."""
+    samples = np.frombuffer(audio, dtype='<i2')
+    window = max(1, rate // 100)
+    if len(samples) < window: return audio
+    count = len(samples) // window
+    level = np.sqrt((samples[:count * window].reshape(-1, window).astype(np.float32) ** 2).mean(axis=1))
+    heard = np.flatnonzero(level > max(level.max() * .01, 30.))
+    if not len(heard): return audio
+    start = max(0, int(heard[0]) - 3) * window
+    # The last incomplete window belongs to the end when the sound reaches it.
+    last = int(heard[-1]) + 5
+    end = len(samples) if last >= count else last * window
+    rest = np.zeros(max(0, int(rate * spoken_pause(text) * pauses) - (end - (int(heard[-1]) + 1) * window)), dtype='<i2')
+    return np.concatenate([samples[start:end], rest]).astype('<i2').tobytes()
+
 class LocalSpeechSynthesizer:
     def __init__(self, settings):
         self.settings = settings
@@ -84,6 +107,7 @@ class BilingualTTSService(TTSService):
                          settings=TTSSettings(model=speech['model'], voice=speech["voice"], language=None), **kwargs)
         from speech_segments import SpeechSegmentAggregator
         self._text_aggregator = SpeechSegmentAggregator()
+        self.pauses = speech.get('pauses', 1.)
         if speech['engine'] == 'supertonic':
             from supertonic_tts import SupertonicSynthesizer
             self.synthesizer = SupertonicSynthesizer(speech)
@@ -95,7 +119,7 @@ class BilingualTTSService(TTSService):
     async def run_tts(self, text, context_id):
         def synthesize_call_audio():
             audio, rate = self.synthesizer.synthesize(text)
-            audio = phone_loudness(audio, rate)
+            audio = natural_pause(phone_loudness(audio, rate), rate, text, self.pauses)
             # Pipecat keeps one streaming resampler for this TTS service. Piper
             # returns 22050 Hz, Kokoro 24000 Hz: changing its input rate on a
             # language switch makes later sentences fail silently. Normalize

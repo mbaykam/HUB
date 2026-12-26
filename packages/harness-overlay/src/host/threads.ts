@@ -122,6 +122,12 @@ export class ThreadMarks {
     if (!facts?.endedAt || facts.end === "stopped" || facts.role === "user" && facts.at > facts.endedAt) return false;
     return facts.endedAt > (this.state.read[id] ?? this.state.since);
   }
+  /** A turn that failed counts until the chat was opened, and for three days at most. */
+  isFresh(id: string, facts: ThreadFacts | undefined, now = Date.now()): boolean {
+    // A turn that broke off has no end; its last message is the nearest time.
+    const at = facts ? facts.open ? Math.max(facts.at, facts.endedAt) : facts.endedAt : 0;
+    return at > (this.state.read[id] ?? this.state.since) && now - at < 3 * 86_400_000;
+  }
   mark(id: string, unread: boolean, now = Date.now()) {
     this.state.unread = this.state.unread.filter(x => x !== id);
     if (unread) this.state.unread.push(id);
@@ -236,8 +242,9 @@ export function installThreads(ctx: any, characters: any, store: ProjectsStore, 
   const rowsOf = async (items: Item[]): Promise<ThreadRow[]> => {
     const pinned = new Set((await bookmarks.read().catch(() => ({sessionIds: [] as string[]}))).sessionIds), archived = new Set<string>(service("workspaceRegistry")?.archivedSessionIds ?? []);
     return items.map(i => {
+      const now = threadState(i.facts, i.running), state = now === "failed" && !marks.isFresh(i.sessionId, i.facts) ? "idle" : now;
       const projectId = store.placeOf({id: i.sessionId, parentSession: i.parentSession})?.id;
-      return {sessionId: i.sessionId, title: (i.title ?? "Untitled conversation").slice(0, 240), updatedAt: i.updatedAt, ...(projectId ? {projectId} : {}), state: threadState(i.facts, i.running),
+      return {sessionId: i.sessionId, title: (i.title ?? "Untitled conversation").slice(0, 240), updatedAt: i.updatedAt, ...(projectId ? {projectId} : {}), state,
         unread: marks.isUnread(i.sessionId, i.facts), pinned: pinned.has(i.sessionId), archived: archived.has(i.sessionId), ...(i.facts?.line ? {line: i.facts.line, lineRole: i.facts.role ?? undefined} : {})};
     }).sort((a, b) => b.updatedAt - a.updatedAt);
   };

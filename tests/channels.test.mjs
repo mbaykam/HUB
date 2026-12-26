@@ -130,6 +130,19 @@ test("work started from a thread reports back into that thread once, as a result
   assert.match(followups[0].text, /Compare three flights/);
 });
 
+test("a thread that got more work while it was busy reports both pieces", async t => {
+  const {store} = await fresh(t), followups = [];
+  const thread = await createThreadOpener(store, () => ({async create({sessionId}) { return {sessionId}; }}))(MAIN_CHANNEL);
+  const delivery = createBackgroundDelivery(store, {async agent() { return {followup(m) { followups.push(m.text); }}; }, message: text => ({text})});
+  const said = text => [{type: "turn/start"}, {type: "assistant/message", data: {message: {content: [{type: "text", text}]}}}, {type: "turn/end"}];
+  delivery.track("session-bg", thread, "Draw a box."); delivery.track("session-bg", thread, "Make it red.");
+  await delivery.finished("session-bg", said("The box is drawn.")); await delivery.finished("session-bg", said("It is red now."));
+  assert.equal(await delivery.finished("session-bg", said("Later.")), false);
+  await delivery.settled();
+  assert.equal(followups.length, 2);
+  assert.match(followups[1], /It is red now/);
+});
+
 test("background work that failed, or broke off in a restart, is still reported to its thread", async t => {
   const {store} = await fresh(t);
   const thread = await createThreadOpener(store, () => ({async create({sessionId}) { return {sessionId}; }}))(MAIN_CHANNEL);
@@ -154,8 +167,8 @@ test("background work that failed, or broke off in a restart, is still reported 
 test("hub_new_chat from a thread starts background work that is tracked back to the thread", async t => {
   const dir = await mkdtemp(join(tmpdir(), "hub-channels-bg-"));
   t.after(() => rm(dir, {recursive: true, force: true}));
-  const tools = {}, prompts = [];
-  const sessionController = {async create({sessionId}) { return {sessionId}; }, async prompt(r) { prompts.push(r); return {accepted: true}; }};
+  const tools = {}, prompts = [], renamed = [];
+  const sessionController = {async rename(r) { renamed.push(r); }, async create({sessionId}) { return {sessionId}; }, async prompt(r) { prompts.push(r); return {accepted: true}; }};
   const ctx = {systemPrompt: {section() { return () => {}; }}, tools: {register(t) { tools[t.name] = t; return () => {}; }}, webServer: {register() { return () => {}; }}, connection: {requestRejection() {}}};
   const characters = {store: {root: join(dir, "c")}, host: {sessionController}};
   installProjects(ctx, characters, join(dir, "HUB Projects"));
@@ -164,8 +177,13 @@ test("hub_new_chat from a thread starts background work that is tracked back to 
   const exec = {agent: {session: {header: {id: thread}, snapshotEvents: () => [{type: "user/message", data: {source: {kind: "user"}}}]}}};
   const result = await tools.hub_new_chat.execute({message: "Research standing desks under 400 EUR."}, exec);
   assert.equal(result.background, true);
+  // The work itself never hands its work on, and a memory note does not hide who asked.
+  await assert.rejects(tools.hub_new_chat.execute({message: "More."}, {agent: {session: {header: {id: result.sessionId}, snapshotEvents: () => [{type: "user/message", data: {source: {kind: "user"}}}]}}}), /Do it here/);
+  exec.agent.session.snapshotEvents = () => [{type: "user/message", data: {source: {kind: "user"}}}, {type: "user/message", data: {source: {kind: "plugin", plugin: "hub-memory"}}}];
+  assert.equal((await tools.hub_new_chat.execute({message: "Compare desk lamps.", title: "Desk\n lamps"}, exec)).title, "Desk lamps");
   await new Promise(resolve => setTimeout(resolve, 100));
-  assert.match(prompts[0].content[0].text, /Background work/);
+  assert.match(prompts[0].content[0].text, /passed back to that chat/);
+  assert.deepEqual(renamed, [{sessionId: prompts[1].sessionId, title: "Desk lamps"}]);
 });
 
 test("a thread's archive is one record per day; a channel's recall scope covers its chats, threads and sub-channels", async t => {

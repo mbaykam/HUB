@@ -25,6 +25,19 @@ final class HubResearchProgressTests: XCTestCase {
         XCTAssertEqual(value.pages[1].note, "Skipped: asks for a human check")
     }
 
+    func testTheLiveViewShowsThePageBeingReadAndNeverASkippedOne() throws {
+        func current(_ states: [String]) throws -> String? {
+            let pages = states.enumerated().map { #"{"title":"","site":"s","url":"https://s.example/\#($0.offset)","state":"\#($0.element)"}"# }
+            let json = #"{"live":{"id":"r","sessionId":"c","kind":"quick","question":"q","phase":"reading","text":"","startedAt":1,"seq":1,"pages":[\#(pages.joined(separator: ","))],"counts":{"found":0,"read":0,"used":0,"skipped":0,"claimsChecked":0}}}"#
+            return try JSONDecoder().decode(HubResearchProgress.Answer.self, from: Data(json.utf8)).live?.current?.url
+        }
+        XCTAssertEqual(try current(["reading", "used", "searching"]), "https://s.example/0")
+        XCTAssertEqual(try current(["used", "used", "skipped"]), "https://s.example/1")
+        XCTAssertEqual(try current(["searching", "searching", "skipped"]), "https://s.example/1")
+        XCTAssertNil(try current(["skipped"]))
+        XCTAssertNil(try current([]))
+    }
+
     func testAFinishedRunKeepsItsOwnTime() throws {
         let value = try XCTUnwrap(try live(",\"endedAt\":1180000"))
         XCTAssertFalse(value.running)

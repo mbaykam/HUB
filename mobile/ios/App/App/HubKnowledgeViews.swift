@@ -1468,7 +1468,7 @@ struct HubKnowledgeGraphView: View {
                 Button { scale = min(12, scale * 1.25) } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
                     .accessibilityLabel("Zoom in")
             }
-            .font(.caption).buttonStyle(.plain).padding(.horizontal, 6)
+            .font(.caption).buttonStyle(.hub).padding(.horizontal, 6)
             .background(HubWorkspacePalette.border.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             .padding(4)
         }
@@ -1589,7 +1589,7 @@ struct HubKnowledgeGraphView: View {
                     Button { select(item.id) } label: {
                         Color.clear.frame(width: 20, height: 20).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .position(point)
                     .accessibilityLabel(byID[item.id]?.title ?? "Knowledge record")
                 }
@@ -1604,7 +1604,7 @@ struct HubKnowledgeGraphView: View {
                                 .frame(minHeight: 28)
                                 .background(HubWorkspacePalette.panel, in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .accessibilityIdentifier("hub.knowledge.domain.\(group.id)")
                         .position(location)
                     }
@@ -1626,7 +1626,7 @@ struct HubKnowledgeGraphView: View {
                 .accessibilityLabel("Zoom in")
                 .accessibilityValue("\(Int((min(4, max(0.5, scale)) * 100).rounded()))%")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .font(.caption)
             .foregroundStyle(.primary)
             .background(HubWorkspacePalette.border.opacity(overview ? 0 : 0.08), in: RoundedRectangle(cornerRadius: 12))
@@ -1729,7 +1729,7 @@ struct HubKnowledgeDomainStrip: View {
         .background(HubWorkspacePalette.border.opacity(0.06), in: Capsule())
         if let select, domain.id != HubKnowledgeLayout.unassignedID {
             Button { select(domain.id) } label: { label }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .accessibilityLabel("\(domain.title), \(domain.count) notes")
                 .accessibilityIdentifier("hub.knowledge.chip.\(domain.id)")
         } else {
@@ -1930,7 +1930,7 @@ struct HubKnowledgeActivityView: View {
                             .font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .disabled(link.targetId == nil || openRecord == nil)
             }
             if summary.links.count > 5 {

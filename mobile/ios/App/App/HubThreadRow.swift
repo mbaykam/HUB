@@ -7,7 +7,12 @@ import HubNative
 struct HubProjectActions {
     var openThread: (HubConversationChoice) -> Void
     var openMain: () -> Void
+    /// The main chat of a project.
     var openProject: (HubChannelRef) -> Void
+    /// Everything about it: tasks, results, files.
+    var showProject: (HubChannelRef) -> Void
+    /// Its main chat, ready to type or in a call.
+    var ask: (HubChannelRef, HubLeadStart) -> Void
     /// A new thread in a project, or a quick chat (nil).
     var newThread: (String?) -> Void
     var edit: (HubProject) -> Void
@@ -35,7 +40,7 @@ enum HubThreadWords {
         case .idle: return nil
         case .working: return ("Working", .secondary)
         case .waiting: return ("Waiting for you", HubTint.warm)
-        case .failed: return ("Failed", HubTint.down)
+        case .failed: return ("Did not finish", HubTint.down)
         }
     }
 
@@ -55,6 +60,8 @@ struct HubThreadRow: View {
     let shelf: HubThreadShelf
     /// Names the project under the title, where chats of several are mixed.
     var namesProject = false
+    /// A task of a project: how it stands is shown in front.
+    var status = false
     /// What was searched for: marked in the name and in the words around it.
     var match = ""
     @ObservedObject var model: HubThreadsModel
@@ -69,6 +76,7 @@ struct HubThreadRow: View {
     var body: some View {
         Button { open(HubConversationChoice(sessionId: thread.sessionId, title: title, updatedAt: thread.updatedAt)) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
+                if status { HubThreadStateIcon(state: thread.state).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 } }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if thread.unread {
@@ -90,7 +98,7 @@ struct HubThreadRow: View {
             .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("hub.chat.\(thread.sessionId)")
@@ -199,21 +207,20 @@ struct HubProjectRow: View {
     let shelf: HubThreadShelf
     /// Says which project it is inside, where that is not clear already.
     var namesParent = false
+    /// How deep it sits under another project, where those are shown below each other.
+    var depth = 0
     @Environment(\.dynamicTypeSize) private var textSize
-
-    /// The same project always keeps its colour.
-    private var tint: Color {
-        let tints = [HubTint.teal, HubTint.lilac, HubTint.blue, HubTint.warm]
-        return tints[project.id.unicodeScalars.reduce(0) { $0 + Int($1.value) } % tints.count]
-    }
 
     var body: some View {
         let summary = shelf.summary(of: project.id)
         HStack(spacing: 12) {
-            Image(systemName: "folder").font(.body).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(tint.opacity(0.85))
-                .frame(width: 36, height: 36)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .accessibilityHidden(true)
+            if depth > 0 {
+                HubNestLine().stroke(HubWorkspacePalette.border.opacity(0.22), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .frame(width: 14)
+                    .padding(.leading, 18 + CGFloat(depth - 1) * 26)
+                    .accessibilityHidden(true)
+            }
+            HubProjectIcon(id: project.id, size: depth > 0 ? 30 : 36)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if project.pinned == true {
@@ -222,7 +229,9 @@ struct HubProjectRow: View {
                     }
                     Text(project.name).font(.body.weight(.medium)).lineLimit(textSize.isAccessibilitySize ? 2 : 1).multilineTextAlignment(.leading)
                 }
-                if let state = HubThreadWords.state(summary.state) {
+                if summary.state == .failed, let title = summary.failed {
+                    Text("“\(title)” did not finish").font(.subheadline).foregroundStyle(HubTint.down).lineLimit(1)
+                } else if let state = HubThreadWords.state(summary.state) {
                     Text(state.text).font(.subheadline).foregroundStyle(state.color).lineLimit(1)
                 } else if !detail.isEmpty {
                     Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -238,13 +247,23 @@ struct HubProjectRow: View {
         .contentShape(Rectangle())
     }
 
-    /// Where it sits, what is inside it, or the first line of its note.
+    /// Where it sits, or the first line of its note.
     private var detail: String {
         if namesParent, let parent = shelf.parent(of: project) { return String(localized: "In \(parent.name)") }
-        let inside = shelf.inner(of: project.id).map(\.name)
-        if !inside.isEmpty { return inside.joined(separator: ", ") }
         return project.note.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty && !$0.hasPrefix("#") } ?? ""
+    }
+}
+
+/// From the project above, down and over to one inside it.
+struct HubNestLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY - 8))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.midY - 8))
+        path.addQuadCurve(to: CGPoint(x: rect.minX + 8, y: rect.midY), control: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return path
     }
 }
 
@@ -304,6 +323,7 @@ struct HubProjectMenu: View {
 
     @ViewBuilder var body: some View {
         if project.archived == true { archive } else {
+            if edit { Button { actions.showProject(HubChannelRef(project)) } label: { Label("Tasks, results and files", systemImage: "checklist") } }
             if newThread { Button { actions.newThread(project.id) } label: { Label("New thread", systemImage: "square.and.pencil") } }
             pin
             if edit { Button { actions.edit(project) } label: { Label("Name, instructions and note", systemImage: "pencil") } }
@@ -328,7 +348,7 @@ struct HubThreadNotices: View {
                     Text(notice).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button { model.notice = nil } label: { Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).accessibilityLabel("Close")
+                        .buttonStyle(.hub).accessibilityLabel("Close")
                 }
                 .padding(.leading, 16)
                 .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -340,11 +360,13 @@ struct HubThreadNotices: View {
                     Button("Undo") { model.takeUndo() }
                         .font(.subheadline.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
                         .frame(minWidth: 44, minHeight: 48)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .accessibilityIdentifier("hub.threads.undo")
                 }
                 .padding(.horizontal, 16)
                 .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(HubWorkspacePalette.border.opacity(0.18)))
+                .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
                 .transition(.opacity)
             }
         }

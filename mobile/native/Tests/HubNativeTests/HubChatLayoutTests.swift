@@ -27,7 +27,11 @@ final class HubChatLayoutTests: XCTestCase {
     }
 
     func testTheEdgeSwipeLeavesScrollingAlone() {
-        XCTAssertTrue(HubEdgeSwipe.begins(at: 8, dx: 14, dy: 4))
+        XCTAssertTrue(HubEdgeSwipe.begins(at: 8, dx: 20, dy: 4))
+        XCTAssertFalse(HubEdgeSwipe.begins(at: 20, dx: 14, dy: 2), "A tap on Back that slides a little")
+        XCTAssertTrue(HubEdgeSwipe.wasBack(from: CGPoint(x: 24, y: 80), dx: 30, predicted: 40), "Slid on the Back button")
+        XCTAssertFalse(HubEdgeSwipe.wasBack(from: CGPoint(x: 24, y: 400), dx: 30, predicted: 40), "Elsewhere at the edge")
+        XCTAssertFalse(HubEdgeSwipe.wasBack(from: CGPoint(x: 24, y: 80), dx: 30, predicted: -20), "Pulled back")
         XCTAssertFalse(HubEdgeSwipe.begins(at: 8, dx: 14, dy: 30), "Scrolling")
         XCTAssertFalse(HubEdgeSwipe.begins(at: 90, dx: 40, dy: 0), "Not from the edge")
         XCTAssertFalse(HubEdgeSwipe.begins(at: 8, dx: -20, dy: 0), "To the left")
@@ -39,5 +43,23 @@ final class HubChatLayoutTests: XCTestCase {
 
     func testRetriesGetSlowerAndNeverStop() {
         XCTAssertEqual((0...5).map { HubConversationAPI.retryDelay(after: $0) }, [3, 6, 12, 24, 30, 30])
+    }
+
+    func testTheDrawerGoesWhereTheFingerWasGoing() {
+        XCTAssertTrue(HubDrawerMove.opens(up: 60, predicted: 300), "A short flick")
+        XCTAssertTrue(HubDrawerMove.opens(up: 320, predicted: 320), "Let go halfway")
+        XCTAssertFalse(HubDrawerMove.opens(up: 40, predicted: 45), "Hardly moved")
+        XCTAssertFalse(HubDrawerMove.opens(up: 400, predicted: 200), "On the way down again")
+        XCTAssertTrue(HubDrawerMove.closes(down: 40, predicted: 400))
+        XCTAssertFalse(HubDrawerMove.closes(down: 120, predicted: 20), "Pushed back up")
+        XCTAssertFalse(HubDrawerMove.closes(down: 30, predicted: 40))
+    }
+
+    func testThePlaceIsKeptForAnHour() {
+        let left = Date(timeIntervalSince1970: 1_000)
+        let place = HubLastPlace(tab: "brain", chatID: "session-a", leftAt: left)
+        XCTAssertTrue(place.isFresh(at: left.addingTimeInterval(1_800)))
+        XCTAssertFalse(place.isFresh(at: left.addingTimeInterval(7_200)))
+        XCTAssertFalse(place.isFresh(at: left.addingTimeInterval(-5)), "The clock was moved")
     }
 }

@@ -119,7 +119,7 @@ struct HubBuildView: View {
             Button { resets += 1; selected = nil } label: { HubRoundIcon(systemName: "viewfinder") }
                 .accessibilityLabel("Show the whole build")
         }
-        .buttonStyle(.plain).padding(12)
+        .buttonStyle(.hub).padding(12)
     }
 
     private var history: some View {
@@ -131,7 +131,7 @@ struct HubBuildView: View {
                 Button { page.use(redo) } label: { HubRoundIcon(systemName: "arrow.uturn.forward") }.accessibilityLabel("Redo")
             }
         }
-        .buttonStyle(.plain).disabled(page.busy || page.working).padding(12)
+        .buttonStyle(.hub).disabled(page.busy || page.working).padding(12)
     }
 
     private var menu: some View {
@@ -163,7 +163,7 @@ struct HubBuildView: View {
                     .font(.subheadline.weight(.medium)).padding(.horizontal, 12).frame(minHeight: 44)
                     .background(Capsule().fill(HubWorkspacePalette.accent.opacity(0.22)))
                 }
-                .buttonStyle(.plain).accessibilityLabel("The change is about \(picked). Tap to clear.")
+                .buttonStyle(.hub).accessibilityLabel("The change is about \(picked). Tap to clear.")
             }
             HStack(spacing: 8) {
                 TextField("Ask for a change", text: $words)
@@ -171,12 +171,12 @@ struct HubBuildView: View {
                     .padding(.horizontal, 16).frame(minHeight: 46).hubGlass(Capsule(), interactive: true)
                     .accessibilityIdentifier("hub.build.change")
                 if page.working && words.isEmpty {
-                    Button { page.stop() } label: { HubRoundIcon(systemName: "stop.fill") }.buttonStyle(.plain).accessibilityLabel("Stop")
+                    Button { page.stop() } label: { HubRoundIcon(systemName: "stop.fill") }.buttonStyle(.hub).accessibilityLabel("Stop")
                 } else {
                     Button(action: send) {
                         if sending { ProgressView().frame(width: 44, height: 44) } else { HubRoundIcon(systemName: "arrow.up") }
                     }
-                    .buttonStyle(.plain).disabled(sending || words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Send")
+                    .buttonStyle(.hub).disabled(sending || words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Send")
                 }
             }
         }

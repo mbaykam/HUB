@@ -118,6 +118,16 @@ test("the list shows every chat a person can open, newest first, and nothing els
   assert.equal(denied.status, 401);
 });
 
+test("a failed turn counts until the chat was opened, and an old one not at all", async t => {
+  const now = Date.now(), broke = at => [start, user("Go on", at)], failed = at => [start, user("Go on", at), end({kind: "error", error: {}}, at + 1)];
+  const h = await harness(t, [
+    {id: "session-before", title: "Before", at: 5, events: failed(5)}, {id: "session-broken", title: "Broken", at: 6, events: broke(6)},
+    {id: "session-now", title: "Now", at: now + 60_000, events: failed(now + 60_000)},
+  ]);
+  const state = async id => (await h.row(id)).state;
+  assert.deepEqual([await state("session-before"), await state("session-broken"), await state("session-now")], ["idle", "idle", "failed"]);
+});
+
 test("hundreds of chats are read once; later requests look only at the open ones", async t => {
   const h = await harness(t, Array.from({length: 600}, (_, n) => ({id: `session-${n}`, title: `Chat ${n}`, at: n + 1, events: talk()})));
   h.open("session-live", talk("Now"));

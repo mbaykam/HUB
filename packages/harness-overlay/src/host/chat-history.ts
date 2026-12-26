@@ -20,6 +20,11 @@ function pictures(content: unknown) {
     .map(({ attachment }: any) => ({ type: "image", attachment: Object.fromEntries(Object.entries(attachment).filter(([, value]) => typeof value === "number" || typeof value === "string" && value.length <= 300)) })) : [];
   return shown.length ? { content: shown } : {};
 }
+/** Sources and result cards stay under their reply in older messages too. */
+function shownMeta(meta: any) {
+  if (meta.kind === "hub-research" || meta.kind === "hub-results" || meta.kind === "hub-thread") return JSON.stringify(meta).length <= 24_000 ? meta : { kind: meta.kind };
+  return { kind: meta.kind, name: meta.name, bytes: meta.bytes, sha256: meta.sha256 };
+}
 function messageContent(content: unknown) {
   if (!Array.isArray(content)) return undefined;
   return content.flatMap((block: any): Record<string, unknown>[] => {
@@ -35,6 +40,9 @@ export function compactEvent(event: any): any | undefined {
   if (!event || typeof event.type !== "string" || !Number.isSafeInteger(event.seq)) return undefined;
   const { type, seq, surfaceOp } = event, data = event.data ?? {};
   // A row that rewrites earlier rows is kept, without its body, whatever its type.
+  // Work that came back from a thread: the phone needs only to know which thread.
+  if (type === "user/message" && data.source?.kind === "plugin" && data.source.plugin === "hub-background-result")
+    return { type, seq, data: { source: { kind: "plugin", plugin: data.source.plugin }, content: (messageContent(data.content ?? data.message?.content) ?? []).slice(0, 1).map((b: any) => ({ type: "text", text: String(b.text ?? "").split("\n")[0].slice(0, 240) })) }, ...(surfaceOp ? { surfaceOp } : {}) };
   if (!SHOWN.has(type) || type === "user/message" && data.source?.kind !== "user") return surfaceOp?.op === "replace" ? { type, seq, data: {}, surfaceOp } : undefined;
   let compact: any;
   switch (type) {
@@ -49,7 +57,7 @@ export function compactEvent(event: any): any | undefined {
       compact = { ...(typeof data.callId === "string" ? { callId: data.callId } : {}), name: data.name, arguments: clip(data.arguments, 400), turn: data.turn };
       break;
     case "tool/result":
-      compact = { turn: data.turn, name: data.name, ...(data.error ? { error: { name: data.error.name, code: data.error.code } } : {}), ...(data.meta ? { meta: { kind: data.meta.kind, name: data.meta.name, bytes: data.meta.bytes, sha256: data.meta.sha256 } } : {}),
+      compact = { turn: data.turn, name: data.name, ...(data.error ? { error: { name: data.error.name, code: data.error.code } } : {}), ...(data.meta ? { meta: shownMeta(data.meta) } : {}),
         ...(data.message ? { message: { content: messageContent(data.message.content) } } : {}) };
       break;
     default:

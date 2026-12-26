@@ -1,3 +1,4 @@
+import {isMade, isUnrestricted} from "./modes.ts";
 import type {HubCharacter, HubCharactersState} from "../character-contract.ts";
 
 export type BillingBasis = "subscription" | "api" | "unknown";
@@ -44,12 +45,13 @@ export function selectHelperRoute(state: HubCharactersState, args: HelperRouteAr
     character = current;
     reason = "Explicit Chat selection; uses this turn's active configured route.";
   } else if (preset === "unrestricted") {
-    if (!state.unrestrictedId || current.id !== state.unrestrictedId) throw Error("The unrestricted model is only for a chat the user unlocked. Ask them to tap the lock in this chat first.");
+    if (!isUnrestricted(state, current.id)) throw Error("The unrestricted model is only for a chat the user unlocked. Ask them to choose that mode at the top of this chat first.");
     character = current;
     reason = "Explicit Unrestricted selection in an unlocked chat; permissions unchanged.";
   } else if (preset === "auto") {
     const configured = state.characters.map(c => c.id === current.id ? current : c);
-    const candidates = configured.filter(c => c.route && c.id !== state.unrestrictedId && withinHelperScope(c, current) && billingBasis(c.route) === "subscription");
+    // A mode the user made has its own instructions, so it helps only its own chat.
+    const candidates = configured.filter(c => c.route && !isUnrestricted(state, c.id) && (c.id === current.id || !isMade(state, c.id)) && withinHelperScope(c, current) && billingBasis(c.route) === "subscription");
     const preferred = taskKind === "code" ? "openai-codex" : "claude-code";
     // A quick, easy job does not need the strongest model.
     const light = taskKind === "brief" ? candidates.find(c => c.id === state.voiceId) ?? candidates.find(c => /haiku|mini|flash|luna|spark/i.test(c.route!.model)) : undefined;
@@ -58,7 +60,7 @@ export function selectHelperRoute(state: HubCharactersState, args: HelperRouteAr
     reason = `Subscription-first ${taskKind} task: existing ${character.route!.provider} slot with compatible tool permissions. No paid fallback or automatic escalation.`;
   } else throw Error("Choose auto, chat, fast or unrestricted.");
   if (!character?.route) throw Error("That helper model is not configured. Choose one in Settings → Models.");
-  if (character.id === state.unrestrictedId && current.id !== state.unrestrictedId) throw Error("Unlock this chat before explicitly selecting the unrestricted helper.");
+  if (isUnrestricted(state, character.id) && !isUnrestricted(state, current.id)) throw Error("Unlock this chat before explicitly selecting the unrestricted helper.");
   if (!withinHelperScope(character, current)) throw Error("That helper would expand this chat's tool permissions. Choose a compatible configured helper; no helper started.");
   return {character, routing: {preset, provider: character.route.provider, model: character.route.model, billingBasis: billingBasis(character.route), reason, taskKind}};
 }

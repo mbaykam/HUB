@@ -4,24 +4,31 @@ import HubNative
 // Projects with their threads, and quick chats: the drawer that rises from
 // the assistant in the bar.
 extension HubHomeView {
-    func openDrawer() {
+    /// A finger starts to pull the drawer up: it begins at the projects.
+    func prepareDrawer() {
         hideKeyboard()
         channels.query = ""
         channels.showsArchived = false
-        withAnimation(Self.channelSpring) { channels.drawerOpen = true }
+    }
+
+    func openDrawer() {
+        prepareDrawer()
+        channels.drawerOpen = true
         guard model.connection == .connected else { connect(); return }
         Task { await loadProjects() }
     }
 
     func closeDrawer() {
-        withAnimation(Self.channelSpring) { channels.drawerOpen = false }
+        channels.drawerOpen = false
     }
 
     /// What rows can do, for the drawer and a project's page.
     var projectActions: HubProjectActions {
         HubProjectActions(openThread: { showChat(HubNativeChatRequest(choice: $0), keepingDrawer: channels.drawerOpen) },
                           openMain: { openChannel(.main) },
-                          openProject: { channels.info = $0 },
+                          openProject: { openChannel($0) },
+                          showProject: { channels.info = $0 },
+                          ask: { openChannel($0, start: $1) },
                           newThread: { newChat(projectID: $0) },
                           edit: { projectToEdit = $0 },
                           create: { await createChannel($0, parent: $1) },
@@ -30,7 +37,7 @@ extension HubHomeView {
     }
 
     var chatsDrawer: some View {
-        HubDrawer(isOpen: channels.drawerOpen, close: closeDrawer) {
+        HubDrawer(isOpen: channels.drawerOpen, motion: channels.drawer, close: closeDrawer) {
             drawerHeader
         } content: {
             HubProjectsPanel(api: chatAPI(), channels: channels, visible: channels.drawerOpen && uncovered, connected: model.connection == .connected,
@@ -58,7 +65,7 @@ extension HubHomeView {
                         channels.query = ""
                         channels.showsArchived = false
                     } label: { HubRoundIcon(systemName: "chevron.left") }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .accessibilityLabel("Back to projects")
                         .accessibilityIdentifier("hub.projects.back")
                 }
@@ -74,7 +81,7 @@ extension HubHomeView {
                         .accessibilityLabel("Show active or archived")
                         .accessibilityIdentifier("hub.projects.filter")
                     Button { naming = HubChannelNaming(parent: nil) } label: { HubRoundIcon(systemName: "plus") }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .disabled(model.connection != .connected)
                         .accessibilityLabel("New project")
                         .accessibilityIdentifier("hub.projects.new")

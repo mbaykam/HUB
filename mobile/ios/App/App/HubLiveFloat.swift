@@ -116,7 +116,7 @@ final class HubLiveFloatWindow: UIWindow {
 
     private func refresh() {
         let work = HubLiveScreen.open == nil ? link.floating.shown : nil
-        link.want(work.flatMap(HubLiveFloatView.source).map { HubLiveScreenLink.Want(source: $0, full: false) }, for: .float)
+        link.want(work.map(HubLiveFloatView.source).map { HubLiveScreenLink.Want(source: $0, full: false) }, for: .float)
         guard (work != nil) != shown else { if shown, !moving { place(animated: true) }; return }
         shown = work != nil
         if shown {
@@ -159,8 +159,8 @@ final class HubLiveFloatWindow: UIWindow {
 
     private func place(animated: Bool) {
         guard shown, !moving else { return }
-        let area = free, taken = avoid, research = link.floating.shown?.kind == .research
-        let full = CGSize(width: research ? 240 : 184, height: research ? 164 : 144)
+        let area = free, taken = avoid
+        let full = CGSize(width: 184, height: 144)
         // Over a chat a few lines of it must fit next to the picture as well.
         let cramped = HubFloatingPlace.needsPill(height: full.height + (overChat ? 130 : 0), area: area, avoid: taken)
         let line = cramped || shape.small
@@ -238,7 +238,7 @@ struct HubLiveFloatRoom: ViewModifier {
     func body(content: Content) -> some View { content.padding(.top, edge.bottom > top ? edge.bottom - top : 0) }
 }
 
-/// What is happening, small: the live picture and the step, or the pages read.
+/// What is happening on the PC, small: the live picture and the step.
 struct HubLiveFloatView: View {
     @ObservedObject var shape: HubLiveFloatShape
     @ObservedObject private var link = HubLiveScreenLink.shared
@@ -246,16 +246,7 @@ struct HubLiveFloatView: View {
     var body: some View {
         if let work = link.floating.shown {
             VStack(alignment: .leading, spacing: 0) {
-                if !shape.line, work.kind == .research {
-                    HStack(spacing: 0) {
-                        Text("Research").font(.footnote.weight(.semibold)).padding(.leading, 12)
-                        Spacer(minLength: 0)
-                        buttons
-                    }
-                }
-                if !shape.line {
-                    if work.kind == .research { research(work) } else { picture(work) }
-                }
+                if !shape.line { picture(work) }
                 HStack(spacing: 6) {
                     Image(systemName: work.ended ? "checkmark" : symbol(work.kind)).foregroundStyle(HubWorkspacePalette.accent)
                     Text(work.text).lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity, alignment: .leading)
@@ -264,7 +255,7 @@ struct HubLiveFloatView: View {
                             Text(verbatim: "+\(link.floating.choices.count - 1)").font(.footnote.weight(.semibold))
                                 .frame(minWidth: 44, minHeight: 40).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                         .foregroundStyle(HubWorkspacePalette.accent)
                         .accessibilityLabel("Show what else is running")
                     }
@@ -276,7 +267,7 @@ struct HubLiveFloatView: View {
                 .frame(height: shape.line ? 48 : 40)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .topTrailing) { if !shape.line, work.kind != .research { buttons } }
+            .overlay(alignment: .topTrailing) { if !shape.line { buttons } }
             .background(HubWorkspacePalette.panel)
             .clipShape(RoundedRectangle(cornerRadius: shape.line ? 22 : 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: shape.line ? 22 : 18, style: .continuous).strokeBorder(HubWorkspacePalette.border.opacity(0.14)))
@@ -309,15 +300,14 @@ struct HubLiveFloatView: View {
                 .frame(width: 26, height: 26).background(Color.black.opacity(0.6), in: Circle())
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
     }
 
-    /// Which picture belongs to this work; research has pages instead.
-    static func source(_ work: HubLiveWork) -> HubLiveRequest.Source? {
+    /// Which picture belongs to this work.
+    static func source(_ work: HubLiveWork) -> HubLiveRequest.Source {
         switch work.kind {
         case .pc: return .pc
         case .browser: return .browser(sessionID: work.sessionId)
-        case .research: return nil
         }
     }
 
@@ -325,7 +315,6 @@ struct HubLiveFloatView: View {
         switch kind {
         case .pc: return "display"
         case .browser: return "globe"
-        case .research: return "magnifyingglass"
         }
     }
 
@@ -333,92 +322,9 @@ struct HubLiveFloatView: View {
         ZStack {
             Color.black
             // Somebody may be watching something else in a chat right now.
-            if let source = Self.source(work), link.showing?.source == source { HubLivePreview() }
+            if link.showing?.source == Self.source(work) { HubLivePreview() }
             if let trouble = link.trouble { Text(trouble).font(.caption).multilineTextAlignment(.center).padding(8) }
         }
         .frame(maxHeight: .infinity)
-    }
-
-    private func research(_ work: HubLiveWork) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            let pages = work.research?.pages.suffix(3) ?? []
-            if pages.isEmpty {
-                Text(work.research?.question ?? "").font(.footnote).foregroundStyle(.secondary).lineLimit(3)
-            }
-            ForEach(Array(pages.reversed().enumerated()), id: \.offset) { _, page in
-                HStack(spacing: 6) {
-                    HubLivePageMark(state: page.state)
-                    Text(page.title.isEmpty ? page.site : page.title).lineLimit(1)
-                }
-                .font(.footnote)
-                .foregroundStyle(page.state == "skipped" ? Color.secondary : Color.primary)
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-struct HubLivePageMark: View {
-    let state: String
-    var body: some View {
-        Image(systemName: state == "used" ? "checkmark.circle.fill" : state == "reading" ? "book" : state == "skipped" ? "minus.circle" : "circle")
-            .foregroundStyle(state == "used" || state == "reading" ? HubWorkspacePalette.accent : HubWorkspacePalette.muted)
-            .frame(width: 18)
-            .accessibilityHidden(true)
-    }
-}
-
-/// The research window, enlarged: every page it opened and what came of it.
-struct HubLiveResearchView: View {
-    let work: HubLiveWork
-    let close: () -> Void
-    @ObservedObject private var link = HubLiveScreenLink.shared
-    /// Kept when the research ends while this is open.
-    @State private var last: HubLiveWork?
-
-    private var now: HubLiveWork { last ?? work }
-
-    var body: some View {
-        NavigationView {
-            HubList {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let question = now.research?.question, !question.isEmpty { Text(question).font(.headline) }
-                        Text(now.text)
-                        if let line = now.research?.summary(now: Date()), !line.isEmpty {
-                            Text(line).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                if let pages = now.research?.pages, !pages.isEmpty {
-                    Section("Latest pages") {
-                        ForEach(Array(pages.reversed().enumerated()), id: \.offset) { _, page in row(page) }
-                    }
-                }
-            }
-            .navigationTitle("Research")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) } }
-        }
-        .navigationViewStyle(.stack)
-        .preferredColorScheme(.dark)
-        .tint(HubWorkspacePalette.accent)
-        .onReceive(link.$floating) { floating in
-            if let fresh = floating.work.first(where: { $0.id == work.id }) { last = fresh }
-        }
-    }
-
-    @ViewBuilder private func row(_ page: HubResearchProgress.Page) -> some View {
-        let label = HStack(alignment: .firstTextBaseline, spacing: 10) {
-            HubLivePageMark(state: page.state)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(page.title.isEmpty ? page.site : page.title).lineLimit(2).foregroundStyle(Color.primary)
-                // Inside a link `.secondary` would be a dim accent, too dark to read.
-                Text("\(page.site) · \(page.note)").font(.subheadline).foregroundStyle(Color.secondary).lineLimit(2)
-            }
-        }
-        if let url = page.link { Link(destination: url) { label } } else { label }
     }
 }

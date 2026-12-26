@@ -42,7 +42,7 @@ extension HubHomeView {
                     .hubGlass(Capsule(), interactive: true)
                     .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .disabled(model.knowledge == nil)
                 .accessibilityLabel("Search your knowledge")
                 .accessibilityIdentifier("hub.brain.search")
@@ -94,7 +94,7 @@ extension HubHomeView {
                                 .overlay(Capsule().strokeBorder(HubWorkspacePalette.border.opacity(0.12), lineWidth: 0.8))
                                 .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                     }
                 }
                 .padding(.horizontal, 16)

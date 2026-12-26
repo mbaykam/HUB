@@ -46,8 +46,8 @@ struct HubWorkspaceSettingsView: View {
                             }
                         }
                         .accessibilityIdentifier("hub.settings.assistant")
-                        NavigationLink(destination: HubModelSlotsView(api: api)) {
-                            Label("Models", systemImage: "square.stack.3d.up")
+                        NavigationLink(destination: HubModesView(api: api)) {
+                            Label("Modes", systemImage: "square.stack.3d.up")
                         }
                         .accessibilityIdentifier("hub.settings.models")
                         NavigationLink(destination: HubInstructionsView(api: api)) {
@@ -132,13 +132,18 @@ private struct HubGeneralSettingsView: View {
                         Text("Wait their turn").tag(HubChatPreferences.Delivery.queue)
                         Text("Go in right away").tag(HubChatPreferences.Delivery.steer)
                     }
+                } header: { Text("Chat") } footer: {
+                    Text("What a message does while the assistant is still working on the last one.").foregroundStyle(.secondary)
+                }
+                .disabled(busy || !settings.writable)
+                Section {
                     Picker("Steps in chat", selection: Binding(
                         get: { settings.transcript }, set: { update(.transcript($0)) })) {
                         Text("Shown").tag(HubChatPreferences.Transcript.normal)
                         Text("Short").tag(HubChatPreferences.Transcript.compact)
                     }
-                } header: { Text("Chat") } footer: {
-                    Text("What a message does while the assistant is still working on the last one.").foregroundStyle(.secondary)
+                } footer: {
+                    Text("Short keeps the steps of older replies on one line you can open.").foregroundStyle(.secondary)
                 }
                 .disabled(busy || !settings.writable)
                 if !settings.writable { Text("These preferences are read-only on this HUB.").font(.footnote) }
@@ -973,7 +978,7 @@ struct HubMailSettingsView: View {
                     } header: {
                         Text("Connected")
                     } footer: {
-                        Text("HUB can search and read these mailboxes. It never marks mail as read, moves or deletes it, and it cannot send: when it writes an email, you send it yourself from your mail app. Only the Smart model can read mail; helpers, Fast and Unrestricted cannot.").foregroundStyle(.secondary)
+                        Text("HUB can search and read these mailboxes. It never marks mail as read, moves or deletes it, and it cannot send: when it writes an email, you send it yourself from your mail app. Your first mode can read mail, and so can modes you make on the same service. Helpers and unrestricted modes cannot.").foregroundStyle(.secondary)
                     }
                 }
                 Section {
@@ -1154,7 +1159,7 @@ struct HubThemeSettingsView: View {
                 .overlay { if choice.accent == accent { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white) } }
                 .overlay(Circle().strokeBorder(Color.primary.opacity(choice.accent == accent ? 0.5 : 0.1), lineWidth: 2).padding(-4))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityLabel(accent.rawValue.capitalized)
     }
 

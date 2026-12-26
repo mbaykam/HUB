@@ -30,7 +30,7 @@ export function createSonioxDictationHandler(ports:{
       const body=await reply.json() as {api_key?:unknown;expires_at?:unknown};
       if(typeof body.api_key!=="string"||body.api_key.length<8||body.api_key.length>512||body.api_key===key){send(502,{error:"soniox-unavailable"});return;}
       send(200,{url:SONIOX_DICTATION_URL,expiresAt:typeof body.expires_at==="string"?body.expires_at:null,config:{
-        api_key:body.api_key,model:"stt-rt-v5",audio_format:"pcm_s16le",sample_rate:16000,num_channels:1,
+        api_key:body.api_key,model:"stt-rt-v6",audio_format:"pcm_s16le",sample_rate:16000,num_channels:1,
         enable_language_identification:true,language_hints:["en","tr"],language_hints_strict:true}});
     } catch {send(502,{error:"soniox-unavailable"});}
   };

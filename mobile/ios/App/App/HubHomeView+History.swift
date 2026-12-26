@@ -72,10 +72,10 @@ extension HubHomeView {
         }
     }
 
-    /// The Notes tab, with nothing over it.
+    /// The notes, with nothing over them.
     func showNotes() {
         returnToHome()
-        tab = .notes
+        openNotes()
     }
 
     func closePlan() {
@@ -120,6 +120,7 @@ extension HubHomeView {
             settingsOpen = false
             plannerEditor = nil
             knowledgeActivityOpen = false
+            channels.behind = channels.lead(behind: request.choice.sessionId, now: selectedChat?.request.choice.sessionId)
             selectedChat = (request, api)
         }
     }

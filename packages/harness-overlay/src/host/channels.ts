@@ -110,12 +110,15 @@ export async function writeThreadState(store: ProjectsStore, channelId: string, 
   await rename(temp, target);
 }
 
+/** The main chat of a project hands work out and presents what comes back. */
+const PROJECT_LEAD = "You lead this project from here; in this chat the following replaces the rule of doing long work yourself. Talk with the user, answer questions, look small things up and make small changes right here. When they ask for real work (research, a comparison, a design, something to build or write, anything of several steps), start it with hub_new_chat at once, without asking first: one thread for each separate task, with a short title and a complete brief. Then say in one short sentence what you started, and stop; do not do the same work here. The thread shows up in the project, and its result comes back here for you to present. To change or continue work from before, give its sessionId as thread, so it goes on with everything it knows.";
+
 /** What a channel's thread is told in every turn. */
-export function threadPrompt(name: string, folder: string, state: string, now = Date.now()): string {
+export function threadPrompt(name: string, folder: string, state: string, now = Date.now(), project = false): string {
   return [
     `This is the ongoing thread of the user's "${name}" channel. It continues across days instead of starting new chats; today is ${dayKey(now)}. Earlier days are kept in the chat archive, one record per day, and hub_knowledge_search finds them.`,
     `Channel files are in ${folder}. Save what you make for this channel there.`,
-    "For long or multi-step work, start it in the background with hub_new_chat and tell the user it is running; its result comes back into this thread when it is done.",
+    project ? PROJECT_LEAD : "For long or multi-step work, start it in the background with hub_new_chat and tell the user it is running; its result comes back into this thread when it is done.",
     `Thread state (always shown here; keep it current with hub_thread_state when focus, open items or decisions change, in a few short lines):\n${state.trim() || "(empty)"}`,
   ].join("\n\n");
 }
@@ -217,31 +220,33 @@ export interface ChannelPorts {
  * note says it is a result, not a new request, and that turn runs without tools.
  */
 export function createBackgroundDelivery(store: ProjectsStore, ports: ChannelPorts, file = store.file ? join(dirname(store.file), "background-work.json") : undefined) {
-  const owners = new Map<string, {thread: string; brief: string}>(), delivering = new Set<string>();
+  const owners = new Map<string, {thread: string; brief: string; more?: number}>(), delivering = new Set<string>();
   let writing: Promise<unknown> = Promise.resolve();
   const save = () => {
     if (!file) return;
     const text = JSON.stringify([...owners]);
     writing = writing.then(async () => { await mkdir(dirname(file), {recursive: true}); const temp = file + "." + randomUUID() + ".tmp"; await writeFile(temp, text, {mode: 0o600}); await rename(temp, file); }).catch(() => {});
   };
+  // A thread that got more work while it was busy reports each piece.
+  const settle = (sessionId: string) => { const owner = owners.get(sessionId); if (owner?.more) owner.more--; else owners.delete(sessionId); save(); };
   const finished = async (sessionId: string, events: readonly any[], restarted = false): Promise<boolean> => {
     const owner = owners.get(sessionId);
     if (!owner || delivering.has(sessionId)) return false;
     const end = [...events].reverse().find(e => e.type === "turn/end")?.data?.reason, failure = restarted ? undefined : operationFailure(end);
     // Stopped by the user: they know.
-    if (failure && ["user", "aborted", "cancelled", "canceled"].includes(failure.kind)) { owners.delete(sessionId); save(); return false; }
+    if (failure && ["user", "aborted", "cancelled", "canceled"].includes(failure.kind)) { settle(sessionId); return false; }
     const text = finishedTurnText(events), problem = restarted ? "HUB restarted while it was working." : failure ? plainFailure(failure.code, failure.message) : undefined;
     if (!text && !problem) return false;
     delivering.add(sessionId);
     try {
       const agent = await ports.agent(owner.thread);
       if (!agent?.followup) return false;
-      owners.delete(sessionId); save();
+      settle(sessionId);
       const channel = store.channelName(store.threadOf(owner.thread) ?? MAIN_CHANNEL);
       agent.followup(ports.message([
         `HUB_BACKGROUND_RESULT ${sessionId}`,
         problem ? `Background work started from this ${channel} thread stopped before it was finished: ${problem} This is a notice, not a new request from the user. Tell the user briefly that it is not done, what there is so far, and offer to try again. Do not start tools or new work for this notice.`
-          : `Background work started from this ${channel} thread has finished. This is its result, not a new request from the user. Tell the user briefly what it found or made and anything left open. Do not start tools or new work for this notice.`,
+          : `Background work started from this ${channel} thread has finished. This is its result, not a new request from the user. Present it to the user: what it found or made and anything left open, short, without repeating all of it. The only tool you may use now is hub_show_results, for things to choose from. Do not start new work for this notice.`,
         `It was asked: ${owner.brief}`,
         ...(text ? ["BEGIN BACKGROUND RESULT", text.slice(0, 12_000), "END BACKGROUND RESULT"] : []),
       ].join("\n")));
@@ -249,7 +254,7 @@ export function createBackgroundDelivery(store: ProjectsStore, ports: ChannelPor
     } finally { delivering.delete(sessionId); }
   };
   return {
-    track(sessionId: string, thread: string, brief: string) { owners.set(sessionId, {thread, brief: brief.slice(0, 600)}); if (owners.size > 200) owners.delete(owners.keys().next().value!); save(); },
+    track(sessionId: string, thread: string, brief: string, busy = false) { const before = owners.get(sessionId), more = before ? (before.more ?? 0) + 1 : busy ? 1 : 0; owners.set(sessionId, {thread, brief: brief.slice(0, 600), ...(more ? {more} : {})}); if (owners.size > 200) owners.delete(owners.keys().next().value!); save(); },
     pending(sessionId: string) { return owners.get(sessionId); },
     finished,
     /** After a restart: reports what ended, or broke off, while HUB was down. */

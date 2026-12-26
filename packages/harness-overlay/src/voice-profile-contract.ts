@@ -21,15 +21,19 @@ export const voiceAttentionSchema=z.object({
   contextSeconds:z.union([z.literal(0),z.literal(30),z.literal(60),z.literal(120)]),
 }).strict();
 export const defaultVoiceAttention={idleSeconds:180 as const,wakePhrases:["Vera"],contextSeconds:60 as const};
+/** Soniox turns v5 off on 1 February 2027; settings saved with it go on with v6. */
+const sonioxModel = z.enum(["stt-rt-v6", "stt-rt-v5"]).transform(() => "stt-rt-v6" as const);
 export const localSpeechSchema = z.object({
   attention:voiceAttentionSchema.optional(),
   stt: z.discriminatedUnion("engine", [
-    z.object({ engine: z.literal("soniox"), model: z.literal("stt-rt-v5"), language: z.enum(["auto","en-tr","en","tr"]).optional() }).strict(),
+    z.object({ engine: z.literal("soniox"), model: sonioxModel, language: z.enum(["auto","en-tr","en","tr"]).optional() }).strict(),
     z.object({ engine: z.literal("whisper"), model: whisperModelSchema, language: z.enum(["auto","en-tr","en","tr"]).optional() }).strict(),
     z.object({ engine: z.literal("nemotron"), model: nemotronModelSchema, language: z.enum(["auto","en-tr","en","tr"]).optional() }).strict(),
   ]),
   tts: z.discriminatedUnion("engine", [
-    z.object({ engine: z.literal("supertonic"), model: z.literal("supertonic-3"), voice: multilingualVoice, language: speechLanguageSchema.optional(), steps: z.number().int().min(4).max(8).optional() }).strict(),
+    z.object({ engine: z.literal("supertonic"), model: z.literal("supertonic-3"), voice: multilingualVoice, language: speechLanguageSchema.optional(), steps: z.number().int().min(4).max(8).optional(),
+      // How fast it talks, how long it rests between parts, and another voice for Turkish.
+      speed: z.number().min(0.8).max(1.4).optional(), pauses: z.number().min(0.5).max(2).optional(), turkishVoice: multilingualVoice.optional() }).strict(),
     z.object({ engine: z.literal("kokoro"), model: z.literal("82m"), voice: kokoroVoice }).strict(),
     z.object({ engine: z.literal("piper"), model: piperModel, voice: piperModel }).strict(),
     z.object({ engine: z.literal("bilingual"), model: z.literal("kokoro-piper"), voice: kokoroVoice, turkishVoice: z.literal("tr_TR-dfki-medium"), language: speechLanguageSchema.optional() }).strict(),
@@ -72,7 +76,7 @@ export type VoiceToolPolicy = z.infer<typeof voiceToolPolicySchema>;
 export type LocalSpeechConfig = z.infer<typeof localSpeechSchema>;
 export const localSpeechCatalogSchema = z.object({
   stt: z.array(z.discriminatedUnion("engine", [
-    z.object({ engine: z.literal("soniox"), model: z.literal("stt-rt-v5"), available: z.boolean(), downloadable: z.boolean().default(false), reason: z.string().max(300).nullable() }).strict(),
+    z.object({ engine: z.literal("soniox"), model: sonioxModel, available: z.boolean(), downloadable: z.boolean().default(false), reason: z.string().max(300).nullable() }).strict(),
     z.object({ engine: z.literal("whisper"), model: whisperModelSchema, available: z.boolean(), downloadable: z.boolean().default(false), reason: z.string().max(300).nullable() }).strict(),
     z.object({ engine: z.literal("nemotron"), model: nemotronModelSchema, available: z.boolean(), downloadable: z.boolean().default(false), reason: z.string().max(300).nullable() }).strict(),
   ])).max(10),
@@ -84,7 +88,7 @@ export const localSpeechCatalogSchema = z.object({
   ])).max(5),
 }).strict();
 export const speechModelInstallSchema = z.discriminatedUnion("engine", [
-  z.object({ engine: z.literal("soniox"), model: z.literal("stt-rt-v5") }).strict(),
+  z.object({ engine: z.literal("soniox"), model: sonioxModel }).strict(),
   z.object({ engine: z.literal("supertonic"), model: z.literal("supertonic-3") }).strict(),
   z.object({ engine: z.literal("whisper"), model: whisperModelSchema }).strict(),
   z.object({ engine: z.literal("nemotron"), model: nemotronModelSchema }).strict(),

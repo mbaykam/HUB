@@ -27,6 +27,17 @@ def test_recognition_only_language_set_accepts_both_installed_multilingual_engin
     with pytest.raises(ValueError):settings.resolve_speech(value)
 
 
+def test_speed_rests_and_turkish_voice_stay_in_their_range(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, 'whisper_path', lambda _: tmp_path)
+    monkeypatch.setattr(settings, 'supertonic_path', lambda: tmp_path)
+    def check(**extra):
+        settings.resolve_speech({'stt': {'engine': 'whisper', 'model': 'base'},
+            'tts': {'engine': 'supertonic', 'model': 'supertonic-3', 'voice': 'F1', **extra}})
+    check(speed=1.4, pauses=.5, turkishVoice='M2')
+    for wrong in ({'speed': 3}, {'speed': True}, {'speed': float('nan')}, {'pauses': 0}, {'pauses': '1'}, {'turkishVoice': 'tr_TR-dfki-medium'}):
+        with pytest.raises(ValueError): check(**wrong)
+
+
 def test_voice_index_filters_foreign_names_and_paths(tmp_path, monkeypatch):
     voices = tmp_path / "voices.bin"
     with zipfile.ZipFile(voices, "w") as archive:

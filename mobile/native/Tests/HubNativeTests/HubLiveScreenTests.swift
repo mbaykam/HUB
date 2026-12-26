@@ -46,13 +46,12 @@ final class HubLiveScreenTests: XCTestCase {
         {"t":"work","owner":true,"items":[
           {"id":"pc:1","kind":"pc","sessionId":"s","text":"Clicking","startedAt":1,"updatedAt":2},
           {"id":"x","kind":"hologram","sessionId":"s","text":"New","startedAt":1,"updatedAt":2},
-          {"id":"research:2","kind":"research","sessionId":"s","text":"Done, 2 pages used","startedAt":1,"updatedAt":2,"endedAt":3,"research":{"id":"2"}}]}
+          {"id":"browser:2","kind":"browser","sessionId":"s","text":"Done","startedAt":1,"updatedAt":2,"endedAt":3}]}
         """#)
         guard case .work(let work, let owner)? = message else { return XCTFail("Not work") }
         XCTAssertTrue(owner)
-        XCTAssertEqual(work.map(\.id), ["pc:1", "research:2"], "Unknown kinds are left out, the rest stays")
+        XCTAssertEqual(work.map(\.id), ["pc:1", "browser:2"], "Unknown kinds are left out, the rest stays")
         XCTAssertEqual(work.map(\.ended), [false, true])
-        XCTAssertNil(work[1].research, "Incomplete details do not hide the work")
     }
 
     func testControlSaysWhyItEndedOnlyWhenTheOwnerDidNotEndIt() {

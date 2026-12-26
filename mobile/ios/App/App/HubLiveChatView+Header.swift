@@ -48,7 +48,11 @@ extension HubLiveChatView {
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("hub.chat.home")
                 // The name opens the project's page, or the files of the ongoing conversation.
-                Button { thread?.info?() } label: {
+                Button { composerFocused = false; thread?.info?() } label: {
+                if let thread, thread.isLead, tab == .chat {
+                    HubLeadTitle(api: api, projectID: thread.channelID, sessionID: chat.sessionId, name: thread.name, answering: snapshot?.running == true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(thread?.isMain == true ? HubAssistantName.current : renamedTitle ?? snapshot?.title ?? chat.title)
                         .font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -62,36 +66,17 @@ extension HubLiveChatView {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 }
+                }
                 .disabled(thread?.info == nil)
                 .accessibilityHint(thread?.info == nil ? "" : thread?.isMain == true ? "Shows its files." : "Opens the project.")
                 .accessibilityIdentifier("hub.chat.channelInfo")
                 // While you type, the limit steps aside for the keyboard button.
                 if !composerFocused { HubUsageGauge(api: api, provider: usageRoute.provider, model: usageRoute.model) }
-                // One tap: Smart, Fast or Unrestricted for this chat.
-                if let modelSlots, modelSlots.mainId != nil {
-                    let current = modelSlots.mode
-                    Menu {
-                        ForEach(HubChatCharacterPicker.Mode.allCases) { mode in
-                            if modelSlots.characterID(for: mode) != nil {
-                                Button {
-                                    composerFocused = false
-                                    Task { await setMode(mode) }
-                                } label: {
-                                    Label(Self.modeTitle(mode), systemImage: mode == current ? "checkmark" : Self.modeIcon(mode))
-                                }
-                            }
-                        }
-                    } label: {
-                        Image(systemName: Self.modeIcon(current))
-                            .font(.body.weight(.semibold))
-                            .foregroundColor(current == .unrestricted ? HubTint.warm : nil)
-                            .frame(width: 40, height: 40)
-                            .hubGlass(Circle(), interactive: true, tint: current == .unrestricted ? HubTint.warm.opacity(0.2) : nil)
-                    }
-                    .disabled(slotBusy || !modelSlots.canSelect || snapshot?.running == true)
-                    .accessibilityLabel("Model: \(Self.modeTitle(current))")
-                    .accessibilityHint("Choose Smart, Fast or Unrestricted for this chat.")
-                    .accessibilityIdentifier("hub.chat.mode")
+                if let modelSlots, !modelSlots.choices.isEmpty {
+                    HubChatModeButton(api: api, picker: modelSlots, locked: slotBusy || !modelSlots.canSelect || snapshot?.running == true, replying: snapshot?.running == true) { mode in
+                        composerFocused = false
+                        Task { await setMode(mode) }
+                    } reload: { Task { await loadModelSlots() } }
                 }
                 // Steps opens from the menu; this leads back.
                 if tab == .trajectory {
@@ -158,7 +143,7 @@ extension HubLiveChatView {
                 }
                 .accessibilityLabel("Chat options")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .padding(.horizontal, 12)
             .padding(.bottom, 6)
             if let quotaResume, [.waiting, .waitingUnknown, .dispatching, .needsReview].contains(quotaResume.state) {
@@ -203,7 +188,7 @@ extension HubLiveChatView {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .padding(.bottom, 6)
                 .accessibilityIdentifier("hub.chat.helpers")
             }
@@ -301,7 +286,7 @@ extension HubLiveChatView {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(accent.opacity(0.18)))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityLabel("Open \(visual.title)")
         .accessibilityIdentifier("hub.chat.visual.reopen")
     }
@@ -388,7 +373,9 @@ extension HubLiveChatView {
     @ViewBuilder
     func transcriptActivity(_ entries: [HubChatActivity]) -> some View {
         let steps = HubTrajectory.steps(entries)
-        if preferences.transcript == .compact {
+        if steps.isEmpty {
+            EmptyView()
+        } else if preferences.transcript == .compact {
             DisclosureGroup("Steps · \(steps.count)") {
                 ForEach(steps) { activityRow($0) }
             }

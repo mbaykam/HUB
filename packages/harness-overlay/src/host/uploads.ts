@@ -248,3 +248,11 @@ export function createUploadsHandler(ports: UploadPorts) {
     }
   };
 }
+
+type UploadsHandler = ReturnType<typeof createUploadsHandler>;
+/** One route for sending files and everything below it. The web server matches
+ * a prefix and the paths under it; written with a slash at the end it matches
+ * none of them, which is how 1.10.61 refused every file. */
+export function registerUploads(webServer: { register(route: { kind: "prefix"; path: string; handler: UploadsHandler }): () => void }, handler: UploadsHandler) {
+  return webServer.register({ kind: "prefix", path: "/api/hub/uploads", handler });
+}

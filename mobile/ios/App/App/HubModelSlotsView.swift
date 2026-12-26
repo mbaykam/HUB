@@ -1,289 +1,15 @@
 import SwiftUI
 import HubNative
 
-/// One assistant, three models: the normal chat model, a fast one for voice
-/// and an unrestricted one a chat switches to when unlocked. Each opens the
-/// model settings behind it; the personality is the Chat model's.
-@MainActor
-struct HubModelSlotsView: View {
-    let api: HubConversationAPI
-    @State private var settings: HubCharacterSettings?
-    @State private var failed = false
-    @State private var attempt = 0
-    @State private var names: [String: String] = [:]
-
-    var body: some View {
-        HubList {
-            if let settings {
-                if let warning = settings.warning { Text(warning).font(.footnote).foregroundStyle(.secondary) }
-                Section {
-                    slot(.chat, id: settings.mainId, in: settings)
-                    slot(.voice, id: settings.voiceId, in: settings)
-                    slot(.unrestricted, id: settings.unrestrictedId, in: settings)
-                } footer: {
-                    Text("The same assistant with one memory; only the model that answers changes. Switch in any chat from the model button at the top.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            } else if failed {
-                Button("Retry loading models") { failed = false; attempt += 1 }
-            } else {
-                ProgressView().accessibilityLabel("Loading models")
-            }
-        }
-        .navigationTitle("Models")
-        .task(id: attempt) { await load() }
-        .refreshable { await load() }
-    }
-
-    private func slot(_ kind: HubModelSlotEditor.Slot, id: String?, in settings: HubCharacterSettings) -> some View {
-        let character = id.flatMap { id in settings.characters.first { $0.id == id } }
-        return NavigationLink(destination: HubModelSlotEditor(api: api, settings: settings, slot: kind, existing: character) {
-            self.settings = $0
-        }) {
-            Label {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(kind.title)
-                    Text(character.map(model) ?? "Not set up").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
-            } icon: { Image(systemName: kind.icon) }
-        }
-        .accessibilityIdentifier("hub.settings.models.\(kind.title.lowercased())")
-    }
-
-    private func model(_ character: HubCharacterSettings.Character) -> String {
-        guard let route = character.route else { return "No model chosen" }
-        return names[route.provider + "/" + route.model] ?? route.model
-    }
-
-    private func load() async {
-        if settings == nil { settings = api.saved(.assistant) }
-        if names.isEmpty, let catalog: HubModelCatalog = await api.savedInBackground(.models) { remember(catalog) }
-        do {
-            let value = try await api.characterSettings()
-            if !Task.isCancelled { settings = value; failed = false }
-        } catch {
-            if !Task.isCancelled { failed = settings == nil }
-        }
-        if names.isEmpty, let catalog = try? await api.modelCatalog() { remember(catalog) }
-    }
-
-    private func remember(_ catalog: HubModelCatalog) {
-        names = Dictionary(catalog.models.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-    }
-}
-
-/// One model slot: which model answers, how hard it thinks, and the extra
-/// instructions that model gets. No names, portraits or tool lists: HUB is
-/// one assistant whatever model is answering.
-@MainActor
-struct HubModelSlotEditor: View {
-    enum Slot {
-        case chat, voice, unrestricted
-        var title: String {
-            switch self {
-            case .chat: return "Chat"
-            case .voice: return "Voice"
-            case .unrestricted: return "Unrestricted"
-            }
-        }
-        var icon: String {
-            switch self {
-            case .chat: return "text.bubble"
-            case .voice: return "waveform"
-            case .unrestricted: return "lock.open"
-            }
-        }
-        var note: String {
-            switch self {
-            case .chat: return "Text chats and helpers. Pick the smartest model you can afford."
-            case .voice: return "Voice calls. Pick a fast model."
-            case .unrestricted: return "Only in a chat you switch to Unrestricted, or when you tap Retry unrestricted."
-            }
-        }
-        var instructionsHint: String {
-            switch self {
-            case .chat: return "Extra rules for every chat. HUB's identity, tone and your profile are added by HUB itself."
-            case .voice: return "How to speak on calls, for example: short sentences, no lists."
-            case .unrestricted: return "Setup this model needs, such as an uncensored model's system prompt. HUB keeps its own name and memory."
-            }
-        }
-    }
-
-    let api: HubConversationAPI
-    let slot: Slot
-    let didChange: (HubCharacterSettings) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var settings: HubCharacterSettings
-    @State private var character: HubCharacterSettings.Character
-    @State private var creating: Bool
-    @State private var models: HubModelCatalog?
-    @State private var selectedModel: String
-    @State private var effort: String
-    @State private var longest: String
-    @State private var temperature: String
-    @State private var busy = false
-    @State private var notice: String?
-
-    init(api: HubConversationAPI, settings: HubCharacterSettings, slot: Slot, existing: HubCharacterSettings.Character?,
-         didChange: @escaping (HubCharacterSettings) -> Void) {
-        self.api = api
-        self.slot = slot
-        self.didChange = didChange
-        var value = existing ?? HubCharacterSettings.Character(delegateTo: settings.mainId)
-        if existing == nil { value.name = slot.title }
-        _settings = State(initialValue: settings)
-        _character = State(initialValue: value)
-        _creating = State(initialValue: existing == nil)
-        _selectedModel = State(initialValue: value.route.map { $0.provider + "/" + $0.model } ?? "")
-        _effort = State(initialValue: value.route?.reasoningEffort ?? "")
-        _longest = State(initialValue: value.route?.maxTokens.map { String($0) } ?? "")
-        _temperature = State(initialValue: value.route?.temperature.map { String($0) } ?? "")
-    }
-
-    var body: some View {
-        HubForm {
-            if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
-            Section {
-                if let models {
-                    NavigationLink {
-                        HubCatalogModelPicker(catalog: models, selection: $selectedModel)
-                    } label: {
-                        let current = models.models.first { $0.id == selectedModel }
-                        HStack {
-                            Text("Model")
-                            Spacer(minLength: 8)
-                            VStack(alignment: .trailing, spacing: 1) {
-                                Text(current?.name ?? (selectedModel.isEmpty ? "Choose" : selectedModel)).lineLimit(1)
-                                if let current {
-                                    Text(models.providers.first { $0.id == current.provider }?.name ?? current.provider)
-                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                            }
-                            .foregroundStyle(.secondary)
-                        }
-                    }
-                    .accessibilityIdentifier("hub.slot.model")
-                    .onChange(of: selectedModel) { value in
-                        // Going back to the saved model brings its own choices back.
-                        let route = character.route.flatMap { $0.provider + "/" + $0.model == value ? $0 : nil }
-                        effort = route?.reasoningEffort ?? ""
-                        longest = route?.maxTokens.map { String($0) } ?? ""
-                        temperature = route?.temperature.map { String($0) } ?? ""
-                    }
-                    if let selected = models.models.first(where: { $0.id == selectedModel }), !(selected.efforts ?? []).isEmpty || !effort.isEmpty {
-                        Picker("Thinking", selection: $effort) {
-                            Text("Model default").tag("")
-                            if !effort.isEmpty, !(selected.efforts ?? []).contains(where: { $0.id == effort }) { Text(effort).tag(effort) }
-                            ForEach(selected.efforts ?? []) { Text($0.name).tag($0.id) }
-                        }
-                    }
-                } else {
-                    HStack {
-                        Text("Model")
-                        Spacer()
-                        Text(character.route?.model ?? "Loading…").foregroundStyle(.secondary)
-                    }
-                }
-            } footer: { Text(slot.note).foregroundStyle(.secondary) }
-            if let selected = models?.models.first(where: { $0.id == selectedModel }) { replySection(selected) }
-            if slot == .voice {
-                Section {
-                    NavigationLink("Speaking voice", destination: HubSpeechSettingsView(api: api))
-                } footer: { Text("One voice for every call, chosen in Speech.").foregroundStyle(.secondary) }
-            }
-            Section {
-                TextEditor(text: $character.instructions).frame(minHeight: 140).accessibilityLabel("Instructions")
-            } header: { Text("Instructions") } footer: { Text(slot.instructionsHint).foregroundStyle(.secondary) }
-            if !creating {
-                Section {
-                    NavigationLink("Last model request",
-                                   destination: HubCharacterRequestView(api: api, characterID: character.id))
-                } footer: {
-                    Text("Exactly what HUB last sent to this model.").foregroundStyle(.secondary)
-                }
-            }
-        }
-        .disabled(busy)
-        .navigationTitle(slot.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { Task { await save() } }.disabled(busy || selectedModel.isEmpty)
-            }
-        }
-        .task {
-            if models == nil { models = await api.savedInBackground(.models) }
-            if let value = try? await api.modelCatalog() { models = value }
-            else if models == nil { notice = "The models could not load. Check that HUB is online and open this page again." }
-        }
-    }
-
-    private func replySection(_ model: HubModelCatalog.Model) -> some View {
-        Section {
-            HStack {
-                Text("Longest reply")
-                Spacer(minLength: 12)
-                TextField("No limit", text: $longest)
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .accessibilityLabel("Longest reply")
-                    .accessibilityIdentifier("hub.slot.longestReply")
-            }
-            if model.editableParameters?.contains("temperature") == true || !temperature.isEmpty {
-                HStack {
-                    Text("Creativity")
-                    Spacer(minLength: 12)
-                    TextField("Model default", text: $temperature)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .accessibilityLabel("Creativity")
-                }
-            }
-        } footer: {
-            Text("The longest reply is counted in tokens; 1000 is about 750 words. Creativity goes from 0, exact, to 2, free.").foregroundStyle(.secondary)
-        }
-    }
-
-    private func save() async {
-        guard !busy, let model = models?.models.first(where: { $0.id == selectedModel }) else {
-            notice = "Choose a model first."
-            return
-        }
-        guard character.instructions.utf16.count <= 12_000 else {
-            notice = "The instructions are too long."
-            return
-        }
-        guard let route = model.route(effort: effort, longestReply: longest, temperature: temperature) else {
-            notice = "The longest reply goes from 1 to \(model.outputLimit) tokens, creativity from 0 to 2."
-            return
-        }
-        var candidate = character
-        candidate.route = route
-        busy = true
-        defer { busy = false }
-        do {
-            let known = Set(settings.characters.map(\.id))
-            var updated = try await api.saveCharacter(candidate, revision: settings.revision, creating: creating)
-            if creating, slot == .unrestricted,
-               let made = updated.characters.first(where: { !known.contains($0.id) }) {
-                updated = try await api.changeCharacterRole(.unrestricted, id: made.id, revision: updated.revision)
-            }
-            didChange(updated)
-            dismiss()
-        } catch {
-            notice = "Could not confirm the save. Go back and open it again to check."
-        }
-    }
-}
-
 /// Shows the complete request HUB last sent to a model.
 /// Reading it makes no model call.
 @MainActor
-private struct HubCharacterRequestView: View {
+struct HubCharacterRequestView: View {
     let api: HubConversationAPI
     let characterID: String
     @State private var request: HubCharacterRequest?
     @State private var preview = ""
+    @State private var told: HubModelTold?
     @State private var truncated = false
     @State private var file: Data?
     @State private var loading = false
@@ -299,24 +25,30 @@ private struct HubCharacterRequestView: View {
                     Text("Couldn’t load the request. Refresh to retry.").foregroundStyle(.secondary)
                 } else if let request {
                     if let record = request.record, record.json != nil {
-                        Text("Actual request · \(Date(timeIntervalSince1970: record.at / 1000).formatted(date: .abbreviated, time: .shortened))")
+                        Text("Sent \(Date(timeIntervalSince1970: record.at / 1000).formatted(date: .abbreviated, time: .shortened))")
                             .font(.subheadline.weight(.semibold))
-                        Text(record.sessionId).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                        if truncated {
-                            Text("Showing the beginning. Share the file to read the complete request.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                        if let told { HubModelToldView(told: told) }
+                        DisclosureGroup("Show the raw text") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if truncated {
+                                    Text("Showing the beginning. Share the file to read the complete request.")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Text(preview)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(.top, 8)
                         }
-                        Text(preview)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 12))
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 14).padding(.vertical, 4)
+                        .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     } else {
                         Text(request.record?.unavailable ?? "Nothing was sent to this model yet. Send a message, then refresh.")
                             .foregroundStyle(.secondary)
                     }
-                    Text(request.boundary + " " + request.retention).font(.footnote).foregroundStyle(.secondary)
+                    Text("This is exactly what HUB sent last. It is kept only until HUB on your PC restarts.").font(.footnote).foregroundStyle(.secondary)
                 } else {
                     ProgressView().accessibilityLabel("Loading the last model request")
                 }
@@ -325,7 +57,7 @@ private struct HubCharacterRequestView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .hubBackdrop()
-        .navigationTitle("Last model request")
+        .navigationTitle("What the model is told")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -351,6 +83,7 @@ private struct HubCharacterRequestView: View {
             preview = beginning
             truncated = beginning.utf8.count < json.utf8.count
             file = json.isEmpty ? nil : Data(json.utf8)
+            told = await Task.detached(priority: .userInitiated) { HubModelTold(json: json) }.value
             request = value
             failed = false
         } catch {
@@ -415,7 +148,7 @@ struct HubCatalogModelPicker: View {
                                     .padding(.horizontal, 12).frame(minHeight: 32)
                                     .background(filter == option ? HubWorkspacePalette.accent.opacity(0.2) : HubWorkspacePalette.border.opacity(0.06), in: Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.hub)
                             .accessibilityAddTraits(filter == option ? .isSelected : [])
                         }
                     }
@@ -443,7 +176,7 @@ struct HubCatalogModelPicker: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .disabled(searching || groups.count == 1)
                     .accessibilityLabel("\(group.name), \(group.models.count) models")
                     .accessibilityHint(expanded ? "Hides these models" : "Shows these models")
@@ -489,7 +222,7 @@ struct HubCatalogModelPicker: View {
             .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.model.\(model.id)")
     }
 

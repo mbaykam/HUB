@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import HubNative
 
-// The main tabs (Home, Notes, Apps, Brain), the bar under them and the
+// The main tabs (Home, PC, Data, Brain), the bar under them and the
 // panels that open from Home's tiles.
 extension HubHomeView {
     /// Nothing covers the main tabs.
@@ -43,11 +43,6 @@ extension HubHomeView {
         .hubChannelNaming($naming) { name, parent in await createChannel(name, parent: parent) }
         .task(id: HomeLoad(api: connectedAPI, visible: homeVisible)) {
             guard homeVisible, let api = chatAPI(), connectedAPI != nil else { return }
-            briefing.api = api
-            await briefing.load()
-        }
-        .task(id: HomeLoad(api: connectedAPI, visible: homeVisible)) {
-            guard homeVisible, let api = chatAPI(), connectedAPI != nil else { return }
             steps.load()
             if markets.api !== api { markets.restore(api) }
             await markets.follow()
@@ -75,8 +70,8 @@ extension HubHomeView {
     func tabContent(_ value: HubTab) -> AnyView {
         switch value {
         case .home: return AnyView(homeTab)
-        case .notes: return AnyView(HubNotesView(model: notesModel, visible: tab == .notes && uncovered, searching: $todoFocused) { noteOpen = $0 })
-        case .apps: return AnyView(appsTab)
+        case .pc: return AnyView(pcTab)
+        case .data: return AnyView(dataTab)
         case .brain: return AnyView(brainTab)
         }
     }
@@ -85,7 +80,7 @@ extension HubHomeView {
 
     var tabBar: some View {
         HubTabBar(tab: $tab, assistant: HubAssistantName.current, opening: channels.opening == HubChannelRef.main.id,
-                  openAssistant: openAssistant, openDrawer: openDrawer)
+                  motion: channels.drawer, openAssistant: openAssistant, liftDrawer: prepareDrawer, openDrawer: openDrawer)
     }
 
     /// A tap on the assistant: a quick chat, ready to type in.
@@ -112,14 +107,12 @@ extension HubHomeView {
 
     /// What opens over Home from a tile.
     enum HomePanel: String, Identifiable {
-        case stocks, news, work, pc
+        case stocks, work
         var id: String { rawValue }
         var title: LocalizedStringKey {
             switch self {
             case .stocks: return "Stocks"
-            case .news: return "News"
             case .work: return "Work"
-            case .pc: return "Mini PC"
             }
         }
     }
@@ -144,23 +137,9 @@ extension HubHomeView {
     @ViewBuilder func homePanelContent(_ panel: HomePanel) -> some View {
         switch panel {
         case .stocks: HubMarketsPanel(model: markets)
-        case .news:
-            HubBriefingCard(model: briefing) {
-                homePanel = nil
-                // The topics page opens once the panel has gone down.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { briefingTopicsOpen = true }
-            }
         case .work:
             if let work = model.work { workSummary(work) }
             else { Text("Could not load the work on your PC.").foregroundStyle(.secondary) }
-        case .pc:
-            if let api = chatAPI(), model.connection == .connected {
-                HubScreenLiveCard(api: api, open: $screenLiveOpen, visible: homePanel == .pc)
-                    .onAppear { screenLiveOpen = true }
-                    .onDisappear { screenLiveOpen = false }
-            } else {
-                Text("Your PC is not connected.").foregroundStyle(.secondary)
-            }
         }
     }
 }

@@ -40,8 +40,8 @@ export class ResearchRun {
     v.text = v.phase === "searching" ? (v.searches.length > 1 ? `Searching the web, ${plural(v.searches.length, "search").replace("searchs", "searches")}` : "Searching the web")
       : v.phase === "reading" ? (c.read ? `Reading, ${plural(c.read, "page")} so far` : "Opening the best pages")
       : v.phase === "checking" ? (c.claimsChecked ? `Checking claims, ${c.claimsChecked} so far` : "Choosing the passages that matter")
-      : v.phase === "writing" ? `Writing the answer from ${plural(c.used, "page")}`
-      : v.phase === "done" ? `Done, ${plural(c.used, "page")} used`
+      : v.phase === "writing" ? (c.used ? `Writing the answer from ${plural(c.used, "page")}` : "Choosing what to read")
+      : v.phase === "done" ? (c.used || !c.found ? `Done, ${plural(c.used, "page")} used` : `Done, ${plural(c.found, "page")} found`)
       : "Stopped";
     v.updatedAt = Date.now(); v.seq = ++sequence;
     for (const wake of [...watchers]) wake();
@@ -51,7 +51,7 @@ export class ResearchRun {
     this.view.phase = phase;
     if (phase === "done" || phase === "stopped") {
       this.view.endedAt = Date.now();
-      for (const p of this.pages.values()) if (p.state === "searching" || p.state === "reading") { p.state = "skipped"; p.reason = "not needed"; }
+      for (const p of this.pages.values()) if (p.state === "reading" || p.state === "searching" && this.readCount) { p.state = "skipped"; p.reason = "not needed"; }
       for (const s of this.view.searches) if (s.state === "searching") s.state = "failed";
     }
     this.changed();
@@ -108,6 +108,38 @@ export const currentResearchRun = (sessionId: string) => [...runs.values()].reve
 /** The reply is written, or the turn was stopped: in-chat runs end with it. */
 export function endResearchRuns(sessionId: string, stopped = false) {
   for (const run of runs.values()) if (run.view.endedAt === undefined && run.view.kind !== "background" && inChat(run, sessionId)) run.phase(stopped || run.view.phase !== "writing" ? "stopped" : "done");
+}
+
+const fetches = new Map<string, { run: ResearchRun; url: string; alone: boolean }>();
+/** Pages the assistant opens one by one belong to the search before them;
+ * the end of the reply ends its runs. */
+export function noteResearchEvent(session: any, event: any) {
+  const chat = session?.header?.id, data = event?.data;
+  if (typeof chat !== "string" || !chat) return;
+  if (event.type === "turn/end") {
+    endResearchRuns(chat, data?.reason?.kind !== "completed");
+    for (const [id, open] of fetches) if (open.run.view.endedAt !== undefined) fetches.delete(id);
+  } else if (event.type === "tool/call" && /(^|__)web_fetch$/.test(String(data?.name))) {
+    const run = currentResearchRun(chat);
+    if (!run) return;
+    let url: unknown;
+    try { url = (typeof data.arguments === "string" ? JSON.parse(data.arguments) : data.arguments)?.url; } catch { return; }
+    if (typeof url !== "string" || !/^https?:\/\//.test(url)) return;
+    // Research that is still going on says itself what it does.
+    const alone = run.view.phase === "writing" || [...fetches.values()].some(open => open.run === run && open.alone);
+    fetches.set(chat + ":" + data.callId, { run, url, alone });
+    if (alone) run.phase("reading");
+    run.page(url, "reading");
+  } else if (event.type === "tool/result") {
+    for (const part of Array.isArray(data?.message?.content) ? data.message.content : []) {
+      const key = chat + ":" + part?.toolCallId, open = fetches.get(key);
+      if (!open) continue;
+      fetches.delete(key);
+      if (part.isError || data.error) open.run.page(open.url, "skipped", { reason: "could not be opened" });
+      else open.run.page(open.url, "used", { read: true });
+      if (open.alone && ![...fetches.values()].some(other => other.run === open.run)) open.run.phase("writing");
+    }
+  }
 }
 
 /** The run to show: one still working before one that has ended, newest first.

@@ -8,6 +8,8 @@ struct HubThreadContext {
     var channelID: String
     var name: String
     var isMain: Bool
+    /// The main chat of a project, which hands out its work.
+    var isLead = false
     var info: (() -> Void)?
 }
 
@@ -20,17 +22,18 @@ extension EnvironmentValues {
     }
 }
 
+/// How the main chat of a project is opened from its page.
+enum HubLeadStart { case type, talk }
+
 /// Channels, their threads and the pages that list them. Kept apart from
 /// Home's own state so Home does not grow.
 @MainActor
 final class HubChannelsModel: ObservableObject {
-    /// How long Main may sit quiet after a chat before Home opens up again.
-    static let quietBeforeHome: TimeInterval = 120
-
     @Published var snapshot: HubProjectsSnapshot?
     @Published var info: HubChannelRef?
     /// Projects and earlier chats, up over the tabs.
     @Published var drawerOpen = false
+    let drawer = HubDrawerMotion()
     @Published var query = ""
     @Published var showsArchived = false
     @Published var opening: String?
@@ -39,8 +42,18 @@ final class HubChannelsModel: ObservableObject {
     @Published var ordering = false
     /// Main's thread as the last send from Home reported it.
     var mainThreadID: String?
-    var lastTouch = Date()
-    var backgroundedAt: Date?
+
+    /// The main chat to go back to from a thread that was opened from it.
+    var behind: HubConversationChoice?
+
+    func leadID(of projectID: String) -> String? { snapshot?.projects.first { $0.id == projectID }?.threadSessionId }
+
+    /// The main chat that `id` was opened from, when it is a thread of the same project.
+    func lead(behind id: String, now: String?) -> HubConversationChoice? {
+        guard let channel = channel(for: id), !channel.isMain, let lead = leadID(of: channel.id), lead != id,
+              now == lead || behind?.sessionId == lead else { return nil }
+        return HubConversationChoice(sessionId: lead, title: channel.name, updatedAt: 0)
+    }
 
     var mainID: String? { snapshot?.main?.threadSessionId ?? mainThreadID }
 

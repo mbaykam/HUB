@@ -4,7 +4,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {CORE_TOOLS,PinnedTexts,changedLines,compactPrompt,factLines,promptStyle,toolsOnDemand} from '../packages/harness-overlay/src/host/compact-prompt.ts';
+import {CORE_TOOLS,PinnedTexts,changedLines,compactPrompt,factLines,needsDetail,promptStyle,toolsOnDemand} from '../packages/harness-overlay/src/host/compact-prompt.ts';
 import {ClaudeCodeAdapter,conversationPrompt} from '../packages/harness-overlay/src/host/claude-code-provider.ts';
 
 const tool=(name,description='Does '+name)=>({name,description,parameters:{type:'object'}});
@@ -106,4 +106,15 @@ process.stdin.on('data',async()=>{const r=await(await fetch(c.url,{method:'POST'
   const big=await ask(many);assert.equal(big.builtin,'ToolSearch');assert.equal(big.all,many.length);assert.deepEqual([...big.always].sort(),[...CORE_TOOLS].sort());
   assert.deepEqual(await ask(many.slice(0,5)),{builtin:'',always:[],all:5});
  }finally{adapter.dispose();if(home===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=home;await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{});}
+});
+
+test('only older and unrestricted models get the rules step by step, about tools they have',()=>{
+ for(const [provider,model,unrestricted,detail] of [['claude-code','opus',false,false],['openrouter','anthropic/claude-opus-5-6',false,false],['openai','gpt-5.4',false,false],['openai','gpt-4o',false,true],
+  ['openrouter','z-ai/glm-4.6',false,true],['claude-code','opus',true,true],['local','some-model-uncensored',true,true]])assert.equal(needsDetail({provider,model},unrestricted),detail,model);
+ const tools=[tool('hub_schedule')],plain=compactPrompt({sections:[],tools}),detailed=compactPrompt({sections:[],tools,detailed:true});
+ assert.doesNotMatch(all(plain),/Step by step/);assert.match(all(detailed),/Step by step[\s\S]*hub_schedule/);assert.doesNotMatch(all(detailed),/hub_planner/);
+});
+test('a chat starts with the short profile, a background helper with all of it',()=>{
+ const input={tools:many,sections:[section('hub:instructions:USER.md','All of it')],profile:()=>'The core'};
+ assert.match(all(compactPrompt(input)),/The core/);assert.match(all(compactPrompt({...input,worker:true})),/All of it/);
 });

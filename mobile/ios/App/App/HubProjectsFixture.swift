@@ -1,5 +1,6 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
+import UIKit
 import HubNative
 
 /// Invented projects and chats for simulator pictures. Pinning, archiving and
@@ -21,7 +22,7 @@ final class HubProjectsFixture {
         }
         var first = project(Self.thesis, "Thesis", "Thesis", instructions: "Answer formally.", note: "# Thesis\n\nDraft due 1 March.")
         first["threadSessionId"] = "fixture-thesis-thread"
-        first["sessionIds"] = ["fixture-project-chat", "fixture-sources"]
+        first["sessionIds"] = ["fixture-project-chat", "fixture-sources", "fixture-outline", "fixture-count"]
         var inside = project(Self.chapter, "Chapter 2", "Thesis\\Chapter 2")
         inside["parentId"] = Self.thesis
         projects = [first, inside, project(Self.move, "Home move", "Home move", note: "# Home move\n\nKeys on 3 February.")]
@@ -34,7 +35,9 @@ final class HubProjectsFixture {
         }
         threads = [
             thread("fixture-work", "Collect reading notes", 0.1, line: "Four of the notes still need a page number."),
-            thread("fixture-thesis-thread", "Outline of chapter 2", 0.2, project: Self.thesis, unread: true, line: "The limitations section is at the end of the outline."),
+            thread("fixture-thesis-thread", "Thesis", 0.2, project: Self.thesis, line: "Two lamps that stay dim enough for the evening."),
+            thread("fixture-outline", "Outline of chapter 2", 0.3, project: Self.thesis, unread: true, line: "The limitations section is at the end of the outline."),
+            thread("fixture-count", "Count the answers per question", 0.05, project: Self.thesis, state: "working", line: "Reading the survey file"),
             thread("fixture-chapter-thread", "Count the survey answers", 0.4, project: Self.chapter, state: "working", line: "Counting the answers per question"),
             thread("fixture-project-chat", "Literature review plan", 26, project: Self.thesis, state: "waiting", line: "Which of the two orders do you prefer?"),
             thread("fixture-sources", "Missing sources in the introduction", 50, project: Self.thesis, state: "failed", line: "Looking up the 2019 paper"),
@@ -49,8 +52,9 @@ final class HubProjectsFixture {
 
     /// The answer to a request about projects or chats; nil when it is about something else.
     func answer(for request: URLRequest, body: () -> [String: Any]?) -> Data? {
-        guard let path = request.url?.path, path == "/api/hub/projects" || path == "/api/hub/threads",
+        guard let path = request.url?.path, ["/api/hub/projects", "/api/hub/threads", "/api/hub/project-work"].contains(path),
               request.value(forHTTPHeaderField: "x-hub-projects") == "1" else { return nil }
+        if path == "/api/hub/project-work" { return Self.work(request.value(forHTTPHeaderField: "x-hub-channel")) }
         let command = request.httpMethod == "POST" ? body() : nil
         if request.httpMethod == "POST", command == nil { return nil }
         lock.lock()
@@ -76,10 +80,90 @@ final class HubProjectsFixture {
         return try? JSONSerialization.data(withJSONObject: extra)
     }
 
+    private static func work(_ project: String?) -> Data? {
+        let now = Date().timeIntervalSince1970 * 1_000, hour = 3_600_000.0
+        guard project == thesis else { return Data(#"{"made":[],"found":[],"files":0}"#.utf8) }
+        return try? JSONSerialization.data(withJSONObject: [
+            "files": 3,
+            "made": [
+                ["id": "6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a03", "kind": "app", "title": "Exam countdown", "at": now - 20 * hour,
+                 "sessionId": "fixture-outline", "icon": "E", "color": "#6B5BB0"],
+                ["id": "box", "kind": "model", "title": "Book stand", "at": now - 27 * hour, "sessionId": "fixture-project-chat", "version": 1],
+                ["id": chapter + "/Chapter 2/Outline.txt", "kind": "file", "title": "Outline.txt", "at": now - 25 * hour, "path": "Chapter 2/Outline.txt", "channelId": thesis, "bytes": 41],
+                ["id": thesis + "/Draft v3.docx", "kind": "file", "title": "Draft v3.docx", "at": now - 111 * hour, "path": "Draft v3.docx", "channelId": thesis, "bytes": 220_311],
+            ] as [[String: Any]],
+            "found": [
+                ["title": "Clip lamp with warm light", "url": "https://lamps.example/clip", "site": "lamps.example", "at": now - hour, "sessionId": "fixture-thesis-thread", "price": "€24"],
+                ["title": "Survey methods in small samples", "url": "https://journal.example/small-samples", "site": "journal.example", "at": now - 26 * hour, "sessionId": "fixture-outline"],
+                ["title": "How to write a limitations section", "url": "https://writing.example/limits", "site": "writing.example", "at": now - 26 * hour, "sessionId": "fixture-outline"],
+                ["title": "Response rates by age group", "url": "https://statistics.example/rates", "site": "statistics.example", "at": now - 27 * hour, "sessionId": "fixture-outline"],
+            ] as [[String: Any]],
+        ] as [String: Any])
+    }
+
+    /// The main chat of the thesis: work handed out, brought back, and cards.
+    static func leadChat(now: Int) -> Data? {
+        func event(_ type: String, _ seq: Int, _ ago: Int, _ data: [String: Any]) -> [String: Any] {
+            ["event": ["type": type, "seq": seq, "time": now - ago * 1_000, "data": data] as [String: Any]]
+        }
+        func text(_ words: String) -> [[String: Any]] { [["type": "text", "text": words]] }
+        func asked(_ seq: Int, _ ago: Int, _ words: String) -> [String: Any] {
+            event("user/message", seq, ago, ["source": ["kind": "user"], "content": text(words)])
+        }
+        func said(_ seq: Int, _ ago: Int, _ turn: Int, _ words: String) -> [String: Any] {
+            event("assistant/message", seq, ago, ["turn": turn, "message": ["content": text(words)]])
+        }
+        func gave(_ seq: Int, _ ago: Int, _ turn: Int, _ meta: [String: Any]) -> [String: Any] {
+            event("tool/result", seq, ago, ["turn": turn, "message": ["content": [["type": "tool-result", "toolCallId": "call-\(seq)", "isError": false] as [String: Any]]], "meta": meta])
+        }
+        let end: [String: Any] = ["reason": ["kind": "completed"]], day = 86_400
+        return try? JSONSerialization.data(withJSONObject: ["type": "snapshot", "records": [
+            asked(1, day, "Can you outline chapter 2 and make me a countdown to the exam?"),
+            gave(2, day - 5, 1, ["kind": "hub-thread", "sessionId": "fixture-outline", "title": "Outline of chapter 2"]),
+            said(3, day - 9, 1, "I started a thread for it. The outline comes back here."),
+            event("turn/end", 4, day - 9, end),
+            event("user/message", 5, day - 400, ["source": ["kind": "plugin", "plugin": "hub-background-result"], "content": text("HUB_BACKGROUND_RESULT fixture-outline\nDone.")]),
+            said(6, day - 410, 2, "The outline is ready: method, results by question, and what the survey cannot show. The countdown to the exam is below."),
+            event("turn/end", 7, day - 410, end),
+            asked(8, 600, "Count the answers per question too. And I need a small lamp for late evenings."),
+            gave(9, 590, 3, ["kind": "hub-thread", "sessionId": "fixture-count", "title": "Count the answers per question"]),
+            gave(10, 560, 3, ["kind": "hub-results", "items": [
+                ["name": "Clip lamp with warm light", "url": "https://lamps.example/clip", "site": "lamps.example", "image": picture(.systemOrange), "price": "€24", "before": "€32",
+                 "seller": "Lamp Corner", "note": "Dims to one percent and clips to a shelf.", "tag": "Best fit"],
+                ["name": "Folding desk lamp with a battery that lasts a week", "url": "https://desk.example/fold", "site": "desk.example", "image": picture(.systemTeal), "price": "€39"],
+                ["name": "How bright should a reading lamp be?", "url": "https://light.example/guide", "site": "light.example", "note": "A short guide with a table."],
+            ] as [[String: Any]]]),
+            said(11, 550, 3, "Counting runs in its own thread. For the lamp, the clip one fits best: it gets dim enough for the evening."),
+            event("turn/end", 12, 550, end),
+        ]] as [String: Any])
+    }
+
+    /// A drawn lamp on white, like a shop's picture; nothing is loaded from the web.
+    private static func picture(_ color: UIColor) -> String {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 180)).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 240, height: 180))
+            color.setFill()
+            UIBezierPath(ovalIn: CGRect(x: 70, y: 20, width: 100, height: 60)).fill()
+            UIBezierPath(rect: CGRect(x: 116, y: 78, width: 8, height: 72)).fill()
+            UIBezierPath(roundedRect: CGRect(x: 80, y: 148, width: 80, height: 12), cornerRadius: 6).fill()
+        }
+        return "data:image/png;base64," + (image.pngData()?.base64EncodedString() ?? "")
+    }
+
     private func changeProject(_ command: [String: Any], _ extra: inout [String: Any]) -> Bool {
         let id = command["id"] as? String
         guard let action = command["action"] as? String else { return false }
-        if action == "openThread" { extra["threadSessionId"] = "fixture-work"; return id == "main" }
+        if action == "openThread" {
+            if id == "main" { extra["threadSessionId"] = "fixture-work"; return true }
+            guard let place = projects.firstIndex(where: { $0["id"] as? String == id }) else { return false }
+            // The first visit makes the main chat, still empty.
+            let lead = projects[place]["threadSessionId"] as? String ?? "session-" + UUID().uuidString.lowercased()
+            projects[place]["threadSessionId"] = lead
+            extra["threadSessionId"] = lead
+            revision += 1
+            return true
+        }
         if action == "order", let ids = command["ids"] as? [String] {
             projects = ids.compactMap { id in projects.first { $0["id"] as? String == id } } + projects.filter { !ids.contains($0["id"] as? String ?? "") }
             revision += 1

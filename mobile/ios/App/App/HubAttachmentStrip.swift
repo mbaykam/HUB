@@ -115,7 +115,7 @@ struct HubAttachmentStrip: View {
                         .padding(.horizontal, 12).frame(minHeight: 44)
                         .background(HubWorkspacePalette.accent.opacity(0.12), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .foregroundStyle(HubWorkspacePalette.accent)
                 .disabled(locked)
                 .accessibilityIdentifier("hub.chat.addShared")
@@ -235,7 +235,7 @@ private struct HubAttachmentChip: View {
                 .padding(alignment == .center ? 0 : 4)
                 .frame(width: 44, height: alignment == .center ? 72 : 44, alignment: alignment).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .disabled(locked)
         .accessibilityLabel("Remove \(file.name)")
     }

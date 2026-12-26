@@ -53,6 +53,10 @@ extension HubLiveChatView {
                             let currentTurn = snapshot.running ? snapshot.latestMessageTurn : nil
                             let layout = HubChatLayout(messages: messages, screenshots: screenshots, files: history.sentFiles + snapshot.sentFiles)
                             let dayStarts = HubDayDivider.starts(messages)
+                            let origins = HubThreadOrigins.byTurn(messages)
+                            if let thread, thread.isLead, messages.isEmpty, echo == nil, !snapshot.running {
+                                HubLeadWelcome(projectID: thread.channelID, name: thread.name)
+                            }
                             ForEach(messages) { message in
                                 VStack(alignment: .leading, spacing: 8) {
                                 if let day = dayStarts[message.id] { HubDayDividerRow(date: day) }
@@ -75,6 +79,8 @@ extension HubLiveChatView {
                                             }
                                         }
                                     }
+                                } else if message.role == HubThreadOrigins.role {
+                                    HubThreadOriginLine(sessionID: message.text, open: openChat)
                                 } else if message.role == "command" || message.role == "command-error" {
                                     Label {
                                         Text(message.text).textSelection(.enabled)
@@ -98,9 +104,9 @@ extension HubLiveChatView {
                                                     Label("Copy message", systemImage: "doc.on.doc")
                                                 }
                                                 if ended { replyOptions(message, usage: message.turn.flatMap { usage[$0] }) }
-                                                if modelSlots?.unrestrictedId != nil, modelSlots?.unlocked == false, !snapshot.running {
+                                                if let retry = modelSlots?.retry, !snapshot.running {
                                                     Button { retryUnrestricted(after: message) } label: {
-                                                        Label("Retry unrestricted", systemImage: "lock.open")
+                                                        Label("Ask again in \(retry.title)", systemImage: retry.icon)
                                                     }
                                                 }
                                             }
@@ -108,6 +114,11 @@ extension HubLiveChatView {
                                     chatPhotos(message)
                                     ForEach(layout.screenshotsAfter[message.id] ?? []) { screenshotImage($0) }
                                     if let turn = message.turn, layout.last[turn] == message.id {
+                                        if let cards = HubResultCard.latest(activity[turn] ?? []) { HubResultCardsView(cards: cards) }
+                                        if let from = origins[turn], let thread, !thread.isMain {
+                                            HubMadeByThread(api: api, projectID: thread.channelID, sessionID: from)
+                                        }
+                                        ForEach((activity[turn] ?? []).compactMap(\.started)) { HubStartedThreadCard(started: $0, open: openChat) }
                                         if let web = HubWebSources.combined(activity[turn] ?? []) {
                                             HubWebSourcesView(web: web)
                                         }
@@ -188,7 +199,7 @@ extension HubLiveChatView {
                                     return liveTurn != nil || (currentTurn != nil && entry.turn == currentTurn)
                                 })
                                 let thinking = snapshot.partial.isEmpty ? (snapshot.thinking ?? "") : ""
-                                if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking) }
+                                if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking) { composerFocused = false; watchedResearch = $0 } }
                                 if snapshot.partial.isEmpty && steps.isEmpty && thinking.isEmpty { HubThinkingIndicator() }
                             }
                             // Messages HUB has not taken in yet stay in the chat,
@@ -228,6 +239,7 @@ extension HubLiveChatView {
                     }
                 }
                 .coordinateSpace(name: "chatViewport")
+                .sheet(item: $watchedResearch) { HubResearchWatchView(api: api, sessionID: chat.sessionId, start: $0) }
                 .onPreferenceChange(ChatReadingRows.self) { rows in
                     if let pending = pendingReadingPosition, let frame = rows[pending.id], let nativeScroll = scrollAccess.view {
                         pendingReadingPosition = nil
@@ -308,7 +320,7 @@ extension HubLiveChatView {
                         historyAnchor = nil
                     }
                 }
-                .overlay(alignment: .bottomTrailing) {
+                .overlay(alignment: .bottom) {
                     if !readingLatest && !latestVisible {
                         Button {
                             readingLatest = true
@@ -327,13 +339,13 @@ extension HubLiveChatView {
 
     /// A refusal from the normal model: one tap asks the unrestricted one.
     @ViewBuilder func refusalAction(_ message: HubChatMessage) -> some View {
-        if let modelSlots, modelSlots.unrestrictedId != nil, !modelSlots.unlocked,
+        if let retry = modelSlots?.retry,
            message.id == snapshot?.messages.last(where: { $0.role == "assistant" })?.id,
            HubChatCharacterPicker.looksLikeRefusal(message.text) {
             Button { retryUnrestricted(after: message) } label: {
-                Label("Retry unrestricted", systemImage: "lock.open").frame(minHeight: 44)
+                Label("Ask again in \(retry.title)", systemImage: retry.icon).frame(minHeight: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .font(.footnote)
             .foregroundStyle(HubTint.warm)
             .disabled(connectionLost || slotBusy || snapshot?.running == true)

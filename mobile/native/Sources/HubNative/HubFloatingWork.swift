@@ -46,7 +46,7 @@ public struct HubFloatingWork: Equatable {
         // Only work that was on show says goodbye; work that ended before the
         // app was opened never appears.
         guard let last = shown else { return }
-        let ended = work.first { $0.id == last.id && $0.ended } ?? HubLiveWork(id: last.id, kind: last.kind, sessionId: last.sessionId, text: "Done", ended: true, research: last.research)
+        let ended = work.first { $0.id == last.id && $0.ended } ?? HubLiveWork(id: last.id, kind: last.kind, sessionId: last.sessionId, text: "Done", ended: true)
         let since = endedAt ?? time
         endedAt = since
         shown = time - since >= Self.goodbye ? nil : ended
