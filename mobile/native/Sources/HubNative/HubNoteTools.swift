@@ -86,29 +86,3 @@ extension HubNoteMarkdown {
         return out
     }
 }
-
-/// Notes under the time they were last changed, newest first.
-public struct HubNotesGroup: Equatable, Identifiable, Sendable {
-    public enum When: Hashable, Sendable { case today, yesterday, week, thirtyDays, month(Int), year(Int) }
-    public let id: When
-    public var notes: [HubNoteSummary]
-
-    public static func groups(_ notes: [HubNoteSummary], now: Date = Date(), calendar: Calendar = .current) -> [HubNotesGroup] {
-        var found: [HubNotesGroup] = []
-        for note in notes.sorted(by: { $0.updatedAt > $1.updatedAt }) {
-            let when = Self.when(Date(timeIntervalSince1970: note.updatedAt / 1_000), now: now, calendar: calendar)
-            if found.last?.id == when { found[found.count - 1].notes.append(note) } else { found.append(HubNotesGroup(id: when, notes: [note])) }
-        }
-        return found
-    }
-
-    static func when(_ date: Date, now: Date, calendar: Calendar) -> When {
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
-        if days <= 0 { return .today }
-        if days == 1 { return .yesterday }
-        if days <= 7 { return .week }
-        if days <= 30 { return .thirtyDays }
-        let year = calendar.component(.year, from: date)
-        return year == calendar.component(.year, from: now) ? .month(calendar.component(.month, from: date)) : .year(year)
-    }
-}

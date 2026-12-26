@@ -857,16 +857,22 @@ final class HubWorkspaceUITests: XCTestCase {
         undo.tap()
         XCTAssertTrue(drill.waitForExistence(timeout: 8), "Undo brings it back")
 
-        app.buttons["hub.projects.filter"].tap()
-        XCTAssertTrue(app.buttons["Archived"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Archived"].firstMatch.tap()
+        // Every chat by day, those of projects too.
+        app.buttons["hub.projects.page.chats"].tap()
+        let outline = app.buttons["hub.chat.fixture-outline"]
+        XCTAssertTrue(outline.waitForExistence(timeout: 5))
+        XCTAssertTrue(outline.label.contains("Thesis"), "It says which project it belongs to")
+        XCTAssertTrue(drill.exists)
+        sleep(1)
+        capture("Every chat by day")
+        app.buttons["hub.projects.page.archived"].tap()
         XCTAssertTrue(app.buttons["hub.chat.fixture-old-trip"].waitForExistence(timeout: 5))
         XCTAssertFalse(drill.exists)
         sleep(1)
         capture("Archived chats")
         XCTAssertFalse(app.buttons["hub.projects.new"].exists, "Nothing new is started from old chats")
-        app.buttons["hub.projects.back"].tap()
-        XCTAssertTrue(waitUntilHittable(drill, timeout: 5), "The arrow leads back to the projects")
+        app.buttons["hub.projects.page.projects"].tap()
+        XCTAssertTrue(waitUntilHittable(drill, timeout: 5), "And back to the projects")
 
         let search = app.textFields["hub.projects.search"]
         search.tap()

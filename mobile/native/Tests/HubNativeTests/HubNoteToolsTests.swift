@@ -43,17 +43,13 @@ final class HubNoteToolsTests: XCTestCase {
         XCTAssertEqual(HubNoteMarkdown.render(HubNoteMarkdown.withoutTicked(lines)), "Shopping\n- [ ] Oat\n- [ ] Bread\n- [ ] Eggs\nLater")
     }
 
-    func testNotesAreGroupedByTheirDay() {
+    func testThingsAreGroupedByTheirDay() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 1))!
-        func note(_ days: Double) -> HubNoteSummary {
-            HubNoteSummary(id: "\(days)", folder: "", title: "", snippet: "", pinned: false, createdAt: 0,
-                           updatedAt: now.addingTimeInterval(-days * 86_400).timeIntervalSince1970 * 1_000, version: "1",
-                           checklist: HubNoteChecklist(done: 0, total: 0), attachments: 0, deletedAt: nil)
-        }
-        let groups = HubNotesGroup.groups([40, 0, 0.5, 7, 8, 400, 45, -1].map(note), now: now, calendar: calendar)
+        let daysAgo: [Double] = [40, 0, 0.5, 7, 8, 400, 45, -1]
+        let groups = HubDayGroup.groups(daysAgo, now: now, calendar: calendar) { (now.timeIntervalSince1970 - $0 * 86_400) * 1_000 }
         XCTAssertEqual(groups.map(\.id), [.today, .yesterday, .week, .thirtyDays, .month(11), .year(2025)])
-        XCTAssertEqual(groups.map(\.notes.count), [2, 1, 1, 1, 2, 1])
+        XCTAssertEqual(groups.map(\.items), [[-1, 0], [0.5], [7], [8], [40, 45], [400]])
     }
 }

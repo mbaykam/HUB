@@ -156,6 +156,27 @@ public struct HubThreadShelf {
         ordered(threads.filter { $0.projectId == projectID && $0.sessionId != mainID && $0.archived == archived })
     }
 
+    /// Every chat that is not put away, those of projects too, newest first.
+    public var allChats: [HubThread] {
+        threads.filter { !$0.archived && $0.sessionId != mainID && project(of: $0)?.archived != true }.sorted { ($0.updatedAt, $0.sessionId) > ($1.updatedAt, $1.sessionId) }
+    }
+
+    /// What was last talked about in a project, or in one inside it.
+    public func latest(in projectID: String) -> HubThread? {
+        let ids = family(of: projectID)
+        return threads.filter { !$0.archived && ids.contains($0.projectId ?? "") && $0.updatedAt > 0 }.max { $0.updatedAt < $1.updatedAt }
+    }
+
+    /// The project and those inside it.
+    private func family(of projectID: String) -> Set<String> {
+        var ids: Set<String> = [], next = [projectID]
+        while let id = next.popLast() {
+            guard ids.insert(id).inserted else { continue }
+            next += inner(of: id).map(\.id)
+        }
+        return ids
+    }
+
     /// Everything put away, wherever it was.
     public var archivedThreads: [HubThread] { ordered(threads.filter { $0.archived && $0.sessionId != mainID }) }
     public var archivedProjects: [HubProject] { projects.filter { $0.archived == true } }
@@ -194,11 +215,7 @@ public struct HubThreadShelf {
 
     /// What a project's row tells about its threads, and those of the projects inside it.
     public func summary(of projectID: String) -> (state: HubThread.State, unread: Int, failed: String?) {
-        var ids: Set<String> = [], next = [projectID]
-        while let id = next.popLast() {
-            guard ids.insert(id).inserted else { continue }
-            next += inner(of: id).map(\.id)
-        }
+        let ids = family(of: projectID)
         let own = threads.filter { !$0.archived && ids.contains($0.projectId ?? "") }
         // What needs the user goes before what runs by itself.
         let state = [HubThread.State.waiting, .working, .failed].first { value in own.contains { $0.state == value } } ?? .idle

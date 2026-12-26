@@ -9,27 +9,38 @@ struct HubNoteFolderNames: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 20) {
-                name(.all, String(localized: "All"))
-                ForEach(folders, id: \.self) { name(.folder($0), $0) }
+                HubNameTab(title: String(localized: "All"), selected: selected == .all) { selected = .all }
+                ForEach(folders, id: \.self) { folder in
+                    HubNameTab(title: folder, selected: selected == .folder(folder)) { selected = .folder(folder) }
+                }
             }
         }
     }
 
-    private func name(_ folder: HubNotesFolder, _ title: String) -> some View {
-        Button { selected = folder } label: {
-            Text(verbatim: title).font(.body.weight(selected == folder ? .semibold : .regular)).lineLimit(1)
-                .foregroundStyle(selected == folder ? Color.white : HubWorkspacePalette.muted)
+}
+
+/// A name to choose from a row of names: the chosen one is white, the others grey.
+struct HubNameTab: View {
+    let title: String
+    let selected: Bool
+    var font = Font.body
+    let choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
+            Text(verbatim: title).font(font.weight(selected ? .semibold : .regular)).lineLimit(1)
+                .foregroundStyle(selected ? Color.white : HubWorkspacePalette.muted)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.hub)
-        .accessibilityAddTraits(selected == folder ? .isSelected : [])
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-extension HubNotesGroup {
+extension HubWhen {
     var title: String {
-        switch id {
+        switch self {
         case .today: return String(localized: "Today")
         case .yesterday: return String(localized: "Yesterday")
         case .week: return String(localized: "Previous 7 Days")

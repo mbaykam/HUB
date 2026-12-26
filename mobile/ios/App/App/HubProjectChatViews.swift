@@ -20,7 +20,11 @@ struct HubThreadHook: Shape {
 /// The same project always keeps its colour.
 struct HubProjectIcon: View {
     let id: String
+    let name: String
     var size: CGFloat = 36
+
+    /// Its first letter, or the emoji its name starts with.
+    private var letter: String { name.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "#" }
 
     static func tint(_ id: String) -> Color {
         let tints = [HubTint.teal, HubTint.lilac, HubTint.blue, HubTint.warm]
@@ -29,7 +33,7 @@ struct HubProjectIcon: View {
 
     var body: some View {
         let tint = Self.tint(id)
-        Image(systemName: "folder").font(.system(size: size * 0.44, weight: .medium)).foregroundStyle(tint.opacity(0.85))
+        Text(verbatim: letter).font(.system(size: size * 0.46, weight: .semibold, design: .rounded)).foregroundStyle(tint)
             .frame(width: size, height: size)
             .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: size * (size > 60 ? 0.5 : 0.28), style: .continuous))
             .accessibilityHidden(true)
@@ -94,7 +98,7 @@ struct HubLeadTitle: View {
     var body: some View {
         let working = work.filter { $0.state == .working }.count, waiting = work.contains { $0.state == .waiting }
         HStack(spacing: 8) {
-            HubProjectIcon(id: projectID, size: 30)
+            HubProjectIcon(id: projectID, name: name, size: 30)
             VStack(alignment: .leading, spacing: 0) {
                 Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Group {
@@ -202,7 +206,7 @@ struct HubLeadWelcome: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            HubProjectIcon(id: projectID, size: 64)
+            HubProjectIcon(id: projectID, name: name, size: 64)
             Text(name).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
             Text("Talk about anything in this project here. Bigger work gets its own thread, and the result comes back to this chat.")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)

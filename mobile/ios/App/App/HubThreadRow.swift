@@ -220,7 +220,7 @@ struct HubProjectRow: View {
                     .padding(.leading, 18 + CGFloat(depth - 1) * 26)
                     .accessibilityHidden(true)
             }
-            HubProjectIcon(id: project.id, size: depth > 0 ? 30 : 36)
+            HubProjectIcon(id: project.id, name: project.name, size: depth > 0 ? 30 : 36)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if project.pinned == true {
@@ -233,6 +233,8 @@ struct HubProjectRow: View {
                     Text("“\(title)” did not finish").font(.subheadline).foregroundStyle(HubTint.down).lineLimit(1)
                 } else if let state = HubThreadWords.state(summary.state) {
                     Text(state.text).font(.subheadline).foregroundStyle(state.color).lineLimit(1)
+                } else if !namesParent || shelf.parent(of: project) == nil, let latest = shelf.latest(in: project.id), !latest.title.isEmpty {
+                    Text(verbatim: "\(latest.title) · \(HubThreadWords.time(latest.updatedAt))").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 } else if !detail.isEmpty {
                     Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }

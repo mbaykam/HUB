@@ -86,7 +86,7 @@ struct HubProjectPage: View {
 
     private var header: some View {
         VStack(spacing: 10) {
-            HubProjectIcon(id: channel.id, size: 72)
+            HubProjectIcon(id: channel.id, name: name, size: 72)
             Text(name).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
             if let about, !about.isEmpty {
                 Text(about).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(3)

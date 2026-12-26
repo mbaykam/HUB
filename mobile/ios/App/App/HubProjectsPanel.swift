@@ -1,8 +1,9 @@
 import SwiftUI
 import HubNative
 
-/// Projects, as they rise from the assistant in the bar: the ongoing
-/// conversation on top, then the projects, then quick chats.
+/// Projects and chats, as they rise from the assistant in the bar. Projects:
+/// the ongoing conversation on top, then the projects, then quick chats.
+/// Chats: every conversation by day. Archived: what was put away.
 @MainActor
 struct HubProjectsPanel: View {
     let api: HubConversationAPI?
@@ -15,8 +16,9 @@ struct HubProjectsPanel: View {
     let addInside: (HubChannelRef) -> Void
     let reload: () async -> Void
     @Binding var query: String
-    @Binding var archived: Bool
+    @Binding var page: HubDrawerPage
 
+    private var archived: Bool { page == .archived }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var shelf: HubThreadShelf {
         HubThreadShelf(threads: model.threads ?? [], projects: channels.snapshot?.projects ?? [], mainID: channels.mainID)
@@ -26,7 +28,13 @@ struct HubProjectsPanel: View {
         let shelf = self.shelf
         List {
             Group {
-                if searching { results(shelf) } else if archived { putAway(shelf) } else { active(shelf) }
+                if searching { results(shelf) } else {
+                    switch page {
+                    case .projects: active(shelf)
+                    case .chats: history(shelf)
+                    case .archived: putAway(shelf)
+                    }
+                }
             }
             // Under an open chat VoiceOver would still read the rows: the list
             // itself does not pass on that it is covered.
@@ -75,8 +83,26 @@ struct HubProjectsPanel: View {
             } else if chats.isEmpty {
                 Text("Tap the assistant to start one.").font(.body).foregroundStyle(.secondary)
             }
-            ForEach(chats) { threadRow($0, shelf) }
-        } header: { heading("Quick chats") }
+            ForEach(chats.prefix(8)) { threadRow($0, shelf) }
+            if chats.count > 8 {
+                Button("All chats") { page = .chats }.frame(minHeight: 44).foregroundStyle(HubWorkspacePalette.accent)
+            }
+        } header: { heading(String(localized: "Quick chats")) }
+    }
+
+    // MARK: - Every chat by day
+
+    @ViewBuilder private func history(_ shelf: HubThreadShelf) -> some View {
+        let chats = shelf.allChats, pinned = chats.filter(\.pinned)
+        if model.threads == nil {
+            missing(model.failed ? String(localized: "Could not load your chats.") : channels.error)
+        } else if chats.isEmpty {
+            Text("Tap the assistant to start one.").font(.body).foregroundStyle(.secondary).listRowSeparator(.hidden)
+        }
+        if !pinned.isEmpty { Section { ForEach(pinned) { threadRow($0, shelf, names: true) } } header: { heading(String(localized: "Pinned")) } }
+        ForEach(HubDayGroup.groups(chats.filter { !$0.pinned }, at: \.updatedAt)) { day in
+            Section { ForEach(day.items) { threadRow($0, shelf, names: true) } } header: { heading(day.id.title) }
+        }
     }
 
     private func mainRow(_ main: HubThread?) -> some View {
@@ -123,8 +149,8 @@ struct HubProjectsPanel: View {
             Text("Nothing is archived. Swipe a chat or a project to put it away; it stays here.")
                 .font(.body).foregroundStyle(.secondary).listRowSeparator(.hidden)
         }
-        if !projects.isEmpty { Section { ForEach(projects) { projectRow($0, shelf) } } header: { heading("Projects") } }
-        if !chats.isEmpty { Section { ForEach(chats) { threadRow($0, shelf, names: true) } } header: { heading("Chats") } }
+        if !projects.isEmpty { Section { ForEach(projects) { projectRow($0, shelf) } } header: { heading(String(localized: "Projects")) } }
+        if !chats.isEmpty { Section { ForEach(chats) { threadRow($0, shelf, names: true) } } header: { heading(String(localized: "Chats")) } }
     }
 
     @ViewBuilder private func results(_ shelf: HubThreadShelf) -> some View {
@@ -134,14 +160,15 @@ struct HubProjectsPanel: View {
         if projects.isEmpty && chats.isEmpty {
             Text("Nothing found for “\(query)”.").font(.body).foregroundStyle(.secondary).listRowSeparator(.hidden)
         }
-        if !projects.isEmpty { Section { ForEach(projects) { projectRow($0, shelf) } } header: { heading("Projects") } }
-        if !chats.isEmpty { Section { ForEach(chats) { threadRow($0, shelf, names: true) } } header: { heading("Chats") } }
+        if !projects.isEmpty { Section { ForEach(projects) { projectRow($0, shelf) } } header: { heading(String(localized: "Projects")) } }
+        if !chats.isEmpty { Section { ForEach(chats) { threadRow($0, shelf, names: true) } } header: { heading(String(localized: "Chats")) } }
     }
 
     // MARK: - Pieces
 
-    private func heading(_ title: LocalizedStringKey) -> some View {
-        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
+    private func heading(_ title: String) -> some View { heading(Text(verbatim: title)) }
+    private func heading(_ title: Text) -> some View {
+        title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
             .accessibilityAddTraits(.isHeader).accessibilityHidden(!visible)
     }
 

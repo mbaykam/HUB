@@ -48,6 +48,13 @@ final class HubThreadsTests: XCTestCase {
         XCTAssertEqual(shelf.places.map(\.name), ["Thesis", "Chapter 2 · Thesis", "Home move"])
     }
 
+    func testAllChatsNameEveryPlaceNewestFirst() {
+        let shelf = self.shelf()
+        XCTAssertEqual(shelf.allChats.map(\.sessionId), ["survey", "soup", "outline", "drill", "lost"], "Neither Main nor what is archived")
+        XCTAssertEqual(shelf.latest(in: "thesis")?.sessionId, "survey", "The project inside counts too")
+        XCTAssertNil(shelf.latest(in: "move"))
+    }
+
     func testProjectsInsideEachOtherDoNotHang() {
         let shelf = HubThreadShelf(threads: [], projects: [project("a", "A", parent: "b"), project("b", "B", parent: "a"), project("c", "C")], mainID: nil)
         XCTAssertEqual(shelf.places.map(\.name), ["C"])

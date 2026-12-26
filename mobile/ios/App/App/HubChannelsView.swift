@@ -22,6 +22,19 @@ extension EnvironmentValues {
     }
 }
 
+/// The three lists of the panel.
+enum HubDrawerPage: String, CaseIterable {
+    case projects, chats, archived
+
+    var title: String {
+        switch self {
+        case .projects: return String(localized: "Projects")
+        case .chats: return String(localized: "Chats")
+        case .archived: return String(localized: "Archived")
+        }
+    }
+}
+
 /// How the main chat of a project is opened from its page.
 enum HubLeadStart { case type, talk }
 
@@ -35,7 +48,7 @@ final class HubChannelsModel: ObservableObject {
     @Published var drawerOpen = false
     let drawer = HubDrawerMotion()
     @Published var query = ""
-    @Published var showsArchived = false
+    @Published var drawerPage = HubDrawerPage.projects
     @Published var opening: String?
     @Published var error: String?
     /// The page to drag projects into another order.

@@ -236,9 +236,9 @@ struct HubNotesView: View {
                     LazyVGrid(columns: columns, spacing: 18) { ForEach(pinned) { card($0) } }
                 }
                 if query.isEmpty {
-                    ForEach(HubNotesGroup.groups(rest)) { group in
-                        Text(group.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        LazyVGrid(columns: columns, spacing: 18) { ForEach(group.notes) { card($0) } }
+                    ForEach(HubDayGroup.groups(rest, at: \.updatedAt)) { group in
+                        Text(group.id.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        LazyVGrid(columns: columns, spacing: 18) { ForEach(group.items) { card($0) } }
                     }
                 } else {
                     LazyVGrid(columns: columns, spacing: 18) { ForEach(rest) { card($0) } }
@@ -272,8 +272,8 @@ struct HubNotesView: View {
                 Section { ForEach(pinned) { row($0) } } header: { Label("Pinned", systemImage: "pin.fill") }
             }
             if query.isEmpty {
-                ForEach(HubNotesGroup.groups(notes.filter { !$0.pinned })) { group in
-                    Section { ForEach(group.notes) { row($0) } } header: { Text(group.title) }
+                ForEach(HubDayGroup.groups(notes.filter { !$0.pinned }, at: \.updatedAt)) { group in
+                    Section { ForEach(group.items) { row($0) } } header: { Text(group.id.title) }
                 }
             } else {
                 Section { ForEach(notes) { row($0) } }
