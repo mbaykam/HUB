@@ -145,7 +145,7 @@ test("the phone's route", async t => {
   assert.equal((await call("POST", {action: "restore", id: body.last.id})).body.restored, "HUB backup 2026-12-26");
   assert.equal((await call("POST", {action: "restore", id: "x"})).code, 404);
   assert.equal((await call("POST", {action: "away", on: true})).code, 409, "no cloud folder yet");
-  assert.match((await call("POST", {action: "away-code"})).body.code, /^(\w{4}-){7}\w{4}$/);
+  assert.match((await call("POST", {action: "away-code"})).body.code, /^(\w{4}-){3}\w{4}\n(\w{4}-){3}\w{4}$/);
   assert.equal((await call("POST", {action: "away-restore"})).code, 404);
   assert.equal((await call("POST", {action: "erase"})).code, 400);
   reject = 401;

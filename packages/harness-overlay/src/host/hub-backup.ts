@@ -233,7 +233,8 @@ export function installBackup(ctx:any,service=new BackupService()){
       if(input?.action==="run"){void service.run().catch(()=>{});send(res,200,await service.view());return;}
       if(input?.action==="restore"){await service.restore(input.id);send(res,200,await service.view());return;}
       if(input?.action==="away"){await service.away.turn(input.on===true);if(input.on===true)void service.away.send().catch(()=>{});send(res,200,await service.view());return;}
-      if(input?.action==="away-code"){send(res,200,{code:await service.away.code()});return;}
+      if(input?.action==="away-code"){// Two lines of four groups: the phone would break it inside a group.
+        send(res,200,{code:(await service.away.code()).replace(/^((?:\w{4}-){3}\w{4})-/,"$1\n")});return;}
       if(input?.action==="away-restore"){await service.restoreAway(typeof input.code==="string"&&input.code?input.code:undefined);send(res,200,await service.view());return;}
       throw fail("Unknown action.");
     }catch(error:any){if(!res.destroyed)send(res,error?.status??500,{error:error?.status?String(error.message).slice(0,300):"The backup could not be read or made."});}

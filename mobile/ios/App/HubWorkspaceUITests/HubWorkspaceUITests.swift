@@ -371,6 +371,7 @@ final class HubWorkspaceUITests: XCTestCase {
         model.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let picked = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "The change is about")).firstMatch
         XCTAssertTrue(picked.waitForExistence(timeout: 5), "A tap on the model picks a part")
+        sleep(1)
         capture("3D build with a part picked")
         picked.tap()
 

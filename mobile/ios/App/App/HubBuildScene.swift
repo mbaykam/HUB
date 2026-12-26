@@ -177,6 +177,7 @@ struct HubBuildScene: UIViewRepresentable {
                 let faded = selected != nil && selected != name
                 node.opacity = faded ? 0.35 : 1
             }
+            SCNTransaction.flush()
         }
 
         /// SceneKit now and then misses a change made while it rests, and keeps
@@ -185,7 +186,7 @@ struct HubBuildScene: UIViewRepresentable {
             view?.rendersContinuously = true
             settling?.cancel()
             settling = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 500_000_000)
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
                 if !Task.isCancelled { self?.view?.rendersContinuously = false }
             }
         }

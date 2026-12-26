@@ -38,6 +38,7 @@ test("a new PC gets everything back with the code alone, and nothing can be read
   const f = await fixture(t); await mkdir(f.cloud); await f.service.away.turn(true); await f.day();
   const code = await f.service.away.code(), [name] = await f.packs(), raw = await readFile(join(f.folder, name));
   assert.equal(await f.service.away.code(), code, "the code stays the same");
+  assert.equal(plainCode(code.replace(/^(.{19})-/, "$1\n")), plainCode(code), "as the phone shows it, in two lines");
   for (const secret of ["private", "chat.jsonl", "sessions", code]) assert.equal(raw.includes(secret), false, secret);
   const fresh = f.make(join(f.root, "new-pc"), "new-documents");
   await assert.rejects(fresh.restoreAway(newCode()), /does not open/);
