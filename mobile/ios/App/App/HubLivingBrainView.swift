@@ -369,17 +369,17 @@ final class HubBrainSimulation: @unchecked Sendable {
 
     /// Eases the camera toward showing every node inside `size`. Returns whether it is still moving.
     @discardableResult
-    func fit(_ size: CGSize, padding: CGFloat, immediate: Bool) -> Bool {
+    func fit(_ size: CGSize, padding: CGFloat, immediate: Bool, only: [Int] = []) -> Bool {
         guard !nodes.isEmpty, size.width > 0, size.height > 0 else { return false }
         // Frame the bulk of the graph: a few far-off dots must not shrink everything else to a speck.
-        let xs = x.filter(\.isFinite).sorted(), ys = y.filter(\.isFinite).sorted()
+        let xs = (only.isEmpty ? x : only.map { x[$0] }).filter(\.isFinite).sorted(), ys = (only.isEmpty ? y : only.map { y[$0] }).filter(\.isFinite).sorted()
         guard !xs.isEmpty, !ys.isEmpty else { return false }
         // Every dot in view; only with many dots are the farthest 1% left out.
         let cut = xs.count > 150 ? xs.count / 100 : 0
         let minX = xs[cut], maxX = xs[xs.count - 1 - cut], minY = ys[cut], maxY = ys[ys.count - 1 - cut]
         let raw = min((size.width - padding * 2) / CGFloat(max(60, maxX - minX)),
                       (size.height - padding * 2) / CGFloat(max(60, maxY - minY)))
-        let target = min(4, max(0.35, raw.isFinite ? raw : 1))
+        let target = min(only.isEmpty ? 4 : 3, max(0.35, raw.isFinite ? raw : 1))
         let targetCenter = CGPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2)
         if immediate || scale == 0 {
             scale = target; center = targetCenter
@@ -404,6 +404,15 @@ private final class HubBrainHolder: ObservableObject {
     var signature: Int?
 }
 
+/// What the Brain tab shows on the graph. It says itself what a tap does.
+struct HubBrainExplore {
+    var found: [String] = []
+    var focus: String?
+    /// Space at the bottom that its cards cover.
+    var bottomInset: CGFloat = 0
+    var pick: (HubBrainSimulation.Node?) -> Void
+}
+
 struct HubLivingBrainView: View {
     let graph: HubHomeKnowledge
     var height: CGFloat = 300
@@ -424,6 +433,7 @@ struct HubLivingBrainView: View {
     var openProject: ((String) -> Void)? = nil
     var openDomain: ((String) -> Void)? = nil
     var openExplorer: (() -> Void)? = nil
+    var explore: HubBrainExplore? = nil
 
     @StateObject private var holder = HubBrainHolder()
     @State private var selected: String?
@@ -437,8 +447,9 @@ struct HubLivingBrainView: View {
                                 // Not scenePhase: in this UIKit-hosted app it never reads .active.
                                 // The display link stops by itself in the background.
                                 running: active, padding: interactive ? 36 : 22, topInset: topInset,
-                                selectedID: selected, refit: refit, tap: tap)
-                if let selected, let node = simulation.nodes.first(where: { $0.id == selected }) {
+                                selectedID: explore == nil ? selected : explore?.focus, foundIDs: explore?.found ?? [],
+                                bottomInset: explore?.bottomInset ?? 0, follows: explore != nil, refit: refit, tap: tap)
+                if explore == nil, let selected, let node = simulation.nodes.first(where: { $0.id == selected }) {
                     selectionChip(node)
                 }
             } else {
@@ -491,6 +502,10 @@ struct HubLivingBrainView: View {
     /// A tap on a dot selects it (its links light up); a second tap opens it.
     /// A tap on empty space clears the selection, or opens Knowledge.
     private func tap(_ id: String?) {
+        if let explore {
+            explore.pick(id.flatMap { id in holder.simulation?.nodes.first { $0.id == id } })
+            return
+        }
         guard let id, let node = holder.simulation?.nodes.first(where: { $0.id == id }) else {
             if selected != nil { withAnimation(.easeOut(duration: 0.2)) { selected = nil } }
             else { openExplorer?() }
@@ -555,6 +570,9 @@ private struct HubBrainSurface: UIViewRepresentable {
     let padding: CGFloat
     let topInset: CGFloat
     let selectedID: String?
+    let foundIDs: [String]
+    let bottomInset: CGFloat
+    let follows: Bool
     let refit: Int
     let tap: (String?) -> Void
 
@@ -564,8 +582,10 @@ private struct HubBrainSurface: UIViewRepresentable {
         view.tap = tap
         view.padding = padding
         view.topInset = topInset
+        view.bottomInset = bottomInset
+        view.follows = follows
         view.configure(simulation: simulation, interactive: interactive, allowsPan: allowsPan)
-        view.selectedID = selectedID
+        view.show(selected: selectedID, found: foundIDs)
         view.refit(token: refit)
         view.running = running
     }
@@ -580,18 +600,53 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
     var tap: ((String?) -> Void)?
     var padding: CGFloat = 22
     var topInset: CGFloat = 0 { didSet { if topInset != oldValue { setNeedsLayout() } } }
+    var bottomInset: CGFloat = 0 { didSet { if bottomInset != oldValue { setNeedsLayout() } } }
+    /// The camera goes to what is selected or found.
+    var follows = false
     /// The part of the view nothing covers, and its middle.
-    private var openSize: CGSize { CGSize(width: bounds.width, height: max(bounds.height * 0.4, bounds.height - topInset)) }
-    private var middleY: CGFloat { bounds.height - openSize.height / 2 }
+    private var openSize: CGSize { CGSize(width: bounds.width, height: max(bounds.height * (follows ? 0.25 : 0.4), bounds.height - topInset - bottomInset)) }
+    private var middleY: CGFloat { bounds.height - bottomInset - openSize.height / 2 }
     var running = false { didSet { if running != oldValue { running ? wake() : sleep() } } }
-    var selectedID: String? {
-        didSet {
-            guard selectedID != oldValue else { return }
-            focus = selectedID.flatMap { id in simulation?.nodes.firstIndex { $0.id == id } }
-            lit = Set(focus.map { [$0] + (simulation?.neighbors[$0] ?? []) } ?? [])
-            labelOrder = []
-            wake()
+    private var selectedID: String?
+    private var foundIDs: [String] = []
+
+    func show(selected: String?, found: [String]) {
+        guard selected != selectedID || found != foundIDs else { return }
+        selectedID = selected; foundIDs = found
+        relight()
+        wake()
+    }
+
+    /// Works out which dots stand out, and where the camera goes.
+    private func relight() {
+        guard let simulation else { return }
+        let nodes = simulation.nodes, wanted = Set(foundIDs)
+        focus = selectedID.flatMap { id in nodes.firstIndex { $0.id == id } }
+        found = wanted.isEmpty ? [] : Set(nodes.indices.filter { wanted.contains(nodes[$0].id) })
+        lit = focus.map { Set([$0] + simulation.neighbors[$0]) } ?? found.union(found.flatMap { simulation.neighbors[$0] })
+        labelOrder = []
+        for ring in rings.values { ring.removeFromSuperlayer() }
+        rings = [:]
+        for i in found where dots.indices.contains(i) {
+            let radius = nodes[i].radius + 2.4, ring = CALayer()
+            ring.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
+            ring.cornerRadius = radius
+            ring.borderWidth = 0.9
+            ring.borderColor = UIColor(HubWorkspacePalette.accent).resolvedColor(with: traitCollection).cgColor
+            ring.position = .zero
+            dots[i].addSublayer(ring)
+            rings[i] = ring
         }
+        guard follows else { return }
+        framed = (focus == nil ? found : lit).sorted()
+        userMoved = false; glide = .zero; homing = true
+    }
+
+    /// How bright a dot is.
+    private func level(_ i: Int, _ kind: HubBrainSimulation.Kind) -> Float {
+        if focus != nil { return lit.contains(i) ? 1 : found.contains(i) ? 0.6 : kind == .hub ? 0.35 : 0.2 }
+        if found.isEmpty { return 1 }
+        return found.contains(i) ? 1 : lit.contains(i) ? 0.6 : kind == .hub ? 0.3 : 0.14
     }
     /// Names in the order they claim space: the selected dot, domains, projects, the rest.
     private var labelOrder: [Int] = []
@@ -613,6 +668,12 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
     private var touchStart = CGPoint.zero
     private var focus: Int?
     private var lit = Set<Int>()
+    private var found = Set<Int>()
+    private var rings: [Int: CALayer] = [:]
+    /// What the camera frames; empty for everything.
+    private var framed: [Int] = []
+    /// The user's own zoom eases back while the camera goes somewhere.
+    private var homing = false
 
     private var displayLink: CADisplayLink?
     private var lastFrame: CFTimeInterval?
@@ -701,9 +762,8 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
         }
         guard simulation !== self.simulation else { return }
         self.simulation = simulation
-        focus = selectedID.flatMap { id in simulation.nodes.firstIndex { $0.id == id } }
-        lit = Set(focus.map { [$0] + simulation.neighbors[$0] } ?? [])
         buildLayers()
+        relight()
         drawStill()
         wake()
     }
@@ -711,7 +771,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
     /// Places every layer once, so the graph shows even before (or without) animation.
     private func drawStill() {
         guard let simulation, bounds.width > 0, bounds.height > 0 else { return }
-        if !userMoved { simulation.fit(openSize, padding: padding, immediate: simulation.scale == 0) }
+        if !userMoved { simulation.fit(openSize, padding: padding, immediate: simulation.scale == 0, only: framed) }
         _ = render(simulation)
     }
 
@@ -738,7 +798,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) { buildLayers(); wake() }
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) { buildLayers(); relight(); wake() }
     }
 
     override func didMoveToWindow() {
@@ -783,7 +843,12 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
             if hypot(glide.x, glide.y) < 8 { glide = .zero } else { gliding = true }
         }
         var framing = false
-        if !userMoved { framing = simulation.fit(openSize, padding: padding, immediate: false) }
+        if !userMoved { framing = simulation.fit(openSize, padding: padding, immediate: UIAccessibility.isReduceMotionEnabled, only: framed) }
+        if userMoved { homing = false }
+        if homing {
+            zoom += (1 - zoom) * 0.14; pan.x *= 0.86; pan.y *= 0.86
+            if abs(zoom - 1) < 0.005, hypot(pan.x, pan.y) < 0.5 { zoom = 1; pan = .zero; homing = false } else { framing = true }
+        }
         let fading = render(simulation)
         if !moving && !gliding && !framing && !fading && now > awakeUntil {
             sleep()
@@ -796,7 +861,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
         for layer in dots { layer.removeFromSuperlayer() }
         for layer in labels { layer?.removeFromSuperlayer() }
         for layer in spokes.values { layer.removeFromSuperlayer() }
-        dots = []; labels = []; spokes = [:]; lastGrow = 0; labelOrder = []; labelSpots = [:]
+        dots = []; labels = []; spokes = [:]; rings = [:]; lastGrow = 0; labelOrder = []; labelSpots = [:]
         guard let simulation else { return }
         let border = UIColor(HubWorkspacePalette.border).resolvedColor(with: traitCollection)
         mesh.strokeColor = border.cgColor
@@ -898,7 +963,6 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
     /// A node's name, drawn once into an image the first time it is needed.
     private func label(_ i: Int, _ node: HubBrainSimulation.Node) -> CALayer? {
         if let made = labels[i] { return made }
-        guard node.kind != .chat else { return nil }
         let text = NSMutableAttributedString()
         let caption = UIFont.preferredFont(forTextStyle: .caption2)
         switch node.kind {
@@ -955,13 +1019,13 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
 
-        let dim = focus != nil
+        let dim = focus != nil || !found.isEmpty
         // Links: domain spokes in their domain's colour, the rest as a fine mesh.
         let meshPath = CGMutablePath(), similarPath = CGMutablePath(), highlightPath = CGMutablePath()
         var spokePaths: [Int: CGMutablePath] = [:]
         for link in simulation.links where link.visible {
             let a = points[link.a], b = points[link.b]
-            if let focus, link.a == focus || link.b == focus {
+            if focus == nil ? found.contains(link.a) || found.contains(link.b) : link.a == focus || link.b == focus {
                 highlightPath.move(to: a); highlightPath.addLine(to: b)
             } else if link.similar {
                 similarPath.move(to: a); similarPath.addLine(to: b)
@@ -997,11 +1061,11 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
             if dot.isHidden == visible { dot.isHidden = !visible }
             guard visible else { continue }
             dot.position = p
-            let bigger: CGFloat = i == focus ? 1.8 : 1
+            let bigger: CGFloat = i == focus ? 1.8 : focus == nil && found.contains(i) ? 1.35 : 1
             if regrow || i == focus || dot.affineTransform().a != grow * bigger {
                 dot.setAffineTransform(CGAffineTransform(scaleX: grow * bigger, y: grow * bigger))
             }
-            let target: Float = dim && !lit.contains(i) ? (kinds[i] == .hub ? 0.35 : 0.2) : 1
+            let target = level(i, kinds[i])
             if dotShown[i] != target {
                 dotShown[i] += (target - dotShown[i]) * 0.25
                 if abs(dotShown[i] - target) < 0.02 { dotShown[i] = target } else { fading = true }
@@ -1018,21 +1082,28 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
             labelOrder = nodes.indices.sorted { rank(kinds[$0], $0) < rank(kinds[$1], $1) }
         }
         for i in labelOrder {
-            guard kinds[i] != .chat else { continue }
+            // A chat is named only when it is what somebody looks for.
+            guard kinds[i] != .chat || i == focus || found.contains(i) else { continue }
             var target: Float
             switch kinds[i] {
             case .hub, .project: target = dim && !lit.contains(i) ? 0.35 : 1
-            default: target = focus == nil ? noteNames : (lit.contains(i) ? (i == focus ? 1 : 0.85) : 0)
+            default:
+                if focus != nil { target = lit.contains(i) ? (i == focus ? 1 : 0.85) : 0 }
+                else if found.isEmpty { target = noteNames }
+                else { target = found.contains(i) ? 1 : found.count <= 3 && lit.contains(i) ? 0.55 : 0 }
             }
             if !bounds.contains(points[i]) { target = 0 }
             var shown = labelShown[i]
             if target == 0 && shown == 0 { continue }
             let node = nodes[i]
             guard let layer = label(i, node) else { continue }
-            let below = node.radius * lastGrow * (node.kind == .project ? 1.9 : 1) * (i == focus ? 1.8 : 1) + 4
+            // As large as the dot is drawn, with its ring.
+            let bigger: CGFloat = i == focus ? 1.8 : focus == nil && found.contains(i) ? 1.35 : 1
+            let drawn: CGFloat = node.radius * (node.kind == .project ? 1.9 : 1) + (found.contains(i) ? 2.4 : 0)
+            let below = drawn * lastGrow * bigger + 4
             var box: CGRect?
             if target > 0 {
-                let needed = i == focus || kinds[i] == .hub || kinds[i] == .project
+                let needed = i == focus || kinds[i] == .hub || kinds[i] == .project || found.count <= 12 && found.contains(i)
                 if let place = placer.place(layer.bounds.size, at: points[i], gap: below, last: labelSpots[i], needed: needed) {
                     box = place.box
                     labelSpots[i] = place.spot
@@ -1053,10 +1124,11 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
     /// Who gets a name first when names would overlap.
     private func rank(_ kind: HubBrainSimulation.Kind, _ i: Int) -> Int {
         if i == focus { return 0 }
+        if found.contains(i) { return 1 }
         switch kind {
-        case .hub: return 1
-        case .project: return 2
-        default: return lit.contains(i) ? 3 : 4
+        case .hub: return 2
+        case .project: return 3
+        default: return lit.contains(i) ? 4 : 5
         }
     }
 

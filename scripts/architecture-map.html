@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>HUB architecture</title>
+<style>
+:root{--text:#fff;--muted:#85858a;--soft:#c9c9ce;--accent:#d6f35c;--line:#242426}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:#000;color:var(--text);font:16px/1.45 -apple-system,system-ui,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+body{margin:0 auto;max-width:620px;padding:calc(env(safe-area-inset-top) + 10px) 20px calc(env(safe-area-inset-bottom) + 72px);min-height:100vh;overflow-x:hidden}
+body::after{content:"";position:fixed;inset:auto 0 0;height:34vh;pointer-events:none;background:radial-gradient(90% 100% at 50% 100%,rgba(214,243,92,.09),transparent 72%);z-index:-1}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer;touch-action:manipulation}
+button:active{opacity:.55}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+h1,h2,h3,p{margin:0;font-weight:inherit;font-size:inherit}
+.find{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);height:48px}
+.find svg{flex:none}
+.find input{flex:1;min-width:0;height:46px;background:none;border:0;outline:0;color:var(--text);font:inherit;font-size:17px;caret-color:var(--accent)}
+.find input::placeholder{color:var(--muted)}
+.find input::-webkit-search-cancel-button{display:none}
+.find button{width:44px;height:44px;text-align:right;color:var(--muted);font-size:15px}
+#map{display:block;width:100%;height:auto;margin:10px 0 0;touch-action:pan-y}
+#map .wire{fill:none;stroke:#fff;transition:opacity .25s,stroke .25s}
+#map .spot{cursor:pointer;transition:opacity .25s}
+#map .spot circle{transition:fill .25s,stroke .25s}
+#map text{font-size:13px;fill:var(--text);text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:#000;stroke-width:5px;stroke-linejoin:round}
+.big{font-size:26px;line-height:1.2;font-weight:600;letter-spacing:-.01em}
+.lead{color:var(--soft);margin-top:8px;font-size:17px}
+.head{color:var(--muted);font-size:14px;margin:28px 0 4px}
+.row{display:block;width:100%;min-height:44px;padding:13px 0;border-bottom:1px solid var(--line)}
+.row b{display:block;font-weight:500;font-size:17px}
+.row span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--muted);font-size:15px;margin-top:2px}
+.step{display:flex;gap:14px;align-items:baseline}
+.step i{flex:none;width:20px;color:var(--accent);font-style:normal;font-variant-numeric:tabular-nums}
+.step b{display:inline}
+.words{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:2px}
+.words button{min-height:44px;color:var(--accent)}
+.back{min-height:44px;color:var(--muted);font-size:15px;margin-top:6px}
+.path{color:var(--muted);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;margin-top:10px}
+.halves{display:flex;gap:24px;margin-top:22px;border-bottom:1px solid var(--line)}
+.halves button{min-height:44px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.halves button[aria-pressed=true]{color:var(--text);border-color:var(--accent)}
+.next{display:flex;justify-content:space-between;margin-top:22px}
+.next button{min-height:44px;color:var(--accent);font-size:17px}
+.foot{color:var(--muted);font-size:13px;margin-top:36px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style></head><body>
+<div class="find"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#85858a" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5"/><path d="M12 12l4 4"/></svg>
+<input id="find" type="search" placeholder="Search in HUB" aria-label="Search in HUB" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button id="clear" hidden>Clear</button></div>
+<svg id="map" viewBox="0 0 340 420" role="group" aria-label="The parts of HUB"></svg>
+<main id="page" aria-live="polite"></main>
+<script type="application/json" id="hub-map">/*DATA*/</script>
+<script>
+(() => {
+  "use strict";
+  const data = JSON.parse(document.getElementById("hub-map").textContent), NS = "http://www.w3.org/2000/svg";
+  const page = document.getElementById("page"), map = document.getElementById("map"), find = document.getElementById("find"), clear = document.getElementById("clear");
+  const partOf = new Map(data.parts.map(part => [part.id, part])), files = data.files, still = matchMedia("(prefers-reduced-motion:reduce)").matches;
+  const uses = files.map(() => []), usedBy = files.map(() => []), asks = files.map(() => []);
+  for (const [from, to] of data.uses) { uses[from].push(to); usedBy[to].push(from); }
+  for (const [from, to, address] of data.calls) { asks[from].push([to, address]); if (!usedBy[to].includes(from)) usedBy[to].push(from); }
+  const together = new Map();
+  for (const [a, b, count] of data.between) for (const [from, to] of [[a, b], [b, a]]) (together.get(from) ?? together.set(from, []).get(from)).push([to, count]);
+  for (const list of together.values()) list.sort((a, b) => b[1] - a[1]);
+
+  // The phone above, the PC below, the assistant between them.
+  const AT = { phone: [170, 28], day: [66, 82], chat: [38, 162], voice: [38, 246], camera: [66, 326], data: [274, 82], memory: [302, 162], work: [302, 246], pc: [274, 326], assistant: [170, 200], pcprogram: [170, 376] };
+  const make = (name, values, parent) => { const item = document.createElementNS(NS, name); for (const key in values) item.setAttribute(key, values[key]); parent?.append(item); return item; };
+  const wires = [], spots = new Map(), most = Math.max(...data.between.filter(([a, b]) => AT[a] && AT[b]).map(link => link[2]));
+  for (const [a, b, count] of data.between) {
+    if (!AT[a] || !AT[b]) continue;
+    const [x, y] = AT[a], [u, v] = AT[b], bend = .16, mx = (x + u) / 2 + (170 - (x + u) / 2) * bend, my = (y + v) / 2 + (200 - (y + v) / 2) * bend, weight = Math.sqrt(count / most);
+    wires.push({ a, b, weight, item: make("path", { class: "wire", d: `M${x} ${y}Q${mx} ${my} ${u} ${v}`, "stroke-width": (.6 + 1.8 * weight).toFixed(2), opacity: 0 }, map) });
+  }
+  // At rest only the strongest lines show; a tapped part shows its own.
+  const joined = new Set();
+  wires.sort((a, b) => b.weight - a.weight).forEach((wire, at) => { wire.rest = at < 14 || !joined.has(wire.a) || !joined.has(wire.b) ? (.16 + .3 * wire.weight).toFixed(2) : 0; joined.add(wire.a).add(wire.b); });
+  for (const id in AT) {
+    const part = partOf.get(id), [x, y] = AT[id], size = id === "assistant" ? 21 : 9 + Math.min(6, Math.sqrt(part.count) / 2.2);
+    const spot = make("g", { class: "spot", role: "button", tabindex: 0, "aria-label": part.name }, map);
+    make("circle", { cx: x, cy: y, r: 32, fill: "transparent" }, spot);
+    make("circle", { class: "dot", cx: x, cy: y, r: size, fill: "#000", stroke: "#fff", "stroke-width": 1.6 }, spot);
+    make("text", { x, y: y + size + 17 }, spot).textContent = part.short;
+    spot.addEventListener("click", () => open({ part: id })); spot.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open({ part: id }); } });
+    spots.set(id, spot);
+  }
+  function light(chosen) {
+    const near = new Set(chosen);
+    if (chosen.length === 1) for (const [to] of (together.get(chosen[0]) ?? []).filter(([to]) => AT[to]).slice(0, 5)) near.add(to);
+    for (const wire of wires) {
+      const on = chosen.length === 1 ? chosen.includes(wire.a) && near.has(wire.b) || chosen.includes(wire.b) && near.has(wire.a) : chosen.length > 1 && chosen.includes(wire.a) && chosen.includes(wire.b);
+      wire.item.setAttribute("opacity", on ? .9 : chosen.length ? 0 : wire.rest); wire.item.style.stroke = on ? "var(--accent)" : "#fff";
+    }
+    for (const [id, spot] of spots) { const dot = spot.querySelector(".dot"), on = chosen.includes(id); spot.style.opacity = !chosen.length || near.has(id) ? 1 : .32; dot.style.fill = on ? "var(--accent)" : "#000"; dot.style.stroke = on ? "var(--accent)" : "#fff"; spot.setAttribute("aria-pressed", on); }
+  }
+
+  const el = (name, className, text, tap) => { const item = document.createElement(name); if (className) item.className = className; if (text !== undefined) item.textContent = text; if (tap) item.addEventListener("click", tap); return item; };
+  const row = (title, about, tap) => { const item = el("button", "row", undefined, tap); item.append(el("b", "", title)); if (about) item.append(el("span", "", about)); return item; };
+  const fileRow = at => row(files[at].name, files[at].about, () => open({ file: at }));
+  /** Long lists come a page at a time. */
+  function list(rows, first = 12) {
+    const box = el("div"); let shown = 0;
+    const more = el("button", "back", "", () => add(40));
+    const add = count => { for (const next of rows.slice(shown, shown + count)) box.insertBefore(next(), more); shown = Math.min(rows.length, shown + count); more.hidden = shown >= rows.length; more.textContent = `Show ${Math.min(40, rows.length - shown)} more`; };
+    box.append(more); add(first); return box;
+  }
+  const group = (title, rows, first) => rows.length ? [el("h3", "head", title), list(rows, first)] : [];
+
+  const trail = [{}];
+  const same = (a, b) => a.part === b.part && a.file === b.file && a.step === b.step;
+  function open(place) { if (!same(trail.at(-1), place)) trail.push(place); show(true); }
+  function back() { if (trail.length > 1) trail.pop(); show(true); }
+  const nameOf = place => place.file !== undefined ? files[place.file].name : place.part ? partOf.get(place.part).name : place.step !== undefined ? data.tour[place.step].title : "Overview";
+
+  function show(move) {
+    const place = trail.at(-1), text = find.value.trim(); page.replaceChildren(); clear.hidden = !text; map.style.display = text || place.file !== undefined ? "none" : "";
+    if (text) return results(text);
+    if (trail.length > 1) page.append(el("button", "back", "‹ " + nameOf(trail.at(-2)), back));
+    if (place.part) part(place.part); else if (place.file !== undefined) file(place.file); else if (place.step !== undefined) step(place.step); else start();
+    if (move) window.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
+  }
+  function start() {
+    light([]);
+    page.append(el("p", "lead", "Tap a part to see what it does and what it works with."), el("h3", "head", "How it works"));
+    data.tour.forEach((value, at) => { const item = el("button", "row step", undefined, () => open({ step: at })); item.append(el("i", "", String(at + 1)), el("b", "", value.title)); page.append(item); });
+    page.append(el("h3", "head", "Around it"));
+    for (const value of data.parts) if (!AT[value.id]) page.append(row(value.name, value.about, () => open({ part: value.id })));
+    page.append(el("p", "foot", `HUB ${data.version}, ${new Date(data.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}. ${files.length.toLocaleString("en")} files, read from the source itself.`));
+  }
+  function part(id) {
+    const value = partOf.get(id), near = (together.get(id) ?? []).filter(([to]) => AT[to]).slice(0, 5); light(AT[id] ? [id] : []);
+    page.append(el("h2", "big", value.name), el("p", "lead", value.about));
+    if (near.length) { const words = el("div", "words"); for (const [to] of near) words.append(el("button", "", partOf.get(to).short, () => open({ part: to }))); page.append(el("h3", "head", "Works most with"), words); }
+    const mine = files.map((_, at) => at).filter(at => files[at].part === id).sort((a, b) => usedBy[b].length + uses[b].length - usedBy[a].length - uses[a].length);
+    const sides = [["On the phone", mine.filter(at => files[at].path.startsWith("mobile/"))], ["On the PC", mine.filter(at => !files[at].path.startsWith("mobile/"))]].filter(side => side[1].length);
+    const bar = el("div", "halves"), box = el("div");
+    const choose = at => { [...bar.children].forEach((item, index) => item.setAttribute("aria-pressed", index === at)); box.replaceChildren(list(sides[at][1].map(file => () => fileRow(file)))); };
+    sides.forEach(([name, list], at) => bar.append(el("button", "", `${name} ${list.length}`, () => choose(at)))); page.append(bar, box); choose(0);
+  }
+  function file(at) {
+    const value = files[at]; light(AT[value.part] ? [value.part] : []);
+    page.append(el("h2", "big", value.name), el("p", "lead", value.about), el("p", "path", `${value.path}, ${value.lines} lines`));
+    const words = el("div", "words"); words.append(el("button", "", partOf.get(value.part).name, () => open({ part: value.part }))); page.append(words);
+    page.append(...group("Asks the PC", asks[at].map(([to, address]) => () => row(files[to].name, address, () => open({ file: to }))), 6));
+    page.append(...group("What is in it", value.holds.map(([name, about]) => () => { const item = el("div", "row"); item.append(el("b", "", name)); if (about) item.append(el("span", "", about)); return item; }), 8));
+    page.append(...group("Uses", uses[at].map(to => () => fileRow(to)), 6), ...group("Used by", usedBy[at].filter(from => files[from].part !== "tests").map(from => () => fileRow(from)), 6), ...group("Checked by", usedBy[at].filter(from => files[from].part === "tests").map(from => () => fileRow(from)), 3));
+  }
+  function step(at) {
+    const value = data.tour[at], parts = [...new Set(value.files.map(file => files[file].part))]; light(parts.filter(id => AT[id]));
+    page.append(el("p", "head", `Step ${at + 1} of ${data.tour.length}`), el("h2", "big", value.title), el("p", "lead", value.about));
+    const go = to => { trail[trail.length - 1] = { step: to }; show(true); }, next = el("div", "next");
+    next.append(at ? el("button", "", "Back", () => go(at - 1)) : el("span"), at + 1 < data.tour.length ? el("button", "", "Next", () => go(at + 1)) : el("button", "", "Done", () => { trail.length = 1; show(true); }));
+    page.append(next, ...group("Where it is", value.files.map(file => () => fileRow(file))));
+  }
+  const plain = text => text.toLocaleLowerCase("en").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  let shelf;
+  function results(text) {
+    shelf ??= files.map(value => ({ name: plain(value.name + " " + value.path.split("/").pop()), about: plain(value.about), holds: plain(value.holds.map(item => item.join(" ")).join(" ")) }));
+    const words = plain(text).split(/\s+/), found = [];
+    shelf.forEach((value, at) => { let points = 0; for (const word of words) { const here = value.name.includes(word) ? 6 : value.about.includes(word) ? 3 : value.holds.includes(word) ? 1 : 0; if (!here) return; points += here; } found.push([at, points - (["tests", "building", "web"].includes(files[at].part) ? 3 : 0)]); });
+    found.sort((a, b) => b[1] - a[1] || usedBy[b[0]].length - usedBy[a[0]].length);
+    const parts = data.parts.filter(value => words.every(word => plain(value.name + " " + value.about).includes(word))), go = place => { find.value = ""; find.blur(); open(place); };
+    if (!found.length && !parts.length) { page.append(el("p", "lead", `Nothing in HUB is called “${text}”.`)); return; }
+    if (parts.length) page.append(...group("Parts", parts.map(value => () => row(value.name, value.about, () => go({ part: value.id })))));
+    if (found.length) page.append(...group(`Files, ${found.length}`, found.map(([at]) => () => row(files[at].name, files[at].about, () => go({ file: at }))), 20));
+  }
+  find.addEventListener("input", () => show(false)); find.addEventListener("keydown", event => { if (event.key === "Enter") find.blur(); });
+  clear.addEventListener("click", () => { find.value = ""; show(false); find.focus(); });
+  show(false);
+})();
+</script></body></html>

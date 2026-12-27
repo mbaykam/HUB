@@ -1,24 +1,9 @@
 import SwiftUI
 import UIKit
 import ARKit
-import SceneKit
+import AVFoundation
 import Vision
 import HubNative
-
-/// An overlay as drawn this display frame, in view points.
-struct HubProjectedOverlay: Identifiable, Equatable {
-    let id: String
-    let style: HubCameraOverlay.Style
-    let label: String?
-    let step: Int?
-    var point: CGPoint
-    var rect: CGRect?
-    var radius: CGFloat
-    var visible: Bool
-    /// Where the off-screen pointer sits, and the direction to the target.
-    var edgePoint: CGPoint
-    var edgeAngle: Double
-}
 
 /// A recognised thing as drawn this display frame, for "Show what HUB sees".
 struct HubProjectedMark: Identifiable, Equatable {
@@ -41,18 +26,21 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
     @Published private(set) var hint: String?
     @Published private(set) var paused = false
     @Published var showMarks = false
+    @Published private(set) var torch = false
+    /// Where the user tapped to say "this one".
+    @Published private(set) var tapped: CGPoint?
     @Published var voice: HubVoiceCallSummary?
 
     let fixture: Bool
     private let context: HubVoiceAttachmentContext?
     private var live: HubLiveScreenSharing?
-    private weak var view: ARSCNView?
+    private let room = HubCameraRoom()
+    private lazy var pins = HubCameraPins(room: room)
     private var known: [Int: Known] = [:]
-    private var pinned: [Pinned] = []
-    private var poses: [UUID: Pose] = [:]
+    private var poses: [UUID: Look] = [:]
     private var poseOrder: [UUID] = []
     private var lastShareStart = Date.distantPast
-    private var sequences: [Int: Pose] = [:]
+    private var sequences: [Int: Look] = [:]
     private var applied: String?
     private var timer: Timer?
     private var link: CADisplayLink?
@@ -60,6 +48,7 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
     private var lastUpload = Date.distantPast
     private var shareID = UUID()
     private var fixtureItems: [HubProjectedOverlay] = []
+    private var fixtureSize = CGSize.zero
 
     private struct Known {
         let id: Int
@@ -71,22 +60,10 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
         var seen: Date
     }
 
-    private struct Pinned {
-        let id: String
-        let item: HubCameraOverlay.Item
-        var center: simd_float3
-        var corners: [simd_float3]?
-        var radius: Float
-        let mark: Int?
-    }
-
-    /// The camera as it was for one uploaded frame, so a point the model chose
-    /// on that frame becomes a ray in the room even after the phone moved.
-    private struct Pose {
-        let transform: simd_float4x4
-        let intrinsics: simd_float3x3
-        let resolution: CGSize
-        let viewToImage: CGAffineTransform
+    /// An uploaded picture: where the camera was and what was numbered on it.
+    private struct Look {
+        let pose: HubCameraPose
+        let marks: [HubVisionScene.Mark]
     }
 
     struct Detection: Sendable {
@@ -95,6 +72,8 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
         let text: String?
         let kind: Int // 0 text, 1 panel, 2 object, 3 fingertip
     }
+    /// A place the user tapped; nothing the phone recognises by itself.
+    private static let tapKind = 4
 
     init(context: HubVoiceAttachmentContext?, fixture: Bool = false) {
         self.context = context
@@ -109,7 +88,7 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
             try await context.voiceAPI.screenConsent(callId: context.callID, shareID: id, start: start)
         }, upload: { [weak self] id, sequence, frame in
             let status = try await context.voiceAPI.cameraFrame(callId: context.callID, shareID: id, sequence: sequence, frame: frame)
-            await self?.received(status, frame: frame.id, sequence: sequence)
+            self?.received(status, frame: frame.id, sequence: sequence)
         }, owned: context.stillOwned)
         sharing.changed = { [weak self] in self?.status = self?.live?.status ?? "" }
         live = sharing
@@ -118,7 +97,7 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
     // MARK: Lifecycle
 
     func attach(_ view: ARSCNView) {
-        self.view = view
+        room.view = view
         view.session.delegate = self
         start()
     }
@@ -129,10 +108,11 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
             status = "The live camera needs an iPhone with motion tracking."
             return
         }
-        guard let view else { return }
+        guard let view = room.view else { return }
         let configuration = ARWorldTrackingConfiguration()
         configuration.planeDetection = [.horizontal, .vertical]
         if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) { configuration.frameSemantics.insert(.sceneDepth) }
+        if !paused { pins.reset(); known = [:] }
         view.session.run(configuration, options: paused ? [] : [.resetTracking, .removeExistingAnchors])
         paused = false
         shareID = UUID()
@@ -155,7 +135,8 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
         timer?.invalidate(); timer = nil
         link?.invalidate(); link = nil
         live?.stop()
-        view?.session.pause()
+        light(false)
+        room.view?.session.pause()
     }
 
     func togglePause() {
@@ -163,26 +144,48 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
         paused = true
         timer?.invalidate(); timer = nil
         live?.stop()
-        view?.session.pause()
+        light(false)
+        room.view?.session.pause()
         status = "Camera paused. HUB no longer receives frames."
     }
 
     func clearOverlays() {
-        pinned.removeAll()
+        pins.clear()
         note = nil
-        if fixture { fixtureItems = [] }
         overlays = []
+        if fixture { layoutMoreFixture() }
+    }
+
+    func toggleTorch() { light(!torch) }
+
+    private func light(_ on: Bool) {
+        guard on != torch else { return }
+        if fixture { torch = on; return }
+        var camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+        if #available(iOS 16.0, *) { camera = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera ?? camera }
+        guard let camera, camera.hasTorch, (try? camera.lockForConfiguration()) != nil else { return }
+        camera.torchMode = on ? .on : .off
+        camera.unlockForConfiguration()
+        torch = on
+    }
+
+    /// "This one": the assistant finds it on the next picture as a mark of its own.
+    func tap(at point: CGPoint) {
+        guard !paused else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        guard !fixture else { tapped = point; return }
+        known = known.filter { $0.value.kind != Self.tapKind }
+        guard let world = room.place(at: point), let id = (1...99).first(where: { known[$0] == nil }) else { return }
+        known[id] = Known(id: id, kind: Self.tapKind, label: "The user taps here", text: nil, world: world, size: CGSize(width: 64, height: 64), seen: Date())
+        tapped = point
     }
 
     // MARK: Seeing
 
     private func tick() {
-        guard !detecting, !paused, let view, view.bounds.width > 0, let frame = view.session.currentFrame else { return }
+        guard !detecting, !paused, let view = room.view, view.bounds.width > 0, let frame = room.frame, let pose = room.pose() else { return }
         if case .notAvailable = frame.camera.trackingState { return }
         let size = view.bounds.size
-        let orientation = view.window?.windowScene?.interfaceOrientation ?? .portrait
-        let pose = Pose(transform: frame.camera.transform, intrinsics: frame.camera.intrinsics, resolution: frame.camera.imageResolution,
-                        viewToImage: frame.displayTransform(for: orientation, viewportSize: size).inverted())
         // The camera is still on screen, so a share that ended after a long
         // network gap starts again.
         if let live, !live.active, context?.stillOwned() == true, Date().timeIntervalSince(lastShareStart) > 5 {
@@ -199,11 +202,15 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
         }
     }
 
-    private func detected(_ found: [Detection], pose: Pose, image: CGImage, size: CGSize, upload: Bool, capturedAt: Date) {
+    private func detected(_ found: [Detection], pose: HubCameraPose, image: CGImage, size: CGSize, upload: Bool, capturedAt: Date) {
         detecting = false
-        guard view != nil, !paused else { return }
+        guard room.view != nil, !paused else { return }
         let now = Date()
         var claimed = Set<Int>()
+        // What a pin follows is where the pin is.
+        let held = pins.marks
+        for mark in held { if let world = pins.world(ofMark: mark) { known[mark]?.world = world } }
+        pins.recognise(found.map { ($0.box, $0.label, $0.text) }, pose: pose)
         for detection in found {
             let rect = CGRect(x: detection.box.minX * size.width, y: detection.box.minY * size.height,
                               width: detection.box.width * size.width, height: detection.box.height * size.height)
@@ -211,30 +218,29 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
             let reach = rect.insetBy(dx: -max(14, rect.width * 0.3), dy: -max(14, rect.height * 0.3))
             let match = known.values
                 .filter { !claimed.contains($0.id) && $0.kind == detection.kind }
-                .compactMap { item in screenPoint(item.world).map { (item, $0) } }
+                .compactMap { item in room.point(item.world).map { (item, $0) } }
                 .filter { reach.contains($0.1) }
                 .min { hypot($0.1.x - center.x, $0.1.y - center.y) < hypot($1.1.x - center.x, $1.1.y - center.y) }
             if let match {
                 let item = match.0
                 var updated = item
-                if let world = worldPoint(at: center) { updated.world = simd_mix(item.world, world, simd_float3(repeating: 0.35)) }
+                if !held.contains(item.id), let world = room.place(at: center) { updated.world = simd_mix(item.world, world, simd_float3(repeating: 0.35)) }
                 updated.size = rect.size; updated.seen = now; updated.label = detection.label
                 if let text = detection.text { updated.text = text }
                 known[item.id] = updated
                 claimed.insert(item.id)
-            } else if let world = worldPoint(at: center), let id = (1...99).first(where: { known[$0] == nil }) {
+            } else if let world = room.place(at: center), let id = (1...99).first(where: { known[$0] == nil }) {
                 known[id] = Known(id: id, kind: detection.kind, label: detection.label, text: detection.text, world: world, size: rect.size, seen: now)
                 claimed.insert(id)
             }
         }
         // Forget what has been gone a while, unless an overlay is pinned to it.
-        let held = Set(pinned.compactMap(\.mark))
-        known = known.filter { now.timeIntervalSince($0.value.seen) < 8 || held.contains($0.key) }
+        known = known.filter { now.timeIntervalSince($0.value.seen) < ($0.value.kind == Self.tapKind ? 20 : 8) || held.contains($0.key) }
         guard upload else { return }
         lastUpload = now
         let scene = visibleScene(size: size, now: now)
         let id = UUID()
-        poses[id] = pose
+        poses[id] = Look(pose: pose, marks: scene.marks)
         poseOrder.append(id)
         while poseOrder.count > 12 { poses.removeValue(forKey: poseOrder.removeFirst()) }
         Task.detached(priority: .utility) { [weak self] in
@@ -247,8 +253,10 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
     /// The numbered things in view right now, as fractions of the screen.
     private func visibleScene(size: CGSize, now: Date) -> HubVisionScene {
         let bounds = CGRect(origin: .zero, size: size)
-        let marks: [HubVisionScene.Mark] = known.values.sorted { $0.id < $1.id }.compactMap { item in
-            guard now.timeIntervalSince(item.seen) < 2.5, let point = screenPoint(item.world), bounds.contains(point) else { return nil }
+        // What the user tapped comes first, so it is never one too many.
+        let order = known.values.sorted { ($0.kind == Self.tapKind ? 0 : $0.id) < ($1.kind == Self.tapKind ? 0 : $1.id) }
+        let marks: [HubVisionScene.Mark] = order.compactMap { item in
+            guard now.timeIntervalSince(item.seen) < (item.kind == Self.tapKind ? 20 : 2.5), let point = room.point(item.world), bounds.contains(point) else { return nil }
             let rect = CGRect(x: point.x - item.size.width / 2, y: point.y - item.size.height / 2, width: item.size.width, height: item.size.height)
                 .intersection(bounds)
             guard !rect.isNull, rect.width > 2, rect.height > 2 else { return nil }
@@ -271,156 +279,35 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
     // MARK: Overlays
 
     private func apply(_ overlay: HubCameraOverlay) {
-        if overlay.clear { pinned.removeAll() }
         note = overlay.note.isEmpty ? (overlay.drawable.isEmpty ? nil : note) : overlay.note
         if overlay.drawable.isEmpty && overlay.clear { note = nil }
-        let pose = sequences[overlay.sequence]
-        for (index, item) in overlay.drawable.enumerated() {
-            if let pin = resolve(item, pose: pose, id: "\(overlay.id)-\(index)") { pinned.append(pin) }
+        let look = sequences[overlay.sequence]
+        pins.add(overlay, pose: look?.pose, marks: look?.marks ?? []) { mark in
+            known[mark].map { HubCameraPins.Thing(world: $0.world, size: $0.size, label: $0.label, text: $0.text) }
         }
-        pinned = Array(pinned.suffix(12))
-        if !overlay.drawable.isEmpty { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
-    }
-
-    private func resolve(_ item: HubCameraOverlay.Item, pose: Pose?, id: String) -> Pinned? {
-        guard let view else { return nil }
-        let size = view.bounds.size
-        if let mark = item.mark {
-            guard let target = known[mark] else { return nil }
-            let corners = cornersAround(target.world, width: target.size.width + 12, height: target.size.height + 12)
-            let radius = worldRadius(at: target.world, points: max(target.size.width, target.size.height) / 2 + 10)
-            return Pinned(id: id, item: item, center: target.world, corners: corners, radius: radius, mark: mark)
-        }
-        guard let x = item.x, let y = item.y else { return nil }
-        let normalized = CGPoint(x: x, y: y)
-        let center: simd_float3?
-        if let pose { center = hit(pose, normalized) }
-        else { center = worldPoint(at: CGPoint(x: x * size.width, y: y * size.height)) }
-        guard let center else { return nil }
-        var corners: [simd_float3]?
-        if let width = item.width, let height = item.height {
-            let points = [CGPoint(x: x, y: y), CGPoint(x: x + width, y: y), CGPoint(x: x + width, y: y + height), CGPoint(x: x, y: y + height)]
-            if let pose {
-                let found = points.compactMap { onPlane(pose, $0, through: center) }
-                corners = found.count == 4 ? found : nil
-            } else {
-                corners = cornersAround(center, width: width * size.width, height: height * size.height)
-            }
-        }
-        return Pinned(id: id, item: item, center: center, corners: corners, radius: worldRadius(at: center, points: 30), mark: nil)
-    }
-
-    /// A ray through a point of an earlier frame, from where the camera was then.
-    private func ray(_ pose: Pose, _ normalized: CGPoint) -> (origin: simd_float3, direction: simd_float3) {
-        let image = normalized.applying(pose.viewToImage)
-        let px = Float(image.x * pose.resolution.width), py = Float(image.y * pose.resolution.height)
-        let k = pose.intrinsics
-        let local = simd_float4((px - k.columns.2.x) / k.columns.0.x, -(py - k.columns.2.y) / k.columns.1.y, -1, 0)
-        let world = pose.transform * local
-        return (pose.transform.position, simd_normalize(simd_float3(world.x, world.y, world.z)))
-    }
-
-    private func hit(_ pose: Pose, _ normalized: CGPoint) -> simd_float3? {
-        guard let view else { return nil }
-        let line = ray(pose, normalized)
-        let query = ARRaycastQuery(origin: line.origin, direction: line.direction, allowing: .estimatedPlane, alignment: .any)
-        if let result = view.session.raycast(query).first { return result.worldTransform.position }
-        // No surface found: the depth of the nearest recognised thing, or arm's length.
-        let depth = known.values.map { simd_length($0.world - line.origin) }.min() ?? 0.8
-        return line.origin + line.direction * min(3, max(0.3, depth))
-    }
-
-    private func onPlane(_ pose: Pose, _ normalized: CGPoint, through center: simd_float3) -> simd_float3? {
-        let line = ray(pose, normalized)
-        let forward = -simd_float3(pose.transform.columns.2.x, pose.transform.columns.2.y, pose.transform.columns.2.z)
-        let along = simd_dot(line.direction, forward)
-        guard along > 0.01 else { return nil }
-        return line.origin + line.direction * (simd_dot(center - line.origin, forward) / along)
-    }
-
-    private func worldPoint(at point: CGPoint) -> simd_float3? {
-        guard let view else { return nil }
-        if let query = view.raycastQuery(from: point, allowing: .estimatedPlane, alignment: .any),
-           let result = view.session.raycast(query).first { return result.worldTransform.position }
-        guard let camera = view.session.currentFrame?.camera.transform.position else { return nil }
-        let near = simd_float3(view.unprojectPoint(SCNVector3(Float(point.x), Float(point.y), 0)))
-        let far = simd_float3(view.unprojectPoint(SCNVector3(Float(point.x), Float(point.y), 1)))
-        return camera + simd_normalize(far - near) * 0.8
-    }
-
-    private func screenPoint(_ world: simd_float3) -> CGPoint? {
-        guard let view, let camera = view.session.currentFrame?.camera.transform else { return nil }
-        let forward = -simd_float3(camera.columns.2.x, camera.columns.2.y, camera.columns.2.z)
-        guard simd_dot(world - camera.position, forward) > 0.05 else { return nil }
-        let projected = view.projectPoint(SCNVector3(world))
-        return CGPoint(x: CGFloat(projected.x), y: CGFloat(projected.y))
-    }
-
-    private func cornersAround(_ world: simd_float3, width: CGFloat, height: CGFloat) -> [simd_float3]? {
-        guard let view else { return nil }
-        let center = view.projectPoint(SCNVector3(world))
-        let offsets: [(CGFloat, CGFloat)] = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]
-        return offsets.map { dx, dy in
-            simd_float3(view.unprojectPoint(SCNVector3(center.x + Float(dx * width), center.y + Float(dy * height), center.z)))
+        if !overlay.drawable.isEmpty {
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            // It answered what the user tapped at.
+            known = known.filter { $0.value.kind != Self.tapKind || pins.marks.contains($0.key) }
         }
     }
 
-    private func worldRadius(at world: simd_float3, points: CGFloat) -> Float {
-        guard let view else { return 0.05 }
-        let center = view.projectPoint(SCNVector3(world))
-        let edge = simd_float3(view.unprojectPoint(SCNVector3(center.x + Float(points), center.y, center.z)))
-        return max(0.01, simd_length(edge - world))
-    }
-
-    /// Projects every pinned overlay for this display frame.
+    /// Everything where it is for this display frame.
     @objc private func step() {
-        guard let view, view.bounds.width > 0, let camera = view.session.currentFrame?.camera.transform else { return }
-        let size = view.bounds.size, bounds = CGRect(origin: .zero, size: size)
-        let position = camera.position
-        let forward = -simd_float3(camera.columns.2.x, camera.columns.2.y, camera.columns.2.z)
-        let right = simd_float3(camera.columns.0.x, camera.columns.0.y, camera.columns.0.z)
-        overlays = pinned.map { pin in
-            let world = pin.mark.flatMap { known[$0]?.world } ?? pin.center
-            let shift = world - pin.center
-            let ahead = simd_dot(world - position, forward) > 0.05
-            let projected = view.projectPoint(SCNVector3(world))
-            let point = CGPoint(x: CGFloat(projected.x), y: CGFloat(projected.y))
-            var rect: CGRect?
-            if ahead, let corners = pin.corners {
-                let points = corners.map { view.projectPoint(SCNVector3($0 + shift)) }
-                let xs = points.map { CGFloat($0.x) }, ys = points.map { CGFloat($0.y) }
-                if let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max() {
-                    rect = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-                }
-            }
-            let edge = view.projectPoint(SCNVector3(world + right * pin.radius))
-            let radius = min(140, max(18, abs(CGFloat(edge.x) - point.x)))
-            let visible = ahead && bounds.insetBy(dx: -10, dy: -10).contains(point)
-            let pointer = Self.edge(toward: point, ahead: ahead, in: size)
-            return HubProjectedOverlay(id: pin.id, style: pin.item.style, label: pin.item.label, step: pin.item.step,
-                                       point: point, rect: rect, radius: radius, visible: visible,
-                                       edgePoint: pointer.point, edgeAngle: pointer.angle)
-        }
+        guard let view = room.view, view.bounds.width > 0, let frame = room.frame else { return }
+        if live?.active == true { pins.see(frame) }
+        let drawn = pins.project()
+        if drawn != overlays { overlays = drawn }
+        let now = Date(), bounds = CGRect(origin: .zero, size: view.bounds.size)
+        let spot = known.values.first { $0.kind == Self.tapKind && !pins.marks.contains($0.id) && now.timeIntervalSince($0.seen) < 20 }.flatMap { room.point($0.world) }
+        if spot != tapped { tapped = spot }
         if showMarks {
-            let now = Date()
             marks = known.values.sorted { $0.id < $1.id }.compactMap { item in
-                guard now.timeIntervalSince(item.seen) < 2.5, let point = screenPoint(item.world), bounds.contains(point) else { return nil }
+                guard item.kind != Self.tapKind, now.timeIntervalSince(item.seen) < 2.5, let point = room.point(item.world), bounds.contains(point) else { return nil }
                 return HubProjectedMark(id: item.id, label: item.label, text: item.text,
                                         rect: CGRect(x: point.x - item.size.width / 2, y: point.y - item.size.height / 2, width: item.size.width, height: item.size.height))
             }
         } else if !marks.isEmpty { marks = [] }
-    }
-
-    /// Where a pointer to an off-screen target sits on the screen's edge.
-    static func edge(toward point: CGPoint, ahead: Bool, in size: CGSize) -> (point: CGPoint, angle: Double) {
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        var dx = point.x - center.x, dy = point.y - center.y
-        if !ahead { dx = -dx; dy = -dy }
-        if abs(dx) < 0.001 && abs(dy) < 0.001 { dy = 1 }
-        let angle = atan2(Double(dy), Double(dx))
-        let inset = CGSize(width: size.width / 2 - 44, height: size.height / 2 - 120)
-        let scale = min(inset.width / max(0.001, abs(dx)), inset.height / max(0.001, abs(dy)))
-        return (CGPoint(x: center.x + dx * scale, y: center.y + dy * scale), angle)
     }
 
     // MARK: ARSessionDelegate
@@ -562,7 +449,8 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
         let label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
         let measured = label.size()
         let side = max(measured.width + font.pointSize * 0.6, measured.height + font.pointSize * 0.2)
-        let rect = CGRect(x: center.x - side / 2, y: center.y - (measured.height + font.pointSize * 0.2) / 2, width: side, height: measured.height + font.pointSize * 0.2)
+        let tall: CGFloat = measured.height + font.pointSize * 0.2
+        let rect = CGRect(x: center.x - side / 2, y: center.y - tall / 2, width: side, height: tall)
         fill.setFill()
         UIBezierPath(roundedRect: rect, cornerRadius: rect.height / 2).fill()
         label.draw(at: CGPoint(x: rect.midX - measured.width / 2, y: rect.midY - measured.height / 2))
@@ -582,7 +470,7 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
         // Positions match HubCameraFixtureScene: router, power light, WAN port, reset hole.
         let router = CGRect(x: 0.178 * size.width, y: 0.352 * size.height, width: 0.56 * size.width, height: 0.108 * size.height)
         let away = CGPoint(x: -0.66 * size.width, y: 0.61 * size.height)
-        let pointer = Self.edge(toward: away, ahead: true, in: size)
+        let pointer = HubCameraPins.edge(toward: away, ahead: true, in: size)
         fixtureItems = [
             item("router", .box, CGPoint(x: router.midX, y: router.midY), label: "Router", rect: router.insetBy(dx: -6, dy: -6)),
             item("wan", .arrow, at(0.613, 0.437), label: "WAN port"),
@@ -592,12 +480,28 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
                                 edgePoint: pointer.point, edgeAngle: pointer.angle),
         ]
         overlays = fixtureItems
+        fixtureSize = size
         note = "Plug the cable into the yellow WAN port. The power light should turn white."
         marks = [HubProjectedMark(id: 1, label: "Router", rect: router),
                  HubProjectedMark(id: 2, label: "Socket", rect: CGRect(x: 0.758 * size.width, y: 0.469 * size.height, width: 0.142 * size.width, height: 0.066 * size.height)),
                  HubProjectedMark(id: 3, label: "Adapter", rect: CGRect(x: 0.178 * size.width, y: 0.657 * size.height, width: 0.168 * size.width, height: 0.047 * size.height))]
     }
-}
-private extension simd_float4x4 {
-    var position: simd_float3 { simd_float3(columns.3.x, columns.3.y, columns.3.z) }
+
+    /// The other shapes, on the same stand-in scene.
+    private func layoutMoreFixture() {
+        let size = fixtureSize
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * size.width, y: y * size.height) }
+        func item(_ id: String, _ style: HubCameraOverlay.Style, _ point: CGPoint, label: String? = nil, text: String? = nil, step: Int? = nil, line: [CGPoint] = []) -> HubProjectedOverlay {
+            HubProjectedOverlay(id: id, style: style, label: label, step: step, text: text, point: point, line: line, radius: 22, visible: true, edgePoint: point, edgeAngle: 0)
+        }
+        overlays = [
+            item("card", .text, at(0.45, 0.352), label: "Router", text: "Hold the small button for 10 seconds until the light blinks."),
+            item("one", .step, at(0.262, 0.68), step: 1),
+            item("way", .path, at(0.55, 0.6), label: "Into this socket", line: [at(0.31, 0.665), at(0.5, 0.63), at(0.72, 0.6), at(0.825, 0.545)]),
+            item("wrong", .cross, at(0.399, 0.437), label: "Not this port"),
+            item("paper", .area, at(0.72, 0.76), label: "Your Wi-Fi name", line: [at(0.535, 0.712), at(0.888, 0.69), at(0.912, 0.803), at(0.558, 0.827)]),
+        ]
+        note = "First the adapter into the socket, then the button."
+        marks = []
+    }
 }

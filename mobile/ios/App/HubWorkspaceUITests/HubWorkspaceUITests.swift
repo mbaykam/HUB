@@ -224,6 +224,40 @@ final class HubWorkspaceUITests: XCTestCase {
         }
     }
 
+    /// Watching the assistant work: a call can start there, and a running one
+    /// shows its words, mute and end over the picture.
+    @MainActor
+    func testCallOverThePC() {
+        for (extra, name) in [([String](), "PC before a call"), (["--hub-native-voice-bar-fixture"], "PC during a call")] {
+            let app = readFixtureApp(extraArguments: ["--hub-native-live-fixture", "pc"] + extra)
+            let float = app.descendants(matching: .any)["hub.live.float"].firstMatch
+            XCTAssertTrue(float.waitForExistence(timeout: 30))
+            sleep(2)
+            float.tap()
+            XCTAssertTrue(app.buttons["hub.live.close"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.descendants(matching: .any)["hub.live.step"].firstMatch.waitForExistence(timeout: 5), "What it does is shown")
+            let calling = !extra.isEmpty
+            XCTAssertEqual(app.buttons["hub.live.call.start"].exists, !calling)
+            XCTAssertEqual(app.descendants(matching: .any)["hub.live.call.words"].firstMatch.exists, calling)
+            XCTAssertTrue(app.buttons["hub.live.control"].isHittable)
+            sleep(1)
+            capture(name)
+            if calling {
+                XCTAssertTrue(app.buttons["hub.live.call.mute"].isHittable)
+                XCUIDevice.shared.orientation = .landscapeLeft
+                sleep(2)
+                capture("PC during a call sideways")
+                XCUIDevice.shared.orientation = .portrait
+                sleep(2)
+                app.buttons["hub.live.call.end"].tap()
+                XCTAssertTrue(app.buttons["Keep talking"].waitForExistence(timeout: 5), "A call never ends by one wrong tap")
+                app.buttons["Keep talking"].tap()
+            }
+            app.buttons["hub.live.close"].tap()
+            app.terminate()
+        }
+    }
+
     /// The small window over a chat keeps out of the message box, with and
     /// without the keyboard.
     @MainActor
@@ -849,8 +883,11 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(file.waitForExistence(timeout: 8), "Files of a project inside show too")
         capture("Project files")
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(waitUntilHittable(app.buttons["Instructions and note"].firstMatch, timeout: 5))
-        app.buttons["Instructions and note"].firstMatch.tap()
+        // The page kept its place, where this row can still be below the edge.
+        let instructions = app.buttons["Instructions and note"].firstMatch
+        for _ in 0..<4 where !waitUntilHittable(instructions, timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(instructions, timeout: 5))
+        instructions.tap()
         XCTAssertTrue(app.textViews["hub.project.note"].waitForExistence(timeout: 5))
         capture("Project instructions and note")
         app.navigationBars.buttons.firstMatch.tap()
@@ -1005,12 +1042,64 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Notes as a list")
     }
 
+    /// Styles in the bar, a drawing in the note, and its size with a finger.
+    @MainActor
+    func testNotesDrawAndResize() {
+        let app = readFixtureApp()
+        openData("notes", app)
+        let new = app.buttons["hub.notes.new"]
+        XCTAssertTrue(waitUntilHittable(new, timeout: 8))
+        new.tap()
+        let text = app.textViews["hub.note.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        text.typeText("A shelf for the hallway\n")
+        app.buttons["hub.note.styles"].tap()
+        app.buttons["Heading"].tap()
+        text.typeText("Measures\n")
+        app.buttons["Bold"].tap()
+        XCTAssertTrue(app.buttons["Bold"].isSelected, "the bar shows what is on")
+        text.typeText("80 cm wide")
+        XCTAssertTrue(app.buttons["Bold"].isSelected, "Bold goes on after the first letter")
+        sleep(1)
+        capture("Note styles")
+
+        app.buttons["hub.note.draw"].tap()
+        let canvas = app.descendants(matching: .any)["hub.note.canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 8))
+        sleep(2)
+        func stroke(_ from: CGVector, _ to: CGVector) {
+            canvas.coordinate(withNormalizedOffset: from).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: to))
+        }
+        stroke(CGVector(dx: 0.2, dy: 0.3), CGVector(dx: 0.8, dy: 0.3))
+        stroke(CGVector(dx: 0.2, dy: 0.3), CGVector(dx: 0.2, dy: 0.7))
+        stroke(CGVector(dx: 0.8, dy: 0.3), CGVector(dx: 0.8, dy: 0.7))
+        sleep(1)
+        capture("Note drawing")
+        app.buttons["hub.note.drawn"].tap()
+        let corner = app.descendants(matching: .any)["hub.note.resize"].firstMatch
+        XCTAssertTrue(corner.waitForExistence(timeout: 8), "the new drawing can be resized at once")
+        sleep(1)
+        capture("Note picture chosen")
+        let before = corner.frame.midX
+        corner.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: corner.coordinate(withNormalizedOffset: CGVector(dx: -2.5, dy: 0.5)))
+        sleep(1)
+        XCTAssertLessThan(corner.frame.midX, before - 80, "smaller under the finger")
+        capture("Note picture smaller")
+        app.buttons["Done with the picture"].tap()
+        XCTAssertFalse(corner.exists)
+        app.buttons["hub.note.undo"].tap()
+        sleep(1)
+        capture("Note after undo")
+    }
+
     /// The brain has the whole screen, with its search and domains on top.
     @MainActor
     func testBrainTab() {
         let app = readFixtureApp()
         openTab("brain", app)
-        XCTAssertTrue(app.buttons["hub.brain.search"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["hub.brain.search"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Coding Projects"].exists)
         sleep(3)
         capture("Brain")
@@ -1020,6 +1109,70 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(stocks, timeout: 10), "Home answers again after Brain")
         stocks.tap()
         XCTAssertTrue(app.textFields["hub.markets.search"].waitForExistence(timeout: 10))
+    }
+
+    /// A search lights up what it found; from there a tap leads to what is
+    /// connected, back again, and into the text, always with the graph above.
+    @MainActor
+    func testBrainSearchLeadsThroughTheGraph() {
+        let app = readFixtureApp(extraArguments: ["--hub-big-brain"])
+        openTab("brain", app)
+        let search = app.textFields["hub.brain.search"], count = app.staticTexts["hub.brain.count"]
+        XCTAssertTrue(waitUntilOnScreen(search, timeout: 10))
+        sleep(3)
+        capture("Brain of a useful size")
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        search.typeText("oil")
+        XCTAssertTrue(count.waitForExistence(timeout: 10))
+        XCTAssertEqual(count.label, "8 found")
+        XCTAssertFalse(app.buttons["hub.tab.home"].exists, "the keyboard has the bottom of the screen")
+        sleep(2)
+        capture("Brain search while typing")
+        search.typeText("\n")
+        XCTAssertTrue(app.staticTexts["Oak bench"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["hub.tab.home"].waitForExistence(timeout: 5))
+        sleep(2)
+        capture("Brain found")
+
+        app.buttons["hub.brain.card"].firstMatch.swipeLeft()
+        XCTAssertTrue(app.staticTexts["2 of 8"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Finishing oils"].exists)
+        sleep(2)
+        capture("Brain next found")
+
+        // On to something connected, and back.
+        let door = app.buttons["Squeaky door"].firstMatch
+        XCTAssertTrue(waitUntilOnScreen(door, timeout: 5))
+        touch(door, app)
+        let back = app.buttons["hub.brain.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertEqual(back.label, "Back to Finishing oils")
+        sleep(2)
+        capture("Brain walked on")
+        app.buttons["hub.brain.read"].tap()
+        XCTAssertTrue(app.staticTexts["Next time"].waitForExistence(timeout: 5), "the whole note, without leaving the graph")
+        sleep(2)
+        capture("Brain reading")
+        back.tap()
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        app.buttons["hub.brain.open"].tap()
+        let brain = app.navigationBars["Knowledge"].buttons["Brain"]
+        XCTAssertTrue(brain.waitForExistence(timeout: 8))
+        brain.tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.brain.close"], timeout: 8), "back where they were")
+        app.buttons["hub.brain.close"].tap()
+        XCTAssertTrue(app.staticTexts["Brain"].waitForExistence(timeout: 5))
+
+        app.buttons["Woodwork"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Birch shelf"].waitForExistence(timeout: 5), "a topic shows what is in it")
+        sleep(2)
+        capture("Brain topic")
+        app.buttons["hub.brain.close"].tap()
+        search.tap()
+        search.typeText("zeppelin")
+        XCTAssertTrue(app.staticTexts["hub.brain.nothing"].waitForExistence(timeout: 10))
+        capture("Brain nothing found")
     }
 
     private static let thesis = "7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11"
@@ -1066,6 +1219,82 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("PC file on the phone")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 8))
+    }
+
+    /// Files: by time and as pictures, found by what is inside them, renamed,
+    /// deleted and brought back.
+    @MainActor
+    func testFilesAreFoundAndTidied() {
+        let app = readFixtureApp()
+        openData("files", app)
+        func file(_ name: String) -> XCUIElement { app.buttons["hub.files.file.\(name)"].firstMatch }
+        XCTAssertTrue(file("Balcony at noon.jpg").waitForExistence(timeout: 15))
+        XCTAssertFalse(file("sunset_times.py").exists, "Program files have a part of their own")
+        sleep(2)
+        capture("Files")
+        app.buttons["hub.files.kind.picture"].tap()
+        XCTAssertTrue(file("Plant list.txt").waitForNonExistence(timeout: 5))
+        app.buttons["hub.files.view"].tap()
+        app.buttons.matching(NSPredicate(format: "label == %@", "Pictures")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        sleep(2)
+        capture("Files as pictures")
+        app.buttons["hub.files.view"].tap()
+        app.buttons["List"].firstMatch.tap()
+        app.buttons["hub.files.kind.all"].tap()
+
+        let search = app.textFields["hub.files.search"]
+        search.tap()
+        search.typeText("balcony")
+        XCTAssertTrue(app.staticTexts["On your PC"].waitForExistence(timeout: 10))
+        XCTAssertTrue(file("Plant list.txt").exists, "Found by the words inside it")
+        XCTAssertFalse(file("Kitchen window.jpg").exists)
+        capture("Files found")
+        app.buttons["Clear search"].firstMatch.tap()
+        app.swipeDown()
+
+        let photo = file("Balcony at noon.jpg")
+        XCTAssertTrue(waitUntilHittable(photo, timeout: 8))
+        photo.press(forDuration: 1.2)
+        let rename = app.buttons["Rename"].firstMatch
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        sleep(1)
+        capture("File options")
+        rename.tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText(" in June")
+        app.alerts.buttons["Rename"].tap()
+        let renamed = file("Balcony at noon in June.jpg")
+        XCTAssertTrue(waitUntilHittable(renamed, timeout: 8), "The ending stays")
+        renamed.tap()
+        XCTAssertTrue(app.navigationBars["Balcony at noon in June.jpg"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["hub.file.picture"].firstMatch.waitForExistence(timeout: 8))
+        sleep(1)
+        capture("File opened")
+        app.buttons["hub.files.more"].tap()
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["hub.files.undo"].waitForExistence(timeout: 8))
+        XCTAssertTrue(renamed.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "The search does not come back by itself")
+        sleep(1)
+        capture("File deleted")
+        app.buttons["hub.files.view"].tap()
+        app.buttons["Recently deleted"].firstMatch.tap()
+        let recover = app.buttons["Recover Balcony at noon in June.jpg"]
+        XCTAssertTrue(waitUntilHittable(recover, timeout: 8))
+        sleep(1)
+        capture("Files deleted lately")
+        recover.tap()
+        XCTAssertTrue(recover.waitForNonExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(waitUntilHittable(renamed, timeout: 8))
+        app.buttons["hub.files.pc"].tap()
+        let documents = app.buttons["hub.pc.place.Documents"]
+        XCTAssertTrue(waitUntilHittable(documents, timeout: 8))
+        documents.tap()
+        XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 8))
+        sleep(2)
+        capture("PC folder from Files")
     }
 
     /// Data keeps notes, apps, 3D models and files apart.
@@ -1337,6 +1566,12 @@ final class HubWorkspaceUITests: XCTestCase {
         app.buttons["Show what HUB sees"].tap()
         sleep(1)
         capture("Video call marks")
+        app.buttons["Hide what HUB sees"].tap()
+        // The other shapes: a text card, a way, an area and "not this one"; and a tap says "this one".
+        app.buttons["hub.camera.clear"].tap()
+        app.otherElements["hub.camera.picture"].coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.5)).tap()
+        sleep(2)
+        capture("Video call text and paths")
         close.tap()
         XCTAssertTrue(app.buttons["Hide canvas"].waitForExistence(timeout: 5))
 
@@ -1474,17 +1709,16 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Tidy up undone")
     }
 
-    /// Knowledge opens from the Brain tab's search.
+    /// Everything as a list, from the Brain tab's menu.
     @MainActor
     private func openKnowledge(_ app: XCUIApplication) {
         openTab("brain", app)
-        let explore = app.buttons["hub.brain.search"]
-        XCTAssertTrue(waitUntilOnScreen(explore, timeout: 20))
-        touch(explore, app)
+        let add = app.buttons["Add to your brain"], list = app.buttons["Everything as a list"]
+        XCTAssertTrue(waitUntilOnScreen(add, timeout: 20))
+        touch(add, app)
+        XCTAssertTrue(waitUntilHittable(list, timeout: 8))
+        list.tap()
         XCTAssertTrue(app.navigationBars["Knowledge"].waitForExistence(timeout: 10))
-        // The search opens ready to type; Return puts the keyboard away.
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "The search is ready to type in")
-        app.textFields["Find records"].typeText("\n")
         sleep(1)
     }
 

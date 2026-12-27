@@ -239,7 +239,7 @@ export function apply(ctx: Context, config: Config): void {
         for (const tool of [
           { name: "hub_present", description: "Show diagrams, charts or interactive apps during voice; see canvas.md." },
           { name: "hub_view_screen", description: "Read one fresh user-shared phone screen or live camera frame on request; vision model and existing tool permission required. The selected analysis frame is retained in the chat." },
-          { name: "hub_show_overlay", description: "Pin arrows, circles, labels and numbered steps into the user's live camera view, anchored to real objects." },
+          { name: "hub_show_overlay", description: "Shows arrows, circles, text, numbered steps, paths and areas in the user's live camera view during a video call. They stay on the real thing, also when it moves." },
           { name: "hub_save_conversation", description: "Save this voice conversation to Recents when requested." },
           ...(tools.some(tool => tool.name === "subagent") ? [{ name: "hub_task", description: "Delegate work in the background. Also requires the native subagent tool." }] : []),
         ]) if (!tools.some(item => item.name === tool.name)) tools.push(tool);

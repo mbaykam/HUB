@@ -75,7 +75,7 @@ export const CORE_TOOLS:readonly string[]=["hub_web_research","web_fetch","hub_s
   "hub_web_search","hub_markets","hub_maps","hub_mail_read","hub_mail_draft","hub_mail_expect","hub_knowledge_write_note","hub_knowledge_update_note","hub_knowledge_delete_note",
   "hub_new_chat","hub_find_chat","hub_chat_manage","hub_projects","hub_conversation_usage","hub_check_in","hub_request_share","hub_capture_desktop","hub_desktop_look","hub_desktop_act","hub_skill_save","hub_delegate","todo_write"];
 /** The same for a live call, which is known by hub_task. */
-export const CALL_TOOLS:readonly string[]=["hub_task","list_agents","hub_web_research","hub_show_results","hub_web_search","web_fetch","hub_knowledge_search","hub_knowledge_read","hub_planner","hub_schedule",
+export const CALL_TOOLS:readonly string[]=["hub_task","list_agents","send_message","interrupt_agent","hub_web_research","hub_show_results","hub_web_search","web_fetch","hub_knowledge_search","hub_knowledge_read","hub_planner","hub_schedule",
   "hub_phone_context","hub_mail_search","hub_mail_read","hub_notes_find","hub_note_write","hub_present","hub_view_screen","hub_highlight_screen","hub_show_overlay"];
 /** A short tool list is quicker to offer whole. Both the prompt and the Claude
  * provider ask this, so they always agree. */
@@ -85,7 +85,7 @@ export function toolsOnDemand(tools:readonly {name:string}[]){
 
 const SEARCH_LINE="More tools are loaded when needed. Search for one before you say that you cannot do something, and describe what you need in English. They cover: ";
 const REST="videos and links to them; charts and interactive visuals in the chat; the Apps page; Home tiles; goals and research jobs; a real browser; objects to design or 3D print (Builds), 3D models (Blender, photo to 3D); file search; background commands and running helpers.";
-const REST_IN_CALLS="email drafts and waiting for a mail; saving, changing and deleting Knowledge notes; finding, renaming, archiving and starting chats and work threads; projects; asking to see their screen or camera; places and routes (maps); market prices; how often you write first; saving skills; token usage; this PC's screen, mouse and keyboard; "+REST;
+const REST_IN_CALLS="email drafts and waiting for a mail; saving, changing and deleting Knowledge notes; finding, renaming, archiving and starting chats and work threads; projects; asking to see their screen or camera; places and routes (maps); market prices; how often you write first; saving skills; token usage; looking at this PC's screen; "+REST;
 
 function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
   const line=(name:string,text:string)=>onDemand||has(name)?text:"";
@@ -97,6 +97,7 @@ function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
   if(input.voice)return ["# How you work",
     evidence+" What the user says now and what tools report now win over older profile lines.",
     line("hub_knowledge_search","What you know about the user below is only a part. When they refer to something from before, look it up with hub_knowledge_search instead of guessing."),
+    has("hub_view_screen")?"You see their iPhone screen or camera only through hub_view_screen, once they share it. When they ask what is there or mean something in front of them (\"this\", \"bu\", \"burada\"), call it first; never say that you cannot see without trying, and never guess what is there.":"",
     line("hub_show_results","Everything you write is spoken. When you found several things (products, places, options), put them on the screen with hub_show_results and say only the main point in one or two sentences. For prices and comparisons read the real pages with hub_web_research, not search snippets; say first that you are looking."),
     "Ask before you delete or overwrite the user's files, send something of theirs to an outside service, spend money or a quota, or do anything else that is hard to undo.",
     onDemand?SEARCH_LINE+REST_IN_CALLS:""].filter(Boolean).join("\n");
@@ -115,13 +116,15 @@ function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
 }
 
 /** Sections whose rule now lives in the core or in the tool it is about. */
-const COVERED=new Set(["app:web-surface","hub:camofox","hub:research-use","hub:chat-questions","hub:planner-guide","hub:craft","hub:visual-explanations","hub:phone-context",
+const COVERED=new Set(["app:web-surface","hub:camofox","hub:screen-view","hub:research-use","hub:chat-questions","hub:planner-guide","hub:craft","hub:visual-explanations","hub:phone-context",
   "context:file-reference","tool:pwsh","tool:read","tool:write","tool:edit","tool:glob","tool:grep","tool:jobs","tool:web_fetch","ui:deliverable-file-references"]);
 /** Guides that belong to one tool and are read together with it. */
 const GUIDE_OF:Record<string,string>={"hub:screenshot-delivery":"hub_capture_desktop","hub:apps":"hub_app_save","hub:maps-guide":"hub_maps","hub:mail":"hub_mail_search",
   "hub:desktop-control":"hub_desktop_look","hub:technical-modeling":"hub_model_render","hub:instructions:canvas.md":"hub_present"};
 /** Too long for a call, where a worker builds such things. */
 const NOT_IN_CALLS=new Set(["hub:instructions:canvas.md","hub:technical-modeling","hub:apps"]);
+/** Where HUB's own source is matters to the helper that changes it. */
+const HELPERS_WORK=new Set(["harness:source"]);
 /** Tools that another offered one replaces. */
 const REPLACED:Record<string,string>={hub_work_plan:"todo_write",camofox_search:"hub_web_search"};
 
@@ -148,17 +151,30 @@ const ADDED:Record<string,string>={
 };
 
 const MEMORY_INTRO="# Saved knowledge\nSearch with hub_knowledge_search; read a source with hub_knowledge_read; hub_memory_index lists what exists. Saved notes can be old: dates and the user's current words decide. An empty result does not prove that something was never said; say when a search failed.\nWhen a skill below fits the task, load it with hub_skill_read before you start and follow it. After a multi-step task that worked and will come back, save it as a skill yourself, or improve the skill you used. Then say in one line what you saved and that the user can have it undone.";
-/** Keeps the lists of the generated index and says its rules once. */
-function memoryText(text:string){
+/** Keeps the lists of the generated index and says its rules once. In a call the
+ * helper does the work that skills are for, so only the search rules stay. */
+function memoryText(text:string,voice=false){
   const at=text.indexOf("\n## Domains");
   if(at<0)return text;
-  // The ids are for tools, which give them again; the names are what helps here.
-  return MEMORY_INTRO+"\n"+text.slice(at).replace(/^(- .+?) · [0-9a-f]{8}-[0-9a-f-]{27} · active$/gm,"$1");
+  if(voice)return MEMORY_INTRO.split("\n").slice(0,2).join("\n");
+  const skills=text.indexOf("\n## Skills",at),topics=topicLine(text.slice(at,skills<0?undefined:skills));
+  return [MEMORY_INTRO,...(topics?["Saved so far, by topic: "+topics+"."]:[]),...(skills<0?[]:[text.slice(skills)])].join("\n");
+}
+/** One line instead of one line for each folder: what there is to search for.
+ * The ids and deeper folders come with the tools. */
+function topicLine(list:string){
+  const topics=new Map<string,Set<string>>();
+  for(const line of list.split("\n")){
+    const path=/^- "(.+?)"(?: · [0-9a-f-]{36} · (\w+))?\s*$/.exec(line);if(!path||path[2]&&path[2]!=="active")continue;
+    const [top,below]=path[1]!.split(" / ");
+    const under=topics.get(top!)??new Set<string>();topics.set(top!,under);if(below)under.add(below);
+  }
+  return [...topics].map(([top,below])=>top+(below.size?" ("+[...below].join(", ")+")":"")).join("; ");
 }
 /** The user's facts, each on one line: without the heading and the id of the
  * chat it came from, which the assistant can find with a search. */
 export function factLines(text:string){
-  return text.replace(/^### Reviewed user fact · (\S+)\n([\s\S]*?)\nSource: conversation-\S+[ \t]*$/gm,(_,day,fact)=>"- "+fact.trim().replace(/\s*\n\s*/g," ")+" ("+day+")").replace(/\n{3,}(?=- )/g,"\n").replace(/(^- .*)\n\n(?=- )/gm,"$1\n");
+  return text.replace(/^### Reviewed user fact · (\S+)\n((?:(?!### )[^\n]*\n)+?)Source: [^\n]*$/gm,(_,day,fact)=>"- "+fact.trim().replace(/\s*\n\s*/g," ")+" ("+day+")").replace(/\n{3,}(?=- )/g,"\n").replace(/(^- .*)\n\n(?=- )/gm,"$1\n");
 }
 
 /** Who the assistant is; how it works is said once, in the core. */
@@ -175,14 +191,14 @@ export function compactPrompt(input:CompactInput){
   const onDemand=!!input.searchable&&!!toolsOnDemand(tools);
   const guides=new Map<string,string[]>(),rest:Section[]=[],person:Section[]=[],late:Section[]=[],now:Section[]=[];
   for(const section of input.sections){
-    const {name}=section,text=section.text;if(!text.trim()||COVERED.has(name))continue;
+    const {name}=section,text=section.text;if(!text.trim()||COVERED.has(name)||input.voice&&HELPERS_WORK.has(name))continue;
     const owner=GUIDE_OF[name];
     if(owner){
       if(input.voice&&NOT_IN_CALLS.has(name))continue;
       if(has(owner))guides.set(owner,[...guides.get(owner)??[],text.replace(/^Shared canvas instructions \(current version\):\n/,"")]);
       continue;
     }
-    if(name==="hub:instructions:memory.md")late.push({name:"hub:compact-memory",text:memoryText(text)});
+    if(name==="hub:instructions:memory.md")late.push({name:"hub:compact-memory",text:memoryText(text,input.voice)});
     // These change while a chat runs. At the end of the conversation they cost
     // only themselves; in the instructions they made the model read it all again.
     else if(name==="hub:agenda-now")now.push(section);
@@ -191,10 +207,12 @@ export function compactPrompt(input:CompactInput){
     else rest.push(section);
   }
   person.sort((a,b)=>Number(b.name==="hub:character")-Number(a.name==="hub:character"));
+  const open=(input.contexts??[]).some(c=>c.name==="sandbox:policy"&&FULL_ACCESS.test(c.text));
   const describe=(tool:PromptTool)=>{
+    const parameters=shortParameters(tool.parameters,open);
     const guide=guides.get(tool.name)?.join("\n\n"),base=DESCRIPTIONS[tool.name]??tool.description,more=ADDED[tool.name];
     const description=[base.replace(" Keep internal work steps in hub_work_plan.",""),more,guide].filter(Boolean).join(guide?"\n\n":" ");
-    return description===tool.description?tool:{...tool,description};
+    return description===tool.description&&parameters===tool.parameters?tool:{...tool,description,parameters};
   };
   // Calls read their spoken-style sections last, everything else before the user's texts.
   const spoken=rest.filter(s=>s.name.startsWith("hub:voice")),plain=rest.filter(s=>!s.name.startsWith("hub:voice"));
@@ -204,9 +222,22 @@ export function compactPrompt(input:CompactInput){
     tools:tools.map(describe),
   };
 }
+const FULL_ACCESS=/^Current DSH file policy: danger-full-access\./;
+/** Leaves out what can never be used: asking for wider access when nothing is
+ * closed, and the second copy of the explanations in a list of steps. The tool
+ * itself accepts exactly what it did before. */
+function shortParameters(parameters:any,open:boolean){
+  const all=parameters?.properties;if(!all||typeof all!=="object")return parameters;
+  const steps=all.steps?.items?.properties,twice=!!steps&&Object.keys(steps).every(k=>k in all),escalate=open&&"sandbox_permissions" in all;
+  if(!twice&&!escalate)return parameters;
+  const properties={...all};
+  if(escalate){delete properties.sandbox_permissions;delete properties.justification;}
+  if(twice)properties.steps={...all.steps,items:{...all.steps.items,properties:Object.fromEntries(Object.entries(steps).map(([k,{description:_,...rest}]:[string,any])=>[k,rest]))}};
+  return {...parameters,properties,...(Array.isArray(parameters.required)?{required:parameters.required.filter((k:string)=>k in properties)}:{})};
+}
 /** "Everything is allowed" needs no explanation of a sandbox that is off. */
 function shortPolicy(text:string){
-  if(/^Current DSH file policy: danger-full-access\./.test(text))return "";
+  if(FULL_ACCESS.test(text))return "";
   return text;
 }
 

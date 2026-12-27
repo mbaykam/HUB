@@ -101,7 +101,7 @@ public enum HubCameraNames {
 /// Overlays an assistant pinned into the live camera view. A point or box is
 /// a fraction of the frame with `sequence`; a mark follows the recognised thing.
 public struct HubCameraOverlay: Decodable, Equatable, Sendable {
-    public enum Style: String, Decodable, Sendable { case arrow, circle, box, label, step }
+    public enum Style: String, Decodable, Sendable { case arrow, circle, box, label, step, text, path, area, cross }
 
     public struct Item: Decodable, Equatable, Sendable {
         public let mark: Int?
@@ -112,11 +112,15 @@ public struct HubCameraOverlay: Decodable, Equatable, Sendable {
         public let style: Style
         public let label: String?
         public let step: Int?
+        /// Along the way, or around the edge.
+        public let points: [CGPoint]?
+        /// What a text card says.
+        public let text: String?
 
         public init(mark: Int? = nil, x: Double? = nil, y: Double? = nil, width: Double? = nil, height: Double? = nil,
-                    style: Style, label: String? = nil, step: Int? = nil) {
+                    style: Style, label: String? = nil, step: Int? = nil, points: [CGPoint]? = nil, text: String? = nil) {
             self.mark = mark; self.x = x; self.y = y; self.width = width; self.height = height
-            self.style = style; self.label = label; self.step = step
+            self.style = style; self.label = label; self.step = step; self.points = points; self.text = text
         }
 
         public init(from decoder: Decoder) throws {
@@ -130,12 +134,19 @@ public struct HubCameraOverlay: Decodable, Equatable, Sendable {
             style = (try? container.decode(Style.self, forKey: .style)) ?? .circle
             label = try container.decodeIfPresent(String.self, forKey: .label)
             step = try container.decodeIfPresent(Int.self, forKey: .step)
+            points = try container.decodeIfPresent([[Double]].self, forKey: .points)?.map { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : CGPoint(x: -1, y: -1) }
+            text = try container.decodeIfPresent(String.self, forKey: .text).map { String($0.prefix(160)) }
         }
 
-        private enum CodingKeys: String, CodingKey { case mark, x, y, width, height, style, label, step }
+        private enum CodingKeys: String, CodingKey { case mark, x, y, width, height, style, label, step, points, text }
 
         /// A mark, or a point inside the frame; anything else is not drawn.
         public var isDrawable: Bool {
+            if style == .path || style == .area {
+                guard let points, points.count >= (style == .area ? 3 : 2), points.count <= 8 else { return false }
+                return points.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) }
+            }
+            if style == .text, text?.isEmpty != false { return false }
             if let mark { return (1...99).contains(mark) }
             guard let x, let y, (0...1).contains(x), (0...1).contains(y) else { return false }
             if width == nil && height == nil { return true }

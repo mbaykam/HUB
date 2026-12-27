@@ -30,13 +30,13 @@ struct HubVoiceCallSummary: Equatable {
     }
 
     /// One or two words for the bar; a longer message is told in full.
-    fileprivate var state: String {
+    var state: String {
         if muted { return String(localized: "Muted") }
         if waitingForName { return String(localized: "Waiting") }
         let short = status.replacingOccurrences(of: "…", with: "")
         return short.count <= 20 ? short : String(localized: "Call")
     }
-    fileprivate var message: String? { !waitingForName && status.count > 20 ? status : nil }
+    var message: String? { !waitingForName && status.count > 20 ? status : nil }
 }
 
 enum HubVoiceCallControl {

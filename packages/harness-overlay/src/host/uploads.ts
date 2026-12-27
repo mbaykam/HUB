@@ -83,7 +83,7 @@ export function createUploadsHandler(ports: UploadPorts) {
       if (pending.size >= UPLOAD_MAX_FILES) throw new UploadError(429, "Several uploads are in progress. Try again shortly");
       job = (async () => {
         const data = await bytes();
-        const asset = await ports.assets.save(data, name);
+        const asset = await ports.assets.save(data, name, true);
         let image: Record<string, unknown> | undefined;
         if (PICTURE.test(asset.mediaType)) {
           [image] = await ports.saveImages([{ data, name: asset.name, mediaType: asset.mediaType }]);

@@ -71,12 +71,12 @@ export class MapsService {
   }
 }
 
-export const MAPS_GUIDE=`For places, addresses, opening routes or "how long to get to …", use hub_maps: search finds places, directions gives a route estimate and a Google Maps link. Give the user the mapsUrl as a markdown link (it opens in the Google Maps app on their iPhone) and say that times are estimates without live traffic. For opening hours, ratings or reviews, search the web as well.`;
+export const MAPS_GUIDE=`Use hub_maps also for "how long to get to …". Give the mapsUrl as a markdown link (it opens in Google Maps on their iPhone) and call times estimates. For opening hours, ratings or reviews, search the web as well.`;
 
 export function installMaps(ctx:any,service=new MapsService()){
   const off:(()=>void)[]=[];
   const remove=ctx.tools?.register?.({name:"hub_maps",
-    description:"Find places and plan routes. search: places matching a name or address (name, address, Google Maps link). directions: from (optional; without it Google Maps uses the phone's location) and to, mode driving/walking/bicycling/transit; returns a Google Maps directions link and, when both ends are known, distance and an estimated time without live traffic. Always give the user the mapsUrl link.",
+    description:"Find places and plan routes. search: places matching a name or address (name, address, Google Maps link). directions: from (optional; without it Google Maps uses the phone's location) and to, mode driving/walking/bicycling/transit; returns a Google Maps directions link and, when both ends are known, distance and an estimated time without live traffic.",
     parameters:{type:"object",properties:{action:{type:"string",enum:["search","directions"]},query:{type:"string",maxLength:200},
       from:{type:"string",maxLength:200},to:{type:"string",maxLength:200},mode:{type:"string",enum:["driving","walking","bicycling","transit"]},limit:{type:"integer",minimum:1,maximum:8}},required:["action"],additionalProperties:false},
     output:{schema:{type:"string"},render:(_a:any,v:any)=>[{type:"text",text:String(v)}]},

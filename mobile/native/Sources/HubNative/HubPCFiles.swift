@@ -172,13 +172,19 @@ public extension HubConversationAPI {
     /// Puts a file of the phone in a folder of the PC and returns its name
     /// there. The same `id` goes on with a file that was not finished.
     func uploadPCFile(_ source: URL, id: UUID, name: String, folder: String, step: (HubPCStep) async -> Void) async throws -> String {
+        try await sendParts(of: source, id: id, name: name, to: Self.pc + "/file", headers: Self.pcHeader, folder: folder, step: step)
+    }
+
+    internal func sendParts(of source: URL, id: UUID, name: String, to path: String, headers: [String: String], folder: String?,
+                            step: (HubPCStep) async -> Void) async throws -> String {
         let (total, hash) = try await Task.detached(priority: .userInitiated) { try Self.measure(source) }.value
         let file = try FileHandle(forReadingFrom: source)
         defer { try? file.close() }
         let modified = (try? source.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        var fixed = [URLQueryItem(name: "id", value: id.uuidString.lowercased()), URLQueryItem(name: "folder", value: folder),
+        var fixed = [URLQueryItem(name: "id", value: id.uuidString.lowercased()),
                      URLQueryItem(name: "name", value: Self.windowsName(name)), URLQueryItem(name: "total", value: String(total)),
                      URLQueryItem(name: "hash", value: hash)]
+        if let folder { fixed.append(URLQueryItem(name: "folder", value: folder)) }
         if let modified { fixed.append(URLQueryItem(name: "modified", value: String(max(0, Int(modified.timeIntervalSince1970 * 1_000))))) }
         let query = fixed
         var mover = HubPCMover()
@@ -186,7 +192,7 @@ public extension HubConversationAPI {
             try file.seek(toOffset: UInt64(offset))
             return try file.read(upToCount: count) ?? Data()
         }, post: { offset, bytes in
-            let answer = try await requestData(Self.pc + "/file", headers: Self.pcHeader, query: query + [URLQueryItem(name: "offset", value: String(offset))],
+            let answer = try await requestData(path, headers: headers, query: query + [URLQueryItem(name: "offset", value: String(offset))],
                                                body: bytes, operationTimeout: 90, contentType: "application/octet-stream")
             return try JSONDecoder().decode(HubPCMover.Received.self, from: answer)
         }, step: step)

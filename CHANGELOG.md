@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.10.66
+
+- Files: a page for everything HUB keeps, by time and with small pictures. Search by name or inside the files, also in the folders of the PC. Rename, share, use one in a chat, and delete with thirty days to change your mind.
+- Brain: search and get what fits together with what it is linked to, as a map you walk through from note to note.
+- Live camera: the assistant can write on things, draw paths and mark areas, and its marks also stay on things that move.
+- Notes: draw in a note or on a picture, make pictures larger or smaller with a finger, and a new bar above the keyboard.
+- PC screen: talk to the assistant while you watch it work on the PC. Start the call there or bring a running one along.
+- PC screen: in control the pointer is a ring with a dot on the exact spot, and it closes when you click.
+- The assistant reads much shorter standing instructions before each answer.
+
 ## 1.10.65
 
 - Backup: the daily copy can also go to your iCloud, locked with a recovery code that only you keep. It is off until you turn it on in Settings, Backup, and it needs iCloud for Windows on the PC.

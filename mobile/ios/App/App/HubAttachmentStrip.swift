@@ -330,6 +330,17 @@ final class HubAttachmentTools: ObservableObject {
     /// Set by the open chat: takes files, and returns whether they were added.
     var receive: (([HubChatPhotoPicker.Picked], String) async -> Bool)?
     private var taking = false
+    /// A saved file the next chat gets, and when it was asked for.
+    private var brought: (file: URL, at: Date)?
+
+    func bring(_ file: URL) { brought = (file, Date()) }
+
+    /// The chat that just opened takes it, once.
+    func takeBrought() async {
+        guard let (file, at) = brought, let receive else { return }
+        if Date().timeIntervalSince(at) > 60 { brought = nil; return }
+        if await receive([.file(file)], "") { brought = nil }
+    }
 
     func loadShared() {
         Task {

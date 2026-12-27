@@ -7,6 +7,14 @@ public enum HubSearchMatch {
         public let hit: Bool
     }
 
+    /// Whether a name has these words in it: "cinar" finds "Çınar".
+    public static func finds(_ query: String, in text: String) -> Bool {
+        let words = dotted(query).trimmingCharacters(in: .whitespacesAndNewlines)
+        return !words.isEmpty && dotted(text).range(of: words, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+    }
+    /// Swift takes a dotless i for another letter. As many letters as before, so places stay the same.
+    static func dotted(_ text: String) -> String { String(text.map { $0 == "ı" ? "i" : $0 }) }
+
     /// Starts shortly before the first match, so the match is on the first line.
     public static func excerpt(_ text: String, query: String, before: Int = 24) -> [Piece] {
         let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -34,10 +42,9 @@ public enum HubSearchMatch {
     /// In letters from the start, in order and never overlapping. Accents,
     /// capitals and a dotless i do not matter, as in the search itself.
     private static func hits(in text: String, query: String) -> [Range<Int>] {
-        func plain(_ text: String) -> String { String(text.map { $0 == "ı" ? "i" : $0 }) }
-        let searched = plain(text)
+        let searched = dotted(text)
         var found: [Range<Int>] = []
-        for word in plain(query).split(whereSeparator: \.isWhitespace) {
+        for word in dotted(query).split(whereSeparator: \.isWhitespace) {
             var from = searched.startIndex
             while from < searched.endIndex,
                   let match = searched.range(of: word, options: [.caseInsensitive, .diacriticInsensitive], range: from..<searched.endIndex), !match.isEmpty {

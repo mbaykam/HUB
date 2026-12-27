@@ -5,7 +5,7 @@ import Foundation
 /// simulator pictures. Nil for anything else.
 enum HubSettingsFixture {
     static func data(for request: URLRequest) -> Data? {
-        if let tidy = HubKnowledgeTidyFixture.data(for: request) { return tidy }
+        if let tidy = HubKnowledgeTidyFixture.data(for: request) ?? HubBrainFixture.data(for: request) { return tidy }
         if request.url?.path == "/api/hub/backup", request.value(forHTTPHeaderField: "x-hub-backup") == "1" { return backup(opened: request.httpMethod == "POST") }
         guard request.httpMethod == "GET", let url = request.url, url.query == nil else { return nil }
         func asked(_ header: String) -> Bool { request.value(forHTTPHeaderField: header) == "1" }

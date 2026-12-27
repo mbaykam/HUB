@@ -39,6 +39,10 @@ extension View {
         if #available(iOS 16.0, *) { alignmentGuide(.listRowSeparatorLeading) { $0[.leading] } } else { self }
     }
 
+    @ViewBuilder func hubLineEndsHere() -> some View {
+        if #available(iOS 16.0, *) { alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] } } else { self }
+    }
+
     /// The deep backdrop every HUB screen sits on.
     func hubBackdrop() -> some View {
         background(HubBackdrop().ignoresSafeArea())

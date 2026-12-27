@@ -84,6 +84,24 @@
 		A20000000000000000000048 /* HubThemeSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000049 /* HubThemeSettingsView.swift */; };
 		A20000000000000000000046 /* HubUnderglow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000047 /* HubUnderglow.swift */; };
 		A20000000000000000000044 /* HubLiveClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000045 /* HubLiveClipboard.swift */; };
+		A20000000000000000000060 /* HubLiveCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000061 /* HubLiveCall.swift */; };
+		A20000000000000000000074 /* HubFileFace.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000075 /* HubFileFace.swift */; };
+		A20000000000000000000076 /* HubFilesModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000077 /* HubFilesModel.swift */; };
+		A20000000000000000000078 /* HubSavedFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000079 /* HubSavedFilesView.swift */; };
+		A20000000000000000000080 /* HubSavedFileParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000081 /* HubSavedFileParts.swift */; };
+		A20000000000000000000082 /* HubPCFolders.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000083 /* HubPCFolders.swift */; };
+		A20000000000000000000084 /* HubSavedFilesFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000085 /* HubSavedFilesFixture.swift */; };
+		A20000000000000000000088 /* HubFileViewers.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000089 /* HubFileViewers.swift */; };
+		A20000000000000000000086 /* HubLivePointer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000087 /* HubLivePointer.swift */; };
+		A20000000000000000000072 /* HubNoteDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000073 /* HubNoteDrawing.swift */; };
+		A20000000000000000000070 /* HubNotePictures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000071 /* HubNotePictures.swift */; };
+		A2000000000000000000006E /* HubCameraShapes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006F /* HubCameraShapes.swift */; };
+		A2000000000000000000006C /* HubCameraPins.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006D /* HubCameraPins.swift */; };
+		A2000000000000000000006A /* HubCameraRoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006B /* HubCameraRoom.swift */; };
+		A20000000000000000000068 /* HubBrainFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000069 /* HubBrainFixture.swift */; };
+		A20000000000000000000066 /* HubBrainPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000067 /* HubBrainPanel.swift */; };
+		A20000000000000000000064 /* HubBrainPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000065 /* HubBrainPage.swift */; };
+		A20000000000000000000062 /* HubBrainExplorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000063 /* HubBrainExplorer.swift */; };
 		A20000000000000000000042 /* HubLiveClickButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000043 /* HubLiveClickButtons.swift */; };
 		A20000000000000000000040 /* HubModesFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000041 /* HubModesFixture.swift */; };
 		A20000000000000000000038 /* HubChatModeButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000039 /* HubChatModeButton.swift */; };
@@ -236,6 +254,24 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A20000000000000000000049 /* HubThemeSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubThemeSettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000047 /* HubUnderglow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubUnderglow.swift; sourceTree = "<group>"; };
 		A20000000000000000000045 /* HubLiveClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveClipboard.swift; sourceTree = "<group>"; };
+		A20000000000000000000061 /* HubLiveCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveCall.swift; sourceTree = "<group>"; };
+		A20000000000000000000075 /* HubFileFace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubFileFace.swift; sourceTree = "<group>"; };
+		A20000000000000000000077 /* HubFilesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubFilesModel.swift; sourceTree = "<group>"; };
+		A20000000000000000000079 /* HubSavedFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSavedFilesView.swift; sourceTree = "<group>"; };
+		A20000000000000000000081 /* HubSavedFileParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSavedFileParts.swift; sourceTree = "<group>"; };
+		A20000000000000000000083 /* HubPCFolders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubPCFolders.swift; sourceTree = "<group>"; };
+		A20000000000000000000085 /* HubSavedFilesFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSavedFilesFixture.swift; sourceTree = "<group>"; };
+		A20000000000000000000089 /* HubFileViewers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubFileViewers.swift; sourceTree = "<group>"; };
+		A20000000000000000000087 /* HubLivePointer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLivePointer.swift; sourceTree = "<group>"; };
+		A20000000000000000000073 /* HubNoteDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubNoteDrawing.swift; sourceTree = "<group>"; };
+		A20000000000000000000071 /* HubNotePictures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubNotePictures.swift; sourceTree = "<group>"; };
+		A2000000000000000000006F /* HubCameraShapes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubCameraShapes.swift; sourceTree = "<group>"; };
+		A2000000000000000000006D /* HubCameraPins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubCameraPins.swift; sourceTree = "<group>"; };
+		A2000000000000000000006B /* HubCameraRoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubCameraRoom.swift; sourceTree = "<group>"; };
+		A20000000000000000000069 /* HubBrainFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubBrainFixture.swift; sourceTree = "<group>"; };
+		A20000000000000000000067 /* HubBrainPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubBrainPanel.swift; sourceTree = "<group>"; };
+		A20000000000000000000065 /* HubBrainPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubBrainPage.swift; sourceTree = "<group>"; };
+		A20000000000000000000063 /* HubBrainExplorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubBrainExplorer.swift; sourceTree = "<group>"; };
 		A20000000000000000000043 /* HubLiveClickButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveClickButtons.swift; sourceTree = "<group>"; };
 		A20000000000000000000041 /* HubModesFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubModesFixture.swift; sourceTree = "<group>"; };
 		A20000000000000000000039 /* HubChatModeButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubChatModeButton.swift; sourceTree = "<group>"; };
@@ -433,6 +469,24 @@ A17000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A20000000000000000000049 /* HubThemeSettingsView.swift */,
 				A20000000000000000000047 /* HubUnderglow.swift */,
 				A20000000000000000000045 /* HubLiveClipboard.swift */,
+				A20000000000000000000061 /* HubLiveCall.swift */,
+				A20000000000000000000073 /* HubNoteDrawing.swift */,
+				A20000000000000000000075 /* HubFileFace.swift */,
+				A20000000000000000000077 /* HubFilesModel.swift */,
+				A20000000000000000000079 /* HubSavedFilesView.swift */,
+				A20000000000000000000081 /* HubSavedFileParts.swift */,
+				A20000000000000000000083 /* HubPCFolders.swift */,
+				A20000000000000000000085 /* HubSavedFilesFixture.swift */,
+				A20000000000000000000089 /* HubFileViewers.swift */,
+				A20000000000000000000087 /* HubLivePointer.swift */,
+				A20000000000000000000071 /* HubNotePictures.swift */,
+				A2000000000000000000006F /* HubCameraShapes.swift */,
+				A2000000000000000000006D /* HubCameraPins.swift */,
+				A2000000000000000000006B /* HubCameraRoom.swift */,
+				A20000000000000000000069 /* HubBrainFixture.swift */,
+				A20000000000000000000067 /* HubBrainPanel.swift */,
+				A20000000000000000000065 /* HubBrainPage.swift */,
+				A20000000000000000000063 /* HubBrainExplorer.swift */,
 				A20000000000000000000043 /* HubLiveClickButtons.swift */,
 				A20000000000000000000041 /* HubModesFixture.swift */,
 				A20000000000000000000039 /* HubChatModeButton.swift */,
@@ -711,6 +765,24 @@ A17000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 				A20000000000000000000048 /* HubThemeSettingsView.swift in Sources */,
 				A20000000000000000000046 /* HubUnderglow.swift in Sources */,
 				A20000000000000000000044 /* HubLiveClipboard.swift in Sources */,
+				A20000000000000000000060 /* HubLiveCall.swift in Sources */,
+				A20000000000000000000072 /* HubNoteDrawing.swift in Sources */,
+				A20000000000000000000074 /* HubFileFace.swift in Sources */,
+				A20000000000000000000076 /* HubFilesModel.swift in Sources */,
+				A20000000000000000000078 /* HubSavedFilesView.swift in Sources */,
+				A20000000000000000000080 /* HubSavedFileParts.swift in Sources */,
+				A20000000000000000000082 /* HubPCFolders.swift in Sources */,
+				A20000000000000000000084 /* HubSavedFilesFixture.swift in Sources */,
+				A20000000000000000000088 /* HubFileViewers.swift in Sources */,
+				A20000000000000000000086 /* HubLivePointer.swift in Sources */,
+				A20000000000000000000070 /* HubNotePictures.swift in Sources */,
+				A2000000000000000000006E /* HubCameraShapes.swift in Sources */,
+				A2000000000000000000006C /* HubCameraPins.swift in Sources */,
+				A2000000000000000000006A /* HubCameraRoom.swift in Sources */,
+				A20000000000000000000068 /* HubBrainFixture.swift in Sources */,
+				A20000000000000000000066 /* HubBrainPanel.swift in Sources */,
+				A20000000000000000000064 /* HubBrainPage.swift in Sources */,
+				A20000000000000000000062 /* HubBrainExplorer.swift in Sources */,
 				A20000000000000000000042 /* HubLiveClickButtons.swift in Sources */,
 				A20000000000000000000040 /* HubModesFixture.swift in Sources */,
 				A20000000000000000000038 /* HubChatModeButton.swift in Sources */,

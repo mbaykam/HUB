@@ -11,6 +11,7 @@ struct HubLiveControlView: View {
     let close: () -> Void
 
     @ObservedObject private var link = HubLiveScreenLink.shared
+    @ObservedObject private var live = HubLiveCall.shared
     @AppStorage("hub.live.trackpad") private var trackpad = false
     @State private var browser: Bool
     @State private var bars = true
@@ -31,6 +32,11 @@ struct HubLiveControlView: View {
     private var mode: HubScreenGestures.Mode { !link.controlling ? .watch : trackpad ? .trackpad : .touch }
     /// Sideways the keyboard leaves only a strip; nothing lies over the text there.
     private var strip: Bool { typing && link.controlling && UIScreen.main.bounds.width > UIScreen.main.bounds.height }
+    /// What the assistant does right now with what is watched here.
+    private var step: HubLiveWork? {
+        guard !link.controlling, let work = link.floating.shown, !work.ended, work.kind == (browser ? .browser : .pc) else { return nil }
+        return work
+    }
     private var barsShown: Bool { bars || link.controlling || link.control == .starting }
 
     var body: some View {
@@ -46,10 +52,12 @@ struct HubLiveControlView: View {
                     .ignoresSafeArea()
                 VStack(spacing: 8) {
                     // Always there: a tap that missed Close used to hide it.
-                    topBar.modifier(HubLiveAway(away: strip))
+                    topBar.overlay { if sideways, browserSession == nil, let step { HubLiveStepLine(work: step) } }.modifier(HubLiveAway(away: strip))
                     notes
                     if link.behind, !strip { behindButton }
+                    if let step, !sideways || browserSession != nil { HubLiveStepLine(work: step) }
                     Spacer(minLength: 0)
+                    if !link.controlling { HubLiveCallWords() }
                     // The camera sits in the middle of a side, where these are above a keyboard.
                     if barsShown { bottomBar.padding(.leading, sideways && typing ? room.safeAreaInsets.leading : 0).padding(.trailing, sideways && typing ? room.safeAreaInsets.trailing : 0) }
                 }
@@ -65,7 +73,8 @@ struct HubLiveControlView: View {
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .tint(HubWorkspacePalette.accent)
-        .onAppear { watch() }
+        .onAppear { live.trouble = nil; watch() }
+        .onChange(of: live.trouble) { if let text = $0 { say(text); live.trouble = nil } }
         .onDisappear {
             if link.control != .off { link.releaseControl() }
             link.want(nil, for: .fullScreen)
@@ -183,22 +192,40 @@ struct HubLiveControlView: View {
                 }
             }
             .padding(.horizontal, 12)
-        } else if !browser {
-            Button { link.takeControl() } label: {
-                HStack(spacing: 8) {
-                    if link.control == .starting { ProgressView() }
-                    Text(link.control == .starting ? "Getting the PC ready" : "Take control").font(.headline)
-                }
-                .foregroundStyle(HubWorkspacePalette.onAccent)
-                .padding(.horizontal, 20).frame(minHeight: 48)
+        } else {
+            HStack(spacing: 10) {
+                HubLiveCallControls()
+                if !browser { controlButton }
             }
-            .buttonStyle(.hub)
-            .hubGlass(Capsule(), tint: HubWorkspacePalette.accent)
-            .disabled(link.control == .starting || !link.connected || link.trouble != nil)
-            .accessibilityHint("The assistant waits while you have control")
-            .accessibilityIdentifier("hub.live.control")
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .padding(.horizontal, 12)
             .padding(.bottom, 8)
         }
+    }
+
+    private var controlButton: some View {
+        Button { link.takeControl() } label: {
+            Group {
+                // A call needs the room for its own buttons.
+                if live.call != nil {
+                    if link.control == .starting { ProgressView() } else { Image(systemName: "cursorarrow.rays").font(.headline) }
+                } else {
+                    HStack(spacing: 8) {
+                        if link.control == .starting { ProgressView() }
+                        Text(link.control == .starting ? "Getting the PC ready" : "Take control").font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .padding(.horizontal, 20)
+                }
+            }
+            .foregroundStyle(HubWorkspacePalette.onAccent)
+            .frame(minWidth: 48, minHeight: 48)
+        }
+        .buttonStyle(.hub)
+        .hubGlass(Capsule(), tint: HubWorkspacePalette.accent)
+        .disabled(link.control == .starting || !link.connected || link.trouble != nil)
+        .accessibilityLabel(link.control == .starting ? "Getting the PC ready" : "Take control")
+        .accessibilityHint("The assistant waits while you have control")
+        .accessibilityIdentifier("hub.live.control")
     }
 
     private func round(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
@@ -223,8 +250,10 @@ struct HubLiveControlView: View {
                 arrow("arrow.right", "right", "Right")
                 keyButton("Del") { link.send(keys.press("delete")) }
             }
+            .padding(.trailing, 12)
         }
         .frame(height: 44)
+        .padding(.trailing, -12)
     }
     private func held(_ title: String, _ key: HubScreenKeys.Held) -> some View {
         keyButton(title, on: keys.held.contains(key)) { link.send(keys.toggle(key)) }

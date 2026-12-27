@@ -54,6 +54,19 @@ final class HubPCTransfers: ObservableObject {
         }
     }
 
+    /// Adds files to Files, where HUB keeps them.
+    func keep(_ files: [URL], api: HubConversationAPI, temporary: Bool) {
+        for file in files {
+            let id = UUID(), name = file.lastPathComponent
+            if temporary { folders[id] = file.deletingLastPathComponent() }
+            add(Item(id: id, name: name, up: true, place: String(localized: "Files"), state: .queued)) { step in
+                let open = file.startAccessingSecurityScopedResource()
+                defer { if open { file.stopAccessingSecurityScopedResource() } }
+                return .sent(try await api.keepFile(file, id: id, name: name, step: step))
+            }
+        }
+    }
+
     func fetch(_ entry: HubPCEntry, api: HubConversationAPI) {
         // The same file again: the one already here, unless it changed.
         if items.contains(where: { !$0.up && $0.active && $0.name == entry.name }) { return }
@@ -230,21 +243,10 @@ struct HubPCFileViewer: View {
     let url: URL
     @Environment(\.dismiss) private var dismiss
     @State private var sharing = false
-    /// Short plain text is shown here; the system's viewer is slow with it.
-    private let text: String?
-
-    init(url: URL) {
-        self.url = url
-        text = HubPlainText.read(url)
-    }
 
     var body: some View {
         HubNavigation {
-            Group {
-                if let text { HubPlainTextPage(text: text) } else {
-                    HubQuickLookPreview(url: url).ignoresSafeArea(.container, edges: .bottom)
-                }
-            }
+            HubFileContent(url: url)
                 .navigationTitle(url.lastPathComponent)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -259,8 +261,11 @@ struct HubPCFileViewer: View {
     }
 }
 
-private struct HubPlainTextPage: View {
+struct HubPlainTextPage: View {
     let text: String
+
+    /// Nothing when the file is not short plain text.
+    static func read(_ url: URL) -> String? { HubPlainText.read(url) }
 
     var body: some View {
         ScrollView {

@@ -6,32 +6,30 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { copyFile, link, mkdir, open, readdir, realpath, rm, stat, statfs, utimes } from "node:fs/promises";
+import { copyFile, link, mkdir, open, readdir, realpath, rename, rm, stat, statfs, utimes } from "node:fs/promises";
 import { homedir, totalmem, freemem, uptime } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { FILE_PART_BYTES, FileRefusal as PCFilesError, HIDDEN, readCommand, readStretch, safeFileName, sendPicture, sendStretch } from "./file-answers.ts";
+import { foldKnowledgeText } from "./knowledge-words.ts";
+import { SmallPictures } from "./small-pictures.ts";
 
-export const PC_PART_BYTES = 8 * 1024 * 1024, PC_FILE_MAX_BYTES = 4 * 1024 ** 3, PC_LIST_MAX = 1000, PC_CLIPBOARD_MAX = 200_000;
+export const PC_PART_BYTES = FILE_PART_BYTES, PC_FILE_MAX_BYTES = 4 * 1024 ** 3, PC_LIST_MAX = 1000, PC_CLIPBOARD_MAX = 200_000;
 const PLACES = ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"], KEEP_FREE = 1024 ** 3, DAY = 24 * 3600_000;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i, HIDDEN = /^(\.|\$|~\$|ntuser|desktop\.ini$|thumbs\.db$|appdata$)/i;
 
-export class PCFilesError extends Error { constructor(readonly status: number, message: string) { super(message); } }
+export { PCFilesError, safeFileName };
 export interface PCEntry { name: string; path: string; folder: boolean; bytes: number; modified: number }
+/** Puts files where Windows can bring them back from. */
+export type RecycleBin = (paths: string[]) => Promise<void>;
 export interface PCClipboard { read(): Promise<string>; write(text: string): Promise<void> }
 
 const code = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 const inside = (root: string, path: string) => { const way = relative(root, path); return way === "" || !isAbsolute(way) && way !== ".." && !way.startsWith(".." + sep); };
 
-export function safeFileName(value: unknown): string {
-  const name = typeof value === "string" ? value.normalize("NFC").trim() : "";
-  if (!name || name.length > 200 || /[\u0000-\u001f<>:"/\\|?*]/.test(name) || /[. ]$/.test(name) || RESERVED.test(name) || HIDDEN.test(name)) throw new PCFilesError(400, "Windows does not accept this file name.");
-  return name;
-}
-
 export class PCFiles {
   #busy = new Map<string, Promise<unknown>>();
   #swept = 0;
-  constructor(readonly home = homedir(), readonly parts = join(homedir(), ".dsh", "hub-pc-files")) {}
+  constructor(readonly home = homedir(), readonly parts = join(homedir(), ".dsh", "hub-pc-files"), readonly bin: RecycleBin = windowsRecycleBin, readonly pictures = new SmallPictures()) {}
 
   /** The real place of a path, or a refusal: links that lead out count as out. */
   async where(value: unknown): Promise<string> {
@@ -82,17 +80,69 @@ export class PCFiles {
 
   /** One stretch of a file. `modified` is what the phone saw when it began. */
   async read(value: unknown, offset: number, modified?: number) {
-    const path = await this.where(value), info = await stat(path);
-    if (!info.isFile()) throw new PCFilesError(400, "This is a folder.");
-    if (modified !== undefined && Math.round(info.mtimeMs) !== modified) throw new PCFilesError(409, "This file changed on the PC. Open it again.");
-    if (!Number.isSafeInteger(offset) || offset < 0 || offset > info.size) throw new PCFilesError(400, "This part of the file does not exist.");
-    const length = Math.min(PC_PART_BYTES, info.size - offset), data = Buffer.alloc(length), file = await open(path, "r");
-    try {
-      let read = 0;
-      while (read < length) { const { bytesRead } = await file.read(data, read, length - read, offset + read); if (!bytesRead) throw new PCFilesError(409, "This file changed on the PC. Open it again."); read += bytesRead; }
-    } catch (error) { throw error instanceof PCFilesError ? error : new PCFilesError(423, "Another program on the PC is using this file."); }
-    finally { await file.close(); }
-    return { data, bytes: info.size, modified: Math.round(info.mtimeMs) };
+    return readStretch(await this.where(value), offset, modified);
+  }
+  async picture(value: unknown) { return this.pictures.get(await this.where(value)); }
+
+  /** Files and folders by name in the owner's own folders. It stops after a
+   * while: a list that comes at once is worth more than every last file. */
+  async search(value: unknown, patience = 2500) {
+    const words = foldKnowledgeText(typeof value === "string" ? value : "").split(/\s+/).filter(Boolean).slice(0, 8);
+    if (!words.length || words.join("").length > 200) throw new PCFilesError(400, "Type what you are looking for.");
+    const { places } = await this.overview(), until = Date.now() + patience, found: { path: string; name: string; folder: boolean; rank: number }[] = [];
+    let level = places.map(place => place.path), complete = true;
+    for (let depth = 0; level.length && complete; depth++) {
+      const next: string[] = [];
+      for (let at = 0; at < level.length; at += 64) {
+        if (Date.now() > until) { complete = false; break; }
+        await Promise.all(level.slice(at, at + 64).map(async folder => {
+          for (const item of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+            if (HIDDEN.test(item.name) || !item.isDirectory() && !item.isFile()) continue;
+            const path = join(folder, item.name), name = foldKnowledgeText(item.name);
+            if (item.isDirectory() && item.name !== "node_modules") next.push(path);
+            // What begins with the words comes first, then what lies nearest.
+            if (words.every(word => name.includes(word))) found.push({ path, name: item.name, folder: item.isDirectory(), rank: depth + (name.startsWith(words[0]!) ? 0 : 1000) });
+          }
+        }));
+      }
+      level = next;
+    }
+    const best = found.sort((a, b) => a.rank - b.rank || a.path.length - b.path.length).slice(0, 60);
+    const entries = await Promise.all(best.map(async ({ path, name, folder }): Promise<PCEntry | undefined> => {
+      const info = await stat(path).catch(() => undefined);
+      return info && { name, path, folder, bytes: folder ? 0 : info.size, modified: Math.round(info.mtimeMs) };
+    }));
+    return { entries: entries.filter(entry => entry !== undefined), complete };
+  }
+
+  /** What may be changed: not the user's folder itself nor its main folders. */
+  async #own(value: unknown) {
+    const path = await this.where(value), { home, places } = await this.overview();
+    const fixed = await Promise.all([home, join(home, "OneDrive"), ...places.map(place => place.path)].map(place => realpath(place).catch(() => place)));
+    if (fixed.includes(path)) throw new PCFilesError(423, "This folder belongs to Windows and stays as it is.");
+    return path;
+  }
+  async rename(value: unknown, to: unknown) {
+    const path = await this.#own(value), name = safeFileName(to, (await stat(path)).isFile() ? extname(path) : ""), target = join(dirname(path), name);
+    if (target === path) return { path, name };
+    // Only big and small letters changed: for Windows that is the same file.
+    if (target.toLowerCase() !== path.toLowerCase() && await stat(target).catch(() => undefined)) throw new PCFilesError(409, "This name is already taken here.");
+    try { await rename(path, target); } catch { throw new PCFilesError(423, "Another program on the PC is using this."); }
+    return { path: target, name };
+  }
+  async create(folder: unknown, value: unknown) {
+    const path = join(await this.where(folder), safeFileName(value));
+    try { await mkdir(path); }
+    catch (error) { throw code(error) === "EEXIST" ? new PCFilesError(409, "This name is already taken here.") : new PCFilesError(423, "Windows does not let HUB save in this folder."); }
+    return { path, name: basename(path) };
+  }
+  async recycle(values: unknown) {
+    if (!Array.isArray(values) || !values.length || values.length > 200) throw new PCFilesError(400, "Choose a file.");
+    const paths: string[] = [], refused = () => new PCFilesError(423, "Windows could not put this in the Recycle Bin. Another program may be using it.");
+    for (const value of values) paths.push(await this.#own(value));
+    try { await this.bin(paths); } catch { throw refused(); }
+    for (const path of paths) if (await stat(path).catch(() => undefined)) throw refused();
+    return { count: paths.length };
   }
 
   /** Unfinished files from the phone are only useful for a while. */
@@ -158,17 +208,22 @@ export class PCFiles {
   }
 }
 
+/** The names go in as text, never as part of the command. */
+const windowsRecycleBin: RecycleBin = async paths => {
+  await shell("$ErrorActionPreference='Stop';[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);Add-Type -AssemblyName Microsoft.VisualBasic;while($null -ne ($p=[Console]::In.ReadLine())){if([IO.Directory]::Exists($p)){[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p,'OnlyErrorDialogs','SendToRecycleBin')}elseif([IO.File]::Exists($p)){[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p,'OnlyErrorDialogs','SendToRecycleBin')}}", paths.join("\n") + "\n", 60_000);
+};
+
 /** The clipboard of the signed-in Windows user. */
 export const windowsClipboard: PCClipboard = {
   read: () => shell("[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$t=Get-Clipboard -Raw;if($t){[Console]::Out.Write($t)}"),
   write: async text => { await shell("[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);Set-Clipboard -Value ([Console]::In.ReadToEnd())", text); },
 };
-function shell(script: string, input = ""): Promise<string> {
+function shell(script: string, input = "", patience = 10_000): Promise<string> {
   return new Promise((done, fail) => {
     const child = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
-    const out: Buffer[] = [], timer = setTimeout(() => child.kill(), 10_000);
+    const out: Buffer[] = [], timer = setTimeout(() => child.kill(), patience);
     child.stdout.on("data", chunk => out.push(chunk)); child.on("error", error => { clearTimeout(timer); fail(error); });
-    child.on("close", result => { clearTimeout(timer); if (result === 0) done(Buffer.concat(out).toString("utf8")); else fail(new PCFilesError(503, "The PC's clipboard did not answer.")); });
+    child.on("close", result => { clearTimeout(timer); if (result === 0) done(Buffer.concat(out).toString("utf8")); else fail(new PCFilesError(503, "The PC did not answer. Try again.")); });
     child.stdin.on("error", () => {}); child.stdin.end(input, "utf8");
   });
 }
@@ -184,12 +239,20 @@ export function createPCFilesHandler(files: PCFiles, clipboard: PCClipboard, rej
       if (step === "" && req.method === "GET") { send(res, 200, ask.has("path") ? await files.list(ask.get("path")) : await files.overview()); return; }
       if (step === "/file" && req.method === "GET") {
         const part = await files.read(ask.get("path"), whole(ask.get("offset") ?? "0"), modified);
-        res.writeHead(200, { "content-type": "application/octet-stream", "content-length": part.data.length, "cache-control": "no-store, private", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'" });
-        res.end(part.data); return;
+        sendStretch(res, part.data); return;
       }
       if (step === "/file" && req.method === "POST") {
         if (Number(req.headers["content-length"]) > PC_PART_BYTES) throw new PCFilesError(413, "This part is too large.");
         send(res, 200, await files.receive({ id: ask.get("id"), folder: ask.get("folder"), name: ask.get("name"), total: whole(ask.get("total")), offset: whole(ask.get("offset")), hash: ask.get("hash"), modified }, req)); return;
+      }
+      if (step === "/search" && req.method === "GET") { send(res, 200, await files.search(ask.get("q"))); return; }
+      if (step === "/picture" && req.method === "GET") { sendPicture(res, await files.picture(ask.get("path"))); return; }
+      if (step === "/change" && req.method === "POST") {
+        const command = await readCommand(req);
+        if (command.action === "rename") { send(res, 200, await files.rename(command.path, command.name)); return; }
+        if (command.action === "folder") { send(res, 200, await files.create(command.path, command.name)); return; }
+        if (command.action === "recycle") { send(res, 200, await files.recycle(command.paths)); return; }
+        throw new PCFilesError(400, "Not available");
       }
       if (step === "/clipboard" && req.method === "GET") {
         const text = await clipboard.read(); send(res, 200, { text: text.slice(0, PC_CLIPBOARD_MAX), cut: text.length > PC_CLIPBOARD_MAX }); return;
@@ -201,7 +264,7 @@ export function createPCFilesHandler(files: PCFiles, clipboard: PCClipboard, rej
         if (typeof text !== "string" || !text || text.length > PC_CLIPBOARD_MAX) throw new PCFilesError(400, "There is no text to copy.");
         await clipboard.write(text); send(res, 200, { ok: true }); return;
       }
-      throw new PCFilesError(["", "/file", "/clipboard"].includes(step) ? 405 : 404, "Not available");
+      throw new PCFilesError(["", "/file", "/clipboard", "/search", "/picture", "/change"].includes(step) ? 405 : 404, "Not available");
     } catch (error) {
       if (res.headersSent || res.destroyed) return;
       send(res, error instanceof PCFilesError ? error.status : 503, { error: error instanceof PCFilesError ? error.message : "The PC could not do this right now. Try again." });

@@ -104,7 +104,7 @@ struct HubAppTile: View {
             .overlay(alignment: .topTrailing) {
                 if !app.shares.isEmpty {
                     Image(systemName: "link").font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
-                        .frame(width: 20, height: 20).background(Circle().fill(HubOverlayPalette.mint))
+                        .frame(width: 20, height: 20).background(Circle().fill(HubWorkspacePalette.accent))
                         .overlay(Circle().strokeBorder(Color.black.opacity(0.3), lineWidth: 1))
                         .offset(x: 6, y: -6)
                         .accessibilityLabel("Shared")

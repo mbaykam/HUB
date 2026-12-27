@@ -54,4 +54,15 @@ final class HubCameraVisionTests: XCTestCase {
         XCTAssertEqual(overlay.drawable.map(\.style), [.arrow, .step, .circle], "A box running off the frame is left out")
         XCTAssertNil(try JSONDecoder().decode(HubScreenStatus.self, from: Data(#"{"sharing":true,"hasFrame":true,"maxAgeMs":5000}"#.utf8)).overlay)
     }
+
+    func testTextPathsAndAreasNeedWhatTheyShow() throws {
+        let items = try JSONDecoder().decode([HubCameraOverlay.Item].self, from: Data(#"""
+        [{"mark":1,"style":"text","text":"Hold 10 s"},{"mark":1,"style":"text"},{"x":0.3,"y":0.3,"style":"path","points":[[0.2,0.2],[0.4,0.4]]},
+         {"x":0.3,"y":0.3,"style":"area","points":[[0.2,0.2],[0.4,0.4]]},{"x":0.3,"y":0.3,"style":"path","points":[[0.2,0.2],[1.4,0.4]]},
+         {"x":0.3,"y":0.3,"style":"path","points":[[0.2],[0.4,0.4]]},{"x":0.3,"y":0.3,"style":"cross"}]
+        """#.utf8))
+        XCTAssertEqual(items.map(\.isDrawable), [true, false, true, false, false, false, true])
+        XCTAssertEqual(items[2].points, [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.4, y: 0.4)])
+        XCTAssertEqual(items[0].text, "Hold 10 s")
+    }
 }

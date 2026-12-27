@@ -32,7 +32,10 @@ extension HubHomeView {
             case .models:
                 if let api { HubBuildsView(api: api, embedded: true, visible: visible) } else { waiting("3D models") }
             case .files:
-                if let api { HubSavedFilesView(api: api, visible: visible) } else { waiting("Files") }
+                if let api { HubSavedFilesView(api: api, visible: visible, typing: $todoFocused, openChat: openChat, ask: { file in
+                        HubAttachmentTools.shared.bring(file)
+                        newChat()
+                    }) } else { waiting("Files") }
             }
         }
     }
@@ -93,100 +96,5 @@ struct HubDataView<Content: View>: View {
         .buttonStyle(.hub)
         .accessibilityIdentifier("hub.data.\(value.rawValue)")
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// Every file HUB keeps: sent in a chat, made by the assistant or added to
-/// Knowledge. Web files run under Apps instead.
-@MainActor
-struct HubSavedFilesView: View {
-    let api: HubConversationAPI
-    let visible: Bool
-    @State private var files: [HubKnowledgeAsset]?
-    @State private var failed = false
-    @State private var query = ""
-    @State private var opening: String?
-    @State private var opened: Opened?
-    @State private var notice: String?
-
-    private struct Opened: Identifiable { let file: HubKnowledgeAsset; let data: Data; var id: String { file.id } }
-
-    private var shown: [HubKnowledgeAsset] {
-        let words = query.trimmingCharacters(in: .whitespaces), all = files ?? []
-        return words.isEmpty ? all : all.filter { $0.name.localizedStandardContains(words) }
-    }
-
-    var body: some View {
-        ScrollView(showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                HubTabTitle(title: Text("Files")) { EmptyView() }.padding(.bottom, 12)
-                if let notice { Text(notice).font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 8) }
-                if let files {
-                    if files.count > 8 {
-                        TextField("Search files", text: $query).disableAutocorrection(true).hubSearchField(clearing: $query).padding(.bottom, 8)
-                    }
-                    if files.isEmpty { Text("Files you send in a chat, and files your assistant makes, are kept here.").foregroundStyle(.secondary) }
-                    else if shown.isEmpty { Text("No files found").foregroundStyle(.secondary).padding(.vertical, 16) }
-                    ForEach(shown) { file in row(file) }
-                } else if failed {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Your files could not be loaded. Check the connection and try again.").foregroundStyle(.secondary)
-                        Button("Retry loading files") { Task { await load() } }.hubGlassButton()
-                    }
-                } else {
-                    ProgressView().accessibilityLabel("Loading files").frame(maxWidth: .infinity).padding(.vertical, 48)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
-        }
-        .refreshable { await load() }
-        .task(id: visible) { if visible { await load() } }
-        .hubPage(item: $opened) { value, pushed in
-            HubNavigation(pushed: pushed) {
-                HubKnowledgeFilePreview(name: value.file.name, mediaType: value.file.mediaType, data: value.data)
-                    .navigationTitle(value.file.name)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { if !pushed { Button("Done") { opened = nil } } }
-                        ToolbarItem(placement: .primaryAction) { HubShareFileButton(bytes: value.data, name: value.file.name, label: "Share or save file") }
-                    }
-            }
-        }
-    }
-
-    private func row(_ file: HubKnowledgeAsset) -> some View {
-        Button { Task { await open(file) } } label: {
-            HStack(spacing: 12) {
-                Image(systemName: file.mediaType.hasPrefix("image/") ? "photo" : file.mediaType.hasPrefix("audio/") ? "waveform"
-                      : file.mediaType.hasPrefix("video/") ? "film" : "doc.text")
-                    .foregroundStyle(HubWorkspacePalette.icon).frame(width: 28).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(file.name).lineLimit(1).truncationMode(.middle)
-                    Text(ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file)).font(.footnote).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if opening == file.id { ProgressView() }
-            }
-            .frame(minHeight: 54)
-        }
-        .buttonStyle(.hub)
-        .disabled(opening != nil)
-    }
-
-    private func load() async {
-        do {
-            let all = try await api.knowledgeAssets()
-            files = all.filter { !HubKnowledgeFilePreview.isHTML(name: $0.name, mediaType: $0.mediaType) }
-                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            failed = false
-        } catch { if !Task.isCancelled, files == nil { failed = true } }
-    }
-
-    private func open(_ file: HubKnowledgeAsset) async {
-        opening = file.id
-        defer { opening = nil }
-        do { opened = Opened(file: file, data: try await api.knowledgeAssetBytes(file)); notice = nil }
-        catch { notice = String(localized: "Could not open \(file.name). Try again.") }
     }
 }

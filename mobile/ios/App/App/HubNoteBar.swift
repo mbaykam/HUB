@@ -5,7 +5,23 @@ import HubNative
 /// What the buttons around a note need to know about its text.
 @MainActor
 final class HubNoteTools: ObservableObject {
+    struct Style: Equatable {
+        var kind = HubNoteLineKind.body
+        var bold = false, italic = false, strike = false
+    }
+
+    struct Picture: Equatable {
+        let drawn: Bool
+        /// How much of the page's width it takes.
+        let part: CGFloat
+    }
+
     @Published var editing = false
+    @Published var drawing = false
+    /// The row with the text styles is open.
+    @Published var styling = false
+    @Published private(set) var style = Style()
+    @Published private(set) var picture: Picture?
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
     weak var editor: HubNoteEditorCoordinator?
@@ -14,6 +30,9 @@ final class HubNoteTools: ObservableObject {
         if canUndo != history.canUndo { canUndo = history.canUndo }
         if canRedo != history.canRedo { canRedo = history.canRedo }
     }
+
+    func show(style: Style) { if self.style != style { self.style = style } }
+    func show(picture: Picture?) { if self.picture != picture { self.picture = picture } }
 }
 
 /// The note's own undo steps replace the system's, which lose their place
@@ -37,8 +56,9 @@ final class HubNoteUITextView: UITextView {
     }
 }
 
-/// Under the note, and above the keyboard while writing: style, checklist,
-/// voice, attachments.
+/// Under the note, and above the keyboard while writing. One row with what is
+/// used most; the text styles open as rows above it and show what is on, and a
+/// chosen picture brings its own.
 struct HubNoteBar: View {
     @ObservedObject var tools: HubNoteTools
     @ObservedObject var dictation: HubDictation
@@ -51,35 +71,59 @@ struct HubNoteBar: View {
                 Text(notice).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .padding(.horizontal, 20).padding(.top, 8)
             }
-            HStack(spacing: 0) {
-                styles
-                Spacer(minLength: 0)
-                Button { tools.editor?.toggleChecklist() } label: { icon("checklist") }
-                    .accessibilityLabel("Checklist")
-                    .accessibilityIdentifier("hub.note.checklist")
-                Spacer(minLength: 0)
-                microphone
-                Spacer(minLength: 0)
-                attachments
-                Spacer(minLength: 0)
-                if tools.editing {
-                    Button { tools.editor?.textView?.resignFirstResponder() } label: { icon("keyboard.chevron.compact.down") }
-                        .accessibilityLabel("Hide keyboard")
-                } else {
-                    Button { insert { $0.presentDrawing(existing: nil, replacing: nil) } } label: { icon("pencil.tip.crop.circle") }
-                        .accessibilityLabel("Drawing")
-                }
+            if let picture = tools.picture {
+                pictureRow(picture)
+            } else {
+                if tools.styling { styleRows.transition(.opacity) }
+                mainRow
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 6)
         }
         .buttonStyle(.hub)
         .foregroundStyle(HubWorkspacePalette.icon)
         .background(Color(uiColor: HubWorkspacePalette.background).ignoresSafeArea(.container, edges: .bottom))
+        .animation(.easeOut(duration: 0.18), value: tools.styling)
+        .animation(.easeOut(duration: 0.18), value: tools.picture == nil)
     }
 
-    private func icon(_ name: String) -> some View {
-        Image(systemName: name).font(.title3).dynamicTypeSize(...DynamicTypeSize.xxLarge).frame(width: 44, height: 44).contentShape(Rectangle())
+    private func icon(_ name: String, on: Bool = false) -> some View {
+        Image(systemName: name).font(.title3).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .foregroundStyle(on ? HubWorkspacePalette.accent : HubWorkspacePalette.icon)
+            .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+    }
+
+    // MARK: What is used most
+
+    private var mainRow: some View {
+        HStack(spacing: 0) {
+            Button {
+                if !tools.styling { tools.editor?.startWriting() }
+                tools.styling.toggle()
+            } label: { icon("textformat", on: tools.styling) }
+                .accessibilityLabel(tools.styling ? "Hide text styles" : "Text style")
+                .accessibilityIdentifier("hub.note.styles")
+            Button { tools.editor?.startWriting(); tools.editor?.toggleChecklist() } label: { icon("checklist", on: tools.editing && tools.style.kind == .checklist) }
+                .accessibilityLabel("Checklist")
+                .accessibilityIdentifier("hub.note.checklist")
+            Menu {
+                Button { insert { $0.pickPhotos() } } label: { Label("Choose Photo", systemImage: "photo.on.rectangle") }
+                Button { insert { $0.takePhoto() } } label: { Label("Take Photo", systemImage: "camera") }
+                Button { insert { $0.scan() } } label: { Label("Scan Documents", systemImage: "doc.viewfinder") }
+            } label: { icon("photo") }
+                .accessibilityLabel("Add a picture")
+                .accessibilityIdentifier("hub.note.photo")
+            Button { insert { $0.startDrawing() } } label: { icon("scribble.variable") }
+                .accessibilityLabel("Draw")
+                .accessibilityIdentifier("hub.note.draw")
+            Button { insert { $0.presentTable(rows: [["", ""], ["", ""]], replacing: nil) } } label: { icon("tablecells") }
+                .accessibilityLabel("Table")
+            microphone.frame(maxWidth: .infinity)
+            if tools.editing {
+                Button { tools.styling = false; tools.editor?.textView?.resignFirstResponder() } label: { icon("keyboard.chevron.compact.down") }
+                    .accessibilityLabel("Hide keyboard")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
     }
 
     private var microphone: some View {
@@ -100,51 +144,110 @@ struct HubNoteBar: View {
         .accessibilityIdentifier("hub.note.mic")
     }
 
-    private var styles: some View {
-        Menu {
-            style("Title", .title)
-            style("Heading", .heading)
-            style("Subheading", .subheading)
-            style("Body", .body)
-            style("Monospaced", .monospaced)
-            Divider()
-            style("Bulleted List", .bullet, icon: "list.bullet")
-            style("Dashed List", .dashed, icon: "list.dash")
-            style("Numbered List", .numbered, icon: "list.number")
-            style("Block Quote", .quote, icon: "text.quote")
-            Divider()
-            Button { tools.editor?.toggleInline(.hubBold) } label: { Label("Bold", systemImage: "bold") }
-            Button { tools.editor?.toggleInline(.hubItalic) } label: { Label("Italic", systemImage: "italic") }
-            Button { tools.editor?.toggleInline(.hubStrike) } label: { Label("Strikethrough", systemImage: "strikethrough") }
-            Divider()
-            Button { tools.editor?.shiftIndent(1) } label: { Label("Indent", systemImage: "increase.indent") }
-            Button { tools.editor?.shiftIndent(-1) } label: { Label("Outdent", systemImage: "decrease.indent") }
-        } label: { icon("textformat") }
-        .accessibilityLabel("Text style")
-    }
+    // MARK: Text styles
 
-    @ViewBuilder private func style(_ title: LocalizedStringKey, _ kind: HubNoteLineKind, icon: String? = nil) -> some View {
-        Button {
-            tools.editor?.startWriting()
-            tools.editor?.setKind(kind)
-        } label: {
-            if let icon { Label(title, systemImage: icon) } else { Text(title) }
+    private var styleRows: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 22) {
+                    kind("Title", .title, .system(size: 22, weight: .bold))
+                    kind("Heading", .heading, .system(size: 19, weight: .bold))
+                    kind("Subheading", .subheading, .system(size: 17, weight: .semibold))
+                    kind("Body", .body, .system(size: 17))
+                    kind("Quote", .quote, .system(size: 17).italic())
+                    kind("Mono", .monospaced, .system(size: 16, design: .monospaced))
+                }
+                .padding(.horizontal, 20)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            HStack(spacing: 0) {
+                mark("bold", "Bold", on: tools.style.bold, .hubBold)
+                mark("italic", "Italic", on: tools.style.italic, .hubItalic)
+                mark("strikethrough", "Strikethrough", on: tools.style.strike, .hubStrike)
+                list("list.bullet", "Bulleted List", .bullet)
+                Button { write(tools.style.kind == .dashed ? .body : .dashed) } label: { dashes(on: tools.style.kind == .dashed) }
+                    .accessibilityLabel("Dashed List")
+                    .accessibilityAddTraits(tools.style.kind == .dashed ? .isSelected : [])
+                list("list.number", "Numbered List", .numbered)
+                Button { tools.editor?.shiftIndent(-1) } label: { icon("decrease.indent") }.accessibilityLabel("Outdent")
+                Button { tools.editor?.shiftIndent(1) } label: { icon("increase.indent") }.accessibilityLabel("Indent")
+            }
+            .padding(.horizontal, 10)
+            HubHairline().padding(.horizontal, 20)
         }
     }
 
-    private var attachments: some View {
-        Menu {
-            Button { insert { $0.pickPhotos() } } label: { Label("Choose Photo", systemImage: "photo.on.rectangle") }
-            Button { insert { $0.takePhoto() } } label: { Label("Take Photo", systemImage: "camera") }
-            Button { insert { $0.scan() } } label: { Label("Scan Documents", systemImage: "doc.viewfinder") }
-            Button { insert { $0.presentTable(rows: [["", ""], ["", ""]], replacing: nil) } } label: { Label("Table", systemImage: "tablecells") }
-            Button { insert { $0.presentDrawing(existing: nil, replacing: nil) } } label: { Label("Drawing", systemImage: "pencil.tip.crop.circle") }
-        } label: { icon("paperclip") }
-        .accessibilityLabel("Attach")
+    private func kind(_ title: LocalizedStringKey, _ kind: HubNoteLineKind, _ font: Font) -> some View {
+        Button { write(kind) } label: {
+            Text(title).font(font).foregroundStyle(tools.style.kind == kind ? HubWorkspacePalette.accent : Color.primary)
+                .frame(minHeight: 48).contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(tools.style.kind == kind ? .isSelected : [])
+    }
+
+    private func list(_ name: String, _ title: LocalizedStringKey, _ kind: HubNoteLineKind) -> some View {
+        // Pressed again, the list ends.
+        Button { write(tools.style.kind == kind ? .body : kind) } label: { icon(name, on: tools.style.kind == kind) }
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(tools.style.kind == kind ? .isSelected : [])
+    }
+
+    /// The system's symbol for it looks just like the one with dots.
+    private func dashes(on: Bool) -> some View {
+        VStack(spacing: 4.5) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: 3) {
+                    Capsule().frame(width: 8, height: 2.4)
+                    Capsule().frame(width: 10, height: 1.4).opacity(0.5)
+                }
+            }
+        }
+        .foregroundStyle(on ? HubWorkspacePalette.accent : HubWorkspacePalette.icon)
+        .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+    }
+
+    private func mark(_ name: String, _ title: LocalizedStringKey, on: Bool, _ key: NSAttributedString.Key) -> some View {
+        Button { tools.editor?.toggleInline(key) } label: { icon(name, on: on) }
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func write(_ kind: HubNoteLineKind) {
+        tools.editor?.startWriting()
+        tools.editor?.setKind(kind)
+    }
+
+    // MARK: A chosen picture
+
+    private func pictureRow(_ picture: HubNoteTools.Picture) -> some View {
+        HStack(spacing: 0) {
+            size("Small", 1.0 / 3, picture)
+            size("Medium", 0.6, picture)
+            size("Full", 1, picture)
+            Button { tools.editor?.drawOnChosen() } label: { icon("scribble.variable") }
+                .accessibilityLabel(picture.drawn ? "Go on drawing" : "Draw on it")
+                .accessibilityIdentifier("hub.note.picture.draw")
+            Button { tools.editor?.openChosen() } label: { icon("arrow.up.left.and.arrow.down.right") }.accessibilityLabel("Open the picture")
+            Button { tools.editor?.removeChosen() } label: { icon("trash") }.accessibilityLabel("Remove the picture")
+            Button { tools.editor?.choose(nil) } label: { icon("checkmark") }.accessibilityLabel("Done with the picture")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+    }
+
+    private func size(_ title: LocalizedStringKey, _ part: CGFloat, _ picture: HubNoteTools.Picture) -> some View {
+        let on = abs(picture.part - part) < 0.03
+        return Button { tools.editor?.sizeChosen(part) } label: {
+            Text(title).font(.subheadline.weight(.medium)).lineLimit(1).fixedSize().dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .foregroundStyle(on ? HubWorkspacePalette.accent : Color.primary)
+                .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 48).contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func insert(_ work: (HubNoteEditorCoordinator) -> Void) {
         guard let editor = tools.editor else { return }
+        tools.styling = false
         editor.placeCaret()
         work(editor)
     }
@@ -164,8 +267,15 @@ extension HubNoteEditorCoordinator {
         beginEditing(at: storage.length)
     }
 
-    func undo() { if let step = history.undo() { show(step) } }
-    func redo() { if let step = history.redo() { show(step) } }
+    func undo() {
+        if let sketch { sketch.undo(); return }
+        if let step = history.undo() { show(step) }
+    }
+
+    func redo() {
+        if let sketch { sketch.redo(); return }
+        if let step = history.redo() { show(step) }
+    }
 
     private func show(_ step: HubNoteHistory.Step) {
         guard let textView else { return }

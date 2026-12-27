@@ -80,7 +80,7 @@ extension HubHomeView {
             .frame(minHeight: 44)
             // Three names and a button on one line: beyond this size they no longer fit.
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            TextField("Search projects and chats", text: $channels.query)
+            TextField("Search projects and chats", text: $channels.query, prompt: Text.hint("Search projects and chats"))
                 .submitLabel(.search)
                 .disableAutocorrection(true)
                 .accessibilityIdentifier("hub.projects.search")

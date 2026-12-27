@@ -29,7 +29,8 @@ public struct HubLabelPlacer {
         for spot in order {
             let box = frame(size, at: point, gap: gap, spot: spot)
             if names.contains(where: { $0.insetBy(dx: -2, dy: -1).intersects(box) }) { continue }
-            if covers(box, except: point) {
+            // Moved in from the edge, it can end up on its own dot.
+            if Self.distance(point, box) < gap - 1 || covers(box, except: point) {
                 if fallback == nil { fallback = (box, spot) }
                 continue
             }
@@ -52,6 +53,11 @@ public struct HubLabelPlacer {
         // A name near the edge moves in, so it is never cut off.
         origin.x = max(bounds.minX + 6, min(origin.x, bounds.maxX - size.width - 6))
         return CGRect(origin: origin, size: size)
+    }
+
+    private static func distance(_ point: CGPoint, _ box: CGRect) -> CGFloat {
+        let across = max(box.minX - point.x, 0, point.x - box.maxX), down = max(box.minY - point.y, 0, point.y - box.maxY)
+        return (across * across + down * down).squareRoot()
     }
 
     private func covers(_ box: CGRect, except own: CGPoint) -> Bool {

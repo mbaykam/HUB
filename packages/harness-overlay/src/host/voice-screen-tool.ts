@@ -5,8 +5,8 @@ import { parseScreenRegions, parseScreenShapes, OVERLAY_STYLES, type OverlayItem
 export const SCREEN_VIEW_TOOL = "hub_view_screen";
 export const SCREEN_HIGHLIGHT_TOOL = "hub_highlight_screen";
 export const OVERLAY_TOOL = "hub_show_overlay";
-export const VISION_GUIDANCE = "With the live camera, frames show numbered marks (#1, #2, …) on things the phone recognised, and a 5x5 grid: columns A-E left to right, rows 1-5 top to bottom. Pass detail \"marks\" to read just the marks list as text (no image, cheapest) when it can answer. Pass zoom with a grid cell like \"C3\" or a mark like \"#4\" to get a sharper crop of that part only. Then use hub_show_overlay to show the user things in the room: prefer targeting a mark; otherwise give x, y (0 to 1) on the frame you saw, or inside your last zoom with in_zoom true. Overlays stay pinned to the real place as the user moves the phone. Use one to four clear items, short labels, step numbers for sequences, and clear old overlays when the topic changes.";
-export const OVERLAY_GUIDANCE = "Pins overlays into the user's live camera view: arrow, circle, box, label or numbered step, anchored to a numbered mark or to a point/box of the last frame you looked at. They stay on the real object as the phone moves. Call hub_view_screen first. Send items: [] with clear true to remove everything.";
+export const VISION_GUIDANCE = "With the live camera, frames show numbered marks (#1, #2, …) on things the phone recognised, and a 5x5 grid: columns A-E left to right, rows 1-5 top to bottom. Pass detail \"marks\" to read just the marks list as text (no image, cheapest) when it can answer. Pass zoom with a grid cell like \"C3\" or a mark like \"#4\" to get a sharper crop of that part only. Then use hub_show_overlay to show the user things in the room: prefer targeting a mark; otherwise give x, y (0 to 1) on the frame you saw, or inside your last zoom with in_zoom true. A mark called \"The user taps here\" or \"Fingertip\" is what they mean by this or here. Overlays stay on the thing while the phone moves and also when the thing itself is moved; add width and height when you know its size, so it is followed well. Show instead of describing: text for a value, a translation or a short instruction right on the thing, path for a way to go or where a cable runs, area for a surface, cross for the wrong one. Use one to four clear items, short labels, step numbers for sequences, and clear old overlays when the topic changes.";
+export const OVERLAY_GUIDANCE = "Draws in the user's live camera view: arrow, circle, box, label, numbered step, text card, path, area or cross, anchored to a numbered mark or to a point, box or points of the last frame you looked at. They stay on the real object as the phone or the object moves. Call hub_view_screen first. Send items: [] with clear true to remove everything.";
 /** A tall phone screen must stay readable at one look: at 768 its text was
  * about 350 points wide. The camera has marks and zoom, so it needs less. */
 export const OVERVIEW_SIDE = { screen: 1568, camera: 1024 } as const;
@@ -32,20 +32,30 @@ export function parseOverlayItems(value: unknown, scene: VisionScene | undefined
   return value.map((raw: any) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Each overlay item is an object.");
     const style = raw.style ?? "circle";
-    if (!OVERLAY_STYLES.includes(style)) throw new Error("Overlay style must be arrow, circle, box, label or step.");
+    if (!OVERLAY_STYLES.includes(style)) throw new Error(`Overlay style must be one of ${OVERLAY_STYLES.join(", ")}.`);
     const label = typeof raw.label === "string" && raw.label.trim() ? raw.label.replace(/\s+/g, " ").trim().slice(0, 40) : undefined;
     const step = Number.isSafeInteger(raw.step) && raw.step >= 1 && raw.step <= 20 ? raw.step : undefined;
-    const extra = { ...(label ? { label } : {}), ...(step ? { step } : {}) };
+    const words = style === "text" && typeof raw.text === "string" ? raw.text.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim().slice(0, 160) : "";
+    if (style === "text" && !words) throw new Error("A text card needs text.");
+    const extra = { ...(label ? { label } : {}), ...(step ? { step } : {}), ...(words ? { text: words } : {}) };
+    const ok = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+    // Points inside a zoom map back onto the full frame the phone keeps.
+    const map = (v: number, origin: number, span: number) => inZoom && zoom ? Math.min(1, origin + v * span) : v;
+    if (style === "path" || style === "area") {
+      const least = style === "area" ? 3 : 2;
+      if (!Array.isArray(raw.points) || raw.points.length < least || raw.points.length > 8 || raw.points.some((p: any) => !Array.isArray(p) || p.length !== 2 || !p.every(ok)))
+        throw new Error(`A ${style} needs ${least} to 8 points, each [x, y] between 0 and 1.`);
+      const points = raw.points.map((p: number[]) => [map(p[0], zoom?.x ?? 0, zoom?.width ?? 1), map(p[1], zoom?.y ?? 0, zoom?.height ?? 1)] as [number, number]);
+      const middle = (at: 0 | 1) => points.reduce((sum: number, p: [number, number]) => sum + p[at], 0) / points.length;
+      return { x: middle(0), y: middle(1), points, style, ...extra };
+    }
     if (raw.mark !== undefined) {
       if (!Number.isSafeInteger(raw.mark) || !scene?.marks.some(m => m.id === raw.mark)) throw new Error(`There is no mark #${raw.mark} on the frame you looked at.`);
       return { mark: raw.mark, style, ...extra };
     }
-    const ok = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
     if (!ok(raw.x) || !ok(raw.y)) throw new Error("Each overlay item needs a mark, or x and y between 0 and 1.");
     const sized = raw.width !== undefined || raw.height !== undefined;
     if (sized && (!ok(raw.width) || !ok(raw.height) || raw.width <= 0 || raw.height <= 0)) throw new Error("Overlay width and height are between 0 and 1.");
-    // Points inside a zoom map back onto the full frame the phone keeps.
-    const map = (v: number, origin: number, span: number) => inZoom && zoom ? origin + v * span : v;
     const x = map(raw.x, zoom?.x ?? 0, zoom?.width ?? 1), y = map(raw.y, zoom?.y ?? 0, zoom?.height ?? 1);
     const item: OverlayItem = { x: Math.min(1, x), y: Math.min(1, y), style, ...extra };
     if (sized) { item.width = Math.min(1 - item.x!, inZoom && zoom ? raw.width * zoom.width : raw.width); item.height = Math.min(1 - item.y!, inZoom && zoom ? raw.height * zoom.height : raw.height); }
@@ -182,12 +192,14 @@ export function attachVoiceScreenTool(agent: any, ports: ScreenToolPorts, delega
     },
   }) : () => {};
   const offOverlay = ports.overlay ? agent.ctx.tools.register({
-    name: OVERLAY_TOOL, description: OVERLAY_GUIDANCE,
+    name: OVERLAY_TOOL, description: OVERLAY_GUIDANCE + " " + VISION_GUIDANCE,
     parameters: { type: "object", properties: {
       items: { type: "array", maxItems: 8, items: { type: "object", properties: {
         mark: { type: "integer", description: "A numbered mark on the frame you saw." },
         x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" },
         style: { type: "string", enum: [...OVERLAY_STYLES] },
+        points: { type: "array", minItems: 2, maxItems: 8, items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, description: "path (an arrow ends it) and area only: [x, y] along the way or around the edge." },
+        text: { type: "string", description: "text only: up to 160 characters, shown as a card on the thing." },
         label: { type: "string", description: "Two to five words." },
         step: { type: "integer", description: "1, 2, 3… for steps in order." } }, additionalProperties: false } },
       in_zoom: { type: "boolean", description: "x/y/width/height are fractions of your last zoomed crop." },
@@ -205,7 +217,7 @@ export function attachVoiceScreenTool(agent: any, ports: ScreenToolPorts, delega
       const items = parseOverlayItems(args?.items, lastView.scene, lastView.zoom, args?.in_zoom === true);
       const note = typeof args?.note === "string" ? args.note.replace(/\s+/g, " ").trim().slice(0, 160) : "";
       const id = ports.overlay!(root, items, note, lastView.sequence, args?.clear !== false);
-      return { shown: true, id, items: items.length, anchoring: "Pinned to the real place in the user's camera view; it follows as they move." };
+      return { shown: true, id, items: items.length, anchoring: "On the real thing in the user's camera view; it follows when they or the thing move." };
     },
   }) : () => {};
   let offPrompt: () => void;

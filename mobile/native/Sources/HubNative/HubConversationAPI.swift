@@ -2407,6 +2407,7 @@ public final class HubConversationAPI {
         case 404 where path == "api/hub/threads": throw HubThreadsMissing()
         case 409 where path == "api/hub/threads": throw HubThreadFailure(answer: data)
         case 400...499 where path.hasPrefix("api/hub/pc"), 507 where path.hasPrefix("api/hub/pc"): throw HubPCFailure(answer: data)
+        case 400...499 where path.hasPrefix("api/hub/files"), 507 where path.hasPrefix("api/hub/files"): throw HubPCFailure(answer: data)
         case let status where path == "api/hub/backup" && [400, 500, 507].contains(status): throw HubPCFailure(answer: data)
         case let status where headers["x-hub-mode-change"] == "1" && [400, 409].contains(status): throw HubModeFailure(answer: data)
         case 400...599 where path == "api/hub/builds": throw HubBuildFailure(answer: data)

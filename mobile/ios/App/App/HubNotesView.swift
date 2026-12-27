@@ -201,7 +201,7 @@ struct HubNotesView: View {
     }
 
     private var search: some View {
-        TextField("Search notes", text: $query)
+        TextField("Search notes", text: $query, prompt: Text.hint("Search notes"))
             .focused(searching)
             .submitLabel(.search)
             .disableAutocorrection(true)
@@ -307,8 +307,10 @@ struct HubNotesView: View {
                 if note.attachments > 0 { HubNoteThumbnail(summary: note, library: model.library, api: model.api) }
             }
             .padding(.vertical, 2)
+            .hubLineEndsHere()
         }
         .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden, edges: .top)
         .listRowSeparatorTint(HubWorkspacePalette.line)
         .accessibilityIdentifier("hub.notes.row.\(note.id)")
         // Swiping sideways goes to the next part of Data, so these are under a hold.
