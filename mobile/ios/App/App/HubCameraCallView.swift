@@ -58,7 +58,10 @@ struct HubCameraCallView: View {
         VStack(spacing: 0) {
             LinearGradient(colors: [.black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150)
             Spacer(minLength: 0)
-            LinearGradient(colors: [.clear, .black.opacity(0.6), .black.opacity(0.85)], startPoint: .top, endPoint: .bottom).frame(height: 280)
+            // Dark enough from the first of the spoken words on, also over white paper.
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.62), location: 0.34),
+                                   .init(color: .black.opacity(0.76), location: 0.6), .init(color: .black.opacity(0.88), location: 1)],
+                           startPoint: .top, endPoint: .bottom).frame(height: 340)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

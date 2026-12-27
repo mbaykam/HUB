@@ -11,6 +11,14 @@ final class HubLivePointer: CALayer {
     private var held = false, heldSince = 0.0, closed = false
     /// The phone is set to show less movement.
     var still = false
+    /// Smaller while the PC's picture is small, so the ring covers less of it.
+    var size: CGFloat = 1 {
+        didSet { if abs(size - oldValue) > 0.01 { target.transform = shrunk } }
+    }
+    private var shrunk: CATransform3D {
+        let scale = size * (closed ? 0.76 : 1)
+        return CATransform3DMakeScale(scale, scale, 1)
+    }
     /// A tap is down and up at once; shorter than this nobody would see it.
     private static let shortest = 0.16
 
@@ -74,7 +82,7 @@ final class HubLivePointer: CALayer {
         CATransaction.begin()
         CATransaction.setDisableActions(still)
         CATransaction.setAnimationDuration(closed ? 0.08 : 0.2)
-        target.transform = closed ? CATransform3DMakeScale(0.76, 0.76, 1) : CATransform3DIdentity
+        target.transform = shrunk
         ring.strokeColor = closed ? HubWorkspacePalette.accentUIColor.cgColor : UIColor.white.cgColor
         halo.opacity = closed ? 0.28 : 0
         CATransaction.commit()

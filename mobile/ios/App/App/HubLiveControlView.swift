@@ -52,10 +52,10 @@ struct HubLiveControlView: View {
                     .ignoresSafeArea()
                 VStack(spacing: 8) {
                     // Always there: a tap that missed Close used to hide it.
-                    topBar.modifier(HubLiveAway(away: strip))
+                    topBar.overlay { if sideways, browserSession == nil, let step { HubLiveStepLine(work: step) } }.modifier(HubLiveAway(away: strip))
                     notes
                     if link.behind, !strip { behindButton }
-                    if let step { HubLiveStepLine(work: step) }
+                    if let step, !sideways || browserSession != nil { HubLiveStepLine(work: step) }
                     Spacer(minLength: 0)
                     if !link.controlling { HubLiveCallWords() }
                     // The camera sits in the middle of a side, where these are above a keyboard.
@@ -250,8 +250,10 @@ struct HubLiveControlView: View {
                 arrow("arrow.right", "right", "Right")
                 keyButton("Del") { link.send(keys.press("delete")) }
             }
+            .padding(.trailing, 12)
         }
         .frame(height: 44)
+        .padding(.trailing, -12)
     }
     private func held(_ title: String, _ key: HubScreenKeys.Held) -> some View {
         keyButton(title, on: keys.held.contains(key)) { link.send(keys.toggle(key)) }

@@ -337,7 +337,7 @@ extension HubHomeView {
                     HubActionButton("Retry refreshing Knowledge") { Task { await refreshKnowledgeGraph() } }
                         .font(.footnote).frame(minHeight: 44)
                 }
-                TextField("Find records", text: $knowledgeQuery).submitLabel(.search).hubSearchField(clearing: $knowledgeQuery)
+                TextField("Find records", text: $knowledgeQuery, prompt: Text.hint("Find records")).submitLabel(.search).hubSearchField(clearing: $knowledgeQuery)
                 // While searching, the results take the graph's place.
                 if query.isEmpty {
                     Picker("Knowledge view", selection: $knowledgeTab) {

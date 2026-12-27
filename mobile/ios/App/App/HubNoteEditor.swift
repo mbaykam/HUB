@@ -64,11 +64,11 @@ struct HubNoteEditorView: View {
                         .accessibilityIdentifier("hub.note.drawn")
                 } else {
                     if tools.editing || tools.canUndo {
-                        Button { tools.editor?.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                        Button { tools.editor?.undo() } label: { Image(systemName: "arrow.uturn.backward").foregroundStyle(tools.canUndo ? Color.primary : HubWorkspacePalette.muted.opacity(0.7)) }
                             .disabled(!tools.canUndo)
                             .accessibilityLabel("Undo")
                             .accessibilityIdentifier("hub.note.undo")
-                        Button { tools.editor?.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                        Button { tools.editor?.redo() } label: { Image(systemName: "arrow.uturn.forward").foregroundStyle(tools.canRedo ? Color.primary : HubWorkspacePalette.muted.opacity(0.7)) }
                             .disabled(!tools.canRedo)
                             .accessibilityLabel("Redo")
                             .accessibilityIdentifier("hub.note.redo")

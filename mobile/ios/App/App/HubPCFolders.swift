@@ -182,7 +182,7 @@ struct HubPCFolderView: View {
             if let notice { Text(notice).font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 12) }
             if let folder {
                 if folder.entries.count > 12 {
-                    TextField("Search in \(title)", text: $search).disableAutocorrection(true).hubSearchField(clearing: $search).padding(.bottom, 8)
+                    TextField("Search in \(title)", text: $search, prompt: Text.hint("Search in \(title)")).disableAutocorrection(true).hubSearchField(clearing: $search).padding(.bottom, 8)
                 }
                 if folder.entries.isEmpty { Text("This folder is empty.").foregroundStyle(.secondary).padding(.vertical, 24) }
                 ForEach(shown) { entry in

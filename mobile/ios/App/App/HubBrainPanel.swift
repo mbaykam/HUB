@@ -31,7 +31,7 @@ struct HubBrainPanel: View {
         }
         .padding(.bottom, compact ? 8 : 18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: HubWorkspacePalette.background).opacity(0.92))
+        .background(Color(uiColor: HubWorkspacePalette.background))
         .overlay(alignment: .top) { HubHairline() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hub.brain.panel")
@@ -207,6 +207,7 @@ struct HubBrainPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .id(spot.id)
+        .hubFadesAtBottom(20)
         .frame(height: readingHeight)
         .modifier(HubBrainLoads(explorer: explorer, spot: spot, api: api))
     }

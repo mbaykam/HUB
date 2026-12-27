@@ -108,7 +108,7 @@ extension View {
     /// The same field above a list, where it stays while the list scrolls.
     func hubSearchBar(_ prompt: LocalizedStringKey, text: Binding<String>) -> some View {
         safeAreaInset(edge: .top, spacing: 0) {
-            TextField(prompt, text: text)
+            TextField(prompt, text: text, prompt: Text.hint(prompt))
                 .submitLabel(.search)
                 .disableAutocorrection(true)
                 .hubSearchField(clearing: text)

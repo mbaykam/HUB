@@ -53,7 +53,7 @@ struct HubSavedFilesView: View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HubTabTitle(title: chosen.map { $0.isEmpty ? Text("Select files") : Text("\($0.count) selected") } ?? Text("Files")) { actions }.padding(.bottom, 12)
-                TextField("Search files", text: $query).disableAutocorrection(true).submitLabel(.search).focused(typing).hubSearchField(clearing: $query)
+                TextField("Search files", text: $query, prompt: Text.hint("Search files")).disableAutocorrection(true).submitLabel(.search).focused(typing).hubSearchField(clearing: $query)
                     .accessibilityIdentifier("hub.files.search")
                 HubPCTransferList().padding(.top, 12)
                 if let list = model.list {

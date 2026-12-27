@@ -155,6 +155,7 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
         picture.frame = map.frame
         let kind = link.store.pointer
         pointer.show(kind, inControl: gestures.mode != .watch)
+        if map.screen.width > 0 { pointer.size = min(1, max(0.66, 0.5 + 0.8 * map.frame.width / map.screen.width)) }
         // In control the pointer follows the finger at once, not after the way to the PC and back.
         let at = gestures.mode == .watch ? link.store.pointerAt : gestures.pointer
         pointer.position = map.point(of: at)

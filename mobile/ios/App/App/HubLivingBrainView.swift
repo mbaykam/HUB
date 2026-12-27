@@ -1097,7 +1097,10 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
             if target == 0 && shown == 0 { continue }
             let node = nodes[i]
             guard let layer = label(i, node) else { continue }
-            let below = node.radius * lastGrow * (node.kind == .project ? 1.9 : 1) * (i == focus ? 1.8 : 1) + 4
+            // As large as the dot is drawn, with its ring.
+            let bigger: CGFloat = i == focus ? 1.8 : focus == nil && found.contains(i) ? 1.35 : 1
+            let drawn: CGFloat = node.radius * (node.kind == .project ? 1.9 : 1) + (found.contains(i) ? 2.4 : 0)
+            let below = drawn * lastGrow * bigger + 4
             var box: CGRect?
             if target > 0 {
                 let needed = i == focus || kinds[i] == .hub || kinds[i] == .project || found.count <= 12 && found.contains(i)

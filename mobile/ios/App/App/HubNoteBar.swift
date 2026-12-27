@@ -165,7 +165,9 @@ struct HubNoteBar: View {
                 mark("italic", "Italic", on: tools.style.italic, .hubItalic)
                 mark("strikethrough", "Strikethrough", on: tools.style.strike, .hubStrike)
                 list("list.bullet", "Bulleted List", .bullet)
-                list("list.dash", "Dashed List", .dashed)
+                Button { write(tools.style.kind == .dashed ? .body : .dashed) } label: { dashes(on: tools.style.kind == .dashed) }
+                    .accessibilityLabel("Dashed List")
+                    .accessibilityAddTraits(tools.style.kind == .dashed ? .isSelected : [])
                 list("list.number", "Numbered List", .numbered)
                 Button { tools.editor?.shiftIndent(-1) } label: { icon("decrease.indent") }.accessibilityLabel("Outdent")
                 Button { tools.editor?.shiftIndent(1) } label: { icon("increase.indent") }.accessibilityLabel("Indent")
@@ -188,6 +190,20 @@ struct HubNoteBar: View {
         Button { write(tools.style.kind == kind ? .body : kind) } label: { icon(name, on: tools.style.kind == kind) }
             .accessibilityLabel(title)
             .accessibilityAddTraits(tools.style.kind == kind ? .isSelected : [])
+    }
+
+    /// The system's symbol for it looks just like the one with dots.
+    private func dashes(on: Bool) -> some View {
+        VStack(spacing: 4.5) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: 3) {
+                    Capsule().frame(width: 8, height: 2.4)
+                    Capsule().frame(width: 10, height: 1.4).opacity(0.5)
+                }
+            }
+        }
+        .foregroundStyle(on ? HubWorkspacePalette.accent : HubWorkspacePalette.icon)
+        .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
     }
 
     private func mark(_ name: String, _ title: LocalizedStringKey, on: Bool, _ key: NSAttributedString.Key) -> some View {
@@ -222,9 +238,9 @@ struct HubNoteBar: View {
     private func size(_ title: LocalizedStringKey, _ part: CGFloat, _ picture: HubNoteTools.Picture) -> some View {
         let on = abs(picture.part - part) < 0.03
         return Button { tools.editor?.sizeChosen(part) } label: {
-            Text(title).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            Text(title).font(.subheadline.weight(.medium)).lineLimit(1).fixedSize().dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .foregroundStyle(on ? HubWorkspacePalette.accent : Color.primary)
-                .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+                .padding(.horizontal, 9).frame(minWidth: 44, minHeight: 48).contentShape(Rectangle())
         }
         .accessibilityAddTraits(on ? .isSelected : [])
     }

@@ -71,7 +71,7 @@ struct HubBrainPage<Actions: View, Status: View>: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             if calm { HubTabTitle(title: Text("Brain"), subtitle: count, trailing: actions) }
-            TextField("Search your brain", text: $explorer.query)
+            TextField("Search your brain", text: $explorer.query, prompt: Text.hint("Search your brain"))
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .focused(typing)

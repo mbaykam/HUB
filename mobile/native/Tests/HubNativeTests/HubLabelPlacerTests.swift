@@ -8,6 +8,8 @@ final class HubLabelPlacerTests: XCTestCase {
         let place = placer.place(CGSize(width: 150, height: 16), at: dot, gap: 10, last: .right, needed: true)
         XCTAssertEqual(place?.spot, .below)
         XCTAssertFalse(place?.box.contains(dot) ?? true)
+        // Pushed in from the left, the end of the name would lie under the edge of its dot.
+        XCTAssertEqual(placer.place(CGSize(width: 80, height: 16), at: CGPoint(x: 90, y: 60), gap: 12, last: .left, needed: true)?.spot, .below)
     }
 
     private let size = CGSize(width: 60, height: 14)
