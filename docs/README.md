@@ -1,7 +1,7 @@
 # HUB documentation
 
-Start with [Setup](setup.md). The public source snapshot is experimental and
-Windows-first; optional voice/knowledge/calling require additional configuration.
+Start with [Setup](setup.md). HUB runs on Windows; voice, memory and phone access
+need additional configuration. Some guides still describe the older web app.
 
 | Goal | Guide |
 | --- | --- |
@@ -16,7 +16,7 @@ Windows-first; optional voice/knowledge/calling require additional configuration
 | Configure optional browser capabilities and visual results | [Browsing](browsing.md) |
 | Understand project/component credits | [Sources](sources.md) |
 | Apply a compatible PWA interface update | [UI updates](../HUB_UI_UPDATES.md) |
-| Prepare the future iPhone client and a hosted Mac build | [iPhone development](ios.md) |
+| Build the iPhone app with your own Apple account | [iPhone app](ios.md) |
 | Read product status and contribute | [Changelog](../CHANGELOG.md) · [Contributing](../CONTRIBUTING.md) |
 
 [English overview](../README.md) · [Türkçe](../README.tr.md) ·

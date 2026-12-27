@@ -21,8 +21,8 @@ staging. The runtime configuration pins the Harness commit; keep that pin rather
 than moving the submodule to the latest upstream branch.
 
 Create a platform package with `pnpm run package`, or distributables with
-`pnpm make`. The current public snapshot is source-first; download links are
-added only when actual platform artifacts are published and verified.
+`pnpm make`. The finished Windows installer is on the
+[releases page](https://github.com/mbaykam/HUB/releases/latest).
 
 ## Configure models and characters
 
