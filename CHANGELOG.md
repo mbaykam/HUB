@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.69
+
+- Notes: a changed note that the phone sends again after a lost answer is kept once, not as a new copy every time.
+
 ## 1.10.68
 
 - PC: plain steps such as open, close, minimize, pause or scroll happen in about a second, without looking at the screen first. Longer jobs go to a quick model of their own, and "stop" ends them at once.
