@@ -50,7 +50,7 @@ final class HubBrainExplorer: ObservableObject {
             show(try await api.searchKnowledge(String(words.prefix(120)), scope: .all), for: words, onlyTitles: false)
         } catch {
             guard !Task.isCancelled else { return }
-            let named = (graph?.nodes ?? []).filter { ($0.title ?? "").localizedStandardContains(words) }
+            let named = (graph?.nodes ?? []).filter { HubSearchMatch.finds(words, in: $0.title ?? "") }
             show(named, for: words, onlyTitles: true)
         }
     }

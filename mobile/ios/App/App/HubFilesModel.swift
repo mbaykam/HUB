@@ -64,7 +64,7 @@ final class HubFilesModel: ObservableObject {
     /// Files with the words in their name first, then those with them inside.
     var hits: [HubSavedFile] {
         guard let found else { return [] }
-        let named = files.filter { $0.name.localizedStandardContains(found.words) }, ids = Set(named.map(\.id))
+        let named = files.filter { HubSearchMatch.finds(found.words, in: $0.name) }, ids = Set(named.map(\.id))
         return named + files.filter { !ids.contains($0.id) && found.text[$0.id] != nil }
     }
 

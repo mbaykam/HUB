@@ -129,7 +129,7 @@ struct HubPCFolderView: View {
 
     private var shown: [HubPCEntry] {
         let words = search.trimmingCharacters(in: .whitespaces), all = folder?.entries ?? []
-        return words.isEmpty ? all : all.filter { $0.name.localizedStandardContains(words) }
+        return words.isEmpty ? all : all.filter { HubSearchMatch.finds(words, in: $0.name) }
     }
 
     var body: some View {

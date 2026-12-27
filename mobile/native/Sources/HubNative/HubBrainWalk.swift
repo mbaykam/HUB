@@ -95,8 +95,10 @@ public enum HubBrainExcerpt {
         if !title.isEmpty, plain.hasPrefix(title) { plain = String(plain.dropFirst(title.count)).trimmingCharacters(in: .whitespaces) }
         guard plain.count > limit else { return plain }
         let words = [query.trimmingCharacters(in: .whitespacesAndNewlines)] + query.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 2 }
-        let hit = words.lazy.filter { !$0.isEmpty }.compactMap { plain.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) }.first
-        var start = hit.map { plain.index($0.lowerBound, offsetBy: -50, limitedBy: plain.startIndex) ?? plain.startIndex } ?? plain.startIndex
+        let searched = HubSearchMatch.dotted(plain)
+        let hit = words.lazy.filter { !$0.isEmpty }.compactMap { searched.range(of: HubSearchMatch.dotted($0), options: [.caseInsensitive, .diacriticInsensitive]) }.first
+        let before = hit.map { max(0, searched.distance(from: searched.startIndex, to: $0.lowerBound) - 50) } ?? 0
+        var start = plain.index(plain.startIndex, offsetBy: before)
         if start > plain.startIndex, let space = plain[start...].firstIndex(of: " ") { start = plain.index(after: space) }
         let end = plain.index(start, offsetBy: limit, limitedBy: plain.endIndex) ?? plain.endIndex
         var cut = plain[start..<end]
