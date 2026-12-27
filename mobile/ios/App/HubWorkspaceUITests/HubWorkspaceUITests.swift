@@ -883,8 +883,11 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(file.waitForExistence(timeout: 8), "Files of a project inside show too")
         capture("Project files")
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(waitUntilHittable(app.buttons["Instructions and note"].firstMatch, timeout: 5))
-        app.buttons["Instructions and note"].firstMatch.tap()
+        // The page kept its place, where this row can still be below the edge.
+        let instructions = app.buttons["Instructions and note"].firstMatch
+        for _ in 0..<4 where !waitUntilHittable(instructions, timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(instructions, timeout: 5))
+        instructions.tap()
         XCTAssertTrue(app.textViews["hub.project.note"].waitForExistence(timeout: 5))
         capture("Project instructions and note")
         app.navigationBars.buttons.firstMatch.tap()
