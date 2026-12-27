@@ -53,6 +53,8 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private var lastQuietStatus: String?
     /// The current call was started without the voice screen just to share the screen.
     private var callOnlyForScreen = false
+    /// Started while the PC was watched: the picture stays, its chat does not open.
+    private var callOverPC = false
     private var openCameraWhenVoiceConnects = false
     /// Screen or camera to share as soon as a call started from a chat connects.
     private var shareWhenVoiceConnects: HubVoiceCallControl?
@@ -206,6 +208,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 return tasks
             }, voiceControl: { [weak self] control in self?.controlVoice(control) },
             voiceInChat: { [weak self] id, share in self?.startVoiceInChat(id, share: share) })
+        HubLiveCall.shared.start = { [weak self] in self?.startCallOverPC() }
+        HubLiveCall.shared.mute = { [weak self] in self?.voice?.toggleMute() }
+        HubLiveCall.shared.end = { [weak self] in self?.voice?.end() }
         let controller = UIHostingController(rootView: screen)
         homeController = controller
         addChild(controller)
@@ -315,6 +320,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         if Self.voiceBarFixture {
             home.voiceCall = HubVoiceCallSummary(sessionID: "fixture-work", status: "Listening", muted: false,
                                                  hearing: "Can you show me where the reset button is", startedAt: Date().addingTimeInterval(-43))
+            HubLiveCall.shared.call = home.voiceCall
         }
         if ProcessInfo.processInfo.arguments.contains("--hub-native-read-fixture"),
            let fixtureServer = try? HubServer(address: "https://hub-workspace-fixture.invalid") {
@@ -1081,13 +1087,15 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         if !model.isActive {
             if quietStart {
                 HubDiagnostics.note("voice", "ended-before-connect", model.status)
-                showNotice("The call ended before it connected: \(model.status)")
+                let why = "The call ended before it connected: \(model.status)"
+                if HubLiveScreen.open != nil { HubLiveCall.shared.trouble = why } else { showNotice(why) }
             }
             openChatWhenVoiceConnects = false
             openCameraWhenVoiceConnects = false
             shareWhenVoiceConnects = nil
             lastQuietStatus = nil
             callOnlyForScreen = false
+            callOverPC = false
             if cameraHost != nil { closeCamera() }
         }
         guard openChatWhenVoiceConnects, model.connectedSessionID != nil,
@@ -1096,6 +1104,10 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         callOnlyForScreen = quietStart && shareWhenVoiceConnects == .screen
         lastQuietStatus = nil
         openChatWhenVoiceConnects = false
+        // Closing the PC leads back to where it was opened, with the call bar.
+        let staysOverPC = callOverPC && HubLiveScreen.open != nil
+        callOverPC = false
+        if staysOverPC { return }
         let camera = openCameraWhenVoiceConnects
         openCameraWhenVoiceConnects = false
         let share = shareWhenVoiceConnects
@@ -1128,6 +1140,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                                                  sharingScreen: HubScreenShareStatus.active) : nil
         }
         if home.voiceCall != summary { home.voiceCall = summary }
+        if HubLiveCall.shared.call != summary { HubLiveCall.shared.call = summary }
         if cameraVision?.voice != summary { cameraVision?.voice = summary }
     }
 
@@ -1207,6 +1220,17 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             alert.addAction(UIAlertAction(title: "End call", style: .destructive) { _ in voice.end() })
             present(alert, animated: true)
         }
+    }
+
+    /// The call button of the PC on the whole phone. The words show there.
+    private func startCallOverPC() {
+        guard voice?.isActive != true else { return }
+        guard connected, api != nil else {
+            HubLiveCall.shared.trouble = String(localized: "HUB is not connected yet. Try again in a moment.")
+            return
+        }
+        callOverPC = true
+        showVoice(quiet: true)
     }
 
     /// A call that speaks into an open chat (its messages stay), optionally

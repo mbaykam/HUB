@@ -224,6 +224,40 @@ final class HubWorkspaceUITests: XCTestCase {
         }
     }
 
+    /// Watching the assistant work: a call can start there, and a running one
+    /// shows its words, mute and end over the picture.
+    @MainActor
+    func testCallOverThePC() {
+        for (extra, name) in [([String](), "PC before a call"), (["--hub-native-voice-bar-fixture"], "PC during a call")] {
+            let app = readFixtureApp(extraArguments: ["--hub-native-live-fixture", "pc"] + extra)
+            let float = app.descendants(matching: .any)["hub.live.float"].firstMatch
+            XCTAssertTrue(float.waitForExistence(timeout: 30))
+            sleep(2)
+            float.tap()
+            XCTAssertTrue(app.buttons["hub.live.close"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.descendants(matching: .any)["hub.live.step"].firstMatch.waitForExistence(timeout: 5), "What it does is shown")
+            let calling = !extra.isEmpty
+            XCTAssertEqual(app.buttons["hub.live.call.start"].exists, !calling)
+            XCTAssertEqual(app.descendants(matching: .any)["hub.live.call.words"].firstMatch.exists, calling)
+            XCTAssertTrue(app.buttons["hub.live.control"].isHittable)
+            sleep(1)
+            capture(name)
+            if calling {
+                XCTAssertTrue(app.buttons["hub.live.call.mute"].isHittable)
+                XCUIDevice.shared.orientation = .landscapeLeft
+                sleep(2)
+                capture("PC during a call sideways")
+                XCUIDevice.shared.orientation = .portrait
+                sleep(2)
+                app.buttons["hub.live.call.end"].tap()
+                XCTAssertTrue(app.buttons["Keep talking"].waitForExistence(timeout: 5), "A call never ends by one wrong tap")
+                app.buttons["Keep talking"].tap()
+            }
+            app.buttons["hub.live.close"].tap()
+            app.terminate()
+        }
+    }
+
     /// The small window over a chat keeps out of the message box, with and
     /// without the keyboard.
     @MainActor
