@@ -88,7 +88,7 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
             try await context.voiceAPI.screenConsent(callId: context.callID, shareID: id, start: start)
         }, upload: { [weak self] id, sequence, frame in
             let status = try await context.voiceAPI.cameraFrame(callId: context.callID, shareID: id, sequence: sequence, frame: frame)
-            await self?.received(status, frame: frame.id, sequence: sequence)
+            self?.received(status, frame: frame.id, sequence: sequence)
         }, owned: context.stillOwned)
         sharing.changed = { [weak self] in self?.status = self?.live?.status ?? "" }
         live = sharing

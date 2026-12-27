@@ -128,7 +128,7 @@ final class HubFilesModel: ObservableObject {
             try? manager.removeItem(at: folder)
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
             try await api.downloadSavedFile(file, to: part) { [weak self] step in
-                if case .moving(let share) = step { await self?.moved(file.id, share) }
+                if case .moving(let share) = step { self?.moved(file.id, share) }
             }
             try manager.moveItem(at: part, to: place)
             return place

@@ -1230,7 +1230,7 @@ final class HubWorkspaceUITests: XCTestCase {
         app.buttons["hub.files.kind.picture"].tap()
         XCTAssertTrue(file("Plant list.txt").waitForNonExistence(timeout: 5))
         app.buttons["hub.files.view"].tap()
-        app.buttons["Pictures"].allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        app.buttons.matching(NSPredicate(format: "label == %@", "Pictures")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
         sleep(2)
         capture("Files as pictures")
         app.buttons["hub.files.view"].tap()
