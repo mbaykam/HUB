@@ -362,6 +362,7 @@ extension HubLiveChatView {
                 $0.origin == context.server.origin.absoluteString && $0.sessionID == chat.sessionId && $0.callID == "text-composer"
             }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            await HubAttachmentTools.shared.takeBrought()
         } catch {
             if !Task.isCancelled { self.error = "Could not read files saved for this conversation." }
         }

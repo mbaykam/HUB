@@ -14,13 +14,14 @@ async function pc(t) {
   for (const folder of ["Desktop", "Documents/Trip", "Downloads", ".ssh", "AppData/Local"]) await mkdir(join(home, folder), { recursive: true });
   await writeFile(join(home, "Documents", "list.txt"), "milk"); await writeFile(join(home, "Documents", "part 10.txt"), "ten"); await writeFile(join(home, "Documents", "part 9.txt"), "nine");
   await writeFile(join(home, ".ssh", "key"), "private"); await writeFile(join(root, "outside.txt"), "not yours");
-  const board = { text: "çay" }, files = new PCFiles(home, parts);
+  const board = { text: "çay" }, binned = [], files = new PCFiles(home, parts, async paths => { for (const path of paths) { if (path.endsWith("stuck.txt")) throw Error("in use"); binned.push(path); await rm(path, { recursive: true }); } });
   let signedIn = true;
   const server = createServer(createPCFilesHandler(files, { read: async () => board.text, write: async text => { board.text = text; } }, () => signedIn ? undefined : 401));
   await new Promise(done => server.listen(0, "127.0.0.1", done)); t.after(() => server.close());
   const ask = (path, init = {}) => fetch(`http://127.0.0.1:${server.address().port}/api/hub/pc${path}`, { ...init, headers: { "x-hub-pc": "1", ...init.headers } });
   const send = (data, name, more = {}) => { const all = { id: randomUUID(), folder: join(home, "Desktop"), name, total: data.length, offset: 0, hash: createHash("sha256").update(data).digest("hex"), ...more }; return (from = 0, to = data.length) => ask("/file?" + new URLSearchParams({ ...all, offset: String(from) }), { method: "POST", body: data.subarray(from, to) }); };
-  return { root, home, parts, board, files, ask, send, signOut: () => { signedIn = false; } };
+  const change = command => ask("/change", { method: "POST", body: JSON.stringify(command) });
+  return { root, home, parts, board, files, ask, send, change, binned, signOut: () => { signedIn = false; } };
 }
 
 test("folders open in reading order, with the newest files on the first page", async t => {
@@ -74,4 +75,28 @@ test("text goes to the PC's clipboard and back", async t => {
   assert.deepEqual(await (await ask("/clipboard")).json(), { text: "çay", cut: false });
   assert.equal((await ask("/clipboard", { method: "POST", body: JSON.stringify({ text: "şeker 🍬" }) })).status, 200); assert.equal(board.text, "şeker 🍬");
   assert.equal((await ask("/clipboard", { method: "POST", body: "{}" })).status, 400); assert.equal((await ask("/other")).status, 404);
+});
+
+test("a name is found in every folder of the user, and never among hidden files", async t => {
+  const { home, root, ask } = await pc(t), find = async words => (await (await ask("/search?" + new URLSearchParams({ q: words }))).json());
+  await writeFile(join(home, "Documents", "Trip", "Çiçek listesi.txt"), "x"); await writeFile(join(home, "AppData", "Local", "list-cache.txt"), "x"); await writeFile(join(root, "list outside.txt"), "x");
+  await symlink(root, join(home, "Documents", "way out"), "junction");
+  const { entries, complete } = await find("LIST"); assert.equal(complete, true);
+  assert.deepEqual(entries.map(entry => entry.name), ["list.txt", "Çiçek listesi.txt"], "names that begin with it come first");
+  assert.deepEqual((await find("cicek liste")).entries.map(entry => entry.name), ["Çiçek listesi.txt"]); assert.equal((await find("trip")).entries[0].folder, true);
+  assert.deepEqual((await find("key")).entries, []); assert.equal((await ask("/search?q=%20")).status, 400);
+});
+
+test("files get new names and folders, and go to the Recycle Bin", async t => {
+  const { root, home, ask, change, binned } = await pc(t), folder = join(home, "Documents"), list = join(folder, "list.txt");
+  const renamed = await (await change({ action: "rename", path: list, name: "Shopping" })).json(); assert.equal(renamed.name, "Shopping.txt"); assert.equal(await readFile(join(folder, "Shopping.txt"), "utf8"), "milk");
+  assert.equal((await (await change({ action: "rename", path: renamed.path, name: "SHOPPING.txt" })).json()).name, "SHOPPING.txt");
+  assert.equal((await change({ action: "rename", path: join(folder, "part 9.txt"), name: "part 10" })).status, 409); assert.equal(await readFile(join(folder, "part 10.txt"), "utf8"), "ten");
+  assert.equal((await change({ action: "folder", path: folder, name: "New" })).status, 200); assert.equal((await change({ action: "folder", path: folder, name: "New" })).status, 409);
+  assert.equal((await change({ action: "recycle", paths: [join(folder, "part 9.txt"), join(folder, "Trip")] })).status, 200); assert.equal(binned.length, 2);
+  await writeFile(join(folder, "stuck.txt"), "x"); assert.equal((await change({ action: "recycle", paths: [join(folder, "stuck.txt")] })).status, 423);
+  for (const path of [home, folder, join(home, "Desktop")]) { assert.equal((await change({ action: "recycle", paths: [path] })).status, 423, path); assert.equal((await change({ action: "rename", path, name: "Mine" })).status, 423, path); }
+  assert.equal((await change({ action: "recycle", paths: [join(root, "outside.txt")] })).status, 423); assert.equal((await change({ action: "recycle", paths: [join(home, ".ssh", "key")] })).status, 423);
+  assert.equal((await change({ action: "folder", path: join(home, ".ssh"), name: "x" })).status, 423); assert.equal((await change({ action: "format" })).status, 400); assert.equal(binned.length, 2);
+  assert.equal((await ask("/picture?path=" + encodeURIComponent(join(folder, "part 10.txt")))).status, 404); assert.equal((await ask("/picture?path=" + encodeURIComponent(join(root, "outside.txt")))).status, 423);
 });

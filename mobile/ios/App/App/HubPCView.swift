@@ -141,13 +141,7 @@ struct HubPCView: View {
             VStack(spacing: 0) {
                 ForEach(overview.places) { place in
                     Button { folder = place } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: Self.icon(place.name)).foregroundStyle(HubWorkspacePalette.icon).frame(width: 28)
-                            Text(place.name)
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                        }
-                        .frame(minHeight: 48)
+                        HubPCPlaceRow(place: place)
                     }
                     .buttonStyle(.hub)
                     .accessibilityIdentifier("hub.pc.folder.\(place.name)")
@@ -163,7 +157,7 @@ struct HubPCView: View {
                 Text("Newest files").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
                     ForEach(overview.recent) { entry in
-                        Button { HubPCTransfers.shared.fetch(entry, api: api) } label: { HubPCRow(entry: entry) }
+                        Button { HubPCTransfers.shared.fetch(entry, api: api) } label: { HubPCRow(entry: entry, api: api) }
                             .buttonStyle(.hub)
                     }
                 }
@@ -172,134 +166,9 @@ struct HubPCView: View {
         }
     }
 
-    private static func icon(_ place: String) -> String {
-        switch place {
-        case "Desktop": return "menubar.dock.rectangle"
-        case "Downloads": return "arrow.down.circle"
-        case "Pictures": return "photo"
-        case "Videos": return "film"
-        case "Music": return "music.note"
-        default: return "folder"
-        }
-    }
-
     private func load() async {
         guard let api else { return }
         do { overview = try await api.pcOverview(); problem = nil }
         catch { if !Task.isCancelled, overview == nil { problem = HubPCTransfers.words(error) } }
-    }
-}
-
-struct HubPCRow: View {
-    let entry: HubPCEntry
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).foregroundStyle(entry.folder ? HubWorkspacePalette.icon : HubWorkspacePalette.muted).frame(width: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.name).lineLimit(1).truncationMode(.middle)
-                if !entry.folder {
-                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(entry.bytes), countStyle: .file)), \(entry.date.formatted(.dateTime.day().month().hour().minute()))")
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 0)
-            if entry.folder { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true) }
-        }
-        .frame(minHeight: 54)
-    }
-
-    private var icon: String {
-        if entry.folder { return "folder.fill" }
-        guard let type = UTType(filenameExtension: (entry.name as NSString).pathExtension) else { return "doc" }
-        if type.conforms(to: .image) { return "photo" }
-        if type.conforms(to: .movie) { return "film" }
-        if type.conforms(to: .audio) { return "waveform" }
-        if type.conforms(to: .archive) { return "doc.zipper" }
-        return type.conforms(to: .text) || type.conforms(to: .pdf) ? "doc.text" : "doc"
-    }
-}
-
-/// One folder of the PC. A file opens on the phone; the plus puts files here.
-@MainActor
-struct HubPCFolderView: View {
-    let api: HubConversationAPI
-    let path: String
-    let title: String
-    var pushed = false
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var transfers = HubPCTransfers.shared
-    @State private var folder: HubPCFolder?
-    @State private var problem: String?
-    @State private var next: HubPCEntry?
-    @State private var search = ""
-    @State private var photos = false
-    @State private var files = false
-
-    private var shown: [HubPCEntry] {
-        let words = search.trimmingCharacters(in: .whitespaces), all = folder?.entries ?? []
-        return words.isEmpty ? all : all.filter { $0.name.localizedStandardContains(words) }
-    }
-
-    var body: some View {
-        HubNavigation(pushed: pushed) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    HubPCTransferList().padding(.bottom, 12)
-                    if let folder {
-                        if folder.entries.count > 12 {
-                            TextField("Search in \(title)", text: $search).disableAutocorrection(true).hubSearchField(clearing: $search).padding(.bottom, 8)
-                        }
-                        if folder.entries.isEmpty { Text("This folder is empty.").foregroundStyle(.secondary).padding(.vertical, 24) }
-                        ForEach(shown) { entry in
-                            Button { open(entry) } label: { HubPCRow(entry: entry) }.buttonStyle(.hub)
-                        }
-                        if folder.total > folder.entries.count {
-                            Text("The first \(folder.entries.count) of \(folder.total) are shown.").font(.footnote).foregroundStyle(.secondary).padding(.vertical, 12)
-                        }
-                    } else if let problem {
-                        Text(problem).foregroundStyle(.secondary).padding(.vertical, 24)
-                        Button("Try again") { Task { await load() } }.hubGlassButton()
-                    } else { ProgressView().accessibilityLabel("Loading \(title)").frame(maxWidth: .infinity).padding(.vertical, 48) }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-            }
-            .hubBackdrop()
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { if !pushed { Button("Done") { dismiss() } } }
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button { photos = true } label: { Label("Send photos here", systemImage: "photo.on.rectangle") }
-                        Button { files = true } label: { Label("Send files here", systemImage: "doc") }
-                    } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Add to this folder")
-                        .accessibilityIdentifier("hub.pc.folder.add")
-                }
-            }
-            .hubPage(item: $next) { entry, pushed in
-                // A folder in a folder is the same page again, so its type ends here.
-                AnyView(HubPCFolderView(api: api, path: entry.path, title: entry.name, pushed: pushed))
-            }
-        }
-        .refreshable { await load() }
-        .task(id: transfers.landed) { await load() }
-        .sheet(isPresented: $photos) { HubPCPhotoPicker { transfers.send($0, to: path, place: title, api: api, temporary: true) } }
-        .fileImporter(isPresented: $files, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { transfers.send(urls, to: path, place: title, api: api, temporary: false) }
-        }
-        .sheet(item: Binding(get: { next == nil ? transfers.arrived : nil }, set: { transfers.arrived = $0 })) { HubPCFileViewer(url: $0.url) }
-    }
-
-    private func open(_ entry: HubPCEntry) {
-        if entry.folder { next = entry } else { transfers.fetch(entry, api: api) }
-    }
-
-    private func load() async {
-        do { folder = try await api.pcFolder(path); problem = nil }
-        catch { if !Task.isCancelled, folder == nil { problem = HubPCTransfers.words(error) } }
     }
 }

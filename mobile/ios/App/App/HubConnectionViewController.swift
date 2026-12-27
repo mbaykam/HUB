@@ -1579,6 +1579,7 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respond(with: Data("Milk, bread, oranges".utf8), mediaType: "application/octet-stream")
             return
         }
+        if let answer = HubSavedFilesFixture.answer(request) { respond(with: answer.data, mediaType: answer.type); return }
         respond(with: HubSettingsFixture.data(for: request) ?? request.url.flatMap(responseData))
     }
 

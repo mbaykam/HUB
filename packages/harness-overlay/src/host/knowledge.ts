@@ -35,6 +35,7 @@ import {installKnowledgeSkills} from "./knowledge-skill-tools.ts";
 import {installMediaInspection} from "./media-inspection.ts";
 import {installKnowledgeToolPolicy} from "./knowledge-tool-policy.ts";
 import {createUploadsHandler,registerUploads} from "./uploads.ts";
+import {createSavedFilesHandler,SavedFiles} from "./saved-files.ts";
 import {installVoiceMediaContext} from "./voice-media.ts";
 
 // Native hooks/tool registries remain the permission boundary. Curator itself
@@ -44,9 +45,11 @@ import {installVoiceMediaContext} from "./voice-media.ts";
 const assetCache=new Map<string,{version:number;assets:{id:string;name:string;mediaType:string}[]}>();
 export async function graphAssets(store:any,graph:any){
   const byAsset=new Map<string,{id:string;title:string;kind:"image"|"file";conversationIds:string[];at:number}>();
+  // Under the name it has now, and not at all once the user deleted it.
+  const saved=new Map<string,any>((await Promise.resolve(store.assets.all?.()).catch(()=>[])??[]).map((asset:any)=>[asset.id,asset]));
   const add=(asset:{id:string;name:string;mediaType:string},conversationId:string,at:number)=>{
-    if(!/^[a-f0-9]{64}$/.test(asset.id))return;
-    const item=byAsset.get(asset.id)??{id:"asset-"+asset.id.slice(0,32),title:String(asset.name).slice(0,120),kind:asset.mediaType.startsWith("image/")?"image" as const:"file" as const,conversationIds:[],at};
+    if(!/^[a-f0-9]{64}$/.test(asset.id)||saved.get(asset.id)?.removed)return;
+    const item=byAsset.get(asset.id)??{id:"asset-"+asset.id.slice(0,32),title:String(saved.get(asset.id)?.name??asset.name).slice(0,120),kind:asset.mediaType.startsWith("image/")?"image" as const:"file" as const,conversationIds:[],at};
     if(!item.conversationIds.includes(conversationId))item.conversationIds.push(conversationId);
     item.at=Math.max(item.at,at);byAsset.set(asset.id,item);
   };
@@ -401,6 +404,8 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
     await atomicJson(join(store.root,"original-archive-v1.json"),{version:1,at:Date.now(),archived});
   }));
   const send=(res:ServerResponse,code:number,value:unknown)=>{res.writeHead(code,{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(value));};
+  const savedFiles=new SavedFiles(store.assets,async()=>(await store.scan()).filter(n=>n.kind!=="conversation").map(n=>n.body));
+  ctx.effect(()=>ctx.webServer.register({kind:"prefix",path:"/api/hub/files",handler:createSavedFilesHandler(savedFiles,req=>ctx.connection.requestRejection(req),ready)}),"HUB files for the phone");
   const offRoute=ctx.webServer.register({kind:"exact",path:"/api/hub/memory",async handler(req:IncomingMessage,res:ServerResponse){
     const reject=ctx.connection.requestRejection(req);if(reject||req.headers["sec-fetch-site"]==="cross-site"){send(res,reject??403,{error:"unauthorized"});return;}
     try{
@@ -457,7 +462,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
       }
       let length=0;const chunks:Buffer[]=[];for await(const chunk of req){length+=chunk.length;if(length>80_000_000){send(res,413,{error:"too-large"});return;}chunks.push(chunk);}const data=Buffer.concat(chunks);
       if(query.get("action")==="upload-asset"){
-        const asset=await store.assets.save(data,decodeURIComponent(String(req.headers["x-hub-filename"]??"Attachment")));
+        const asset=await store.assets.save(data,decodeURIComponent(String(req.headers["x-hub-filename"]??"Attachment")),true);
         const extracted=await store.assets.extract(asset);
         const id=query.get("noteId"),hash=query.get("hash");
         let note;if(id){note=await store.note(id);if(note.hash!==hash)throw Error("Note changed before attachment");note=await store.edit(id,hash!,note.content+"\n\n"+KnowledgeAssets.markdown(asset,note.permalink+".md"));}

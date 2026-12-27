@@ -1,4 +1,4 @@
-import {mkdir,readdir,readFile,writeFile,lstat,realpath,rename} from "node:fs/promises";
+import {mkdir,readdir,readFile,writeFile,lstat,realpath,rename,rm,stat} from "node:fs/promises";
 import {join,resolve,relative,basename,extname,dirname} from "node:path";
 import {createHash} from "node:crypto";
 import {execFile} from "node:child_process";
@@ -10,7 +10,7 @@ import {Service} from "@deepseek-ai/cordis";
 import type {AgentTurnInput} from "../agent-turn-contract.ts";
 import {voiceRuntimeEnvironment,type VoiceSubprocess} from "./voice-sidecar.ts";
 
-const MAX=200_000_000;
+export const KEPT_FILE_MAX=200_000_000;const MAX=KEPT_FILE_MAX;
 /** Which reader made an image's text; a new reader re-reads the images. */
 const OCR_EXTRACTOR="windows-ocr-1";
 /** Which question was asked about a picture; a new one looks again. */
@@ -49,8 +49,22 @@ export class KnowledgeAssets{
   subprocess?:VoiceSubprocess;
   constructor(readonly vault:string,readonly root:string,readonly mutations=new KnowledgeMutationGate()){}
   initialize(){return this.mutations.run(async()=>{await mkdir(join(this.vault,"Attachments"),{recursive:true});if((await lstat(join(this.vault,"Attachments"))).isSymbolicLink())throw Error("Linked attachment directory");await mkdir(join(this.root,"assets"),{recursive:true});});}
-  /** Every saved file. Read in batches, so thousands do not take seconds. */
-  async list(){
+  /** Every saved file, without those the user deleted. */
+  async list(){return (await this.all()).filter(asset=>!asset.removed&&!asset.gone);}
+  record(id:string){if(!/^[a-f0-9]{64}$/.test(id))throw Error("Invalid attachment identity");return join(this.root,"assets",id+".json");}
+  /** Changes what is known about a file, never its bytes. It keeps the day it came. */
+  change(id:string,edit:(asset:KnowledgeAsset)=>KnowledgeAsset){return this.mutations.run(async()=>{
+    const file=this.record(id),asset=await this.get(id),added=asset.added??Math.round((await stat(file)).mtimeMs),next:KnowledgeAsset={...edit(asset),id,added};
+    await writeFile(file+".tmp",JSON.stringify(next),{mode:0o600});await rename(file+".tmp",file);return next;
+  });}
+  /** Removes the bytes and what was read from them. The record stays, so an old chat does not bring the file back. */
+  async erase(id:string){
+    const asset=await this.get(id),path=await this.path(asset.path).catch(()=>undefined);if(path)await rm(path,{force:true});this.texts.delete(id);
+    for(const kind of ["text","ocr","look"])await rm(join(this.root,"derived",id+"."+kind+".json"),{force:true});
+    await this.change(id,now=>({...now,removed:now.removed??Date.now(),gone:true}));
+  }
+  /** Read in batches, so thousands do not take seconds. */
+  async all(){
     await this.initialize();const ids=(await readdir(join(this.root,"assets"))).filter(n=>/^[a-f0-9]{64}\.json$/.test(n)).map(n=>n.slice(0,-5)),result:KnowledgeAsset[]=[];
     for(let at=0;at<ids.length;at+=64)for(const asset of await Promise.all(ids.slice(at,at+64).map(id=>this.get(id).catch(()=>undefined))))if(asset)result.push(asset);
     return result;
@@ -69,10 +83,11 @@ export class KnowledgeAssets{
     if(relative(await realpath(this.vault),await realpath(full)).startsWith(".."))throw Error("Outside vault");return full;
   }
   async get(id:string):Promise<KnowledgeAsset>{if(!/^[a-f0-9]{64}$/.test(id))throw Error("Invalid attachment identity");const asset=JSON.parse(await readFile(join(this.root,"assets",id+".json"),"utf8"));if(asset.id!==id)throw Error("Invalid attachment record");return asset;}
-  save(bytes:Uint8Array,name:string):Promise<KnowledgeAsset>{return this.mutations.run(()=>this.saveBytes(bytes,name));}
-  private async saveBytes(bytes:Uint8Array,name:string):Promise<KnowledgeAsset>{
+  /** `sent` when the user hands the file over now: then a deleted one comes back. */
+  save(bytes:Uint8Array,name:string,sent=false):Promise<KnowledgeAsset>{return this.mutations.run(()=>this.saveBytes(bytes,name,sent));}
+  private async saveBytes(bytes:Uint8Array,name:string,sent:boolean):Promise<KnowledgeAsset>{
     if(!bytes.length||bytes.length>MAX)throw Error("Attachment exceeds limit");await this.initialize();
-    const id=createHash("sha256").update(bytes).digest("hex");try{const old=await this.get(id);await this.path(old.path);return old;}catch{}
+    const id=createHash("sha256").update(bytes).digest("hex");try{const old=await this.get(id);if(old.removed&&sent)await rm(this.record(id),{force:true});else{if(!old.gone)await this.path(old.path);return old;}}catch{}
     let clean=basename(name.replace(/\\/g,"/")).normalize("NFC").replace(/[\u0000-\u001f<>:"/\\|?*#\[\]^]/g," ").trim().replace(/[. ]+$/g,"").replace(/^\.+/,"").slice(0,120)||"Attachment";
     if(/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(clean))clean="File "+clean;
     const extension=extname(clean).toLowerCase(),stem=basename(clean,extension),path=`Attachments/${stem} (${id.slice(0,12)})${extension}`;
@@ -265,7 +280,7 @@ export async function attachedFileText(assets:KnowledgeAssets,asset:KnowledgeAss
 export async function prepareKnowledgeMedia(input:AgentTurnInput,assets:KnowledgeAssets,attachments:any,signal:AbortSignal){
   const saved:KnowledgeAsset[]=[],images:any[]=[];let text=input.text;
   for(const item of input.media??[]){signal.throwIfAborted();const data=Buffer.from(item.data,"base64");if(data.toString("base64")!==item.data||data.length>MAX)throw Error("Invalid media encoding");
-    const asset=await assets.save(data,item.name);saved.push(asset);
+    const asset=await assets.save(data,item.name,true);saved.push(asset);
     if(/^image\/(png|jpeg|webp|gif)$/.test(item.mediaType)){
       const [ref]=await attachments.saveImages([{data,mediaType:item.mediaType,name:item.name}]);await assets.bindImage(ref.attachmentId,asset);images.push({type:"image",attachment:ref});
     }else text+=`\nAttached file: ${asset.name}.\n${await attachedFileText(assets,asset)}`;

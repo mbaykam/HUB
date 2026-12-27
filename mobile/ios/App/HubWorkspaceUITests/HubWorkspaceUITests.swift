@@ -1216,6 +1216,80 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 8))
     }
 
+    /// Files: by time and as pictures, found by what is inside them, renamed,
+    /// deleted and brought back.
+    @MainActor
+    func testFilesAreFoundAndTidied() {
+        let app = readFixtureApp()
+        openData("files", app)
+        func file(_ name: String) -> XCUIElement { app.buttons["hub.files.file.\(name)"].firstMatch }
+        XCTAssertTrue(file("Balcony at noon.jpg").waitForExistence(timeout: 15))
+        XCTAssertFalse(file("sunset_times.py").exists, "Program files have a part of their own")
+        sleep(2)
+        capture("Files")
+        app.buttons["hub.files.kind.picture"].tap()
+        XCTAssertTrue(file("Plant list.txt").waitForNonExistence(timeout: 5))
+        app.buttons["hub.files.view"].tap()
+        app.buttons["Pictures"].allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        sleep(2)
+        capture("Files as pictures")
+        app.buttons["hub.files.view"].tap()
+        app.buttons["List"].firstMatch.tap()
+        app.buttons["hub.files.kind.all"].tap()
+
+        let search = app.textFields["hub.files.search"]
+        search.tap()
+        search.typeText("balcony")
+        XCTAssertTrue(app.staticTexts["On your PC"].waitForExistence(timeout: 10))
+        XCTAssertTrue(file("Plant list.txt").exists, "Found by the words inside it")
+        XCTAssertFalse(file("Kitchen window.jpg").exists)
+        capture("Files found")
+        app.buttons["Clear search"].firstMatch.tap()
+        app.swipeDown()
+
+        let photo = file("Balcony at noon.jpg")
+        XCTAssertTrue(waitUntilHittable(photo, timeout: 8))
+        photo.press(forDuration: 1.2)
+        let rename = app.buttons["Rename"].firstMatch
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        sleep(1)
+        capture("File options")
+        rename.tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText(" in June")
+        app.alerts.buttons["Rename"].tap()
+        let renamed = file("Balcony at noon in June.jpg")
+        XCTAssertTrue(waitUntilHittable(renamed, timeout: 8), "The ending stays")
+        renamed.tap()
+        XCTAssertTrue(app.navigationBars["Balcony at noon in June.jpg"].waitForExistence(timeout: 15))
+        sleep(3)
+        capture("File opened")
+        app.buttons["hub.files.more"].tap()
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["hub.files.undo"].waitForExistence(timeout: 8))
+        XCTAssertFalse(renamed.exists)
+        sleep(1)
+        capture("File deleted")
+        app.buttons["hub.files.view"].tap()
+        app.buttons["Recently deleted"].firstMatch.tap()
+        let recover = app.buttons["Recover Balcony at noon in June.jpg"]
+        XCTAssertTrue(waitUntilHittable(recover, timeout: 8))
+        sleep(1)
+        capture("Files deleted lately")
+        recover.tap()
+        XCTAssertTrue(recover.waitForNonExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(waitUntilHittable(renamed, timeout: 8))
+        app.buttons["hub.files.pc"].tap()
+        let documents = app.buttons["hub.pc.place.Documents"]
+        XCTAssertTrue(waitUntilHittable(documents, timeout: 8))
+        documents.tap()
+        XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 8))
+        sleep(2)
+        capture("PC folder from Files")
+    }
+
     /// Data keeps notes, apps, 3D models and files apart.
     @MainActor
     func testDataKeepsItsPartsApart() {
