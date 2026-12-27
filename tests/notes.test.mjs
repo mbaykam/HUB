@@ -67,6 +67,14 @@ test('folders, pinning, Recently Deleted and search',async()=>{
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
+test('a changed text whose answer was lost is sent again hours later: still one copy, not a new one each time',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'hub-notes-')),store=new NotesStore(root);
+ const {note}=await store.save({body:'Wishlist\n- '}),pc=await store.save({id:note.id,body:'Wishlist\n- from the PC',baseVersion:note.version});
+ const again=()=>new NotesStore(root).save({id:note.id,body:'Wishlist\n- links',baseVersion:note.version,phone:true});
+ const first=await again(),second=await again(),third=await again();
+ assert.equal(second.conflict.id,first.conflict.id);assert.equal(third.conflict.id,first.conflict.id);
+ assert.equal((await store.list()).length,2);assert.equal(first.note.body,pc.note.body);
+});
 test('the phone API needs its header; the assistant can find, read and change notes when asked',async()=>{
  const root=await temp();const store=new NotesStore(root);const routes=new Map(),tools=new Map();
  const ctx={connection:{requestRejection:r=>r.headers.authorization==='fixture'?undefined:401},webServer:{register(r){routes.set(r.path,r);return()=>routes.delete(r.path);}},

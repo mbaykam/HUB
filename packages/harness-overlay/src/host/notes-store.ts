@@ -95,6 +95,9 @@ export class NotesStore {
         const current=await this.load(id,existing.path,existing.folder);
         const last=input.phone?await this.phoneSave(id):undefined,ownSave=!!last&&last.version===current.version&&last.base===input.baseVersion;
         if(input.baseVersion&&input.baseVersion!==current.version&&current.body!==input.body&&!ownSave){
+          // The same text sent again, because the answer to the first time got
+          // lost: the copy made then is still the copy.
+          for(const [other,file] of files)if(other!==id&&file.folder===existing.folder){const kept=await this.load(other,file.path,file.folder).catch(()=>undefined);if(kept?.body===input.body)return {note:current,conflict:kept};}
           const copyId=randomUUID(),folder=existing.folder;
           await this.write(join(this.folderPath(folder),copyId+".md"),serialize({id:copyId,created:now,updated:now,pinned:false},input.body));
           return {note:current,conflict:await this.read(copyId)};
