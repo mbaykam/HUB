@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { access, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir, version } from "node:os";
 import { join } from "node:path";
 import { KnowledgeStore } from "../packages/harness-overlay/src/host/knowledge-store.ts";
 import { graphAssets } from "../packages/harness-overlay/src/host/knowledge.ts";
@@ -139,6 +139,8 @@ test("Windows makes the small picture of a photo and of a PDF page", { skip: pro
   const photo = join(root, "Çiçek ölçüsü.png"), page = join(root, "page.pdf"), broken = join(root, "broken.jpg");
   await writeFile(photo, png); await writeFile(page, pdf); await writeFile(broken, "no picture");
   const small = new SmallPictures(join(root, "small")), [one, two, none] = await Promise.all([photo, page, broken].map(path => small.get(path)));
-  for (const picture of [one, two]) assert.deepEqual([...picture.subarray(0, 2)], [0xff, 0xd8]);
+  // Windows Server shows icons instead of photos, so there HUB has no small picture to give.
+  const server = version().includes("Server"); if (server) assert.equal(one, undefined);
+  for (const picture of server ? [two] : [one, two]) assert.deepEqual([...picture.subarray(0, 2)], [0xff, 0xd8]);
   assert.equal(none, undefined); assert.equal((await readdir(join(root, "small"))).filter(name => name.endsWith(".tmp")).length, 0);
 });
