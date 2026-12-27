@@ -1039,6 +1039,57 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Notes as a list")
     }
 
+    /// Styles in the bar, a drawing in the note, and its size with a finger.
+    @MainActor
+    func testNotesDrawAndResize() {
+        let app = readFixtureApp()
+        openData("notes", app)
+        let new = app.buttons["hub.notes.new"]
+        XCTAssertTrue(waitUntilHittable(new, timeout: 8))
+        new.tap()
+        let text = app.textViews["hub.note.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        text.typeText("A shelf for the hallway\n")
+        app.buttons["hub.note.styles"].tap()
+        app.buttons["Heading"].tap()
+        text.typeText("Measures\n")
+        app.buttons["Bold"].tap()
+        XCTAssertTrue(app.buttons["Bold"].isSelected, "the bar shows what is on")
+        text.typeText("80 cm wide")
+        sleep(1)
+        capture("Note styles")
+
+        app.buttons["hub.note.draw"].tap()
+        let canvas = app.descendants(matching: .any)["hub.note.canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 8))
+        sleep(2)
+        func stroke(_ from: CGVector, _ to: CGVector) {
+            canvas.coordinate(withNormalizedOffset: from).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: to))
+        }
+        stroke(CGVector(dx: 0.2, dy: 0.3), CGVector(dx: 0.8, dy: 0.3))
+        stroke(CGVector(dx: 0.2, dy: 0.3), CGVector(dx: 0.2, dy: 0.7))
+        stroke(CGVector(dx: 0.8, dy: 0.3), CGVector(dx: 0.8, dy: 0.7))
+        sleep(1)
+        capture("Note drawing")
+        app.buttons["hub.note.drawn"].tap()
+        let corner = app.descendants(matching: .any)["hub.note.resize"].firstMatch
+        XCTAssertTrue(corner.waitForExistence(timeout: 8), "the new drawing can be resized at once")
+        sleep(1)
+        capture("Note picture chosen")
+        let before = corner.frame.midX
+        corner.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: corner.coordinate(withNormalizedOffset: CGVector(dx: -2.5, dy: 0.5)))
+        sleep(1)
+        XCTAssertLessThan(corner.frame.midX, before - 80, "smaller under the finger")
+        capture("Note picture smaller")
+        app.buttons["Done with the picture"].tap()
+        XCTAssertFalse(corner.exists)
+        app.buttons["hub.note.undo"].tap()
+        sleep(1)
+        capture("Note after undo")
+    }
+
     /// The brain has the whole screen, with its search and domains on top.
     @MainActor
     func testBrainTab() {

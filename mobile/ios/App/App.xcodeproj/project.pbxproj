@@ -85,6 +85,8 @@
 		A20000000000000000000046 /* HubUnderglow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000047 /* HubUnderglow.swift */; };
 		A20000000000000000000044 /* HubLiveClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000045 /* HubLiveClipboard.swift */; };
 		A20000000000000000000060 /* HubLiveCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000061 /* HubLiveCall.swift */; };
+		A20000000000000000000072 /* HubNoteDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000073 /* HubNoteDrawing.swift */; };
+		A20000000000000000000070 /* HubNotePictures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000071 /* HubNotePictures.swift */; };
 		A2000000000000000000006E /* HubCameraShapes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006F /* HubCameraShapes.swift */; };
 		A2000000000000000000006C /* HubCameraPins.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006D /* HubCameraPins.swift */; };
 		A2000000000000000000006A /* HubCameraRoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006B /* HubCameraRoom.swift */; };
@@ -245,6 +247,8 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A20000000000000000000047 /* HubUnderglow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubUnderglow.swift; sourceTree = "<group>"; };
 		A20000000000000000000045 /* HubLiveClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveClipboard.swift; sourceTree = "<group>"; };
 		A20000000000000000000061 /* HubLiveCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubLiveCall.swift; sourceTree = "<group>"; };
+		A20000000000000000000073 /* HubNoteDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubNoteDrawing.swift; sourceTree = "<group>"; };
+		A20000000000000000000071 /* HubNotePictures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubNotePictures.swift; sourceTree = "<group>"; };
 		A2000000000000000000006F /* HubCameraShapes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubCameraShapes.swift; sourceTree = "<group>"; };
 		A2000000000000000000006D /* HubCameraPins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubCameraPins.swift; sourceTree = "<group>"; };
 		A2000000000000000000006B /* HubCameraRoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubCameraRoom.swift; sourceTree = "<group>"; };
@@ -450,6 +454,8 @@ A17000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A20000000000000000000047 /* HubUnderglow.swift */,
 				A20000000000000000000045 /* HubLiveClipboard.swift */,
 				A20000000000000000000061 /* HubLiveCall.swift */,
+				A20000000000000000000073 /* HubNoteDrawing.swift */,
+				A20000000000000000000071 /* HubNotePictures.swift */,
 				A2000000000000000000006F /* HubCameraShapes.swift */,
 				A2000000000000000000006D /* HubCameraPins.swift */,
 				A2000000000000000000006B /* HubCameraRoom.swift */,
@@ -736,6 +742,8 @@ A17000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 				A20000000000000000000046 /* HubUnderglow.swift in Sources */,
 				A20000000000000000000044 /* HubLiveClipboard.swift in Sources */,
 				A20000000000000000000060 /* HubLiveCall.swift in Sources */,
+				A20000000000000000000072 /* HubNoteDrawing.swift in Sources */,
+				A20000000000000000000070 /* HubNotePictures.swift in Sources */,
 				A2000000000000000000006E /* HubCameraShapes.swift in Sources */,
 				A2000000000000000000006C /* HubCameraPins.swift in Sources */,
 				A2000000000000000000006A /* HubCameraRoom.swift in Sources */,
