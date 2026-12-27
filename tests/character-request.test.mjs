@@ -15,6 +15,13 @@ test('character catalog offers the six current Knowledge operations and retires 
  const current=await read();assert.ok(current.tools.every(t=>!t.name.startsWith('mcp__hub_memory__')));for(const tool of knowledgeToolChoices)assert.equal(current.tools.filter(t=>t.name===tool.name).length,1);assert.ok(current.tools.some(t=>t.name==='web_fetch'));
  brain=false;const legacy=await read();assert.ok(legacy.tools.some(t=>t.name==='mcp__hub_memory__search'));assert.ok(!legacy.tools.some(t=>t.name==='hub_memory_index'));
 });
+test('the mode of a chat can be chosen before anything was said in it since HUB started; jobs keep theirs',async()=>{
+ let route;const c={id:'mira',name:'Mira',instructions:'',route:{provider:'p',model:'m'},tools:{mode:'inherit'}},s={revision:1,mainId:'mira',voiceId:'mira',characters:[c],bindings:{}};
+ const instance={ready:Promise.resolve(),mounts:new Map(),voiceCalls:new Map(),warmChat:async()=>false,pickerAllowed:HubCharacters.prototype.pickerAllowed,store:{snapshot:()=>s,selected:()=>c},host:{connection:{requestRejection:()=>undefined},webServer:{register:r=>{route=r;return()=>{};}}}};
+ HubCharacters.prototype.installWeb.call(instance);
+ const picker=id=>new Promise(resolve=>route.handler({method:'GET',url:'/api/hub/characters?view=picker&sessionId='+id,headers:{'x-hub-characters':'1'}},{writeHead:code=>assert.equal(code,200),end:body=>resolve(JSON.parse(body))}));
+ assert.equal((await picker('session-1')).canSelect,true);assert.equal((await picker('hub-automation-1')).canSelect,false);
+});
 test('second brain excludes retired memory schemas and blocks legacy dispatch without widening current permissions',async()=>{
  let hook,guard,removed=0;const off=installKnowledgeToolPolicy({on:(name,fn)=>{hook=fn;return()=>removed++;},tools:{guard:fn=>{guard=fn;return()=>removed++;}}});
  const tools=[{name:'mcp__hub_memory__search_notes'},{name:'mcp__hub_memory__write_note'},{name:'hub_knowledge_read'},{name:'hub_skill_save'},{name:'web_fetch'}];

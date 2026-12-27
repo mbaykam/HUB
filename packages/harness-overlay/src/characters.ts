@@ -594,7 +594,8 @@ export class HubCharacters extends Service {
             const s=this.store.snapshot(),mount=this.mounts.get(sessionId),c=mount?.assembled?.character??mount?.voiceCharacter??this.store.selected(sessionId,mount?.turnSnapshot??s);
             if(query.get("view")==="picker"){
               void this.warmChat(sessionId).catch(()=>{});
-              const selected=this.store.selected(sessionId,s),canSelect=!!mount&&this.pickerAllowed(sessionId);
+              // A chat that was not used since HUB started is loaded by the choice itself.
+              const selected=this.store.selected(sessionId,s),canSelect=this.pickerAllowed(sessionId);
               send(200,{revision:s.revision,currentId:c.id,selectedId:selected.id,pending:c.id!==selected.id,canSelect,mainId:s.mainId,voiceId:s.voiceId,unrestrictedId:s.unrestrictedId??null,...modeView(s),characters:s.characters.map(x=>({id:x.id,name:x.name,avatar:x.avatar,description:x.description,role:x.id===s.mainId?"Main assistant":x.id===s.voiceId?"Voice assistant":x.id===s.unrestrictedId?"Unrestricted":"Specialist",model:x.route?x.route.provider+" / "+x.route.model:null}))});return;
             }
             send(200,{revision:s.revision,character:{id:c.id,name:c.name,route:c.route}});return;
