@@ -326,7 +326,8 @@ struct HubOverlayArrow: View {
         let (start, fromLeft, _) = Self.geometry(target: target, size: size)
         let dx = target.x - start.x, dy = target.y - start.y, length = max(1, hypot(dx, dy))
         let end = CGPoint(x: target.x - dx / length * 14, y: target.y - dy / length * 14)
-        let control = CGPoint(x: (start.x + end.x) / 2 + (fromLeft ? -1 : 1) * 45, y: (start.y + end.y) / 2)
+        let side: CGFloat = fromLeft ? -45 : 45
+        let control = CGPoint(x: (start.x + end.x) / 2 + side, y: (start.y + end.y) / 2)
         return ZStack(alignment: .topLeading) {
             HubArrowShape(start: start, control: control, end: end).hubInk(4)
             HubPulseRing(radius: 14).position(target)

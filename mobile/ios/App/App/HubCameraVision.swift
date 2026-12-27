@@ -449,7 +449,8 @@ final class HubCameraVision: NSObject, ObservableObject, ARSessionDelegate {
         let label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
         let measured = label.size()
         let side = max(measured.width + font.pointSize * 0.6, measured.height + font.pointSize * 0.2)
-        let rect = CGRect(x: center.x - side / 2, y: center.y - (measured.height + font.pointSize * 0.2) / 2, width: side, height: measured.height + font.pointSize * 0.2)
+        let tall: CGFloat = measured.height + font.pointSize * 0.2
+        let rect = CGRect(x: center.x - side / 2, y: center.y - tall / 2, width: side, height: tall)
         fill.setFill()
         UIBezierPath(roundedRect: rect, cornerRadius: rect.height / 2).fill()
         label.draw(at: CGPoint(x: rect.midX - measured.width / 2, y: rect.midY - measured.height / 2))
