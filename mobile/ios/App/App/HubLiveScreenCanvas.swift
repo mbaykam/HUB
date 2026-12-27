@@ -60,13 +60,12 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
     var covered = UIEdgeInsets.zero { didSet { if covered != oldValue { setNeedsLayout() } } }
 
     private let link = HubLiveScreenLink.shared
-    private let picture = CALayer(), pointer = CAShapeLayer()
+    private let picture = CALayer(), pointer = HubLivePointer()
     private var map = HubScreenMap(area: .zero, screen: .zero)
     private var gestures = HubScreenGestures()
     private var fingers: [ObjectIdentifier: (number: Int, point: CGPoint)] = [:]
     private var nextFinger = 0
     private var frames: CADisplayLink?
-    private var drawnPointer: HubLivePicture.Pointer?, drawnCross = false
     /// How the picture lay before the keyboard came, and the size to type at.
     private var beforeTyping: HubScreenMap?, typingSize: CGFloat = 0
     /// After a move of ours the PC's own word on the pointer is briefly old.
@@ -79,9 +78,6 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
         backgroundColor = .black
         clipsToBounds = true
         picture.contentsGravity = .resize
-        pointer.fillColor = UIColor.white.cgColor
-        pointer.strokeColor = UIColor.black.cgColor
-        pointer.lineWidth = 1
         pointer.isHidden = true
         layer.addSublayer(picture)
         layer.addSublayer(pointer)
@@ -130,13 +126,18 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
 
     func setMode(_ mode: HubScreenGestures.Mode) {
         guard gestures.mode != mode else { return }
+        pointer.still = UIAccessibility.isReduceMotionEnabled
         perform(gestures.cancel())
         gestures.mode = mode
         gestures.pointerSeen(at: link.store.pointerAt)
         place()
     }
 
-    func setPressed(_ pressed: Bool) { gestures.pressed = pressed }
+    func setPressed(_ pressed: Bool) {
+        guard gestures.pressed != pressed else { return }
+        gestures.pressed = pressed
+        if pressed { pointer.press() } else { pointer.release() }
+    }
 
     // MARK: Picture
 
@@ -153,39 +154,12 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
         picture.contents = link.store.image
         picture.frame = map.frame
         let kind = link.store.pointer
-        // In control it is a crosshair: its middle is the very pixel that is clicked.
-        let cross = gestures.mode != .watch
-        if kind != drawnPointer || cross != drawnCross {
-            drawnPointer = kind; drawnCross = cross
-            pointer.path = cross ? Self.crosshair : Self.path(kind)
-        }
+        pointer.show(kind, inControl: gestures.mode != .watch)
         // In control the pointer follows the finger at once, not after the way to the PC and back.
         let at = gestures.mode == .watch ? link.store.pointerAt : gestures.pointer
         pointer.position = map.point(of: at)
         pointer.isHidden = link.store.image == nil || (kind == .none && gestures.mode != .trackpad)
         CATransaction.commit()
-    }
-    private static let crosshair: CGPath = {
-        let path = UIBezierPath()
-        for turn in 0..<4 {
-            let arm = UIBezierPath(rect: CGRect(x: 4, y: -1, width: 9, height: 2))
-            arm.apply(CGAffineTransform(rotationAngle: CGFloat(turn) * .pi / 2))
-            path.append(arm)
-        }
-        path.append(UIBezierPath(ovalIn: CGRect(x: -1.25, y: -1.25, width: 2.5, height: 2.5)))
-        return path.cgPath
-    }()
-    private static func path(_ kind: HubLivePicture.Pointer) -> CGPath {
-        let path = UIBezierPath()
-        let points: [(CGFloat, CGFloat)] = kind == .text
-            ? [(-3, -8), (3, -8), (3, -6.5), (0.8, -6.5), (0.8, 6.5), (3, 6.5), (3, 8), (-3, 8), (-3, 6.5), (-0.8, 6.5), (-0.8, -6.5), (-3, -6.5)]
-            : [(0, 0), (0, 16), (3.8, 12.6), (6.3, 18.3), (8.9, 17.1), (6.4, 11.6), (11.5, 11.5)]
-        for (index, point) in points.enumerated() {
-            let at = CGPoint(x: point.0, y: point.1)
-            if index == 0 { path.move(to: at) } else { path.addLine(to: at) }
-        }
-        path.close()
-        return path.cgPath
     }
 
     // MARK: Fingers
@@ -227,7 +201,12 @@ final class HubLiveCanvasView: UIView, UIKeyInput {
             switch one {
             case .input(let input):
                 inputs.append(input)
-                if case .move = input { movedAt = CACurrentMediaTime() }
+                switch input {
+                case .move: movedAt = CACurrentMediaTime()
+                case .down, .downHolding: pointer.press()
+                case .up: pointer.release()
+                default: break
+                }
             case .zoom(let factor, let point):
                 map.zoom(by: factor, around: point)
                 // Another size chosen by hand while typing stays.
