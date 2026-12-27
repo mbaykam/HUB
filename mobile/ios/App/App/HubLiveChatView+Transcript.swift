@@ -64,7 +64,7 @@ extension HubLiveChatView {
                                     HStack {
                                         Spacer(minLength: 48)
                                         VStack(alignment: .trailing, spacing: 8) {
-                                            if !message.text.isEmpty { Text(message.text).textSelection(.enabled) }
+                                            if !message.text.isEmpty { HubLinkedText(message.text).textSelection(.enabled) }
                                             chatPhotos(message)
                                         }
                                         .padding(.horizontal, 14)
@@ -82,7 +82,7 @@ extension HubLiveChatView {
                                     HubThreadOriginLine(sessionID: message.text, open: openChat)
                                 } else if message.role == "command" || message.role == "command-error" {
                                     Label {
-                                        Text(message.text).textSelection(.enabled)
+                                        HubLinkedText(message.text).textSelection(.enabled)
                                     } icon: {
                                         Image(systemName: message.role == "command-error" ? "exclamationmark.circle" : "terminal")
                                     }
@@ -184,7 +184,7 @@ extension HubLiveChatView {
                                     openChat(HubConversationChoice(sessionId: earlier.id, title: earlier.title, updatedAt: 0))
                                 }
                             }
-                            if !snapshot.partial.isEmpty { Text(snapshot.partial) }
+                            if !snapshot.partial.isEmpty { HubLinkedText(snapshot.partial) }
                             if let failure = snapshot.failure { Text(failure).font(.footnote).foregroundStyle(HubTint.down) }
                             if snapshot.running && !connectionLost {
                                 let asked = messages.last(where: { $0.role == "user" }).flatMap { Int($0.id) }

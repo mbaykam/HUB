@@ -15,18 +15,22 @@ const clean=(v:unknown,max:number)=>typeof v==="string"?v.replace(/[\u0000-\u001
 const COLORS=["#54DEFF","#A380FF","#FF75BD","#FFC752","#66EBAD","#FF8A5C","#7FA6FF"];
 
 export class AppsStore {
-  #apps:HubApp[]=[];#writes:Promise<unknown>=Promise.resolve();
+  #apps:HubApp[]=[];#removed:{app:HubApp;at:number}[]=[];#writes:Promise<unknown>=Promise.resolve();
   constructor(readonly root:string,readonly now=()=>Date.now()){}
   async load(){
     await mkdir(join(this.root,"files"),{recursive:true,mode:0o700});if((await lstat(this.root)).isSymbolicLink())throw Error("Apps storage must be a regular directory");
-    try{const value=JSON.parse(await readFile(join(this.root,"apps.json"),"utf8"));if(!Array.isArray(value.apps)||value.apps.some((a:HubApp)=>!uuid(a.id)||typeof a.title!=="string"||!Array.isArray(a.shares)))throw Error("Apps index needs repair; the saved file was preserved");this.#apps=value.apps;}
+    try{const value=JSON.parse(await readFile(join(this.root,"apps.json"),"utf8"));if(!Array.isArray(value.apps)||value.apps.some((a:HubApp)=>!uuid(a.id)||typeof a.title!=="string"||!Array.isArray(a.shares)))throw Error("Apps index needs repair; the saved file was preserved");this.#apps=value.apps;this.#removed=(Array.isArray(value.removed)?value.removed:[]).filter((one:any)=>uuid(one?.app?.id)&&Number.isFinite(one.at));}
     catch(error){if((error as NodeJS.ErrnoException).code!=="ENOENT")throw error;}
   }
+  /** Removed apps wait this long, so a slip can be undone. */
+  static readonly KEPT_MS=30*86_400_000;
   list(){return structuredClone(this.#apps).sort((a,b)=>b.updatedAt-a.updatedAt);}
   get(id:string){const app=this.#apps.find(a=>a.id===id);return app?structuredClone(app):undefined;}
   async html(id:string){if(!uuid(id)||!this.#apps.some(a=>a.id===id))throw Error("No such app");return readFile(join(this.root,"files",id+".html"),"utf8");}
-  #change<T>(run:(apps:HubApp[])=>Promise<T>|T){const work=this.#writes.then(async()=>{const next=structuredClone(this.#apps),value=await run(next),file=join(this.root,"apps.json"),temp=file+"."+randomUUID()+".tmp";
-    try{await writeFile(temp,JSON.stringify({apps:next}),{mode:0o600,flag:"wx"});await rename(temp,file);}finally{await rm(temp,{force:true});}this.#apps=next;return value;});this.#writes=work.catch(()=>{});return work;}
+  #change<T>(run:(apps:HubApp[],removed:{app:HubApp;at:number}[])=>Promise<T>|T){const work=this.#writes.then(async()=>{const next=structuredClone(this.#apps),all=structuredClone(this.#removed),value=await run(next,all),removed=all.filter(one=>this.now()-one.at<AppsStore.KEPT_MS),file=join(this.root,"apps.json"),temp=file+"."+randomUUID()+".tmp";
+    try{await writeFile(temp,JSON.stringify({apps:next,removed}),{mode:0o600,flag:"wx"});await rename(temp,file);}finally{await rm(temp,{force:true});}this.#apps=next;this.#removed=removed;
+    for(const {app} of all)if(!removed.some(one=>one.app.id===app.id)&&!next.some(one=>one.id===app.id))await rm(join(this.root,"files",app.id+".html"),{force:true}).catch(()=>{});
+    return value;});this.#writes=work.catch(()=>{});return work;}
   async save(input:{id?:string;title:unknown;description?:unknown;icon?:unknown;color?:unknown;html:unknown;sourceSessionId?:string}){
     const title=clean(input.title,60),html=typeof input.html==="string"?input.html:"";
     if(!title)throw Error("Give the app a short title.");
@@ -44,7 +48,9 @@ export class AppsStore {
       if(old)apps[apps.indexOf(old)]=app;else apps.push(app);return structuredClone(app);
     });
   }
-  remove(id:string){return this.#change(async apps=>{const index=apps.findIndex(a=>a.id===id);if(index<0)throw Error("No such app");const [app]=apps.splice(index,1);await rm(join(this.root,"files",id+".html"),{force:true});return app;});}
+  remove(id:string){return this.#change((apps,removed)=>{const index=apps.findIndex(a=>a.id===id);if(index<0)throw Error("No such app");const [app]=apps.splice(index,1);removed.push({app:app!,at:this.now()});return app!;});}
+  /** Puts a removed app back as it was. */
+  restore(id:string){return this.#change((apps,removed)=>{const index=removed.findIndex(one=>one.app.id===id);if(index<0)throw Error("This app cannot be brought back any more.");const [one]=removed.splice(index,1);apps.push(one!.app);return structuredClone(one!.app);});}
   async rename(id:string,title:unknown){const name=clean(title,60);if(!name)throw Error("Give the app a title.");return this.#change(apps=>{const app=apps.find(a=>a.id===id);if(!app)throw Error("No such app");app.title=name;app.updatedAt=this.now();return structuredClone(app);});}
   setShares(id:string,update:(shares:AppShare[])=>AppShare[]){return this.#change(apps=>{const app=apps.find(a=>a.id===id);if(!app)throw Error("No such app");app.shares=update(app.shares).slice(-20);return structuredClone(app);});}
   async drain(){await this.#writes;}
@@ -119,8 +125,8 @@ export function installApps(ctx:any,characters:any,effectiveCharacter:(ctx:any,a
       async execute(args:any,exec:any){allowed(exec,"hub_app_share");if(!userAsked(exec.agent))throw Error("Share only when the user asks in this conversation.");await ready;return share(String(args.id),Number(args.expires_in_hours??24));}}),
     ctx.tools.register({name:"hub_app_unshare",description:"Take down an app's share links.",parameters:{type:"object",properties:{id:{type:"string"}},required:["id"],additionalProperties:false},output,
       async execute(args:any,exec:any){allowed(exec,"hub_app_unshare");await ready;return unshare(String(args.id));}}),
-    ctx.tools.register({name:"hub_app_remove",description:"Remove an app from the Apps page, only when the user asks.",parameters:{type:"object",properties:{id:{type:"string"}},required:["id"],additionalProperties:false},output,
-      async execute(args:any,exec:any){allowed(exec,"hub_app_remove");if(!userAsked(exec.agent))throw Error("Remove apps only when the user asks.");await ready;const app=await store.remove(String(args.id));return {removed:true,title:app.title};}}),
+    ctx.tools.register({name:"hub_app_remove",description:"Remove an app from the Apps page, only when the user asks. For 30 days undo: true with the same id brings it back.",parameters:{type:"object",properties:{id:{type:"string"},undo:{type:"boolean"}},required:["id"],additionalProperties:false},output,
+      async execute(args:any,exec:any){allowed(exec,"hub_app_remove");if(!userAsked(exec.agent))throw Error("Remove apps only when the user asks.");await ready;const app=args.undo===true?await store.restore(String(args.id)):await store.remove(String(args.id));return args.undo===true?{restored:true,title:app.title}:{removed:true,title:app.title,undo:"Kept for 30 days."};}}),
   ];
   const offPrompt=ctx.systemPrompt.section({name:"hub:apps",order:94,text:(context:any)=>context.scope?.id?.startsWith?.("hub-memory-")?"":APPS_GUIDE});
   const send=(res:ServerResponse,code:number,value:unknown)=>{res.writeHead(code,{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(value));};
@@ -134,6 +140,7 @@ export function installApps(ctx:any,characters:any,effectiveCharacter:(ctx:any,a
       const chunks:Buffer[]=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>8192){send(res,413,{error:"too-large"});return;}chunks.push(chunk);}
       const input=JSON.parse(Buffer.concat(chunks).toString("utf8"));let result:unknown;
       if(input?.action==="remove")result=await store.remove(String(input.id));
+      else if(input?.action==="restore")result=await store.restore(String(input.id));
       else if(input?.action==="rename")result=await store.rename(String(input.id),input.title);
       else if(input?.action==="share")result=await share(String(input.id),Number(input.hours??24));
       else if(input?.action==="unshare")result=await unshare(String(input.id));

@@ -36,6 +36,17 @@ final class HubModelSlotTests: XCTestCase {
         XCTAssertNil(try siri(""))
     }
 
+    func testTheModelForThePCCanBeChosenAndGivenBack() throws {
+        let json = #"{"revision":3,"mainId":"a","voiceId":"a","characters":[],"computer":{"route":{"provider":"sample","model":"quick","reasoningEffort":"low"},"chosen":true}}"#
+        let settings = try JSONDecoder().decode(HubCharacterSettings.self, from: Data(json.utf8))
+        XCTAssertEqual(settings.computer?.route.model, "quick")
+        XCTAssertEqual(settings.computer?.chosen, true)
+        let chosen = HubModeChange.computer(.init(provider: "sample", model: "quick")).command
+        XCTAssertEqual(chosen["action"] as? String, "computer-model")
+        XCTAssertEqual((chosen["route"] as? [String: Any])?["model"] as? String, "quick")
+        XCTAssertTrue(HubModeChange.computer(nil).command["route"] is NSNull)
+    }
+
     func testModeNamesAreShortAndDifferent() {
         let modes = [HubMode(id: "a", title: "Smart", icon: "sparkles"), HubMode(id: "s", title: "Study", icon: "book")]
         XCTAssertTrue(HubMode.canName("Cooking", id: nil, in: modes))

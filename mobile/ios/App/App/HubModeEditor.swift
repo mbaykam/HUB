@@ -107,7 +107,6 @@ struct HubModeEditor: View {
 
     private var hint: String {
         if isMain { return String(localized: "These count in every mode. HUB adds its own identity, tone and your profile by itself.") }
-        if let mode, mode.id == settings.voiceId, !mode.made { return String(localized: "How to speak on calls, for example: short sentences, no lists.") }
         if unrestricted { return String(localized: "What this model needs, such as an uncensored model's own prompt. The assistant keeps its name and memory.") }
         return String(localized: "Only for this mode, for example: explain things step by step and quiz me at the end.")
     }

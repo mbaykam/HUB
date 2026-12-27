@@ -101,9 +101,8 @@ export class CamofoxRuntime {
 }
 /** When the phone last asked for the live PC screen. While it is being
  * watched, browsing happens in a visible window; otherwise headless. */
-let screenWatchedAt=0;
-export function markScreenWatched(){screenWatchedAt=Date.now();}
-export function screenWatched(){return Date.now()-screenWatchedAt<8000;}
+export {markScreenWatched,screenWatched} from "./screen-watched.ts";
+import {screenWatched} from "./screen-watched.ts";
 
 const decode=(html:string)=>decodeEntities(html.replace(/<[^>]+>/g,"")).replace(/\s+/g," ").trim();
 

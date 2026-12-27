@@ -158,16 +158,7 @@ final class HubWorkspaceUITests: XCTestCase {
             sleep(2)
             if kind != "control" { capture(name) }
             if kind == "pc" {
-                // Smaller, larger again: both without having to know a gesture.
-                let size = app.buttons["hub.live.float.size"], tall = float.frame.height
-                XCTAssertTrue(size.exists && app.buttons["hub.live.float.close"].exists)
-                size.tap()
-                sleep(1)
-                XCTAssertLessThan(float.frame.height, tall / 2, "One line instead of the picture")
-                capture("Floating PC screen made small")
-                size.tap()
-                sleep(1)
-                XCTAssertEqual(float.frame.height, tall, accuracy: 2)
+                XCTAssertTrue(app.buttons["hub.live.float.close"].exists, "Closing needs no gesture")
             }
             float.tap()
             XCTAssertTrue(app.buttons["hub.live.close"].waitForExistence(timeout: 15))
@@ -284,6 +275,14 @@ final class HubWorkspaceUITests: XCTestCase {
         app.buttons["hub.live.float.close"].tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["hub.live.float.close"])
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 8), .completed, "The cross sends it away")
+        let back = app.buttons["hub.live.float.back"].firstMatch
+        XCTAssertTrue(waitUntilHittable(back, timeout: 8), "A small button stays at the edge")
+        sleep(1)
+        XCTAssertFalse(back.frame.intersects(draft.frame))
+        XCTAssertLessThan(back.frame.width, 60)
+        capture("PC window made a button")
+        back.tap()
+        XCTAssertTrue(app.buttons["hub.live.float.close"].waitForExistence(timeout: 8), "And brings it back")
     }
 
     /// A tapped search opens the page being read; a touch on it stays there,
@@ -292,6 +291,9 @@ final class HubWorkspaceUITests: XCTestCase {
     func testWatchingResearchLive() {
         let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-pc-steps-fixture"])
         openMain(app)
+        let line = app.buttons["hub.chat.liveSteps"].firstMatch
+        XCTAssertTrue(waitUntilHittable(line, timeout: 15))
+        line.tap()
         let watch = app.buttons.matching(identifier: "hub.chat.step.watch")
         XCTAssertTrue(watch.firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(app.descendants(matching: .any)["hub.live.float"].exists, "Nothing comes up by itself")
@@ -321,6 +323,14 @@ final class HubWorkspaceUITests: XCTestCase {
     func testStepsOnThePCShowTheirPicture() {
         let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-pc-steps-fixture"])
         openMain(app)
+        let line = app.buttons["hub.chat.liveSteps"].firstMatch
+        XCTAssertTrue(waitUntilHittable(line, timeout: 15))
+        XCTAssertEqual(line.label, "Working: Clicking Save", "One line says what goes on")
+        XCTAssertFalse(app.staticTexts["Looked at the PC screen"].exists, "The rest waits for a tap")
+        sleep(1)
+        capture("One grey line while it works")
+        XCTAssertTrue(app.buttons["hub.chat.steps"].firstMatch.exists, "What was done for the answer before")
+        line.tap()
         XCTAssertTrue(app.staticTexts["Looked at the PC screen"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Clicked File"].exists)
         XCTAssertTrue(app.staticTexts["Clicking Save"].exists, "A step that goes on says what it does")
@@ -526,6 +536,15 @@ final class HubWorkspaceUITests: XCTestCase {
         tracker.press(forDuration: 2)
         XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout: 15))
         capture("App options")
+        app.buttons["Delete"].firstMatch.tap()
+        let undo = app.buttons["hub.apps.undo"].firstMatch
+        XCTAssertTrue(waitUntilHittable(undo, timeout: 8))
+        XCTAssertFalse(tracker.exists, "Deleted right away")
+        capture("App deleted")
+        undo.tap()
+        XCTAssertTrue(tracker.waitForExistence(timeout: 8), "And back again")
+        tracker.press(forDuration: 2)
+        XCTAssertTrue(app.buttons["Open"].firstMatch.waitForExistence(timeout: 15))
         app.buttons["Open"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Water tracker"].waitForExistence(timeout: 25))
         _ = app.webViews.firstMatch.descendants(matching: .staticText).firstMatch.waitForExistence(timeout: 60)
@@ -773,6 +792,11 @@ final class HubWorkspaceUITests: XCTestCase {
         let row = app.descendants(matching: .any)["hub.modes.row.Study cooking"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "The new mode is in the list")
         capture("Modes with a new one")
+        let hands = app.descendants(matching: .any)["hub.modes.computer"].firstMatch
+        for _ in 0..<4 where !waitUntilHittable(hands, timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(hands.exists, "The model for the PC can be chosen")
+        XCTAssertTrue(app.descendants(matching: .any)["hub.modes.newChats"].firstMatch.exists)
+        capture("Default mode and computer use")
         app.navigationBars["Modes"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(waitUntilHittable(button, timeout: 8))
         button.tap()

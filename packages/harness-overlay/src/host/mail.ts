@@ -118,8 +118,8 @@ export function installMail(ctx: any, characters: any, store = new MailStore()) 
   const ready = store.load();
   void ready.catch(() => {});
   const output = {schema: {type: "object"}, render: (_a: any, v: any) => [{type: "text", text: JSON.stringify(v)}]};
-  /** Only the main mode in a chat with the user may touch mail, and calls and
-   * the user's own modes on the same provider, which sees that mail already.
+  /** Only the main mode in a chat with the user may touch mail, and the user's
+   * other modes on the same provider, which sees that mail already.
    * Never an uncensored mode. */
   const allowed = (exec: any) => {
     const header = exec.agent?.session?.header;

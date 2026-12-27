@@ -2,12 +2,13 @@ import type { ToolRunContext,ToolGuard } from "@deepseek-ai/dsh-tools";
 import type { VoiceAgent, VoiceModelRoute } from "./voice-session.ts";
 import { currentTurnHasUserRequest, TASK_NOTIFICATION_RULE } from "./task-turn.ts";
 import type { VoiceProfile } from "../voice-profile-contract.ts";
+import { USE_PC_TOOL } from "./pc-tools.ts";
 import { allowedInCall } from "./voice-profile-policy.ts";
 
 export const VOICE_TASK_TOOL = "hub_task";
 /** Work with many steps that would keep the call silent; its helper does it while the user watches and talks. */
 const HELPER_ONLY = new Set(["hub_desktop_act"]);
-const TELLS_A_RESULT = new Set([VOICE_TASK_TOOL, "hub_present", "hub_research", "list_agents", "interrupt_agent"]);
+const TELLS_A_RESULT = new Set([VOICE_TASK_TOOL, USE_PC_TOOL, "hub_present", "hub_research", "list_agents", "interrupt_agent"]);
 
 /** Hard to undo or seen by others: goes by what the tool says it does, so a new tool needs no entry here. */
 export function readsBackFirst(name: string, args: unknown): boolean {
@@ -67,7 +68,7 @@ export async function attachNativeVoiceTasks(agent: VoiceAgent, route?: VoiceMod
     // Only a result that arrives by itself is limited: it is told or shown, and
     // text inside it can never start work that nobody asked for.
     if (exec.agent !== agent || TELLS_A_RESULT.has(exec.name)) return;
-    if (HELPER_ONLY.has(exec.name)) return "In a call a helper uses the PC, so you can keep talking and the user can watch: start it with hub_task.";
+    if (HELPER_ONLY.has(exec.name)) return "In a call a helper uses the PC, so you can keep talking and the user can watch: start it with hub_use_pc.";
     if (currentTurnHasUserRequest(agent)) return readsBackFirst(exec.name, exec.arguments) && !answersAQuestion(agent)
       ? "Not done yet: a word can be misheard in a call. Say in one short sentence what exactly you are about to do and ask if that is right, then end your turn. Do it after their yes." : undefined;
     if (options?.allowNested?.(exec)) return;

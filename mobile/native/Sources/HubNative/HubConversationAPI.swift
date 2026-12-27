@@ -4172,7 +4172,7 @@ public final class HubConversationAPI {
     }
 
     public enum AppAction {
-        case share(hours: Int), unshare, remove, rename(String), accountKey(String)
+        case share(hours: Int), unshare, remove, restore, rename(String), accountKey(String)
     }
 
     public func change(_ app: HubApp?, _ action: AppAction) async throws -> HubAppsSnapshot {
@@ -4182,6 +4182,7 @@ public final class HubConversationAPI {
         case .share(let hours): body["action"] = "share"; body["hours"] = min(720, max(1, hours))
         case .unshare: body["action"] = "unshare"
         case .remove: body["action"] = "remove"
+        case .restore: body["action"] = "restore"
         case .rename(let title): body["action"] = "rename"; body["title"] = String(title.prefix(60))
         case .accountKey(let key): body["action"] = "key"; body["apiKey"] = key
         }

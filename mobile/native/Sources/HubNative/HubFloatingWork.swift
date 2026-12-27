@@ -25,7 +25,12 @@ public struct HubFloatingWork: Equatable {
     }
     public mutating func pick(_ id: String, at time: Double) { picked = id; choose(time) }
 
-    /// Swiped away: gone until something new starts.
+    /// Closed by the owner but still going on: a small button at the edge
+    /// brings it back.
+    public var tucked: HubLiveWork? { shown == nil ? work.first { !$0.ended && sentAway.contains($0.id) } : nil }
+    public mutating func bringBack(at time: Double) { sentAway = []; choose(time) }
+
+    /// Closed: only a small button is left until something new starts.
     public mutating func sendAway() {
         sentAway.formUnion(work.map(\.id))
         if let shown { sentAway.insert(shown.id) }

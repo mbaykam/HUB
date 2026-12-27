@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {NativePushStore,parsePushPreferences,quietRelease,pushAlert,DEFAULT_PUSH_PREFERENCES} from '../packages/harness-overlay/src/host/native-push.ts';
@@ -80,6 +80,13 @@ test('apps are saved, updated in place, renamed and removed',async()=>{
   assert.equal((await store.rename(app.id,'Tips')).title,'Tips');
   const again=new AppsStore(root);await again.load();assert.equal(again.list()[0].title,'Tips');
   await store.remove(app.id);await assert.rejects(store.html(app.id));
+  // A slip can be undone, also after HUB was closed in between.
+  const later=new AppsStore(root,()=>now);let now=Date.now()+86_400_000;await later.load();assert.equal(later.list().length,0);
+  assert.equal((await later.restore(app.id)).title,'Tips');assert.equal(await later.html(app.id),'<p>v2</p>');
+  await assert.rejects(later.restore(app.id),/brought back/);
+  await later.remove(app.id);now+=31*86_400_000;
+  await later.save({title:'Other',html:'<p>o</p>'});await assert.rejects(later.restore(app.id),/brought back/);
+  await assert.rejects(readFile(join(root,'files',app.id+'.html')),/ENOENT/);
  }finally{await rm(root,{recursive:true,force:true});}
 });
 

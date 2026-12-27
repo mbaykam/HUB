@@ -28,6 +28,11 @@ const HANDS: Record<string, string> = {
   click: "Clicking", double_click: "Double-clicking", right_click: "Right-clicking", move: "Moving the pointer", drag: "Dragging",
   scroll: "Scrolling", type: "Typing", keys: "Pressing keys", focus: "Switching window",
 };
+const QUICK: Record<string, string> = {
+  open: "Opening", show: "Switching to", close: "Closing", minimize: "Minimizing", maximize: "Maximizing", restore: "Restoring", desktop: "Showing the desktop",
+  play_pause: "Pressing play or pause", next_track: "Going to the next track", previous_track: "Going to the previous track", volume_up: "Turning the volume up", volume_down: "Turning the volume down", mute: "Switching the sound",
+  scroll: "Scrolling", keys: "Pressing keys", type: "Typing",
+};
 const PAGES: Record<string, string> = {
   snapshot: "Reading the page", find: "Looking for something on the page", locate: "Looking for something on the page", click: "Clicking on the page",
   fill: "Filling in a field", press: "Pressing keys", scroll: "Scrolling the page", wait: "Waiting for the page", screenshot: "Taking a picture of the page",
@@ -40,6 +45,12 @@ export function describeWork(tool: unknown, input: unknown): {kind: "pc" | "brow
   const name = tool.replace(/^mcp__.+?__/, ""), given = parsed(input);
   if (name === "hub_desktop_look") return {kind: "pc", text: "Looking at the PC screen"};
   if (name === "hub_capture_desktop") return {kind: "pc", text: "Taking a picture of the PC screen"};
+  if (name === "hub_use_pc") return {kind: "pc", text: "Using the PC"};
+  if (name === "hub_pc") {
+    const word = QUICK[given.action], target = typeof given.target === "string" ? given.target.trim() : "";
+    const what = /^https?:/i.test(target) ? site(target) : /[\\/]/.test(target) ? target.split(/[\\/]/).filter(Boolean).at(-1) ?? "" : target;
+    return {kind: "pc", text: !word ? "Using the PC" : / /.test(word) && word !== "Switching to" || ["scroll", "keys", "type"].includes(given.action) ? word : `${word} ${what.slice(0, 60) || "the window"}`};
+  }
   if (name === "hub_desktop_act") {
     const steps: any[] = Array.isArray(given.steps) ? given.steps : [given];
     const words = [...new Set(steps.map(step => HANDS[step?.action]).filter(Boolean))].slice(0, 3);

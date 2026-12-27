@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.10.70
+
+- Chats: the mode can be changed right after HUB restarts, also in a chat that was not used since.
+
+## 1.10.69
+
+- Notes: a changed note that the phone sends again after a lost answer is kept once, not as a new copy every time.
+
+## 1.10.68
+
+- PC: plain steps such as open, close, minimize, pause or scroll happen in about a second, without looking at the screen first. Longer jobs go to a quick model of their own, and "stop" ends them at once.
+- PC: the assistant uses the PC by itself when that fits what you ask, and says right away what it could not see. It knows which programs are installed and remembers what it learns about them.
+- PC: an editor often opens with old text in it. The assistant starts a new document before it types, so your text stays as it was.
+- Models: choose the default mode for new chats and calls, and the model that works on the PC. A call stays on the mode of its chat.
+- Chats: the work of the assistant is one grey line that opens with a tap, instead of a box. Links can be tapped everywhere.
+- Chats: the question with buttons appears only when the assistant cannot go on without you.
+- iPhone: the small PC window shrinks to a button at the edge of the screen and comes back with a tap.
+- Apps: every app can be deleted, also the ones made from Files, with Undo.
+- Notes: a save whose answer got lost no longer makes a second copy of the note.
+- Files: folders of the PC also open when Windows gives your user folder in its short form.
+
 ## 1.10.67
 
 - Settings, Instructions: the modes have their own names there, and each text says in plain words when it is sent.

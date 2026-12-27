@@ -57,7 +57,9 @@ import {IMAGE_TO_3D_TOOL,IMAGE_TO_3D_GUIDE,parseImageTo3d,imageTo3d,installImage
 import {MODEL_RENDER_TOOL,MODEL_RENDER_PARAMETERS,parseModelRender,renderModel,describeRender,installModelingGuide} from "./host/modeling.ts";
 import {installPhoneDiagnostics} from "./host/phone-diagnostics.ts";
 import type {NativePushEvent} from "./host/native-push.ts";
-import {isUnrestricted,isMade,modeTitle,modeView,ModeError} from "./host/modes.ts";
+import {computerRouteOf,isUnrestricted,isMade,modeTitle,modeView,ModeError} from "./host/modes.ts";
+import {ACT_TOOL,LEARN_TOOL,PC_HELPER,PC_HELPER_PERSONA,PC_HELPER_TOOLS,QUICK_TOOL,USE_PC_DESCRIPTION,USE_PC_TOOL,isPCHelper,permitted} from "./host/pc-tools.ts";
+import {saysStop,spokenHands} from "./host/desktop-quick.ts";
 import {selectHelperRoute,helperDispatchBlockReason} from "./host/helper-routing.ts";
 import {installHelperRetry} from "./host/helper-retry.ts";
 
@@ -155,7 +157,7 @@ type CharacterHost=Context & {
   agentDefaultModel:{currentSelection():{provider:string;model:string;reasoningEffort?:string};saveSelection(route:{provider:string;model:string;reasoningEffort?:string}):Promise<void>};
   sessionController:{resolveAgent(id:string):Promise<{agent:CharacterAgent}|{error:unknown}>;selectModel(route:{sessionId:string;provider:string;model:string;reasoningEffort?:string}):Promise<unknown>};
   storageDomain:import("./host/voice-profiles.ts").VoiceProfileStorage;
-  subagents:{list():string[];getProvider(name:string):{prepareContinuable?:unknown;capabilities:{agentOptions?:boolean;persona?:boolean;toolFilter?:boolean}}|undefined};
+  subagents:{interrupt(id:string,authority:{kind:"user";parentSessionId:string}):void;list():string[];getProvider(name:string):{prepareContinuable?:unknown;capabilities:{agentOptions?:boolean;persona?:boolean;toolFilter?:boolean}}|undefined};
   agentPresets:{standingKeyFor():Promise<Parameters<ToolRuntime["schemas"]>[0]>};
   connection:{requestRejection(req:IncomingMessage):401|403|undefined};
   webServer:{register(route:unknown):()=>void};
@@ -181,6 +183,8 @@ export class HubCharacters extends Service {
   readonly voiceAdmissions=new Map<string,HubCharactersState>();
   readonly mounts=new Map<string,Mount>();
   readonly dispatches=new Map<string,unknown>();
+  /** Helpers with their hands on the PC, by the conversation they work for. */
+  readonly pcJobs=new Map<string,Set<{running():boolean;stop():void}>>();
   readonly presentations=new PresentationRuntime();
   readonly phoneContext=new PhoneContextStore(join(process.env.DSH_HOME??join(homedir(),".dsh"),"hub-phone"));
   constructor(ctx:CharacterHost,root=join(process.env.DSH_HOME??join(homedir(),".dsh"),"hub-characters"),camoRuntime?:CamofoxRuntime){
@@ -232,14 +236,15 @@ export class HubCharacters extends Service {
         const main=s.characters.find(c=>c.id===s.mainId)??character;
         // The main mode's own instructions already stand above, for every mode.
         const calling=!!mount.voiceCharacter||this.voiceCalls.has(agent.id),own=character.id===s.mainId?"":character.instructions.trim(),title=modeTitle(s,character.id);
-        const mode=isUnrestricted(s,character.id)?"unrestricted":character.id===s.voiceId&&(calling||!isMade(s,character.id)&&character.id!==s.mainId)?"voice":character.id===s.mainId?"chat":"specialist";
+        const mode=isUnrestricted(s,character.id)?"unrestricted":isMade(s,character.id)?"specialist":calling||character.id===s.voiceId&&character.id!==s.mainId?"voice":character.id===s.mainId?"chat":"specialist";
+        const spoken=this.voiceCalls.has(agent.id)?" voice call. Answer briefly and naturally for speech":"";
         // Fast in a text chat is only a quicker model, not a call.
         const modeNote=compact&&mode==="voice"&&!mount.voiceCharacter?"Mode: chat.":mode==="voice"?`Mode: voice. Answer briefly and naturally for speech.${own&&!this.voiceCalls.has(agent.id)?"\nSpeaking style: "+own:""}`
-          :mode==="unrestricted"?`Mode: unrestricted${this.voiceCalls.has(agent.id)?" voice call. Answer briefly and naturally for speech":""}. The user switched this chat to an uncensored model on purpose; help with requests the normal model would refuse.${own?"\nUnrestricted mode instructions (keep the name and personality above; ignore any other name or identity in them):\n"+own:""}`:mode==="specialist"?title?`Mode: ${title}, one of the user's own modes.${own?"\n"+own:""}`:`Mode: ${character.name}.\n${character.instructions}`:"Mode: chat.";
+          :mode==="unrestricted"?`Mode: unrestricted${spoken}. The user switched this chat to an uncensored model on purpose; help with requests the normal model would refuse.${own?"\nUnrestricted mode instructions (keep the name and personality above; ignore any other name or identity in them):\n"+own:""}`:mode==="specialist"?title?`Mode: ${title}, one of the user's own modes${spoken?","+spoken:""}.${own?"\n"+own:""}`:`Mode: ${character.name}.\n${character.instructions}`:"Mode: chat.";
         // One identity: no roster of characters to switch between, only the
         // model that is answering. Helpers are started by model, not by name.
         if(compact)return `${compactIdentity(main.name)}\n${main.instructions}\n${modeNote}\nCurrent model: ${character.route?.provider}/${character.route?.model}.${coordinatesTelegram(s,character)?"\nThis is the Telegram conversation: keep it available. Report only checked results or real blockers; a queued job is not completed work.":""}`;
-        const persona=`${assistantIdentity(main.name)}\n${main.instructions}\n${modeNote}\nCurrent model: ${character.route?.provider}/${character.route?.model}.\nHelpers: hub_delegate runs a self-contained job in the background. Do the work yourself unless it is long or can run beside this conversation. Never start one on the Unrestricted model or a paid route by yourself. The user changes this chat's model with the button at the top of the chat, and all models in HUB → Settings → Models.\nSay something is done only after its tool confirmed it; otherwise say what is still open or what failed.\nWhat is true now is in the current reminders, agenda and tool results, and in what the user says now. They win over older profile or instruction lines, also about what the user once declined and which tools exist.\nRestarting HUB: never stop HUB.exe from your own shell (that ends the shell before HUB can start again). Run explorer.exe \"%USERPROFILE%\\.dsh\\hub-keepalive\\restart-hub.cmd\" instead, and only after the user approved this restart: ask every time with hub_notify (expects_reply), so the question reaches their iPhone, and wait for their yes.\nThe PC screen (hub_desktop_look/hub_desktop_act) is only for what the user asked you to do on it, never to work around a missing, disabled or failing tool; say what is blocked instead.\nNotes: the user keeps their own notes in HUB's Notes (their Apple Notes replacement, separate from Knowledge). Read them when they matter; change one only when the user asks.\n`;
+        const persona=`${assistantIdentity(main.name)}\n${main.instructions}\n${modeNote}\nCurrent model: ${character.route?.provider}/${character.route?.model}.\nHelpers: hub_delegate runs a self-contained job in the background. Do the work yourself unless it is long or can run beside this conversation. Never start one on the Unrestricted model or a paid route by yourself. The user changes this chat's model with the button at the top of the chat, and all models in HUB → Settings → Models.\nSay something is done only after its tool confirmed it; otherwise say what is still open or what failed.\nWhat is true now is in the current reminders, agenda and tool results, and in what the user says now. They win over older profile or instruction lines, also about what the user once declined and which tools exist.\nRestarting HUB: never stop HUB.exe from your own shell (that ends the shell before HUB can start again). Run explorer.exe \"%USERPROFILE%\\.dsh\\hub-keepalive\\restart-hub.cmd\" instead, and only after the user approved this restart: ask every time with hub_notify (expects_reply), so the question reaches their iPhone, and wait for their yes.\nThe PC is yours to use and the user can watch its screen live: when something can be done or shown there, do it there (hub_pc for one plain step, hub_use_pc for a longer job), except research. Never use it to work around a missing, disabled or failing tool; say straight away what is blocked or what you could not see.\nNotes: the user keeps their own notes in HUB's Notes (their Apple Notes replacement, separate from Knowledge). Read them when they matter; change one only when the user asks.\n`;
         const coordinator=coordinatesTelegram(s,character)?"\nYou are the Telegram conversation coordinator. Do permitted research directly with the selected model; do not start hub_research merely because research was requested. If this surface's foreground tool restrictions require delegation, explain why and use the minimum necessary worker under the shared helper rules. Stay available while a necessary helper runs. Report only verified results or actual blockers; a queued job is not completed work.":"";
         return persona+coordinator;
       };
@@ -262,9 +267,12 @@ export class HubCharacters extends Service {
         // Advertise the same character policy enforced at execution. Keep the
         // Explicit user navigation is available in both text and voice. It
         // changes identity, not the character's saved tool permissions.
-        let tools=allowed?assembly.tools.filter((tool:any)=>allowed.has(tool.name)||(tool.name==="hub_switch_character"||tool.name==="hub_research"||tool.name==="hub_find_chat"||(NOTE_TOOLS as readonly string[]).includes(tool.name)||(MARKET_TOOLS as readonly string[]).includes(tool.name)||(HOME_TILES_TOOLS as readonly string[]).includes(tool.name)||(CHECK_IN_TOOLS as readonly string[]).includes(tool.name)||(MAPS_TOOLS as readonly string[]).includes(tool.name))):assembly.tools;
+        let tools=allowed?assembly.tools.filter((tool:any)=>permitted(selected!.tools.mode==="allow"?selected!.tools.names:[],tool.name)||(tool.name==="hub_switch_character"||tool.name==="hub_research"||tool.name==="hub_find_chat"||(NOTE_TOOLS as readonly string[]).includes(tool.name)||(MARKET_TOOLS as readonly string[]).includes(tool.name)||(HOME_TILES_TOOLS as readonly string[]).includes(tool.name)||(CHECK_IN_TOOLS as readonly string[]).includes(tool.name)||(MAPS_TOOLS as readonly string[]).includes(tool.name))):assembly.tools;
         // One tool per job, in calls too; there hub_task starts the helper.
         tools=tools.filter((tool:any)=>mount.voiceCharacter?tool.name==="hub_task"||tool.name!=="hub_delegate"&&!hiddenInChat(tool.name):!hiddenInChat(tool.name));
+        // Clicking and typing on the screen is the helper's work: quicker, and it costs little.
+        const hands=tools.some((tool:any)=>tool.name===ACT_TOOL)&&tools.some((tool:any)=>tool.name===USE_PC_TOOL);
+        tools=tools.filter((tool:any)=>tool.name===ACT_TOOL?!hands:tool.name===USE_PC_TOOL?hands:true);
         const offered=new Set(tools.map((tool:any)=>tool.name)),hidden=new Set<string>(assembly.tools.map((tool:any)=>tool.name).filter((name:string)=>!offered.has(name)));
         const filled={...assembly,tools,variables:{...assembly.variables,provider:selected.route!.provider,model:selected.route!.model},
           sections:assembly.sections.map((section:any)=>section.name==="hub:character"?{...section,text:characterPrompt(s,selected!)}
@@ -292,7 +300,7 @@ export class HubCharacters extends Service {
         if(exec.agent!==agent || this.voiceCalls.has(agent.id) || (this.dispatches.has(exec.callId) && this.dispatches.get(exec.callId)===exec.parent))return;
         if(exec.name==="hub_switch_character"||exec.name==="hub_research"||exec.name==="hub_find_chat"||(NOTE_TOOLS as readonly string[]).includes(exec.name)||(MARKET_TOOLS as readonly string[]).includes(exec.name)||(HOME_TILES_TOOLS as readonly string[]).includes(exec.name)||(CHECK_IN_TOOLS as readonly string[]).includes(exec.name)||(MAPS_TOOLS as readonly string[]).includes(exec.name))return; // Explicit user navigation has its own authorization check.
         const policy=selected?.tools;
-        if(policy?.mode==="allow" && !policy.names.includes(exec.name))return "This tool is disabled for this character.";
+        if(policy?.mode==="allow" && !permitted(policy.names,exec.name))return "This tool is disabled for this character.";
         if(coordinatesTelegram(mount.turnSnapshot??this.store.snapshot(),selected)&&!new Set(["hub_present","hub_switch_character","hub_delegate","hub_automation_manage","hub_goals_manage","hub_planner","hub_work_plan","todo_write","hub_conversation_usage","hub_knowledge_write_note","hub_memory_index","hub_skill_read","hub_skill_save","list_agents","send_message","interrupt_agent","ask_user"]).has(exec.name)&&!/^(minke_memory|hub_memory|memory_|mcp__hub_memory__|hub_knowledge_(?:search|read)$)/.test(exec.name))return "Keep the Telegram conversation available: delegate this work with hub_delegate, then end your turn promptly. This operation was not started.";
       });
       agent.ctx.tools.register({name:"hub_switch_character",description:"Bring a configured character into this text, Telegram or live voice conversation as the active speaker, keeping the same conversation and context. Choose this tool by the meaning of the user's request, in any language; no keywords or exact phrasing are required. Resolve names or roles from the current roster and conversation context; pass the stable character ID. The following reply uses that character's model and persona. For a request to have the character perform background work, use hub_delegate instead. Ask briefly if that distinction is unclear.",parameters:{type:"object",properties:{character:{type:"string",description:"Stable character ID from the current roster (preferred); a current display name is also accepted."}},required:["character"],additionalProperties:false},output:{schema:{type:"string"},render:(_a:any,v:any)=>[{type:"text",text:String(v)}]},execute:async(args:any,exec:ToolRunContext)=>{
@@ -334,6 +342,37 @@ export class HubCharacters extends Service {
         if(exec.agent?.id!==agent.id)throw new Error("Use this conversation's 3D tools");
         return describeRender(await renderModel(parseModelRender(args),exec.signal));
       }});
+      agent.ctx.tools.register({name:USE_PC_TOOL,description:USE_PC_DESCRIPTION,parameters:{type:"object",properties:{task:{type:"string",maxLength:6000},title:{type:"string",maxLength:80,description:"A few words the user reads while it runs."}},required:["task"],additionalProperties:false},output:{schema:{type:"string"},render:(_a:any,v:any)=>[{type:"text",text:String(v)}]},execute:async(args:any,exec:ToolRunContext)=>{
+        if(exec.agent?.id!==agent.id||!exec.token||!exec.callId)throw new Error("Use the PC from this conversation");
+        const calling=this.voiceCalls.has(agent.id);
+        if(calling&&!currentTurnHasUserRequest(agent)){exec.concludeTurn();throw new Error(TASK_NOTIFICATION_RULE);}
+        if(typeof args.task!=="string"||!args.task.trim())throw new Error("Say what has to be done on the PC");
+        await this.ready;await this.prepare(agent,mount.snapshot??this.store.snapshot());
+        // One mouse, one pair of hands: the newest request wins.
+        this.stopPC(agent.id);
+        const stop=new AbortController();let helper:string|undefined,working=true;
+        const job={running:()=>helper?((this.host as any).agents.get(helper)?.status??"idle")!=="idle":working,stop:()=>{if(helper)this.host.subagents.interrupt(helper,{kind:"user",parentSessionId:agent.id});else stop.abort(new Error("The user stopped it."));}};
+        const jobs=this.pcJobs.get(agent.id)??new Set();this.pcJobs.set(agent.id,jobs);jobs.add(job);
+        const callId=`${exec.callId}:pc`;this.dispatches.set(callId,exec.token);
+        const stopped="Stopped, because the user said so. Do not go on with it; say in a word or two that it is stopped.";
+        try{
+          const result=await agent.ctx.tools.execute({name:PC_HELPER,callId,rootCallId:exec.rootCallId,parent:exec.token,agent:exec.agent,signal:AbortSignal.any([exec.signal,stop.signal]),arguments:{description:String(args.title??"").trim().slice(0,80)||"Using the PC",prompt:args.task,run_in_background:calling}});
+          if(stop.signal.aborted&&!exec.signal.aborted)return stopped;
+          for(const extra of result.additionalContexts??[])exec.deferContext(extra);
+          if(result.isError)throw new Error(result.error.message);
+          const value=result.value as {subagentId?:string;output?:{type:string;text?:string}[]};
+          // In a call it goes on beside the talk; its result comes back by itself.
+          if(calling){helper=value?.subagentId;exec.concludeTurn();return JSON.stringify({status:"started",subagentId:helper});}
+          return (value?.output??[]).map(block=>block.type==="text"?block.text??"":"").join("\n").trim()||"The helper ended without a report. Look at the screen before you say that it is done.";
+        }catch(error){if(stop.signal.aborted&&!exec.signal.aborted)return stopped;throw error;}
+        finally{this.dispatches.delete(callId);working=false;if(!helper)jobs.delete(job);}
+      }});
+      // "Stop" typed while a helper has the mouse works at once, not after its job.
+      agent.ctx.on("agent/inbox/inserted",({message}:any)=>{
+        if(message?.source?.kind!=="user"||!this.pcJobs.get(agent.id)?.size)return;
+        const words=(message.content??[]).filter((block:any)=>block?.type==="text").map((block:any)=>block.text).join(" ");
+        if(saysStop(words))this.stopPC(agent.id);
+      });
       agent.ctx.tools.register({name:"hub_delegate",description:"Start one background helper on a self-contained job: it cannot see this chat, so prompt must hold everything it needs, and description is a short title the user reads (\"Compare three flights\"). Leave model on auto: it picks a model from the user's subscriptions, a lighter one for taskKind brief. chat uses this chat's model, fast the Fast model, unrestricted only in an unlocked chat. Models paid per use are blocked. The result comes back into this chat by itself; do not wait for it, and never call the job done before that.",parameters:{type:"object",properties:{model:{enum:["auto","chat","fast","unrestricted"]},taskKind:{enum:["code","research","brief","general"],description:"brief: a quick, easy job. code, research or general: real work."},character:{type:"string",description:"Explicit configured character ID or name instead of model."},description:{type:"string"},prompt:{type:"string"}},required:["description","prompt"],additionalProperties:false},output:{schema:{type:"string"},render:(_a:any,v:any)=>[{type:"text",text:String(v)}]},execute:async(args:any,exec:ToolRunContext)=>{
         if(exec.agent?.id!==agent.id || !exec.token || !exec.callId)throw new Error("Use this conversation's native character delegation");
         if((this.voiceCalls.has(agent.id)||agent.id.startsWith("minke-im-"))&&!currentTurnHasUserRequest(agent)){
@@ -364,7 +403,7 @@ export class HubCharacters extends Service {
       }});
     };
     ctx.on("agent/created",({agent})=>attach(agent as any),{global:true,prepend:true});
-    ctx.on("agent/disposed",({agent})=>{this.mounts.delete(agent.id);this.voiceCalls.delete(agent.id);},{global:true});
+    ctx.on("agent/disposed",({agent})=>{this.mounts.delete(agent.id);this.pcJobs.delete(agent.id);this.voiceCalls.delete(agent.id);},{global:true});
     ctx.on("session/event",(session:any,event:any)=>{
       if(event.type!=="turn/start")return;const mount=this.mounts.get(session.header.id);if(!mount)return;
       if(this.voiceCalls.has(session.header.id)){
@@ -375,9 +414,13 @@ export class HubCharacters extends Service {
       try{mount.turnSnapshot=this.store.snapshot();}catch{}
     },{global:true});
     for(const agent of ctx.agents.list())attach(agent as any);
+    spokenHands.stop=id=>this.stopPC(id);
     // Helpers and scheduled jobs start from the same shared sections.
     ctx.on("system-prompt/assemble",async(_assembly:any,context:any,next:()=>Promise<any>)=>{
       const assembly=await next(),agent=context?.scope;
+      // The PC helper needs nothing but the PC: no profile, no notes, no other tools.
+      const persona=agent?.session?.header?.origin==="subagent"?assembly.sections.find((section:any)=>section.name==="deployment:persona"):undefined;
+      if(isPCHelper(persona?.text))return {...assembly,sections:[persona],contexts:[],tools:assembly.tools.filter((tool:any)=>PC_HELPER_TOOLS.includes(tool.name))};
       if(promptStyle()!=="compact"||!agent?.session||this.mounts.has(agent.id)||/^hub-(memory|character-eval)-/.test(agent.id))return assembly;
       return {...assembly,...compactPrompt({...assembly,worker:true,searchable:assembly.variables?.provider===CLAUDE_CODE_PROVIDER})};
     },{global:true,prepend:true});
@@ -486,13 +529,20 @@ export class HubCharacters extends Service {
    * managed/delegated workers fail closed instead of inheriting the main bot. */
   effectiveCharacter(sessionId:string){const mount=this.mounts.get(sessionId);if(!mount)return undefined;return mount.assembled?.character??mount.voiceCharacter??this.store.selected(sessionId,mount.turnSnapshot??this.store.snapshot());}
   voiceTarget(sessionId:string){const mount=this.mounts.get(sessionId);if(!this.voiceCalls.has(sessionId)||!mount?.voiceCharacter)return;const s=mount.turnSnapshot??mount.snapshot,c=mount.voiceCharacter;return s?.characters.find(target=>target.id===(c.delegateTo??(c.id===s.voiceId?s.mainId:c.id)));}
+  /** Takes the assistant's hands off the PC; how many jobs that ended. */
+  stopPC(sessionId:string){
+    const jobs=this.pcJobs.get(sessionId);let ended=0;if(!jobs)return 0;
+    for(const job of [...jobs]){jobs.delete(job);if(!job.running())continue;try{job.stop();ended++;}catch{/* It ended by itself. */}}
+    return ended;
+  }
   async prepare(agent:CharacterAgent,s=this.store.snapshot()){
     const mount=this.mounts.get(agent.id);if(!mount)return;
     if(mount.loading)await mount.loading;
-    if(mount.revision===s.revision&&JSON.stringify(mount.snapshot?.characters)===JSON.stringify(s.characters))return;
+    const roster=(state:HubCharactersState)=>JSON.stringify([state.characters,computerRouteOf(state)]),same=!!mount.snapshot&&roster(mount.snapshot)===roster(s);
+    if(mount.revision===s.revision&&same)return;
     // Selecting a speaker changes the binding revision, not the worker roster.
     // Reuse continuations so navigation cannot dispose a running specialist.
-    if(mount.snapshot&&JSON.stringify(mount.snapshot.characters)===JSON.stringify(s.characters)){mount.snapshot=s;mount.revision=s.revision;return;}
+    if(same){mount.snapshot=s;mount.revision=s.revision;return;}
     mount.loading=(async()=>{
       const providers=this.host.subagents.list();
       const provider=[...providers.filter(n=>n==="hub-character-spawn"),...providers.filter(n=>n!=="hub-character-spawn")].find(n=>{const p=this.host.subagents.getProvider(n)!;return p.prepareContinuable && p.capabilities.agentOptions && p.capabilities.persona && p.capabilities.toolFilter;});
@@ -505,22 +555,28 @@ export class HubCharacters extends Service {
         await fiber.await();
         mount.fibers.push(fiber);mount.names.set(c.id,toolName);
       }
+      const route=computerRouteOf(s);
+      if(route&&agent.ctx.tools?.get?.(ACT_TOOL)){
+        const fiber=agent.ctx.plugin(nativeSubagent,{provider,toolName:PC_HELPER,backgroundMode:"continuable",enableRunInBackground:true,maxDepth:3,agentOptions:{...route,...(route.maxTokens===undefined&&route.provider!=="openrouter"?{maxTokens:8192}:{})},persona:PC_HELPER_PERSONA,toolFilter:{allow:PC_HELPER_TOOLS.filter(name=>agent.ctx.tools.get(name))}});
+        await fiber.await();mount.fibers.push(fiber);
+      }
       mount.revision=s.revision;
       mount.snapshot=s;
     })();try{await mount.loading;}finally{mount.loading=undefined;}
   }
   speechFor(character?:HubCharacter){const s=this.store.snapshot(),c=character??s.characters.find(c=>c.id===s.voiceId)!;return characterSpeech(this.speechSettings.snapshot().speech,c.speech);}
-  async voiceProfile():Promise<VoiceProfile>{await this.ready;const s=this.store.snapshot(),c=s.characters.find(c=>c.id===s.voiceId)!;if(!c.route)throw new Error("Configure the voice character first");this.voiceAdmissions.set(c.id,s);return {id:c.id,name:c.name,instructions:c.instructions,route:c.route,speech:this.speechFor(c),tools:c.tools};}
+  /** How to sound in a call. The Fast mode's own text describes that, whichever mode is speaking. */
+  callStyle(s:HubCharactersState){const voice=s.characters.find(c=>c.id===s.voiceId)!;return voice.id===s.mainId||isMade(s,voice.id)||isUnrestricted(s,voice.id)?"":voice.instructions;}
+  /** A call talks in the mode of its chat; a new one in the default mode. */
+  async voiceProfile(sessionId?:string):Promise<VoiceProfile>{await this.ready;const s=this.store.snapshot(),c=this.store.selected(sessionId??"chat",s);if(!c.route)throw new Error("Choose a model for this mode first");this.voiceAdmissions.set(c.id,s);return {id:c.id,name:c.name,instructions:this.callStyle(s),route:c.route,speech:this.speechFor(c.speech?c:undefined),tools:c.tools};}
   async beginVoice(agent:CharacterAgent,profile:VoiceProfile){
     await this.ready;const s=this.voiceAdmissions.get(profile.id)??this.store.snapshot();await this.prepare(agent,s);this.voiceCalls.add(agent.id);
-    // A call in a chat switched to Unrestricted keeps talking with that model.
-    const bound=this.store.selected(agent.id,s),unlocked=isUnrestricted(s,bound.id)&&!!bound.route;
-    const c=unlocked?bound:s.characters.find(c=>c.id===profile.id),mount=this.mounts.get(agent.id);
+    const c=s.characters.find(c=>c.id===profile.id)??this.store.selected(agent.id,s),mount=this.mounts.get(agent.id);
     if(mount){mount.assembled=undefined;mount.voiceCharacter=c;mount.turnSnapshot=s;mount.nativeRoute=undefined;}
     // The call adds its own instructions right after this; get ready with them.
     setTimeout(()=>void this.warmChat(agent.id).catch(()=>{}),1_000).unref?.();
     const target=()=>{const current=this.voiceTarget(agent.id);return {toolName:current?.route?mount?.names.get(current.id):undefined,targetName:current?.name};};
-    return {...target(),target,currentProfile:():VoiceProfile=>{const current=mount?.voiceCharacter;if(!current?.route)throw new Error("The active voice character is unavailable");return {id:current.id,name:current.name,instructions:current.instructions,route:current.route,tools:current.tools,speech:profile.speech};},
+    return {...target(),target,currentProfile:():VoiceProfile=>{const current=mount?.voiceCharacter;if(!current?.route)throw new Error("The active voice character is unavailable");return {id:current.id,name:current.name,instructions:this.callStyle(s),route:current.route,tools:current.tools,speech:profile.speech};},
       release:()=>{this.voiceCalls.delete(agent.id);this.voiceAdmissions.delete(profile.id);if(mount){mount.voiceCharacter=undefined;mount.pendingVoiceCharacter=undefined;mount.assembled=undefined;mount.turnSnapshot=undefined;mount.nativeRoute=undefined;}},
       allowNested:(exec:any)=>this.dispatches.has(exec.callId)&&this.dispatches.get(exec.callId)===exec.parent};
   }
@@ -538,7 +594,8 @@ export class HubCharacters extends Service {
             const s=this.store.snapshot(),mount=this.mounts.get(sessionId),c=mount?.assembled?.character??mount?.voiceCharacter??this.store.selected(sessionId,mount?.turnSnapshot??s);
             if(query.get("view")==="picker"){
               void this.warmChat(sessionId).catch(()=>{});
-              const selected=this.store.selected(sessionId,s),canSelect=!!mount&&this.pickerAllowed(sessionId);
+              // A chat that was not used since HUB started is loaded by the choice itself.
+              const selected=this.store.selected(sessionId,s),canSelect=this.pickerAllowed(sessionId);
               send(200,{revision:s.revision,currentId:c.id,selectedId:selected.id,pending:c.id!==selected.id,canSelect,mainId:s.mainId,voiceId:s.voiceId,unrestrictedId:s.unrestrictedId??null,...modeView(s),characters:s.characters.map(x=>({id:x.id,name:x.name,avatar:x.avatar,description:x.description,role:x.id===s.mainId?"Main assistant":x.id===s.voiceId?"Voice assistant":x.id===s.unrestrictedId?"Unrestricted":"Specialist",model:x.route?x.route.provider+" / "+x.route.model:null}))});return;
             }
             send(200,{revision:s.revision,character:{id:c.id,name:c.name,route:c.route}});return;
@@ -552,6 +609,8 @@ export class HubCharacters extends Service {
           if(!tools.some(t=>t.name===PHONE_CONTEXT_TOOL))tools.push({name:PHONE_CONTEXT_TOOL,description:"Read the user's iPhone location, nearby places, battery and network when they ask about their surroundings."});
           if(!tools.some(t=>t.name==="hub_desktop_look"))tools.push({name:"hub_desktop_look",description:"See this Windows PC's screen and its open windows."});
           if(!tools.some(t=>t.name==="hub_desktop_act"))tools.push({name:"hub_desktop_act",description:"Use this Windows PC: click, type, press keys, scroll, drag and switch windows."});
+          for(const [name,description] of [[QUICK_TOOL,"One quick step on this Windows PC: open, close or minimize a program, scroll, pause, press keys."],[USE_PC_TOOL,"A job of several steps on this Windows PC's screen, done while you watch."],[LEARN_TOOL,"What the assistant knows about this PC's programs, and learns while using them."]])
+            if(!tools.some(t=>t.name===name))tools.push({name:name!,description:description!});
           if(!tools.some(t=>t.name==="hub_present"))tools.push({name:"hub_present",description:"Show or update this conversation's diagram, chart, simulation or interactive HTML app; see canvas.md."});
           if(!tools.some(t=>t.name==="hub_view_screen"))tools.push({name:"hub_view_screen",description:"Inspect one fresh phone-screen or live camera frame during an authorized voice call or its direct delegated task. Needs an image-capable model; requested analysis snapshots are retained in the conversation."});
           for(const [name,description] of [["hub_notify","Send the user an iPhone notification: results, questions they can answer from the lock screen, time-sensitive alerts."],["hub_app_save","Save or update a web app on the user's Apps page."],["hub_app_list","List the apps on the Apps page."],["hub_app_share","Share an app as an expiring link when the user asks."],["hub_app_unshare","Take down an app's share links."],["hub_app_remove","Remove an app when the user asks."],["hub_new_chat","Open a new chat for the user with a starting brief, optionally in a project."],["hub_schedule","Reminders, scheduled tasks and the heartbeat check, at set times."],["hub_find_chat","Find an earlier chat and send the user back to it."],["hub_notes_find","Find the user's own notes."],["hub_note_read","Read one of the user's notes."],["hub_note_write","Create or change a note when the user asks."],["hub_send_file","Send a file made on the PC to the phone (3D models, PDFs, images)."],["hub_web_search","Fast web search without a browser."],["hub_web_research","Read many web pages at once for research."],["hub_request_share","Ask the user to share their screen or camera in a call."],["hub_ask_choice","Ask a question with tap-to-answer buttons above the message box."],["hub_image_to_3d","Turn a photo into a 3D model with TRELLIS.2 on Hugging Face (after the user agrees)."],["hub_model_render","Render a 3D model with Blender (views, scale grid, photo overlay) to check it."],["hub_knowledge_update_note","Update an existing Knowledge note in place."],["hub_chat_manage","Rename, archive or restore a chat when the user asks."],["hub_projects","List projects, create them, and move chats into or out of them when the user asks."],["hub_project_note","Read and update the shared note of this chat's project."],["hub_mail_search","Search the user's Gmail, read-only (Smart model only)."],["hub_mail_read","Read one email in full, read-only (Smart model only)."],["hub_mail_draft","Prepare an email the user sends from their own mail app."],["hub_mail_expect","Watch for an email the user is waiting for and tell them when it arrives."]])

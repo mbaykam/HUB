@@ -44,7 +44,7 @@ export function plainStep(tool: string, detail?: string) {
   if (["write", "edit"].includes(tool)) return file ? `Writing ${file}` : "Writing a file";
   if (["glob", "grep"].includes(tool)) return "Looking through files";
   if (tool === "pwsh" || tool.startsWith("job_")) return "Running a command on the PC";
-  if (tool.startsWith("hub_desktop") || tool === "hub_capture_desktop") return "Using the PC screen";
+  if (tool.startsWith("hub_desktop") || tool === "hub_pc" || tool === "hub_use_pc" || tool === "hub_capture_desktop") return "Using the PC screen";
   if (tool.startsWith("hub_knowledge") || tool.startsWith("hub_memory")) return "Checking your Knowledge";
   if (tool.startsWith("hub_note")) return "Working in your notes";
   if (tool.startsWith("hub_mail")) return "Reading mail";

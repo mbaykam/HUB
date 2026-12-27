@@ -85,7 +85,10 @@ export type DesktopCommand =
   | {op: "scroll"; x: number; y: number; amount: number; horizontal: boolean}
   | {op: "type"; text: string}
   | {op: "keys"; keys: number[]; extended: boolean[]}
-  | {op: "focus"; handle: string};
+  | {op: "focus"; handle: string}
+  /** A web address, an existing file or folder, or shell:AppsFolder\\<id> for an installed program. */
+  | {op: "open"; target: string}
+  | {op: "window"; handle: string; to: "close" | "minimize" | "maximize" | "restore"};
 
 /** The screen cannot be used at all right now; another way of taking the picture will not help. */
 export class DesktopUnavailable extends Error {}
@@ -190,7 +193,7 @@ public static class HubDesktop {
     catch (Exception e) { answer["ok"] = false; answer["error"] = e.Message; answer["unavailable"] = e is Unavailable; answer["behind"] = e is Behind; }
     Write(Json().Serialize(answer));
   }
-  static readonly HashSet<string> queued = new HashSet<string> { "click", "move", "drag", "scroll", "type", "keys", "focus", "wake", "mark", "settle", "aside" };
+  static readonly HashSet<string> queued = new HashSet<string> { "click", "move", "drag", "scroll", "type", "keys", "focus", "wake", "mark", "settle", "aside", "open", "window" };
   public static void Run() {
     SetProcessDPIAware();
     output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
@@ -230,6 +233,8 @@ public static class HubDesktop {
       case "type": Ready(true); wrote = true; return Type((string)c["text"]);
       case "keys": Ready(true); wrote = true; Keys(Numbers(c["keys"]), Flags(c["extended"])); return null;
       case "focus": Ready(false); Focus(Convert.ToInt64(c["handle"])); return null;
+      case "open": Ready(false); Open((string)c["target"]); return null;
+      case "window": Ready(false); Change(Convert.ToInt64(c["handle"]), (string)c["to"]); return null;
       default: throw new Exception("Unknown desktop operation");
     }
   }
@@ -424,6 +429,21 @@ public static class HubDesktop {
       for (int i = 0; i < 20 && GetForegroundWindow() != target; i++) Pause(20);
     }
     if (GetForegroundWindow() != target) throw new Exception("Windows did not bring that window to the front. Try clicking it instead.");
+  }
+
+  // Windows Explorer starts it, as if it were clicked there, so it does not end with HUB.
+  static void Open(string target) {
+    if (target.IndexOf('"') >= 0) throw new Exception("That address or path cannot be opened.");
+    bool web = target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("https://", StringComparison.OrdinalIgnoreCase), app = target.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase);
+    if (!web && !app && !File.Exists(target) && !Directory.Exists(target)) throw new Exception("There is no such file or folder on this PC.");
+    using (System.Diagnostics.Process.Start("explorer.exe", "\"" + target + "\"")) { }
+  }
+  // Asked the way the window's own buttons do it, so a program can still say "save first?".
+  static void Change(long handle, string to) {
+    var h = new IntPtr(handle);
+    if (!IsWindow(h)) throw new Exception("That window is gone. Look again for the current window list.");
+    int command = to == "minimize" ? 0xF020 : to == "maximize" ? 0xF030 : to == "restore" ? 0xF120 : 0xF060;
+    if (!PostMessage(h, command == 0xF060 ? 0x10u : 0x112u, command == 0xF060 ? IntPtr.Zero : new IntPtr(command), IntPtr.Zero)) throw new Exception("Windows did not let HUB change that window. It may run as administrator.");
   }
 
   // ---- Windows -----------------------------------------------------------

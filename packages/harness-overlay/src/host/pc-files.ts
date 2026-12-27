@@ -37,7 +37,9 @@ export class PCFiles {
     const home = await realpath(this.home), asked = resolve(value);
     let real: string;
     try { real = await realpath(asked); } catch { throw new PCFilesError(404, "This is not on the PC any more."); }
-    for (const [root, path] of [[resolve(this.home), asked], [home, real]] as const) {
+    // The user folder can have two names (RUNNER~1, or a link to it); HUB gives out paths with the real one.
+    const named = inside(home, asked) ? home : resolve(this.home);
+    for (const [root, path] of [[named, asked], [home, real]] as const) {
       const steps = relative(root, path).split(sep).filter(Boolean);
       if (!inside(root, path) || steps.some(step => HIDDEN.test(step) || step.includes(":"))) throw new PCFilesError(423, "Only your own folders can be opened from the phone.");
     }

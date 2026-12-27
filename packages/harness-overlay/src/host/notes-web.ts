@@ -35,7 +35,7 @@ export function installNotes(ctx:any,store=new NotesStore()){
       if(req.method!=="POST"){send(res,405,{error:"method-not-allowed"});return;}
       const input=JSON.parse((await body(req,4_000_000)).toString("utf8")||"{}");
       switch(input.action){
-        case "save":send(res,200,await store.save({id:input.id,folder:input.folder,body:String(input.body??""),pinned:input.pinned,baseVersion:input.baseVersion}));return;
+        case "save":send(res,200,await store.save({id:input.id,folder:input.folder,body:String(input.body??""),pinned:input.pinned,baseVersion:input.baseVersion,phone:true}));return;
         case "pin":send(res,200,{note:await store.setPinned(String(input.id),!!input.pinned)});return;
         case "move":send(res,200,{note:await store.move(String(input.id),String(input.folder??""))});return;
         case "delete":await store.remove(String(input.id));send(res,200,{ok:true});return;

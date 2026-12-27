@@ -2,13 +2,14 @@ import SwiftUI
 import HubNative
 
 /// The user's modes: make them, name them, put them in order, and choose which
-/// one new chats and calls use. Every chat picks from this list.
+/// one is used when none was chosen. Every chat picks from this list.
 @MainActor
 struct HubModesView: View {
     let api: HubConversationAPI
     @State private var settings: HubCharacterSettings?
     @State private var modes: [HubMode] = []
     @State private var names: [String: String] = [:]
+    @State private var catalog: HubModelCatalog?
     @State private var failed = false
     @State private var busy = false
     @State private var notice: String?
@@ -37,7 +38,10 @@ struct HubModesView: View {
                     Text("A mode is a model with its own instructions. Choose one at the top of any chat. The assistant, its name and its memory stay the same.")
                         .foregroundStyle(.secondary)
                 }
-                if settings.modes != nil, modes.count > 1 { used(in: settings) }
+                if settings.modes != nil {
+                    if modes.count > 1 { usual(in: settings) }
+                    if let computer = settings.computer { hands(computer) }
+                }
             } else if failed {
                 HubActionButton("Retry loading modes") { failed = false; attempt += 1 }
             } else {
@@ -70,19 +74,42 @@ struct HubModesView: View {
         .accessibilityIdentifier("hub.modes.row.\(mode.title)")
     }
 
-    private func used(in settings: HubCharacterSettings) -> some View {
+    private func usual(in settings: HubCharacterSettings) -> some View {
         Section {
-            Picker("New chats", selection: Binding(get: { settings.defaultId ?? settings.mainId }, set: { change(.newChats($0)) })) {
+            Picker("Default mode", selection: Binding(get: { settings.defaultId ?? settings.mainId }, set: { change(.newChats($0)) })) {
                 ForEach(modes) { Text($0.title).tag($0.id) }
             }
             .accessibilityIdentifier("hub.modes.newChats")
-            Picker("Calls", selection: Binding(get: { settings.voiceId }, set: { change(.calls($0)) })) {
-                ForEach(modes) { Text($0.title).tag($0.id) }
-            }
-            .accessibilityIdentifier("hub.modes.calls")
-        } header: { Text("Used for") } footer: {
-            Text("New chats also means every chat where you never picked a mode. For calls, choose a mode with a quick model.")
+        } footer: {
+            Text("For new chats and calls. A chat where you picked another mode keeps it, also when you call from there.")
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The model behind mouse and keyboard. A quick one is enough for that.
+    private func hands(_ computer: HubCharacterSettings.Computer) -> some View {
+        Section {
+            NavigationLink {
+                if let catalog {
+                    HubCatalogModelPicker(catalog: catalog, selection: Binding(
+                        get: { computer.route.provider + "/" + computer.route.model },
+                        set: { id in
+                            guard let model = catalog.models.first(where: { $0.id == id }) else { return }
+                            let quickest = model.efforts?.first { $0.id == "low" }?.id
+                            change(.computer(.init(provider: model.provider, model: model.modelID, reasoningEffort: quickest)))
+                        }))
+                } else { ProgressView().accessibilityLabel("Loading models") }
+            } label: {
+                HStack {
+                    Text("Computer use")
+                    Spacer(minLength: 8)
+                    Text(names[computer.route.provider + "/" + computer.route.model] ?? computer.route.model).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .accessibilityIdentifier("hub.modes.computer")
+            if computer.chosen { HubActionButton("Let HUB pick a quick model") { change(.computer(nil)) } }
+        } footer: {
+            Text("The model that works on your PC with mouse and keyboard. A quick one is faster and costs less.").foregroundStyle(.secondary)
         }
     }
 
@@ -126,6 +153,7 @@ struct HubModesView: View {
     }
 
     private func remember(_ catalog: HubModelCatalog) {
+        self.catalog = catalog
         names = Dictionary(catalog.models.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
     }
 }

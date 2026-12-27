@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import HubNative
 
-/// Compact chat card; its content comes from the helper's own recorded events.
+/// One grey line in the chat for a helper at work; its content comes from the helper's own recorded events.
 struct HubHelperTransparencyCard: View {
     let api: HubConversationAPI
     let helper: HubHomeWork.Helper
@@ -13,25 +13,12 @@ struct HubHelperTransparencyCard: View {
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Image(systemName: work?.running == true ? "gearshape.2" : "person.crop.square")
-                    Text(helper.title).font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption)
-                }
-                Text(work?.summary() ?? fallbackStatus).font(.caption.weight(.semibold))
-                if let latest = work?.latest {
-                    Text(latest).font(.caption).foregroundStyle(work?.outcome == "failed" ? Color.orange : Color.secondary).lineLimit(2)
-                } else if let update = work?.result ?? work?.findings {
-                    Text(update).font(.caption).lineLimit(2)
-                }
-                if stale { Text("Could not refresh").font(.caption2).foregroundStyle(.orange) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+            HubWorkWords(words: words, running: work?.running ?? (helper.state == .running), failed: work.map { $0.outcome == "failed" } ?? (helper.state == .failed), symbol: "chevron.right")
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.hub)
+        .accessibilityHint("Opens what this helper does.")
+        .accessibilityIdentifier("hub.chat.helper")
         .contextMenu {
             Button(action: open) { Label("Open", systemImage: "arrow.right.circle") }
             if work?.running ?? (helper.state == .running) {
@@ -59,6 +46,9 @@ struct HubHelperTransparencyCard: View {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             round += 1
         } catch { stale = true }
+    }
+    private var words: String {
+        helper.title + " · " + (stale ? String(localized: "Could not refresh") : work?.latest ?? fallbackStatus)
     }
     private var fallbackStatus: String {
         switch helper.state {
