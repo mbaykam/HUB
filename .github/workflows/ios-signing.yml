@@ -17,7 +17,7 @@ on:
         required: true
         type: string
       mac:
-        description: xcode-27 includes iPhone screen sharing; the others leave it out. macos-26-intel starts at once, macos-26 often waits an hour or more
+        description: xcode-27 includes iPhone screen sharing; the others leave it out. use macos-26 for a release, it often waits an hour or more; macos-26-intel starts at once but is too slow for some checks
         type: choice
         default: xcode-27
         options: [xcode-27, macos-26, macos-26-intel]
