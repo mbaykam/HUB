@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.70
+
+- Chats: the mode can be changed right after HUB restarts, also in a chat that was not used since.
+
 ## 1.10.69
 
 - Notes: a changed note that the phone sends again after a lost answer is kept once, not as a new copy every time.
