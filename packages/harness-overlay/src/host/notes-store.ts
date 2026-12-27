@@ -83,15 +83,18 @@ export class NotesStore {
   async read(id:string){if(!ID.test(id))throw Error("Unknown note.");const file=(await this.files()).get(id);if(!file)throw Error("This note no longer exists.");return this.load(id,file.path,file.folder);}
 
   /** Saves a note. When the phone edited an older version than the one here,
-   * nothing is overwritten: its text is kept as a second note next to it. */
-  save(input:{id?:string;folder?:string;body:string;pinned?:boolean;baseVersion?:string}):Promise<SaveResult>{
+   * nothing is overwritten: its text is kept as a second note next to it.
+   * Unless that newer version is the phone's own last save, whose answer never
+   * reached it (a locked screen, a lost connection): then it just goes on. */
+  save(input:{id?:string;folder?:string;body:string;pinned?:boolean;baseVersion?:string;phone?:boolean}):Promise<SaveResult>{
     return this.exclusive(async()=>{
       if(typeof input.body!=="string"||input.body.length>MAX_BODY)throw Error("This note is too long to save.");
       const files=await this.files(),now=Date.now();
       const id=input.id&&ID.test(input.id)?input.id:randomUUID();const existing=files.get(id);
       if(existing){
         const current=await this.load(id,existing.path,existing.folder);
-        if(input.baseVersion&&input.baseVersion!==current.version&&current.body!==input.body){
+        const last=input.phone?await this.phoneSave(id):undefined,ownSave=!!last&&last.version===current.version&&last.base===input.baseVersion;
+        if(input.baseVersion&&input.baseVersion!==current.version&&current.body!==input.body&&!ownSave){
           const copyId=randomUUID(),folder=existing.folder;
           await this.write(join(this.folderPath(folder),copyId+".md"),serialize({id:copyId,created:now,updated:now,pinned:false},input.body));
           return {note:current,conflict:await this.read(copyId)};
@@ -100,13 +103,18 @@ export class NotesStore {
         if(current.body!==input.body)await this.keepVersion(id,await readFile(existing.path,"utf8"),current.updatedAt);
         await this.write(target,serialize({id,created:current.createdAt,updated:current.body===input.body?current.updatedAt:now,pinned:input.pinned??current.pinned},input.body));
         if(target!==existing.path)await rm(existing.path,{force:true});
-        return {note:await this.read(id)};
+        const note=await this.read(id);
+        if(input.phone&&input.baseVersion)await this.write(this.phoneFile(id),JSON.stringify({base:input.baseVersion,version:note.version}));
+        return {note};
       }
       const folder=input.folder??"";
       await this.write(join(this.folderPath(folder),id+".md"),serialize({id,created:now,updated:now,pinned:!!input.pinned},input.body));
       return {note:await this.read(id)};
     });
   }
+  private phoneFile(id:string){return join(this.root,NOTES_HISTORY,id,"phone.json");}
+  /** The phone's last save: the version it named, and the one that came of it. */
+  private async phoneSave(id:string):Promise<{base?:string;version?:string}|undefined>{return readFile(this.phoneFile(id),"utf8").then(JSON.parse).catch(()=>undefined);}
   private async keepVersion(id:string,raw:string,at:number){
     const dir=join(this.root,NOTES_HISTORY,id);await this.write(join(dir,`${Math.floor(at)}.md`),raw);
     const versions=(await readdir(dir)).filter(f=>/^\d+\.md$/.test(f)).sort();

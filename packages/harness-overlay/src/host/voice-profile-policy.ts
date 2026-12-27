@@ -1,9 +1,10 @@
 import type { ToolGuard } from "@deepseek-ai/dsh-tools";
+import { permitted } from "./pc-tools.ts";
 import { voiceProfileSchema, type VoiceProfile } from "../voice-profile-contract.ts";
 
 /** The user's saved list decides what a call may use; hub_research has its own check. */
 export function allowedInCall(profile: VoiceProfile, name: string): boolean {
-  return profile.tools.mode === "inherit" || name === "hub_research" || profile.tools.names.includes(name);
+  return profile.tools.mode === "inherit" || name === "hub_research" || permitted(profile.tools.names, name);
 }
 
 interface ProfileAgent {

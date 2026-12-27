@@ -266,6 +266,7 @@ final class HubLiveScreenLink: ObservableObject {
         floating.pick(choices[(at + 1) % choices.count].id, at: Self.now)
     }
     func sendFloatingAway() { floating.sendAway() }
+    func bringFloatingBack() { floating.bringBack(at: Self.now) }
     private func sayGoodbyeLater() {
         guard floating.shown?.ended == true, goodbye == nil else { return }
         goodbye = Task { [weak self] in

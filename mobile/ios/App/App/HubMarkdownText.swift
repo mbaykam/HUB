@@ -93,13 +93,13 @@ struct HubMarkdownBlocks: View {
 
     private static func blocks(_ text: String) -> [Block] {
         guard let parsed = try? AttributedString(markdown: text), !parsed.characters.isEmpty else {
-            return [Block(intent: nil, text: AttributedString(text))]
+            return [Block(intent: nil, text: linking(AttributedString(text)))]
         }
         var blocks: [Block] = []
         for run in parsed.runs {
             var part = AttributedString(parsed[run.range])
             if let url = run.link {
-                if !["http", "https"].contains(url.scheme?.lowercased() ?? "") || url.host == nil || url.user != nil || url.password != nil {
+                if !HubLinks.opens(url) {
                     part.link = nil
                 } else {
                     // A bare URL reads as its site name, like a source chip.
@@ -110,6 +110,8 @@ struct HubMarkdownBlocks: View {
                     }
                     part.foregroundColor = HubWorkspacePalette.accent
                 }
+            } else if run.inlinePresentationIntent?.contains(.code) != true, !isCode(run.presentationIntent) {
+                part = linking(part)
             }
             let intent = run.presentationIntent
             part.presentationIntent = nil
@@ -120,6 +122,10 @@ struct HubMarkdownBlocks: View {
             }
         }
         return blocks
+    }
+
+    private static func isCode(_ intent: PresentationIntent?) -> Bool {
+        intent?.components.contains { if case .codeBlock = $0.kind { return true }; return false } == true
     }
 
     private static func sections(_ blocks: [Block]) -> [[Block]] {

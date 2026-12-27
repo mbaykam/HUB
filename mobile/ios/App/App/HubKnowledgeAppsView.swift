@@ -162,7 +162,8 @@ struct HubAppsView: View {
     @State private var running: HubAppRun?
     @State private var sharing: URL?
     @State private var renaming: HubApp?
-    @State private var removing: HubApp?
+    /// What was deleted last, while it can be undone here.
+    @State private var deleted: Deleted?
     @State private var title = ""
     @State private var keyOpen = false
     @State private var key = ""
@@ -170,6 +171,7 @@ struct HubAppsView: View {
     private let columns = [GridItem(.adaptive(minimum: 84), spacing: 14, alignment: .top)]
     private static let durations: [(hours: Int, label: LocalizedStringKey)] = [(1, "1 hour"), (24, "1 day"), (168, "1 week"), (720, "30 days")]
 
+    private enum Deleted { case app(HubApp), file(HubKnowledgeAsset) }
     private struct Load: Equatable { let api: ObjectIdentifier?; let visible: Bool }
 
     var body: some View {
@@ -192,8 +194,17 @@ struct HubAppsView: View {
                 }
                 connection
                 if let notice {
-                    Label(notice, systemImage: "info.circle").font(.subheadline)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack {
+                        Label(notice, systemImage: deleted == nil ? "info.circle" : "trash").font(.subheadline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let deleted {
+                            Button("Undo") { Task { await undo(deleted) } }
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .buttonStyle(.hub)
+                                .accessibilityIdentifier("hub.apps.undo")
+                        }
+                    }
                         .hubTile()
                         .transition(.opacity)
                 }
@@ -227,6 +238,7 @@ struct HubAppsView: View {
             await load()
         }
         .onChange(of: visible) { shown in if !shown { notice = nil } }
+        .onChange(of: notice) { words in if words == nil || !(words ?? "").hasPrefix(Self.gone) { deleted = nil } }
         .onChange(of: signedOut) { out in
             guard out else { return }
             snapshot = nil
@@ -240,10 +252,6 @@ struct HubAppsView: View {
             Button("Rename") { Task { await change(app, .rename(title)) } }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Remove app?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { app in
-            Button("Remove", role: .destructive) { Task { await change(app, .remove) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { app in Text("\(app.title) will be removed from your apps.") }
         .alert("here.now account key", isPresented: $keyOpen) {
             SecureField("API key", text: $key)
             Button("Save") { Task { await change(nil, .accountKey(key.trimmingCharacters(in: .whitespacesAndNewlines))) } }
@@ -296,10 +304,10 @@ struct HubAppsView: View {
                 Button(role: .destructive) { Task { await change(app, .unshare) } } label: { Label("Stop sharing", systemImage: "link.badge.plus") }
             }
             Button { title = app.title; renaming = app } label: { Label("Rename", systemImage: "pencil") }
-            HubDeleteAction(title: "Remove") { removing = app }
+            HubDeleteAction(title: "Delete") { Task { await delete(.app(app)) } }
         }
         .accessibilityLabel("Open \(app.title)")
-        .accessibilityHint("Touch and hold to share, rename or remove.")
+        .accessibilityHint("Touch and hold to share, rename or delete.")
         .accessibilityIdentifier("hub.apps.app.\(app.id)")
     }
 
@@ -319,8 +327,11 @@ struct HubAppsView: View {
         .contextMenu {
             Button { Task { await runFile(asset) } } label: { Label("Open", systemImage: "play.fill") }
             Button { UIPasteboard.general.string = HubKnowledgeApps.title(asset) } label: { Label("Copy name", systemImage: "doc.on.doc") }
+            HubDeleteAction(title: "Delete") { Task { await delete(.file(asset)) } }
         }
         .accessibilityLabel("Open \(HubKnowledgeApps.title(asset))")
+        .accessibilityHint("Touch and hold to delete.")
+        .accessibilityIdentifier("hub.apps.file.\(HubKnowledgeApps.title(asset))")
     }
 
     private func load() async {
@@ -334,6 +345,44 @@ struct HubAppsView: View {
             snapshot = latest
             if let saved { knowledge = HubKnowledgeApps.apps(in: saved) }
         } catch { if !Task.isCancelled, snapshot == nil { failed = true } }
+    }
+
+    private static let gone = String(localized: "Deleted ")
+
+    /// Both kinds of app wait 30 days on the PC, so a slip costs nothing.
+    private func delete(_ item: Deleted) async {
+        guard busy == nil, let api else { return }
+        defer { busy = nil }
+        do {
+            switch item {
+            case .app(let app):
+                busy = app.id
+                snapshot = try await api.change(app, .remove)
+                notice = Self.gone + app.title
+            case .file(let asset):
+                busy = asset.id
+                try await api.removeSavedFiles([asset.id])
+                knowledge.removeAll { $0.id == asset.id }
+                notice = Self.gone + HubKnowledgeApps.title(asset)
+            }
+            deleted = item
+        } catch { deleted = nil; notice = String(localized: "That was not deleted. Check that HUB is online and try again.") }
+    }
+
+    private func undo(_ item: Deleted) async {
+        guard busy == nil, let api else { return }
+        busy = "undo"
+        defer { busy = nil }
+        do {
+            switch item {
+            case .app(let app): snapshot = try await api.change(app, .restore)
+            case .file(let asset):
+                try await api.restoreSavedFiles([asset.id])
+                knowledge = HubKnowledgeApps.apps(in: knowledge + [asset])
+            }
+            deleted = nil
+            notice = nil
+        } catch { notice = Self.gone + String(localized: "· Undo did not work. Try again.") ; deleted = item }
     }
 
     private func run(_ app: HubApp) async {
@@ -376,7 +425,6 @@ struct HubAppsView: View {
             snapshot = value
             switch action {
             case .unshare: notice = value.result?.note ?? "Sharing stopped."
-            case .remove: notice = "Removed."
             case .accountKey: notice = value.sharing.accountKey ? "Key saved. Links can now last longer." : "Key removed."
             default: notice = nil
             }

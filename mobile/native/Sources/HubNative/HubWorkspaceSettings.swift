@@ -233,9 +233,17 @@ public struct HubCharacterSettings: Decodable {
     /// The user's modes and the one of new chats (HUB 1.10.62+).
     public let modes: [HubMode]?
     public let defaultId: String?
+    /// The model that works on the PC (HUB 1.10.68+).
+    public let computer: Computer?
     public let characters: [Character]
     public let tools: [Tool]?
     public let warning: String?
+
+    public struct Computer: Codable {
+        public let route: Character.Route
+        /// False while HUB picks a quick one by itself.
+        public let chosen: Bool
+    }
 
     /// The modes in the user's order, also from a HUB that had only three.
     public var shownModes: [HubMode] { modes ?? HubMode.earlier(main: mainId, voice: voiceId, unrestricted: unrestrictedId) }

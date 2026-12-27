@@ -19,6 +19,8 @@ export const charactersStateSchema = z.object({
   modes: z.array(modeSchema).max(21).optional(),
   /** The mode of new chats, when it is not the main one. */
   defaultModeId: z.string().uuid().nullable().optional(),
+  /** The model that uses the PC's screen; missing or null: the quick one (host/modes.ts). */
+  computerRoute: voiceRouteSchema.nullable().optional(),
   characters: z.array(characterSchema).min(2).max(50),
   bindings: z.record(z.string().max(200), z.string().uuid()),
 }).strict().superRefine((s,c) => {
@@ -46,6 +48,7 @@ export const characterCommandSchema=z.discriminatedUnion("action",[
   z.object({action:z.literal("mode-order"),revision,ids:z.array(id).min(1).max(21)}).strict(),
   z.object({action:z.literal("mode-default"),revision,id}).strict(),
   z.object({action:z.literal("mode-calls"),revision,id}).strict(),
+  z.object({action:z.literal("computer-model"),revision,route:voiceRouteSchema.nullable()}).strict(),
   z.object({action:z.literal("select"),revision,id,sessionId:z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)}).strict(),
 ]);
 export type HubCharacter=z.infer<typeof characterSchema>;

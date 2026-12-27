@@ -31,8 +31,14 @@ export function isMade(s:HubCharactersState,id:string){return !!s.modes?.some(m=
 export function startingMode(s:HubCharactersState,sessionId?:string){
   return sessionId&&s.defaultModeId&&!/^(?:hub-|minke-im-)/.test(sessionId)&&s.characters.some(c=>c.id===s.defaultModeId&&c.route)?s.defaultModeId:s.mainId;
 }
+/** The model that works on the PC's screen: the one the user chose, or the quick
+ * one. Never an uncensored one unless it was chosen for this. */
+export function computerRouteOf(s:HubCharactersState){
+  const quick=s.characters.find(c=>c.id===s.voiceId);
+  return s.computerRoute??(quick?.route&&!isUnrestricted(s,quick.id)?quick.route:s.characters.find(c=>c.id===s.mainId)!.route!);
+}
 /** What the phone gets next to the saved state. */
-export function modeView(s:HubCharactersState){return {modes:modesOf(s),defaultId:startingMode(s,"chat")};}
+export function modeView(s:HubCharactersState){return {modes:modesOf(s),defaultId:startingMode(s,"chat"),computer:{route:computerRouteOf(s),chosen:!!s.computerRoute}};}
 
 const same=(a:string,b:string)=>a.trim().toLowerCase()===b.trim().toLowerCase();
 function freeTitle(modes:HubMode[],title:string){let next=title,n=2;while(modes.some(m=>same(m.title,next)))next=`${title} ${n++}`;return next;}

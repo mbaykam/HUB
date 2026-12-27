@@ -212,24 +212,7 @@ struct HubWebSourcesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(.easeInOut(duration: 0.2)) { open.toggle() } } label: {
-                HStack(spacing: 8) {
-                    HStack(spacing: -6) {
-                        ForEach(Array(sites.prefix(4)), id: \.self) { site in
-                            Text(String(site.prefix(1)).uppercased())
-                                .font(.caption2.weight(.bold))
-                                .frame(width: 20, height: 20)
-                                .background(Circle().fill(HubWorkspacePalette.accent.opacity(0.22)))
-                                .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
-                        }
-                    }
-                    Text(headline).font(.footnote.weight(.medium)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(open ? 180 : 0))
-                }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(Capsule().fill(Color.secondary.opacity(0.1)))
+                HubWorkWords(words: headline, symbol: "chevron.right", turned: open)
             }
             .buttonStyle(.hub)
             .accessibilityLabel("Sources: \(web.summary)")
@@ -261,15 +244,14 @@ struct HubWebSourcesView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.secondary.opacity(0.07)))
                 .transition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var headline: String {
-        var parts = [web.search == true ? "\(web.sources.count) results" : "\(sites.count) \(sites.count == 1 ? "site" : "sites")"]
+        var parts = [web.search == true ? "Found \(web.sources.count) results" : "Read \(sites.count) \(sites.count == 1 ? "site" : "sites")"]
         if web.elapsedMs > 0 { parts.append(HubWebSources.seconds(web.elapsedMs)) }
         return parts.joined(separator: " · ")
     }

@@ -7,6 +7,7 @@ enum HubSavedFilesFixture {
     private struct Sample { let id: String; let name: String; let type: String; let kind: String; let days: Double; let chat: String?; let data: Data }
     nonisolated(unsafe) private static var removed: [String: Int] = [:]
     nonisolated(unsafe) private static var names: [String: String] = [:]
+    nonisolated(unsafe) private static var removedApps: Set<String> = []
     private static let lock = NSLock()
 
     static func answer(_ request: URLRequest) -> (data: Data, type: String)? {
@@ -16,6 +17,7 @@ enum HubSavedFilesFixture {
         lock.lock()
         defer { lock.unlock() }
         switch url.path {
+        case "/api/hub/apps" where request.value(forHTTPHeaderField: "x-hub-apps") == "1": return json(apps(body(of: request)))
         case "/api/hub/files": return json(list())
         case "/api/hub/files/search":
             let found = samples.filter { $0.type == "text/plain" && String(decoding: $0.data, as: UTF8.self).localizedCaseInsensitiveContains(value("q")) }
@@ -60,6 +62,20 @@ enum HubSavedFilesFixture {
             Sample(id: String(format: "%064x", at + 1), name: item.0, type: item.1, kind: item.2, days: item.3, chat: item.4, data: item.5)
         }
     }()
+
+    /// The Apps page. Deleting works as on the PC, with a way back.
+    private static func apps(_ command: [String: Any]) -> [String: Any] {
+        if let id = command["id"] as? String {
+            if command["action"] as? String == "remove" { removedApps.insert(id) }
+            if command["action"] as? String == "restore" { removedApps.remove(id) }
+        }
+        let all = [("01", "Water tracker", "W", "#3F7FB5"), ("02", "Shelf cut list", "S", "#A8714A"), ("03", "Exam countdown", "E", "#6B5BB0")]
+        let shown = all.map { end, title, icon, color -> [String: Any] in
+            ["id": "6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a" + end, "title": title, "description": "", "icon": icon, "color": color,
+             "createdAt": 0, "updatedAt": 0, "bytes": 4_200, "shares": [String]()]
+        }.filter { !removedApps.contains($0["id"] as? String ?? "") }
+        return ["sharing": ["accountKey": false], "apps": shown]
+    }
 
     private static func list() -> [String: Any] {
         let now = Date().timeIntervalSince1970

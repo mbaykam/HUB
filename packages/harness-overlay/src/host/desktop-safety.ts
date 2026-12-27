@@ -101,22 +101,33 @@ export function latestUserWords(agent: any): UserWords | undefined {
   }
 }
 
+/** The latest message of any kind that reached this agent. */
+function latestMessage(agent: any): string | undefined {
+  const events: any[] = agent?.session?.snapshotEvents?.() ?? [];
+  for (let index = events.length - 1; index >= 0; index--) if (events[index]?.type === "user/message") return String(events[index].seq ?? events[index].time ?? index);
+}
+
 /**
  * Remembers what the user was asked about. The yes has to be a message they
  * wrote after the question, and it covers that one step once.
  */
 export class DesktopApprovals {
-  readonly #asked = new Map<string, {since?: string; at: number}>();
+  readonly #asked = new Map<string, {since?: string; by: string; heard?: string; at: number}>();
 
-  /** Throws with instructions to ask, unless the user has answered since. */
-  require(agent: any, risk: DesktopRisk, approved: boolean): void {
-    const id = agent.id + "|" + risk.key, asked = this.#asked.get(id), words = latestUserWords(agent);
-    if (approved && asked && words && words.id !== asked.since && Date.now() - asked.at < KEEP_MS) {
+  /** Throws with instructions to ask, unless the user has answered since. For a
+   * helper, chat is the conversation it works for: the user answers there. */
+  require(agent: any, risk: DesktopRisk, approved: boolean, chat: any = agent): void {
+    const id = chat.id + "|" + risk.key, asked = this.#asked.get(id), words = latestUserWords(chat), heard = latestMessage(agent);
+    // A helper that keeps working while the user talks about something else has
+    // no yes: it takes a new helper, or a new message to this one.
+    const told = agent === chat || asked?.by !== agent.id || asked?.heard !== heard;
+    if (approved && asked && told && words && words.id !== asked.since && Date.now() - asked.at < KEEP_MS) {
       this.#asked.delete(id);
       if (!NO.test(words.text)) return;
       throw new Error(`The user's last message reads as a no, so ${risk.where} was not pressed. Do not try again unless they ask for it.`);
     }
-    if (!asked || Date.now() - asked.at >= KEEP_MS || (words && asked.since !== words.id && !approved)) this.#asked.set(id, {since: words?.id, at: Date.now()});
+    if (!asked || Date.now() - asked.at >= KEEP_MS || (words && asked.since !== words.id && !approved)) this.#asked.set(id, {since: words?.id, by: agent.id, heard, at: Date.now()});
+    if (agent !== chat) throw new Error(`Not done: this would ${risk.what} (${risk.where}), and the user has to agree first. You cannot ask them. Stop here and report exactly this step, so the assistant can ask; when a new task says that they agreed to it, repeat it with approved: true.`);
     throw new Error(`Not done: this would ${risk.what} (${risk.where}), and the user has to agree first. Ask them with hub_ask_choice, saying exactly what will happen, then end your turn. After their yes, look again and repeat this step with approved: true. A background helper cannot ask: stop and report this instead.`);
   }
   forget(agentId: string) { for (const id of [...this.#asked.keys()]) if (id.startsWith(agentId + "|")) this.#asked.delete(id); }

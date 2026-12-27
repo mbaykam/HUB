@@ -32,10 +32,24 @@ final class HubComputerStepTests: XCTestCase {
         XCTAssertEqual(HubComputerWords.doing("hub_desktop_act", arguments: #"{"steps":[{"action":"focus"},{"action":"type","text":"secret"}]}"#), "Switching window, typing")
         XCTAssertEqual(HubComputerWords.doing("hub_desktop_act", arguments: nil), "Using the PC")
         XCTAssertNil(HubComputerWords.doing("web_fetch", arguments: "{}"))
+        XCTAssertEqual(HubComputerWords.doing("hub_pc", arguments: #"{"action":"open","target":"Chrome"}"#), "Opening Chrome")
+        XCTAssertEqual(HubComputerWords.doing("hub_pc", arguments: #"{"action":"open","target":"https://www.youtube.com/results?search_query=secret"}"#), "Opening youtube.com")
+        XCTAssertEqual(HubComputerWords.doing("hub_pc", arguments: #"{"action":"open","target":"C:\\Users\\Someone\\Plan.pdf"}"#), "Opening Plan.pdf")
+        XCTAssertEqual(HubComputerWords.doing("hub_pc", arguments: #"{"action":"minimize"}"#), "Minimizing")
+        XCTAssertEqual(HubComputerWords.doing("hub_pc", arguments: #"{"action":"type","text":"secret"}"#), "Typing")
+        XCTAssertNil(HubComputerWords.doing("hub_pc_learned", arguments: "{}"))
+        XCTAssertNil(HubComputerWords.doing("hub_use_pc", arguments: "{}"))
 
         XCTAssertEqual(HubComputerWords.done("Click button \"Save\" · nothing changed on the screen"), "Clicked Save · nothing changed on the screen")
         XCTAssertEqual(HubComputerWords.done("Click 120,300 · Type 4 characters · Press ctrl+s"), "Clicked · Typed 4 characters · Pressed Ctrl+S")
         XCTAssertEqual(HubComputerWords.done("Looked at the PC screen"), "Looked at the PC screen")
+    }
+
+    func testFinishedWorkIsOneShortLine() {
+        XCTAssertEqual(HubWorkSummary.words(tools: ["hub_pc", "hub_desktop_look", "hub_desktop_act"], steps: 5), "Used the PC · 5 steps")
+        XCTAssertEqual(HubWorkSummary.words(tools: ["hub_use_pc"], steps: 1, only: "Used the PC"), "Used the PC")
+        XCTAssertEqual(HubWorkSummary.words(tools: ["web_search", "hub_use_pc"], steps: 2), "Used the PC and searched the web · 2 steps")
+        XCTAssertEqual(HubWorkSummary.words(tools: ["hub_goals", "hub_planner"], steps: 3), "Worked on it · 3 steps")
     }
 
     func testAFailedStepSaysWhyWithoutABareCode() throws {

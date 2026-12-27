@@ -79,16 +79,19 @@ extension HubChatCharacterPicker {
 
 public enum HubModeChange {
     case order([String])
-    /// The mode of chats in which none was chosen.
+    /// The mode of calls, new chats and chats in which none was chosen.
     case newChats(String)
-    case calls(String)
+    /// The model that works on the PC; nil lets HUB pick a quick one.
+    case computer(HubCharacterSettings.Character.Route?)
     case delete(String)
 
     var command: [String: Any] {
         switch self {
         case .order(let ids): return ["action": "mode-order", "ids": ids]
         case .newChats(let id): return ["action": "mode-default", "id": id]
-        case .calls(let id): return ["action": "mode-calls", "id": id]
+        case .computer(let route):
+            let encoded = route.flatMap { try? JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
+            return ["action": "computer-model", "route": encoded ?? (NSNull() as Any)]
         case .delete(let id): return ["action": "mode-delete", "id": id]
         }
     }

@@ -35,7 +35,9 @@ enum HubLiveSteps {
         let done = ["Looking": "Looked", "Using": "Used", "Taking": "Took", "Searching": "Searched", "Asking": "Asked", "Checking": "Checked",
                     "Pointing": "Pointed", "Building": "Built", "Researching": "Researched", "Handing": "Handed", "Messaging": "Messaged",
                     "Stopping": "Stopped", "Switching": "Switched", "Updating": "Updated", "Planning": "Planned", "Saving": "Saved",
-                    "Reading": "Read", "Opening": "Opened", "Writing": "Wrote", "Editing": "Edited", "Running": "Ran", "Retrying": "Retried"]
+                    "Reading": "Read", "Opening": "Opened", "Writing": "Wrote", "Editing": "Edited", "Running": "Ran", "Retrying": "Retried",
+                    "Closing": "Closed", "Showing": "Showed", "Minimizing": "Minimized", "Maximizing": "Maximized", "Restoring": "Restored",
+                    "Clicking": "Clicked", "Typing": "Typed", "Scrolling": "Scrolled", "Pressing": "Pressed"]
         let first = String(title.prefix(while: { $0 != " " }))
         return done[first].map { $0 + title.dropFirst(first.count) } ?? title
     }
@@ -130,6 +132,9 @@ enum HubLiveSteps {
     static func describe(tool name: String) -> String {
         let key = name.lowercased()
         let known: [(String, String)] = [
+            ("use_pc", "Using the PC"),
+            ("pc_learned", "Checking what it knows about the PC"),
+            ("hub_pc", "Using the PC"),
             ("desktop_look", "Looking at the PC screen"),
             ("desktop_act", "Using the PC"),
             ("capture_desktop", "Taking a picture of the PC"),
@@ -174,6 +179,8 @@ enum HubLiveSteps {
     }
 }
 
+/// The running turn: one grey line with the step of the moment, and all of
+/// them under it once it is tapped.
 struct HubLiveStepsView: View {
     let steps: [HubLiveSteps.Step]
     /// What the model is thinking right now, when it shares it.
@@ -183,12 +190,18 @@ struct HubLiveStepsView: View {
     @State private var opened: Set<Int> = []
     @State private var thoughtOpen = false
 
+    /// The step of the moment. Between two steps the model is thinking.
+    private var now: String { steps.last { $0.isRunning }?.title ?? "Thinking" }
+
     var body: some View {
+        HubWorkLine(words: now, running: true, name: "hub.chat.liveSteps") { list }
+    }
+
+    private var list: some View {
         let hidden = showAll ? 0 : max(0, steps.count - HubLiveSteps.shown)
         let visible = Array(steps.suffix(steps.count - hidden))
         let thought = thinking.trimmingCharacters(in: .whitespacesAndNewlines)
-        let busy = steps.contains { $0.isRunning }
-        VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 8) {
             if hidden > 0 {
                 Button("\(hidden) earlier step\(hidden == 1 ? "" : "s")") { withAnimation { showAll = true } }
                     .font(.caption.weight(.semibold))
@@ -196,20 +209,13 @@ struct HubLiveStepsView: View {
                     .foregroundStyle(HubWorkspacePalette.accent)
                     .accessibilityIdentifier("hub.chat.liveSteps.earlier")
             }
-            ForEach(Array(visible.enumerated()), id: \.element.id) { index, step in
-                let current = step.isRunning || !busy && thought.isEmpty && index == visible.count - 1
-                row(step, current: current)
+            ForEach(visible) { step in
+                row(step, current: step.isRunning)
             }
             if !thought.isEmpty { thinkingRow(thought) }
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .animation(.easeOut(duration: 0.2), value: steps.map(\.id))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Working: " + steps.suffix(3).map(\.title).joined(separator: ", "))
-        .accessibilityIdentifier("hub.chat.liveSteps")
     }
 
     private func row(_ step: HubLiveSteps.Step, current: Bool) -> some View {
@@ -221,7 +227,7 @@ struct HubLiveStepsView: View {
                 } else if current {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(HubWorkspacePalette.accent.opacity(0.7))
+                    Image(systemName: "checkmark").font(.caption2.weight(.semibold)).foregroundStyle(HubWorkspacePalette.muted)
                 }
             }
             .frame(width: 16, height: 16)
@@ -282,28 +288,10 @@ struct HubLiveStepsView: View {
 }
 
 struct HubThinkingIndicator: View {
-    @State private var phase = 0
-
     var body: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<3) { index in
-                Circle()
-                    .fill(HubWorkspacePalette.accent)
-                    .frame(width: 7, height: 7)
-                    .opacity(phase == index ? 1 : 0.3)
-                    .scaleEffect(phase == index ? 1.15 : 0.9)
-            }
-        }
-        .padding(.vertical, 6)
-        .animation(.easeInOut(duration: 0.3), value: phase)
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 350_000_000)
-                phase = (phase + 1) % 3
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("Working")
+        HubWorkWords(words: "Thinking", running: true)
+            .accessibilityElement()
+            .accessibilityLabel("Working")
     }
 }
 

@@ -34,6 +34,21 @@ test('an edit made on an older version is kept as a second note instead of overw
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
+test('the phone goes on typing after the answer to its save was lost: still one note, but a change by someone else is kept apart',async()=>{
+ const root=await temp();let store=new NotesStore(root);
+ try{
+  const {note}=await store.save({body:'List\n- tea',phone:true}),ids=async()=>(await store.list()).length;
+  // The phone still names the first version each time, because it never heard back.
+  for(const more of ['c','co','coffee'])assert.equal((await store.save({id:note.id,body:'List\n- tea\n- '+more,baseVersion:note.version,phone:true})).conflict,undefined);
+  store=new NotesStore(root);
+  const last=await store.save({id:note.id,body:'List\n- tea\n- coffee\n- milk',baseVersion:note.version,phone:true});
+  assert.equal(last.conflict,undefined,'also after HUB was restarted in between');assert.equal(await ids(),1);assert.match(last.note.body,/milk/);
+  const pc=await store.save({id:note.id,body:last.note.body+'\n- bread, added by the assistant',baseVersion:last.note.version});
+  const clash=await store.save({id:note.id,body:'List\n- only tea',baseVersion:note.version,phone:true});
+  assert.ok(clash.conflict);assert.equal(clash.note.body,pc.note.body,'nothing of anyone else is overwritten');assert.equal(await ids(),2);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
 test('folders, pinning, Recently Deleted and search',async()=>{
  const root=await temp();const store=new NotesStore(root);
  try{

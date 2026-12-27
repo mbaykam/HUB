@@ -356,7 +356,7 @@ extension HubLiveChatView {
     }
 
     func activityRow(_ item: HubTrajectory.Step) -> some View {
-        let title = Text(item.title).foregroundStyle(item.failed ? HubTint.down : Color.primary)
+        let title = Text(item.failed ? item.title : HubLiveSteps.past(item.title)).foregroundStyle(item.failed ? HubTint.down : HubWorkspacePalette.muted)
         // Why it failed first, else what it worked on.
         let detail = (item.failed ? item.result : nil) ?? item.detail ?? item.result
         return Group {
@@ -375,16 +375,17 @@ extension HubLiveChatView {
         let steps = HubTrajectory.steps(entries)
         if steps.isEmpty {
             EmptyView()
-        } else if preferences.transcript == .compact {
-            DisclosureGroup("Steps · \(steps.count)") {
-                ForEach(steps) { activityRow($0) }
-            }
-            .font(.footnote)
         } else {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(steps) { activityRow($0) }
+            let failure = steps.last { $0.kind == .failure }
+            HubWorkLine(words: failure?.title ?? HubWorkSummary.words(tools: steps.compactMap(\.rawName), steps: steps.count,
+                                                                      only: steps.first.map { HubLiveSteps.past($0.title) }),
+                        name: "hub.chat.steps", open: preferences.transcript != .compact) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(steps) { activityRow($0) }
+                }
+                .font(.footnote)
+                .tint(HubWorkspacePalette.muted)
             }
-            .font(.footnote)
         }
     }
 }

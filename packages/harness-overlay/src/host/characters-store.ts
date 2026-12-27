@@ -50,7 +50,10 @@ export class CharacterStore {
     const update=this.#queue.then(async()=>{
       const s=this.snapshot();if(s.revision!==command.revision)throw new CharacterConflict("Characters changed on another screen. Reload before saving.");
       if(command.action==="mode-save"||command.action==="mode-order"||command.action==="mode-delete"||command.action==="mode-default"||command.action==="mode-calls")await changeModes(s,command,validate);
-      else if(command.action==="name"){
+      else if(command.action==="computer-model"){
+        if(command.route)await validate({...s.characters.find(c=>c.id===s.mainId)!,route:command.route});
+        s.computerRoute=command.route;
+      }else if(command.action==="name"){
         // The assistant's own name. Another (hidden) character with the same
         // name gives way, since names stay unique.
         const main=s.characters.find(c=>c.id===s.mainId)!,old=main.name,name=command.name;

@@ -4,6 +4,7 @@ import {lstat, open, realpath} from "node:fs/promises";
 import {homedir} from "node:os";
 import {basename, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {installDesktopControl, sharedDesktopInput, type DesktopInputPort} from "./desktop-control.ts";
+import {DesktopPrograms} from "./desktop-programs.ts";
 import {DesktopUnavailable, type CaptureOptions} from "./desktop-helper.ts";
 // pngjs ships without TypeScript declarations.
 // @ts-expect-error No declarations are published by pngjs.
@@ -78,8 +79,10 @@ export async function readWorkspaceScreenshot(cwd: string, input: string, signal
   } finally { await file.close(); }
 }
 
+const desktopRoot = () => join(process.env.DSH_HOME ?? join(homedir(), ".dsh"), "hub-desktop");
+
 export function installScreenshotDelivery(ctx: any, desktopPort = windowsDesktopPort(),
-  desktopInput: () => DesktopInputPort = () => sharedDesktopInput(join(process.env.DSH_HOME ?? join(homedir(), ".dsh"), "hub-desktop"))): () => void {
+  desktopInput: () => DesktopInputPort = () => sharedDesktopInput(desktopRoot()), programs = desktopPort && new DesktopPrograms(desktopRoot())): () => void {
   if (!ctx.tools?.register || !ctx.attachments?.saveImage) return () => {};
   const offTool = ctx.tools.register({
     name: toolName,
@@ -156,6 +159,7 @@ export function installScreenshotDelivery(ctx: any, desktopPort = windowsDesktop
       return (await captureScreen(sessionId, signal, {maxPixels: MODEL_PIXELS})).data;
     },
     input: input!,
+    programs,
     async vision(agent, signal) {
       const route = agent?.session?.requestHeader?.()?.config;
       if (!route?.provider || !route.model || !ctx.llm?.resolveModelInfo) return false;

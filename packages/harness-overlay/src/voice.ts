@@ -178,7 +178,7 @@ export function apply(ctx: Context, config: Config): void {
         // Capture ONCE before async validation. A concurrent saved-profile edit
         // changes the next call, never this admission or the active native turn.
         const began = Date.now(), lap = (step: string) => noteHostStep("voice", step, `${Date.now() - began} ms`);
-        let profile = await ctx.hubCharacters.voiceProfile();
+        let profile = await ctx.hubCharacters.voiceProfile(sessionId);
         const state = ctx.hubCharacters.store.snapshot();
         // A call waits for the assistant's name as it is now.
         profile = { ...profile, speech: speechForAssistant(profile.speech, state.characters.find((c: any) => c.id === state.mainId)?.name ?? "HUB") };

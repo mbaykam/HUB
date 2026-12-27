@@ -39,7 +39,7 @@ test('in a call a deletion waits until it was read back; harmless work does not'
  assert.match(run('hub_knowledge_delete_note',{id:'n'}),/Not done yet/);assert.match(run('hub_planner',{action:'remove'}),/Not done yet/);assert.match(run('hub_app_share',{id:'a'}),/Not done yet/);
  assert.equal(run('hub_web_search'),undefined);assert.equal(run('hub_schedule',{action:'save'}),undefined);assert.equal(run('hub_mail_search'),undefined);assert.equal(run('send_message'),undefined);
  says('I will delete the note about tea. Is that right?');user('Yes.');assert.equal(run('hub_knowledge_delete_note',{id:'n'}),undefined);
- assert.match(run('hub_desktop_act',{action:'click'}),/hub_task/,'not by the call itself');assert.equal(run('hub_desktop_look'),undefined);
+ assert.match(run('hub_desktop_act',{action:'click'}),/hub_use_pc/,'not by the call itself');assert.equal(run('hub_desktop_look'),undefined);
  says('It is gone.');user('Now the coffee note.');assert.match(run('hub_knowledge_delete_note',{id:'m'}),/Not done yet/,'one yes is for one action');
 });
 
@@ -86,7 +86,9 @@ test('in a call hard work runs on the main assistant while the quick voice model
   const names=['hub_task','hub_delegate','hub_switch_character','list_agents','send_message','interrupt_agent','hub_present','fixture_allowed'];
   await characters.store.change({action:'save',revision:state.revision,character:{...initial,name:'Old name',route:{provider:'fast',model:'mock',reasoningEffort:'low',temperature:0.1},instructions:'SPEAK_LIKE_THIS',tools:{mode:'allow',names}}},c=>characters.validate(c));
   policies=createVoiceTaskPolicies(ctx,facility);
-  const parent=ctx.agentLoop.create('hub-eval-voice-handoff',{provider:'main',model:'mock'}),profile=await characters.voiceProfile();let lease;
+  assert.equal((await characters.voiceProfile()).route.provider,'main','a new call talks in the default mode, never in a cheaper one by itself');
+  const chosen=characters.store.snapshot();await characters.store.change({action:'select',revision:chosen.revision,id:chosen.voiceId,sessionId:'hub-eval-voice-handoff'},c=>characters.validate(c));
+  const parent=ctx.agentLoop.create('hub-eval-voice-handoff',{provider:'main',model:'mock'}),profile=await characters.voiceProfile('hub-eval-voice-handoff');let lease;
   voice=await openNativeVoiceSession(ctx,profile.route,{sessionId:parent.id,profile,taskPolicies:policies,tasks:async agent=>{
    lease=await characters.beginVoice(agent,profile);const off=await attachNativeVoiceTasks(agent,undefined,lease);
    return Object.assign(async()=>{await off();},{allowNested:off.allowNested,currentProfile:lease.currentProfile,releaseIdentity:lease.release});

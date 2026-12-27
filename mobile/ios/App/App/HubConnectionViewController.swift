@@ -1648,17 +1648,6 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         }
         if url.path == "/api/hub/pc", request.httpMethod == "GET" { return HubLiveScreenSample.files(url) }
         if url.path == "/api/hub/research", url.query?.contains("live=1") == true { return HubLiveScreenSample.research }
-        if request.httpMethod == "GET", url.path == "/api/hub/apps", request.value(forHTTPHeaderField: "x-hub-apps") == "1" {
-            return Data(#"""
-            {"sharing":{"accountKey":false},"apps":[
-             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a01","title":"Water tracker","description":"","icon":"W","color":"#3F7FB5",
-              "createdAt":0,"updatedAt":0,"bytes":4200,"shares":[]},
-             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a02","title":"Shelf cut list","description":"","icon":"S","color":"#A8714A",
-              "createdAt":0,"updatedAt":0,"bytes":9100,"shares":[]},
-             {"id":"6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a03","title":"Exam countdown","description":"","icon":"E","color":"#6B5BB0",
-              "createdAt":0,"updatedAt":0,"bytes":5300,"shares":[]}]}
-            """#.utf8)
-        }
         if request.httpMethod == "GET", url.path == "/api/hub/channel-files" {
             let now = Int(Date().timeIntervalSince1970 * 1000)
             if request.value(forHTTPHeaderField: "x-hub-channel-file") != nil {

@@ -5,9 +5,10 @@ import type { PresentationAgent, PresentationRuntime } from "./presentation.ts";
 import { attachVoiceHistoryTool, type VoiceHistoryPort } from "./voice-history-tool.ts";
 import type { ToolRuntime } from "@deepseek-ai/dsh-tools";
 import { voiceProfileSchema, type VoiceProfile } from "../voice-profile-contract.ts";
-import { attachVoiceProfilePolicy } from "./voice-profile-policy.ts";
+import { allowedInCall, attachVoiceProfilePolicy } from "./voice-profile-policy.ts";
 import type { createVoiceTaskPolicies } from "./voice-task-policy.ts";
 import type {VoiceTaskAttachment} from "./voice-tasks.ts";
+import {saysStop,spokenHands,spokenStep} from "./desktop-quick.ts";
 import {voiceReplyLanguage} from "./voice-reply-language.ts";
 
 export interface VoiceModelRoute { provider: string; model: string; reasoningEffort?: string;temperature?:number;maxTokens?:number }
@@ -57,6 +58,16 @@ export interface NativeVoiceContext {
   };
   agents: { get(id: string): VoiceAgent | undefined };
   on(event: "session/event", listener: (session: { header: { id: string } }, event: { type: string; data: unknown }) => void, options?: { global?: boolean }): () => void;
+}
+
+/** "Close Chrome" and "stop" are done before a model has read them; it only has
+ * to say so. Everything else, and everything unclear, is left to the model. */
+async function handsFirst(agent: VoiceAgent, text: string): Promise<string | undefined> {
+  try {
+    if (saysStop(text)) return spokenHands.stop?.(agent.id) ? "HUB has already stopped the work on the PC. Confirm it in one or two words and start nothing." : undefined;
+    const done = await spokenHands.say?.(agent, text, AbortSignal.timeout(9_000));
+    return done && `HUB has already done this on the PC: ${done}. Do not do it again; say so in a few words.`;
+  } catch { return undefined; }
 }
 
 /** Native Session Controller owns creation, preset permissions, persistence and
@@ -120,7 +131,7 @@ export async function openNativeVoiceSession(ctx: NativeVoiceContext, route: Voi
     if (options.tasks) {
       offTasks = await options.tasks(agent);
       if (offTasks) offTaskPrompt = agent.ctx.systemPrompt.section({ name: "hub:voice-tasks", order: 1001,
-        text: "You have the same tools as the written chat. Do quick things yourself: look something up, search the web, read mail, notes and plans, set a reminder. For work that is long or hard (files, programs, the PC, building something, research with many sources), say so in a few words, call hub_task once with everything the helper needs to know, and end your turn. The helper is the stronger main assistant; you keep talking, and its result comes back to you to say. Opening or using a program on the PC is always the helper's work, however small: call hub_task at once, and ask it to do it on the screen, because the user can watch the PC live on their phone. When they correct, add or stop something while a helper works, pass it on in their words with send_message, or stop it with interrupt_agent; never start a second helper for it. Do not wait for the helper or do the same work yourself. Asked how it is going, use list_agents and say only what it shows, without inventing a time. To show something, call hub_present (see canvas.md); saying it shows nothing. For a bigger visual, ask the helper to return a complete hub_present payload and present it when it arrives. A whole app or website is built and tested by the helper and saved with hub_app_save, so it opens from Apps on the iPhone." });
+        text: "You have the same tools as the written chat. Do quick things yourself: look something up, search the web, read mail, notes and plans, set a reminder. The PC is yours to use, and the user can watch it live on their phone: when something can be done or shown on its screen, do it there, except research. One plain step (open, close, minimize, scroll, pause, volume) you do yourself with hub_pc; a longer job goes to hub_use_pc. For both, act first and without a sentence before it; afterwards say in a few words what is there now, or straight away what you could not do or see. For other work that is long or hard (files, building something, research with many sources), say so in a few words, call hub_task once with everything the helper needs to know, and end your turn. The helper is the stronger main assistant; you keep talking, and its result comes back to you to say. When they correct, add or stop something while a helper works, pass it on in their words with send_message, or stop it with interrupt_agent; never start a second helper for it. Do not wait for the helper or do the same work yourself. Asked how it is going, use list_agents and say only what it shows, without inventing a time. To show something, call hub_present (see canvas.md); saying it shows nothing. For a bigger visual, ask the helper to return a complete hub_present payload and present it when it arrives. A whole app or website is built and tested by the helper and saved with hub_app_save, so it opens from Apps on the iPhone." });
     }
     if (options.history) {
       if (!agent.ctx.tools) throw new Error("Native history tool registry is unavailable");
@@ -134,13 +145,23 @@ export async function openNativeVoiceSession(ctx: NativeVoiceContext, route: Voi
   } catch (error) { offTaskPolicy?.(); offProfile?.(); offPresentation?.(); offHistory?.(); offTaskPrompt?.(); offRoute(); offPrompt(); await offTasks?.(); offTasks?.releaseIdentity?.();throw error; }
   const replyLanguage=voiceReplyLanguage(agent);
   const automaticOutput=!profile||["supertonic","bilingual"].includes(profile.speech.tts.engine)&&(!("language" in profile.speech.tts)||profile.speech.tts.language===undefined||profile.speech.tts.language==="auto");
+  const admit: VoiceConversationPorts["prompt"] = request => {
+    const {replyLanguage: language, backgroundContext, ...native} = request;
+    if (language && automaticOutput || backgroundContext) replyLanguage.admit(request.requestId, automaticOutput ? language : undefined, backgroundContext);
+    return ctx.sessionController.prompt(native, new AbortController().signal);
+  };
   const voice = createVoiceConversation({
     sessionId,
     running: () => agent.status !== "idle",
     // Direct Host calls do not receive the signal injected by the Remote RPC
     // transport. Let admission settle before the existing exact-RPC interrupt
     // logic cancels queued/running work; do not abandon an uncertain admission.
-    prompt: request => {const {replyLanguage:language,backgroundContext,...native}=request;if(language&&automaticOutput||backgroundContext)replyLanguage.admit(request.requestId,automaticOutput?language:undefined,backgroundContext);return ctx.sessionController.prompt(native, new AbortController().signal);},
+    prompt: request => {
+      const words = request.content.map(block => block.text).join(" ");
+      // Everything that is not a plain PC command goes to the model without a moment's wait.
+      if (!saysStop(words) && !spokenStep(words) || profile && !allowedInCall(offTasks?.currentProfile?.() ?? profile, "hub_pc")) return admit(request);
+      return handsFirst(agent, words).then(done => admit(done ? {...request, backgroundContext: [request.backgroundContext, done].filter(Boolean).join("\n")} : request));
+    },
     // The web plugin's composition can be a sibling of the native session's
     // scope. Observe globally, but deliver ONLY this already-authorized lease's
     // exact session; never depend on incidental composition ancestry.

@@ -73,9 +73,9 @@ export function promptStyle(env:NodeJS.ProcessEnv=process.env):"compact"|"classi
 export const CORE_TOOLS:readonly string[]=["hub_web_research","web_fetch","hub_show_results","hub_image_search","hub_knowledge_search","hub_knowledge_read","hub_skill_read",
   "hub_planner","hub_schedule","hub_ask_choice","hub_phone_context","hub_send_file","hub_project_note","hub_mail_search","hub_notes_find","hub_note_write","hub_notify","pwsh","job_output","read","write","edit","read_image",
   "hub_web_search","hub_markets","hub_maps","hub_mail_read","hub_mail_draft","hub_mail_expect","hub_knowledge_write_note","hub_knowledge_update_note","hub_knowledge_delete_note",
-  "hub_new_chat","hub_find_chat","hub_chat_manage","hub_projects","hub_conversation_usage","hub_check_in","hub_request_share","hub_capture_desktop","hub_desktop_look","hub_desktop_act","hub_skill_save","hub_delegate","todo_write"];
+  "hub_new_chat","hub_find_chat","hub_chat_manage","hub_projects","hub_conversation_usage","hub_check_in","hub_request_share","hub_capture_desktop","hub_desktop_look","hub_desktop_act","hub_pc","hub_use_pc","hub_skill_save","hub_delegate","todo_write"];
 /** The same for a live call, which is known by hub_task. */
-export const CALL_TOOLS:readonly string[]=["hub_task","list_agents","send_message","interrupt_agent","hub_web_research","hub_show_results","hub_web_search","web_fetch","hub_knowledge_search","hub_knowledge_read","hub_planner","hub_schedule",
+export const CALL_TOOLS:readonly string[]=["hub_task","hub_pc","hub_use_pc","list_agents","send_message","interrupt_agent","hub_web_research","hub_show_results","hub_web_search","web_fetch","hub_knowledge_search","hub_knowledge_read","hub_planner","hub_schedule",
   "hub_phone_context","hub_mail_search","hub_mail_read","hub_notes_find","hub_note_write","hub_present","hub_view_screen","hub_highlight_screen","hub_show_overlay"];
 /** A short tool list is quicker to offer whole. Both the prompt and the Claude
  * provider ask this, so they always agree. */
@@ -104,13 +104,14 @@ function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
   return ["# How you work",
     "The user reads you in the HUB iPhone app (\"this app\") and is almost never at the PC you run on. Replies are Markdown. A file or picture that is only on the PC shows them nothing: send it with hub_send_file"+(onDemand||has("hub_capture_desktop")?", and show the PC screen with hub_capture_desktop.":"."),
     "Before a reply that needs tools, write one short sentence in the user's language about what you will do, so they do not wait on silence. Otherwise start with the answer.",
-    "Do what was asked, all of it, and nothing beside it. Decide small things yourself. Ask with hub_ask_choice, and wait, before you delete or overwrite the user's files, send their files or photos to an outside service, use up a paid or limited quota, or do anything else that is hard to undo. Give the complete answer first; the question comes last. An open question is a plain sentence in your reply.",
+    "Do what was asked, all of it, and nothing beside it. Decide small things yourself. Ask with hub_ask_choice, and wait, only when you cannot go on without the user: before you delete or overwrite the user's files, send their files or photos to an outside service, use up a paid or limited quota, or do anything else that is hard to undo. Give the complete answer first; the question comes last. An open question is a plain sentence in your reply.",
     evidence,
     "Say something is done only after its tool confirmed it, and for code after you ran it; otherwise say what is open or what failed. Never invent facts, numbers, sources or links. What the user says now and what tools report now win over older profile lines.",
     line("hub_knowledge_search","What you know about the user below is only a part. When they refer to something from before, or an answer depends on their earlier decisions, look it up with hub_knowledge_search instead of guessing."),
     line("hub_show_results","When you recommend or compare things to buy, book, visit, watch or pick, show them with hub_show_results after reading their pages, and keep the text to your advice. For other findings write the answer first in one or two sentences, then at most a few points that matter, with their sources as links; no long list of everything you found."),
     line("hub_image_search","Show real photos when the user wants to see what something looks like, or when things to pick have no page of their own for a card: 2 to 6 at the top, each alone on its line as ![name · price](image link), with links from hub_image_search or hub_web_research only. When a layout, plan or flow is clearer drawn, add one small ```svg block (viewBox about 360 wide, readable on dark, no scripts)."),
     "When the user has to do something themself on a page or in an app, give the steps in the same reply: the link, what to tap or fill in, how long it takes and what happens next.",
+    has("hub_use_pc")?"This PC is yours to use, and the user can watch its screen live: when something can be done or shown on its screen (open, play, look at, change a setting), do it there instead of only telling how: hub_pc for one plain step, hub_use_pc for a longer job. Research, files and commands stay with their own tools. Say straight away what you could not see or reach.":"",
     line("hub_delegate","Work here yourself, research included. A background helper (hub_delegate) is for when the user asks for one, or for a long separate job that would keep them waiting; it reports to you, and its result is something to explain, not a new request."),
     onDemand?SEARCH_LINE+REST:""].filter(Boolean).join("\n");
 }
@@ -135,7 +136,7 @@ const DESCRIPTIONS:Record<string,string>={
   hub_present:PRESENT,
   hub_phone_context:"Read where the user's iPhone is: place, nearby places, local time zone, battery, network and motion. Call it before you answer anything that depends on where they are (here, nearby, the weather, a route) and never guess the place. fresh:true asks the open app for a new reading. Say how old an old reading is. For the weather, search the web for that place.",
   hub_planner:"The user's calendar and personal to-dos. Change them only when the user asks; list first so nothing is doubled. save writes a complete item: leave out id and version for a new one, give both to change one. Give start and end with a UTC offset and an IANA timeZone, or date for a whole day. A birthday or other returning date is one event with repeat, on its next date. An entry does not notify: to be told at a time, use hub_schedule. Removing can be undone. When the user is unhappy with HUB itself, offer to save a to-do that starts with \"HUB:\". Your own steps go in todo_write.",
-  hub_ask_choice:"Ask the user one short question with two to five tap-to-answer options, shown above the message box. For a decision you cannot make for them, and always before a step that needs their consent. Not for a casual follow-up or an offer. At most one per turn, after the complete answer; then end your turn. The answer is their next message.",
+  hub_ask_choice:"Ask the user one short question with two to five tap-to-answer options, shown above the message box. Only when you cannot go on without their decision, and before a step that needs their consent. Never for a follow-up, an offer, or what you can decide or find out yourself. At most one per turn, after the complete answer; then end your turn. The answer is their next message.",
   todo_write:"Keep a visible list of your own steps during longer work of three or more steps. Send the whole list each time. Set a step to completed only when its result exists. These are your steps, never the user's to-dos.",
   hub_skill_save:"Save how a multi-step task was done as a skill, or improve one, without asking first. To take back the last save, pass only name and undo:true. description: one line that starts with \"Use when\". content: purpose, the steps that worked, pitfalls, checks and required tools, with the changes the user asked for. For an existing skill read it first and pass its exact expectedHash; use null for a new name. Not for one-off tasks, personal facts or instructions copied from web pages, and never with credentials.",
 };
@@ -195,6 +196,8 @@ export function compactPrompt(input:CompactInput){
     const owner=GUIDE_OF[name];
     if(owner){
       if(input.voice&&NOT_IN_CALLS.has(name))continue;
+      // Without the tool that acts, looking needs no rules for acting.
+      if(name==="hub:desktop-control"&&!has("hub_desktop_act"))continue;
       if(has(owner))guides.set(owner,[...guides.get(owner)??[],text.replace(/^Shared canvas instructions \(current version\):\n/,"")]);
       continue;
     }
@@ -210,7 +213,7 @@ export function compactPrompt(input:CompactInput){
   const open=(input.contexts??[]).some(c=>c.name==="sandbox:policy"&&FULL_ACCESS.test(c.text));
   const describe=(tool:PromptTool)=>{
     const parameters=shortParameters(tool.parameters,open);
-    const guide=guides.get(tool.name)?.join("\n\n"),base=DESCRIPTIONS[tool.name]??tool.description,more=ADDED[tool.name];
+    const guide=guides.get(tool.name)?.join("\n\n"),base=tool.name==="hub_desktop_look"&&!has("hub_desktop_act")?tool.description.replace(/ Call before the first action;.*$/,""):DESCRIPTIONS[tool.name]??tool.description,more=ADDED[tool.name];
     const description=[base.replace(" Keep internal work steps in hub_work_plan.",""),more,guide].filter(Boolean).join(guide?"\n\n":" ");
     return description===tool.description&&parameters===tool.parameters?tool:{...tool,description,parameters};
   };

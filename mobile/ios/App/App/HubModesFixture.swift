@@ -15,6 +15,7 @@ final class HubModesFixture {
     private var voice = HubModesFixture.calls
     private var newChats = HubModesFixture.main
     private var chosen: [String: String] = [:]
+    private var computer: [String: Any]?
     private var modes: [[String: Any]] = [
         ["id": HubModesFixture.main, "title": "Smart", "icon": "sparkles", "unrestricted": false, "made": false],
         ["id": HubModesFixture.calls, "title": "Fast", "icon": "bolt", "unrestricted": false, "made": false],
@@ -55,7 +56,7 @@ final class HubModesFixture {
             guard let session = command["sessionId"] as? String, let id else { return false }
             chosen[session] = id
         case "mode-default": newChats = id ?? newChats
-        case "mode-calls": voice = id ?? voice
+        case "computer-model": computer = command["route"] as? [String: Any]
         case "mode-order":
             let ids = command["ids"] as? [String] ?? []
             modes = ids.compactMap { id in modes.first { $0["id"] as? String == id } }
@@ -84,6 +85,7 @@ final class HubModesFixture {
 
     private func settings() -> [String: Any] {
         ["revision": revision, "mainId": HubModesFixture.main, "voiceId": voice, "defaultId": newChats, "modes": modes, "characters": characters,
+         "computer": ["route": computer ?? ["provider": "fixture", "model": "fixture-model"], "chosen": computer != nil] as [String: Any],
          "tools": [["name": "hub_view_screen", "description": "Read one consented frame"]]]
     }
 

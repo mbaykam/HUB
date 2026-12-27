@@ -235,7 +235,7 @@ extension HubLiveChatView {
             if message.role == "user" {
                 HStack {
                     Spacer(minLength: 48)
-                    Text(message.text.isEmpty ? "Photo" : message.text)
+                    HubLinkedText(message.text.isEmpty ? "Photo" : message.text)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(HubChatPalette.userBubble, in: HubBubbleShape())
