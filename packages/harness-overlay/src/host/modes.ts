@@ -35,10 +35,10 @@ export function startingMode(s:HubCharactersState,sessionId?:string){
  * one. Never an uncensored one unless it was chosen for this. */
 export function computerRouteOf(s:HubCharactersState){
   const quick=s.characters.find(c=>c.id===s.voiceId);
-  return s.computerRoute??(quick?.route&&!isUnrestricted(s,quick.id)?quick.route:s.characters.find(c=>c.id===s.mainId)!.route!);
+  return s.computerRoute??(quick?.route&&!isUnrestricted(s,quick.id)?quick.route:s.characters.find(c=>c.id===s.mainId)?.route);
 }
 /** What the phone gets next to the saved state. */
-export function modeView(s:HubCharactersState){return {modes:modesOf(s),defaultId:startingMode(s,"chat"),computer:{route:computerRouteOf(s),chosen:!!s.computerRoute}};}
+export function modeView(s:HubCharactersState){const route=computerRouteOf(s);return {modes:modesOf(s),defaultId:startingMode(s,"chat"),computer:route?{route,chosen:!!s.computerRoute}:null};}
 
 const same=(a:string,b:string)=>a.trim().toLowerCase()===b.trim().toLowerCase();
 function freeTitle(modes:HubMode[],title:string){let next=title,n=2;while(modes.some(m=>same(m.title,next)))next=`${title} ${n++}`;return next;}

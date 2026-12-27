@@ -555,8 +555,8 @@ export class HubCharacters extends Service {
         await fiber.await();
         mount.fibers.push(fiber);mount.names.set(c.id,toolName);
       }
-      if(agent.ctx.tools?.get?.(ACT_TOOL)){
-        const route=computerRouteOf(s);
+      const route=computerRouteOf(s);
+      if(route&&agent.ctx.tools?.get?.(ACT_TOOL)){
         const fiber=agent.ctx.plugin(nativeSubagent,{provider,toolName:PC_HELPER,backgroundMode:"continuable",enableRunInBackground:true,maxDepth:3,agentOptions:{...route,...(route.maxTokens===undefined&&route.provider!=="openrouter"?{maxTokens:8192}:{})},persona:PC_HELPER_PERSONA,toolFilter:{allow:PC_HELPER_TOOLS.filter(name=>agent.ctx.tools.get(name))}});
         await fiber.await();mount.fibers.push(fiber);
       }
