@@ -53,8 +53,8 @@ export interface SceneMark { id: number; label?: string; text?: string; x: numbe
 /** What the frame shows besides pixels: where it came from and its numbered marks. */
 export interface VisionScene { source: "screen" | "camera"; marks: SceneMark[] }
 /** One overlay the phone pins into the room: on a mark, or at a point/box of a sent frame. */
-export interface OverlayItem { mark?: number; x?: number; y?: number; width?: number; height?: number; style: OverlayStyle; label?: string; step?: number }
-export const OVERLAY_STYLES = ["arrow", "circle", "box", "label", "step"] as const;
+export interface OverlayItem { mark?: number; x?: number; y?: number; width?: number; height?: number; points?: [number, number][]; style: OverlayStyle; label?: string; step?: number; text?: string }
+export const OVERLAY_STYLES = ["arrow", "circle", "box", "label", "step", "text", "path", "area", "cross"] as const;
 export type OverlayStyle = typeof OVERLAY_STYLES[number];
 export interface ScreenOverlay { id: string; items: OverlayItem[]; note: string; sequence: number; clear: boolean; createdAt: number }
 

@@ -29,6 +29,14 @@ test('overlay items target marks or points, and zoomed points map back onto the 
  assert.deepEqual(point,{x:0.375,y:0.625,style:'circle',step:2});
  const [box]=parseOverlayItems([{x:0,y:0,width:1,height:1,style:'box'}],scene,zoom,true);
  assert.deepEqual(box,{x:0.25,y:0.5,width:0.25,height:0.25,style:'box'});
+ assert.deepEqual(parseOverlayItems([{mark:1,style:'text',text:' Reset:  hold \n 10 s '}],scene,undefined,false),[{mark:1,style:'text',text:'Reset: hold\n10 s'}]);
+ assert.throws(()=>parseOverlayItems([{mark:1,style:'text'}],scene,undefined,false),/needs text/);
+ assert.deepEqual(parseOverlayItems([{style:'path',points:[[0.2,0.2],[0.4,0.6]],label:'Cable'}],scene,undefined,false),
+  [{x:(0.2+0.4)/2,y:(0.2+0.6)/2,points:[[0.2,0.2],[0.4,0.6]],style:'path',label:'Cable'}]);
+ const [area]=parseOverlayItems([{style:'area',points:[[0,0],[1,0],[1,1]]}],scene,{x:0.4,y:0.2,width:0.2,height:0.2,label:'C2'},true);
+ assert.deepEqual(area.points.map(p=>p.map(v=>Math.round(v*100)/100)),[[0.4,0.2],[0.6,0.2],[0.6,0.4]]);
+ assert.throws(()=>parseOverlayItems([{style:'area',points:[[0,0],[1,0]]}],scene,undefined,false),/3 to 8 points/);
+ assert.throws(()=>parseOverlayItems([{style:'path',points:[[0,0],[1,2]]}],scene,undefined,false),/between 0 and 1/);
  assert.throws(()=>parseOverlayItems([{mark:7}],scene,undefined,false),/no mark #7/);
  assert.throws(()=>parseOverlayItems([{x:0.5}],scene,undefined,false),/x and y/);
  assert.throws(()=>parseOverlayItems([{x:0.5,y:0.5,style:'laser'}],scene,undefined,false),/style/);

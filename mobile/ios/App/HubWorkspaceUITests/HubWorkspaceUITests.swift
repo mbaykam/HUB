@@ -1434,6 +1434,12 @@ final class HubWorkspaceUITests: XCTestCase {
         app.buttons["Show what HUB sees"].tap()
         sleep(1)
         capture("Video call marks")
+        app.buttons["Hide what HUB sees"].tap()
+        // The other shapes: a text card, a way, an area and "not this one"; and a tap says "this one".
+        app.buttons["hub.camera.clear"].tap()
+        app.otherElements["hub.camera.picture"].coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.5)).tap()
+        sleep(2)
+        capture("Video call text and paths")
         close.tap()
         XCTAssertTrue(app.buttons["Hide canvas"].waitForExistence(timeout: 5))
 
