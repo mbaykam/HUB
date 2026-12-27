@@ -89,27 +89,30 @@ export class PCFiles {
   async search(value: unknown, patience = 2500) {
     const words = foldKnowledgeText(typeof value === "string" ? value : "").split(/\s+/).filter(Boolean).slice(0, 8);
     if (!words.length || words.join("").length > 200) throw new PCFilesError(400, "Type what you are looking for.");
-    const { places } = await this.overview(), until = Date.now() + patience, found: PCEntry[] = [];
+    const { places } = await this.overview(), until = Date.now() + patience, found: { path: string; name: string; folder: boolean; rank: number }[] = [];
     let level = places.map(place => place.path), complete = true;
-    while (level.length && complete && found.length < 300) {
+    for (let depth = 0; level.length && complete; depth++) {
       const next: string[] = [];
-      for (let at = 0; at < level.length; at += 16) {
+      for (let at = 0; at < level.length; at += 64) {
         if (Date.now() > until) { complete = false; break; }
-        await Promise.all(level.slice(at, at + 16).map(async folder => {
+        await Promise.all(level.slice(at, at + 64).map(async folder => {
           for (const item of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
             if (HIDDEN.test(item.name) || !item.isDirectory() && !item.isFile()) continue;
             const path = join(folder, item.name), name = foldKnowledgeText(item.name);
             if (item.isDirectory() && item.name !== "node_modules") next.push(path);
-            if (!words.every(word => name.includes(word))) continue;
-            const info = await stat(path).catch(() => undefined);
-            if (info) found.push({ name: item.name, path, folder: item.isDirectory(), bytes: item.isDirectory() ? 0 : info.size, modified: Math.round(info.mtimeMs) });
+            // What begins with the words comes first, then what lies nearest.
+            if (words.every(word => name.includes(word))) found.push({ path, name: item.name, folder: item.isDirectory(), rank: depth + (name.startsWith(words[0]!) ? 0 : 1000) });
           }
         }));
       }
       level = next;
     }
-    const starts = (entry: PCEntry) => Number(foldKnowledgeText(entry.name).startsWith(words[0]!));
-    return { entries: found.sort((a, b) => starts(b) - starts(a) || b.modified - a.modified).slice(0, 60), complete };
+    const best = found.sort((a, b) => a.rank - b.rank || a.path.length - b.path.length).slice(0, 60);
+    const entries = await Promise.all(best.map(async ({ path, name, folder }): Promise<PCEntry | undefined> => {
+      const info = await stat(path).catch(() => undefined);
+      return info && { name, path, folder, bytes: folder ? 0 : info.size, modified: Math.round(info.mtimeMs) };
+    }));
+    return { entries: entries.filter(entry => entry !== undefined), complete };
   }
 
   /** What may be changed: not the user's folder itself nor its main folders. */
