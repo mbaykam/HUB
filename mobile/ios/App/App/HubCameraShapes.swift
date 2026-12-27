@@ -46,7 +46,7 @@ struct HubCameraOverlayLayer: View {
             let choice = clear ?? free.first ?? preferred
             let moved = hypot(choice.x - preferred.x, choice.y - preferred.y) > 30
             taken.append(frame(text, choice))
-            placed.append(PlacedLabel(id: item.id, text: text, center: choice, from: item.style == .label || moved ? anchor(item) : nil))
+            placed.append(PlacedLabel(id: item.id, text: text, center: choice, from: item.style == .label || moved ? anchor(item, toward: choice) : nil))
         }
         return placed
     }
@@ -58,9 +58,23 @@ struct HubCameraOverlayLayer: View {
         return all.sorted { hypot($0.width, $0.height) < hypot($1.width, $1.height) }
     }()
 
-    /// The part of a mark that its name belongs to.
-    private static func anchor(_ item: HubProjectedOverlay) -> CGPoint {
-        item.style == .path ? item.line.last ?? item.point : item.point
+    /// Where the line to a name starts: at the edge of its mark, not in it.
+    private static func anchor(_ item: HubProjectedOverlay, toward name: CGPoint) -> CGPoint? {
+        let reach: CGFloat
+        switch item.style {
+        case .label, .text: return item.point
+        // The end of a way, a frame and an outline say it by being next to the name.
+        case .path, .area, .arrow: return nil
+        case .box:
+            if let rect = item.rect, HubOverlayGlyph.frames(rect) { return nil }
+            reach = item.radius
+        case .circle: reach = item.radius
+        case .cross: reach = min(item.radius, 26)
+        case .step: reach = 20
+        }
+        let across = name.x - item.point.x, down = name.y - item.point.y, length = hypot(across, down)
+        guard length > reach + 17 else { return nil }
+        return CGPoint(x: item.point.x + across / length * (reach + 2), y: item.point.y + down / length * (reach + 2))
     }
 
     /// The room the drawing itself takes, in small pieces along a line.
@@ -83,7 +97,13 @@ struct HubCameraOverlayLayer: View {
             let inner = rect.insetBy(dx: 11, dy: 11)
             return [around(CGPoint(x: inner.minX, y: inner.minY), 16), around(CGPoint(x: inner.maxX, y: inner.minY), 16),
                     around(CGPoint(x: inner.minX, y: inner.maxY), 16), around(CGPoint(x: inner.maxX, y: inner.maxY), 16)]
-        case .path: return zip(item.line, item.line.dropFirst()).flatMap { along($0, $1) }
+        case .path:
+            let way = zip(item.line, item.line.dropFirst()).flatMap { along($0, $1) }
+            guard let end = item.line.last, let before = item.line.dropLast().last else { return way }
+            // Also the thing it leads to, just past the arrowhead.
+            let length = max(1, hypot(end.x - before.x, end.y - before.y))
+            let thing = CGPoint(x: end.x + (end.x - before.x) / length * 30, y: end.y + (end.y - before.y) / length * 30)
+            return way + [around(thing, 28)]
         case .area: return zip(item.line, item.line.dropFirst() + item.line.prefix(1)).flatMap { along($0, $1) }
         case .arrow:
             let bend = HubOverlayArrow.bend(target: item.point, size: size)

@@ -29,12 +29,13 @@ struct HubCameraCallView: View {
             .accessibilityLabel("Camera picture")
             .accessibilityHint("Tap something to show the assistant which one you mean.")
             .accessibilityIdentifier("hub.camera.picture")
+            // Under the marks: what is pointed out stays bright.
+            shades
             if vision.showMarks { HubSeenMarksLayer(marks: vision.marks, overlays: vision.overlays).ignoresSafeArea() }
             HubCameraOverlayLayer(items: vision.overlays).ignoresSafeArea()
             if let tapped = vision.tapped {
                 HubTapRing().position(tapped).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
             }
-            shades
             VStack(alignment: .leading, spacing: 14) {
                 topBar
                 Spacer()
