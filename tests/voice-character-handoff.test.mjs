@@ -39,6 +39,7 @@ test('in a call a deletion waits until it was read back; harmless work does not'
  assert.match(run('hub_knowledge_delete_note',{id:'n'}),/Not done yet/);assert.match(run('hub_planner',{action:'remove'}),/Not done yet/);assert.match(run('hub_app_share',{id:'a'}),/Not done yet/);
  assert.equal(run('hub_web_search'),undefined);assert.equal(run('hub_schedule',{action:'save'}),undefined);assert.equal(run('hub_mail_search'),undefined);assert.equal(run('send_message'),undefined);
  says('I will delete the note about tea. Is that right?');user('Yes.');assert.equal(run('hub_knowledge_delete_note',{id:'n'}),undefined);
+ assert.match(run('hub_desktop_act',{action:'click'}),/hub_task/,'not by the call itself');assert.equal(run('hub_desktop_look'),undefined);
  says('It is gone.');user('Now the coffee note.');assert.match(run('hub_knowledge_delete_note',{id:'m'}),/Not done yet/,'one yes is for one action');
 });
 
@@ -64,7 +65,7 @@ test('in a call hard work runs on the main assistant while the quick voice model
   await ctx.plugin(SessionTitles,{fallbackMaxWords:5,fallbackMaxBytes:40,maxTitleBytes:80});
   let deployment={provider:'main',model:'mock'};const selections=new Map(),children=[];
   ctx.on('agent/created',({agent})=>{if(agent.session.header.origin==='subagent'){children.push(agent);return;}const ref={current:{provider:'main',model:'mock'},assembled:undefined};selections.set(agent.id,ref);installModelSelection(agent.ctx,ref);},{global:true});
-  const main=new MockAdapter([toolCallResponse('worker-check','fixture_allowed',{}),textResponse('Fixture verified.')]);
+  const main=new MockAdapter([toolCallResponse('worker-check','fixture_allowed',{}),toolCallResponse('worker-pc','hub_desktop_act',{action:'click'}),textResponse('Fixture verified.')]);
   class WithEffort extends MockAdapter{async resolveModel(provider,model){return {...await super.resolveModel(provider,model),reasoning:{efforts:[{id:'low',name:'Low'}]}};}}
   const fast=new WithEffort([
    toolCallResponse('hard-work','hub_task',{description:'Check a harmless fixture',prompt:'Use fixture_allowed once and report the result.'},'I will check it.'),
@@ -78,6 +79,7 @@ test('in a call hard work runs on the main assistant while the quick voice model
   };
   for(const [name,value]of Object.entries({sessionController:controller,agentDefaultModel:{currentSelection:()=>deployment,saveSelection:async value=>{deployment={...value};}},storageDomain:facility,connection:{requestRejection:()=>undefined},webServer:{register:()=>()=>{}}}))Object.defineProperty(ctx,name,{value,configurable:true});
   let checks=0;ctx.tools.register({name:'fixture_allowed',description:'Check an isolated harmless fixture',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:()=>[]},execute:async()=>{checks++;return 'Fixture verified.';}});
+  let hands=0;for(const name of ['hub_desktop_look','hub_desktop_act'])ctx.tools.register({name,description:'The PC screen',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:()=>[]},execute:async()=>{hands++;return 'Done.';}});
   const camo=new CamofoxRuntime({},new AbortController().signal,async()=>new Response(JSON.stringify({ok:true,engine:'camoufox',version:'test'})));
   const characters=new HubCharacters(ctx,join(root,'characters'),camo);await characters.ready;
   const state=characters.store.snapshot(),initial=state.characters.find(c=>c.id===state.voiceId);
@@ -96,14 +98,16 @@ test('in a call hard work runs on the main assistant while the quick voice model
   assert.equal(request.provider,'fast');assert.equal(request.reasoningEffort,'low');assert.equal(request.temperature,0.1);
   assert.ok(offered.includes('hub_task'));for(const name of ['fixture_allowed','hub_schedule','hub_mail_search','web_fetch'])if(ctx.tools.get(name))assert.ok(offered.includes(name),'the call has the chat tool '+name);
   assert.ok(!offered.some(name=>['hub_switch_character','hub_delegate'].includes(name)),'one helper tool, nobody to switch to');
+  // Steps on the PC would keep the call silent: looking is quick, using it is the helper's work.
+  assert.ok(offered.includes('hub_desktop_look')&&!offered.includes('hub_desktop_act'));
   assert.match(request.system,/SPEAK_LIKE_THIS/);assert.doesNotMatch(request.system,/Old name/,'the assistant has one name in every mode');
   // Outside a turn that the user asked for, nothing starts by itself.
   assert.equal((await parent.ctx.tools.execute({agent:parent,name:'fixture_allowed',arguments:{},callId:'nobody-asked',signal:AbortSignal.timeout(1000)})).isError,true);assert.equal(checks,0);
   await voice.speak(2,'Meanwhile, which city is ahead?',()=>{});
   const deadline=Date.now()+8000;let told=[];
   while(!told.length){assert.ok(Date.now()<deadline,'the result was never said');await new Promise(r=>setTimeout(r,10));told=voice.notifications(0).events;}
-  assert.match(told.at(-1).text,/verified/);assert.equal(checks,1);assert.equal(children.length,1);assert.equal(children[0].session.header.parentSession,parent.id);
-  assert.equal(main.requests.length,2);assert.equal(main.requests[0].provider,'main','the hard work ran on the main assistant');
+  assert.match(told.at(-1).text,/verified/);assert.equal(checks,1);assert.equal(hands,1,'the helper used the PC');assert.equal(children.length,1);assert.equal(children[0].session.header.parentSession,parent.id);
+  assert.equal(main.requests.length,3);assert.equal(main.requests[0].provider,'main','the hard work ran on the main assistant');
   assert.deepEqual(deployment,{provider:'main',model:'mock'});assert.deepEqual(characters.store.snapshot().characters.find(c=>c.id===initial.id).tools,{mode:'inherit'},'the voice model follows the main assistant');
   await voice.close();voice=undefined;assert.equal(characters.voiceCalls.has(parent.id),false);assert.equal(parent.ctx.tools.get('hub_task',parent),undefined);
  }finally{await voice?.close();await policies?.close();await ctx.fiber.dispose();await facility?.closeAll();await backend?.close();assert.ok(root.startsWith(join(tmpdir(),'hub-eval-voice-handoff-')));await rm(root,{recursive:true,force:true});}

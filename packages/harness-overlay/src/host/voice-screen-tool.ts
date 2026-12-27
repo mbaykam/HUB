@@ -182,7 +182,7 @@ export function attachVoiceScreenTool(agent: any, ports: ScreenToolPorts, delega
     },
   }) : () => {};
   const offOverlay = ports.overlay ? agent.ctx.tools.register({
-    name: OVERLAY_TOOL, description: OVERLAY_GUIDANCE,
+    name: OVERLAY_TOOL, description: OVERLAY_GUIDANCE + " " + VISION_GUIDANCE,
     parameters: { type: "object", properties: {
       items: { type: "array", maxItems: 8, items: { type: "object", properties: {
         mark: { type: "integer", description: "A numbered mark on the frame you saw." },

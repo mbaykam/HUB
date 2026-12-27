@@ -43,11 +43,42 @@ test('the agenda is current context, not an instruction',()=>{
  assert.doesNotMatch(all(r),/11:00/);assert.deepEqual(r.contexts.map(c=>c.name),['time','hub:agenda-now']);
 });
 
-test('the saved lists of the memory index stay, without internal ids',()=>{
+test('the memory index becomes one line of topics and the list of skills',()=>{
  const text='Generated:\n# Memory navigation\nLong rules.\n\n## Domains (labels only)\n- "Birds" · 17156075-51e7-45c2-a38f-68382835ea79 · active\n\n## Skills (load on demand)\n- quote: "Quote" — "Use when a price is asked."';
  const out=all(compactPrompt({tools:many,sections:[section('hub:instructions:memory.md',text)]}));
- assert.match(out,/- "Birds"\n/);assert.match(out,/- quote: "Quote"/);assert.match(out,/hub_skill_read/);assert.doesNotMatch(out,/Long rules|17156075/);
+ assert.match(out,/by topic: Birds\./);assert.match(out,/- quote: "Quote"/);assert.match(out,/hub_skill_read/);assert.doesNotMatch(out,/Long rules|17156075/);
  const broken=all(compactPrompt({tools:many,sections:[section('hub:instructions:memory.md','Memory navigation is temporarily unavailable.')]}));assert.match(broken,/temporarily unavailable/);
+});
+
+test('topics are said once: the two upper levels, without what is no longer used',()=>{
+ const id='17156075-51e7-45c2-a38f-68382835ea79',line=(path,state='active')=>'- "'+path+'" · '+id+' · '+state;
+ const text='Generated:\n\n## Domains (labels only)\n'+[line('Birds'),line('Birds / Owls'),line('Birds / Owls / Feeding'),line('Garden','inactive'),line('Work')].join('\n')+'\n- 4 more domains: browse hub_memory_index.';
+ const out=all(compactPrompt({tools:many,sections:[section('hub:instructions:memory.md',text)]}));
+ assert.match(out,/by topic: Birds \(Owls\); Work\./);assert.doesNotMatch(out,/Garden|Feeding|17156075/);
+});
+
+test('a call is not told what its tools say already, nor what only the helper needs',()=>{
+ const sections=[section('hub:screen-view','LONG SCREEN GUIDE'),section('harness:source','SOURCE FOLDER'),section('hub:instructions:memory.md','G\n## Domains (labels only)\n- "Birds"\n\n## Skills (load on demand)\n- quote: "Quote"')];
+ const tools=[...many,tool('hub_task'),tool('hub_view_screen','LONG SCREEN GUIDE')],call=compactPrompt({tools,sections,voice:true,searchable:true}),chat=compactPrompt({tools:many,sections,searchable:true});
+ assert.doesNotMatch(all(call),/LONG SCREEN GUIDE|SOURCE FOLDER|Birds|quote/);
+ assert.match(all(call),/hub_view_screen[\s\S]*hub_knowledge_search/);assert.match(call.tools.find(t=>t.name==='hub_view_screen').description,/LONG SCREEN GUIDE/);
+ assert.match(all(chat),/SOURCE FOLDER/);assert.match(all(chat),/- quote/);
+});
+
+test('a tool loses only fields that cannot be used and explanations it has already',()=>{
+ const field=description=>({type:'string',description}),pwsh={...tool('pwsh'),parameters:{type:'object',properties:{command:field('c'),sandbox_permissions:field('wider'),justification:field('why')},required:['command']}};
+ const act={...tool('hub_desktop_act'),parameters:{type:'object',properties:{action:field('a'),keys:field('Key'),steps:{type:'array',items:{type:'object',properties:{action:field('a'),keys:field('Key')},required:['action']}}}}};
+ const policy=text=>[section('sandbox:policy',text)],from=(contexts,name)=>compactPrompt({sections:[],tools:[pwsh,act],contexts}).tools.find(t=>t.name===name).parameters;
+ const open=policy('Current DSH file policy: danger-full-access. Nothing is closed.');
+ assert.deepEqual(Object.keys(from(open,'pwsh').properties),['command']);assert.deepEqual(from(open,'pwsh').required,['command']);
+ assert.deepEqual(from(policy('Current DSH file policy: workspace-write.'),'pwsh'),pwsh.parameters);assert.deepEqual(from([],'pwsh'),pwsh.parameters);
+ const slim=from(open,'hub_desktop_act').properties;assert.equal(slim.keys.description,'Key');assert.deepEqual(slim.steps.items,{type:'object',properties:{action:{type:'string'},keys:{type:'string'}},required:['action']});
+ assert.equal(act.parameters.properties.steps.items.properties.keys.description,'Key');
+});
+
+test('every kind of source line is taken from the facts, and none joins two of them',()=>{
+ const fact=(text,source)=>'### Reviewed user fact · 2026-12-02\n'+text+'\nSource: '+source+'\n';
+ assert.equal(factLines(fact('One.','0937c08a-0d79')+'\n\n'+fact('Two.','memory-77')+'\n\n'+fact('Three.','conversation-1')).trim(),'- One. (2026-12-02)\n- Two. (2026-12-02)\n- Three. (2026-12-02)');
 });
 
 test('tools are looked up only where the model can, and only when there are many',()=>{

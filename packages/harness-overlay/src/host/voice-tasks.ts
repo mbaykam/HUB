@@ -5,6 +5,8 @@ import type { VoiceProfile } from "../voice-profile-contract.ts";
 import { allowedInCall } from "./voice-profile-policy.ts";
 
 export const VOICE_TASK_TOOL = "hub_task";
+/** Work with many steps that would keep the call silent; its helper does it while the user watches and talks. */
+const HELPER_ONLY = new Set(["hub_desktop_act"]);
 const TELLS_A_RESULT = new Set([VOICE_TASK_TOOL, "hub_present", "hub_research", "list_agents", "interrupt_agent"]);
 
 /** Hard to undo or seen by others: goes by what the tool says it does, so a new tool needs no entry here. */
@@ -56,7 +58,7 @@ export async function attachNativeVoiceTasks(agent: VoiceAgent, route?: VoiceMod
   const prompt = agent.ctx.systemPrompt as typeof agent.ctx.systemPrompt & { assemble?: unknown };
   const offSchemas = typeof prompt.assemble === "function" ? (agent.ctx.on as Function)("system-prompt/assemble", async (_assembly: unknown, context: { scope?: { id?: string } }, next: () => Promise<{ tools: { name: string }[] }>) => {
     const assembled = await next();
-    return context.scope?.id === agent.id ? { ...assembled, tools: assembled.tools.filter(tool => tool.name !== "hub_delegate" && (!options?.currentProfile || allowedInCall(options.currentProfile(), tool.name))) } : assembled;
+    return context.scope?.id === agent.id ? { ...assembled, tools: assembled.tools.filter(tool => tool.name !== "hub_delegate" && !HELPER_ONLY.has(tool.name) && (!options?.currentProfile || allowedInCall(options.currentProfile(), tool.name))) } : assembled;
   }, { prepend: true }) as (() => void) : undefined;
   if (!tools.guard) throw new Error("Voice coordination requires native execution guards");
   // Scope to the coordinator identity: children keep the user's actual tool
@@ -65,6 +67,7 @@ export async function attachNativeVoiceTasks(agent: VoiceAgent, route?: VoiceMod
     // Only a result that arrives by itself is limited: it is told or shown, and
     // text inside it can never start work that nobody asked for.
     if (exec.agent !== agent || TELLS_A_RESULT.has(exec.name)) return;
+    if (HELPER_ONLY.has(exec.name)) return "In a call a helper uses the PC, so you can keep talking and the user can watch: start it with hub_task.";
     if (currentTurnHasUserRequest(agent)) return readsBackFirst(exec.name, exec.arguments) && !answersAQuestion(agent)
       ? "Not done yet: a word can be misheard in a call. Say in one short sentence what exactly you are about to do and ask if that is right, then end your turn. Do it after their yes." : undefined;
     if (options?.allowNested?.(exec)) return;
