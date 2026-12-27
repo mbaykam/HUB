@@ -193,21 +193,6 @@ struct HubAppsView: View {
                     .disabled(api == nil)
                 }
                 connection
-                if let notice {
-                    HStack {
-                        Label(notice, systemImage: deleted == nil ? "info.circle" : "trash").font(.subheadline)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if let deleted {
-                            Button("Undo") { Task { await undo(deleted) } }
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .buttonStyle(.hub)
-                                .accessibilityIdentifier("hub.apps.undo")
-                        }
-                    }
-                        .hubTile()
-                        .transition(.opacity)
-                }
                 if let snapshot {
                     if snapshot.apps.isEmpty && knowledge.isEmpty { empty }
                     if !snapshot.apps.isEmpty {
@@ -228,9 +213,10 @@ struct HubAppsView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
-            .animation(.easeInOut(duration: 0.2), value: notice)
             .erased()
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bar }
+        .animation(.easeOut(duration: 0.2), value: notice)
         .refreshable { await load() }
         .task(id: Load(api: api.map { ObjectIdentifier($0) }, visible: visible)) {
             guard visible else { return }
@@ -257,6 +243,23 @@ struct HubAppsView: View {
             Button("Save") { Task { await change(nil, .accountKey(key.trimmingCharacters(in: .whitespacesAndNewlines))) } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("With your key, shared links last as long as you choose and can be taken down early. The key stays on your HUB. Leave it empty to remove it.") }
+    }
+
+    /// What just happened, over the list, so Undo is never out of sight.
+    @ViewBuilder private var bar: some View {
+        if let notice {
+            HStack(spacing: 12) {
+                Text(notice).font(.subheadline).lineLimit(3).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                if let deleted {
+                    Button { Task { await undo(deleted) } } label: {
+                        Text("Undo").font(.subheadline.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent).frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.hub)
+                    .accessibilityIdentifier("hub.apps.undo")
+                }
+            }
+            .modifier(HubFilesBar())
+        }
     }
 
     private var empty: some View {

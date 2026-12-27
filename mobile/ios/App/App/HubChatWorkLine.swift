@@ -6,6 +6,7 @@ import HubNative
 struct HubWorkLine<Details: View>: View {
     let words: String
     var running = false
+    var failed = false
     var name = "hub.chat.work"
     @State var open = false
     @ViewBuilder let details: () -> Details
@@ -13,7 +14,8 @@ struct HubWorkLine<Details: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
-                HubWorkWords(words: words, running: running, symbol: "chevron.right", turned: open)
+                // Opened, the step of the moment is in the list already.
+                HubWorkWords(words: running && open ? String(localized: "Working") : words, running: running, failed: failed, symbol: "chevron.right", turned: open)
             }
             .buttonStyle(.hub)
             .accessibilityLabel(running ? "Working: " + words : words)
@@ -29,6 +31,7 @@ struct HubWorkLine<Details: View>: View {
 struct HubWorkWords: View {
     let words: String
     var running = false
+    var failed = false
     var symbol: String?
     var turned = false
     @State private var faint = false
@@ -42,9 +45,9 @@ struct HubWorkWords: View {
             }
         }
         .font(.subheadline)
-        .foregroundStyle(HubWorkspacePalette.muted)
-        .opacity(faint ? 0.5 : 1)
-        .frame(minHeight: 36, alignment: .leading)
+        .foregroundStyle(failed ? HubTint.warm : HubWorkspacePalette.muted)
+        .opacity(faint ? 0.8 : 1)
+        .frame(minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
         .task(id: running && !still) {
             // With a rest after every breath, instead of an animation without an end.

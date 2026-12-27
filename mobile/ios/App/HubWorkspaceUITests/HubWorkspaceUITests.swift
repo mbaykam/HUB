@@ -158,16 +158,7 @@ final class HubWorkspaceUITests: XCTestCase {
             sleep(2)
             if kind != "control" { capture(name) }
             if kind == "pc" {
-                // Smaller, larger again: both without having to know a gesture.
-                let size = app.buttons["hub.live.float.size"], tall = float.frame.height
-                XCTAssertTrue(size.exists && app.buttons["hub.live.float.close"].exists)
-                size.tap()
-                sleep(1)
-                XCTAssertLessThan(float.frame.height, tall / 2, "One line instead of the picture")
-                capture("Floating PC screen made small")
-                size.tap()
-                sleep(1)
-                XCTAssertEqual(float.frame.height, tall, accuracy: 2)
+                XCTAssertTrue(app.buttons["hub.live.float.close"].exists, "Closing needs no gesture")
             }
             float.tap()
             XCTAssertTrue(app.buttons["hub.live.close"].waitForExistence(timeout: 15))
@@ -338,6 +329,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Looked at the PC screen"].exists, "The rest waits for a tap")
         sleep(1)
         capture("One grey line while it works")
+        XCTAssertTrue(app.buttons["hub.chat.steps"].firstMatch.exists, "What was done for the answer before")
         line.tap()
         XCTAssertTrue(app.staticTexts["Looked at the PC screen"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Clicked File"].exists)

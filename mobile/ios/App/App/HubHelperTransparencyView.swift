@@ -13,7 +13,7 @@ struct HubHelperTransparencyCard: View {
 
     var body: some View {
         Button(action: open) {
-            HubWorkWords(words: words, running: work?.running ?? (helper.state == .running), symbol: "chevron.right")
+            HubWorkWords(words: words, running: work?.running ?? (helper.state == .running), failed: work.map { $0.outcome == "failed" } ?? (helper.state == .failed), symbol: "chevron.right")
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.hub)

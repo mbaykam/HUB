@@ -89,10 +89,6 @@ final class HubLiveFloatWindow: UIWindow {
         drag.maximumNumberOfTouches = 1
         panel.addGestureRecognizer(drag)
         isHidden = true
-        shape.toggle = { [weak self] in
-            self?.shape.small.toggle()
-            self?.place(animated: true)
-        }
 
         // After the change, when the new value can be read.
         link.$floating.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
@@ -170,13 +166,11 @@ final class HubLiveFloatWindow: UIWindow {
         let full = CGSize(width: 184, height: 144)
         // Over a chat a few lines of it must fit next to the picture as well.
         let cramped = HubFloatingPlace.needsPill(height: full.height + (overChat ? 130 : 0), area: area, avoid: taken)
-        let line = cramped || shape.small
-        let size = line ? CGSize(width: min(340, area.width - HubFloatingPlace.margin * 2), height: 48) : full
+        let size = cramped ? CGSize(width: min(340, area.width - HubFloatingPlace.margin * 2), height: 48) : full
         // The newest messages are at the bottom of a chat, so there it stays at the top.
         let spot: HubFloatingPlace.Corner = !overChat ? corner : corner == .bottomLeft ? .topLeft : corner == .bottomRight ? .topRight : corner
         let frame = HubFloatingPlace.frame(spot, size: size, area: area, avoid: taken)
-        if shape.line != line { shape.line = line }
-        if shape.cramped != cramped { shape.cramped = cramped }
+        if shape.line != cramped { shape.line = cramped }
         // A chat keeps this much of its top free, so no message lies under it.
         HubLiveFloatEdge.shared.set(frame.midY < area.midY ? frame.maxY : 0)
         move(to: frame, animated: animated)
@@ -232,16 +226,8 @@ final class HubLiveFloatWindow: UIWindow {
 
 @MainActor
 final class HubLiveFloatShape: ObservableObject {
-    private static let smallKey = "hub.live.small"
-    /// One line of text instead of a picture.
+    /// One line of text, where there is no room for a picture.
     @Published var line = false
-    /// There is no room for the picture now.
-    @Published var cramped = false
-    /// Made small by the owner; it stays that way.
-    @Published var small = UserDefaults.standard.bool(forKey: HubLiveFloatShape.smallKey) {
-        didSet { UserDefaults.standard.set(small, forKey: Self.smallKey) }
-    }
-    var toggle: () -> Void = {}
 }
 
 /// How far down the small window reaches while it rests at the top, on the screen.
@@ -283,7 +269,7 @@ struct HubLiveFloatView: View {
                         .foregroundStyle(HubWorkspacePalette.accent)
                         .accessibilityLabel("Show what else is running")
                     }
-                    if shape.line { buttons }
+                    if shape.line { close }
                 }
                 .font(.footnote)
                 .padding(.leading, 12)
@@ -291,7 +277,7 @@ struct HubLiveFloatView: View {
                 .frame(height: shape.line ? 48 : 40)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .topTrailing) { if !shape.line { buttons } }
+            .overlay(alignment: .topTrailing) { if !shape.line { close } }
             .background(HubWorkspacePalette.panel)
             .clipShape(RoundedRectangle(cornerRadius: shape.line ? 22 : 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: shape.line ? 22 : 18, style: .continuous).strokeBorder(HubWorkspacePalette.border.opacity(0.14)))
@@ -316,26 +302,17 @@ struct HubLiveFloatView: View {
         }
     }
 
-    /// Smaller (or larger again) and away, always in sight.
-    private var buttons: some View {
-        HStack(spacing: 0) {
-            if !shape.cramped {
-                button(shape.line ? "arrow.up.left.and.arrow.down.right" : "minus", action: shape.toggle)
-                    .accessibilityLabel(shape.line ? Text("Show the picture") : Text("Make smaller"))
-                    .accessibilityIdentifier("hub.live.float.size")
-            }
-            button("xmark") { link.sendFloatingAway() }
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("hub.live.float.close")
-        }
-    }
-    private func button(_ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.caption.weight(.bold)).foregroundStyle(Color.white)
+    /// Away to the edge of the screen, where a small button stays.
+    private var close: some View {
+        Button { link.sendFloatingAway() } label: {
+            Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(Color.white)
                 .frame(width: 26, height: 26).background(Color.black.opacity(0.6), in: Circle())
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.hub)
+        .accessibilityLabel("Close")
+        .accessibilityHint("Leaves a small button at the edge of the screen.")
+        .accessibilityIdentifier("hub.live.float.close")
     }
 
     /// Which picture belongs to this work.

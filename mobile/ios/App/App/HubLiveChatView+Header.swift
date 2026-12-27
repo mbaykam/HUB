@@ -379,7 +379,7 @@ extension HubLiveChatView {
             let failure = steps.last { $0.kind == .failure }
             HubWorkLine(words: failure?.title ?? HubWorkSummary.words(tools: steps.compactMap(\.rawName), steps: steps.count,
                                                                       only: steps.first.map { HubLiveSteps.past($0.title) }),
-                        name: "hub.chat.steps", open: preferences.transcript != .compact) {
+                        failed: failure != nil, name: "hub.chat.steps", open: preferences.transcript != .compact) {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(steps) { activityRow($0) }
                 }

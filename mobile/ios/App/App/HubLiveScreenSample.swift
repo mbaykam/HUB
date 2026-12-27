@@ -71,25 +71,31 @@ enum HubLiveScreenSample {
     /// Two tools run at once here and the first of them fails; the last one still runs.
     nonisolated static func steps(now: Int) -> Data {
         func event(_ sequence: Int, _ type: String, _ data: [String: Any]) -> [String: Any] {
-            ["event": ["type": type, "seq": sequence, "time": now, "data": data] as [String: Any]]
+            ["event": ["type": type, "seq": sequence + 9, "time": now, "data": data] as [String: Any]]
         }
         func call(_ sequence: Int, _ id: String, _ name: String, _ arguments: String) -> [String: Any] {
-            event(sequence, "tool/call", ["turn": 1, "callId": id, "name": name, "arguments": arguments])
+            event(sequence, "tool/call", ["turn": 2, "callId": id, "name": name, "arguments": arguments])
         }
         func done(_ sequence: Int, _ id: String, _ words: String) -> [String: Any] {
             let result: [String: Any] = ["type": "tool-result", "toolCallId": id, "isError": false, "content": [["type": "text", "text": #"{"controls":["c1 button \"File\" 246,140","c2 button \"Save\" 270,190"]}"#] as [String: Any],
                                                                                                                  ["type": "image", "attachment": attachment] as [String: Any]]]
-            return event(sequence, "tool/result", ["turn": 1, "meta": ["kind": "hub-desktop", "name": words], "message": ["content": [result]]])
+            return event(sequence, "tool/result", ["turn": 2, "meta": ["kind": "hub-desktop", "name": words], "message": ["content": [result]]])
         }
         let failed: [String: Any] = ["type": "tool-result", "toolCallId": "c2", "isError": true]
         let records = [
+            event(-8, "user/message", ["source": ["kind": "user"], "content": [["type": "text", "text": "Is https://example.com/library the right page?"]]]),
+            event(-7, "turn/start", [:]),
+            event(-6, "tool/call", ["turn": 1, "callId": "b1", "name": "web_fetch", "arguments": #"{"url":"https://example.com/library"}"#]),
+            event(-5, "tool/result", ["turn": 1, "message": ["content": [["type": "tool-result", "toolCallId": "b1", "isError": false] as [String: Any]]]]),
+            event(-4, "assistant/message", ["turn": 1, "message": ["content": [["type": "text", "text": "Yes, that is the one. Opening hours are on example.com/hours, or write to desk@example.com."]]]]),
+            event(-3, "turn/end", ["reason": ["kind": "completed"]]),
             event(1, "user/message", ["source": ["kind": "user"], "content": [["type": "text", "text": "Save the shopping list on my PC, and see when the library opens."]]]),
             event(2, "turn/start", [:]),
             call(3, "c1", "hub_desktop_look", "{}"),
             done(4, "c1", "Looked at the PC screen"),
             call(5, "c2", "web_fetch", #"{"url":"https://example.com/library"}"#),
             call(6, "c3", "hub_desktop_act", #"{"action":"click","control":"c1"}"#),
-            event(7, "tool/result", ["turn": 1, "error": ["name": "Error", "code": "The page did not open"], "message": ["content": [failed]]]),
+            event(7, "tool/result", ["turn": 2, "error": ["name": "Error", "code": "The page did not open"], "message": ["content": [failed]]]),
             done(8, "c3", #"Click button "File""#),
             call(9, "c5", "hub_web_research", #"{"question":"Which small heat pumps are quiet enough for a bedroom?"}"#),
             call(10, "c4", "hub_desktop_act", #"{"action":"click","control":"c2"}"#),
