@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.65
+
+- Backup: the daily copy can also go to your iCloud, locked with a recovery code that only you keep. It is off until you turn it on in Settings, Backup, and it needs iCloud for Windows on the PC.
+- Calls: the voice says prices, percentages, times, dates and units as words, in English and Turkish. Before, 1.05 became "1.5" and Turkish numbers were hard to understand.
+- Calls: a sign the voice does not know, such as ₺, no longer makes it skip the whole sentence.
+
 ## 1.10.64
 
 - iPhone: a new look on plain black, with a faint light at the bottom edge. The colour of that light can be chosen or left to change slowly.
