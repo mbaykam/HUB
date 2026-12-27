@@ -48,6 +48,13 @@ test("nothing outside the user's own folders can be reached", async t => {
   signOut(); assert.equal((await ask("")).status, 401); assert.equal((await ask("/clipboard")).status, 401);
 });
 
+test("a user folder with a second name opens the same, and still nothing outside it", async t => {
+  const { root, home, parts } = await pc(t), second = join(root, "second name"); await symlink(home, second, "junction");
+  const files = new PCFiles(second, parts), { places } = await files.overview(), documents = places.find(place => place.name === "Documents").path;
+  assert.equal((await files.list(documents)).entries.length, 4); assert.equal((await files.list(join(second, "Documents"))).entries.length, 4);
+  for (const path of [join(root, "outside.txt"), join(home, ".ssh", "key"), join(second, ".ssh", "key")]) await assert.rejects(files.where(path), error => error.status === 423, path);
+});
+
 test("a large file comes to the phone in parts, and a changed one is noticed", async t => {
   const { home, ask } = await pc(t), data = Buffer.alloc(PC_PART_BYTES + 5, 7), path = join(home, "Downloads", "film.bin"); await writeFile(path, data);
   const [entry] = (await (await ask("?path=" + encodeURIComponent(join(home, "Downloads")))).json()).entries;

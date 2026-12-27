@@ -45,14 +45,14 @@ export async function retainFrontendNotices({ harnessRoot, runtimeRoot, frontend
   const notices = await collectInstalledUINotices(harnessRoot);
   const katexRoots = notices.filter(item => item.file.endsWith("node_modules/katex/LICENSE")).map(item => resolve(harnessRoot, dirname(item.file)));
   if (!katexRoots.length) throw new Error("Pinned KaTeX font license is missing");
-  const fontHashes = new Set(), records = [];
+  const fontHashes = new Set(), records = [], sourceRoot = await realpath(harnessRoot);
   for (const root of katexRoots) {
     const fonts = await inside(harnessRoot, join(root, "dist/fonts"));
     for (const name of (await readdir(fonts)).sort()) {
       const path = await inside(harnessRoot, join(fonts, name));
       if (!(await stat(path)).isFile()) continue;
       if (/^(?:license|copying|notice|ofl|copyright)(?:[._-].*)?$/i.test(name)) {
-        records.push(`${relative(harnessRoot, path).split(sep).join("/")}\n${await readFile(path, "utf8")}`);
+        records.push(`${relative(sourceRoot, path).split(sep).join("/")}\n${await readFile(path, "utf8")}`);
       } else if (/\.(ttf|woff2?)$/i.test(name)) {
         const bytes = await readFile(path);
         fontHashes.add(sha256(bytes));
