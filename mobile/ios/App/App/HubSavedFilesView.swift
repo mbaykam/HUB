@@ -73,7 +73,7 @@ struct HubSavedFilesView: View {
             .erased()
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
-        .hubDismissesKeyboardOnScroll { typing.wrappedValue = false }
+        .hubScrollHidesKeyboard()
         .refreshable { await model.load(api) }
         .task(id: Load(visible: visible, landed: transfers.landed)) { if visible { await model.load(api) } }
         .task(id: words) { await model.search(words, api: api) }
@@ -82,7 +82,7 @@ struct HubSavedFilesView: View {
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { model.notice = nil } }
         }
-        .onChange(of: visible) { if !$0 { chosen = nil; model.notice = nil } }
+        .onChange(of: visible) { if !$0 { chosen = nil; model.notice = nil; typing.wrappedValue = false } }
         .onChange(of: page?.id) { if $0 != nil { typing.wrappedValue = false } }
         .onChange(of: renaming?.id) { if $0 != nil { typing.wrappedValue = false } }
         .modifier(HubFilesDialogs(renaming: $renaming, name: $name, photos: $photos, picking: $picking,

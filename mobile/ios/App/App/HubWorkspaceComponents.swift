@@ -133,6 +133,12 @@ extension View {
             simultaneousGesture(drag)
         }
     }
+
+    /// Only the system's own way, for a page that is also swiped sideways: a
+    /// drag gesture of ours would keep the swipe from the pages.
+    @ViewBuilder func hubScrollHidesKeyboard() -> some View {
+        if #available(iOS 16.0, *) { scrollDismissesKeyboard(.immediately) } else { self }
+    }
 }
 
 /// A button in a list or a form that is only words. The accent tells it from

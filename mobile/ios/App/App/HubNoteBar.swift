@@ -240,7 +240,7 @@ struct HubNoteBar: View {
         return Button { tools.editor?.sizeChosen(part) } label: {
             Text(title).font(.subheadline.weight(.medium)).lineLimit(1).fixedSize().dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .foregroundStyle(on ? HubWorkspacePalette.accent : Color.primary)
-                .padding(.horizontal, 9).frame(minWidth: 44, minHeight: 48).contentShape(Rectangle())
+                .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 48).contentShape(Rectangle())
         }
         .accessibilityAddTraits(on ? .isSelected : [])
     }
