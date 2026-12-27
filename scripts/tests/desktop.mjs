@@ -22,6 +22,7 @@ const taskFiles = Object.freeze({
     "app-update-settings.test.mjs",
     "app-update.test.mjs",
     "appimage-packaging.test.mjs",
+    "architecture-map.test.mjs",
     "assertion-policy.test.mjs",
     "cross-platform-packaging.test.mjs",
     "desktop-i18n.test.mjs",
