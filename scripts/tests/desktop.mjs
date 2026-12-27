@@ -182,6 +182,7 @@ const taskFiles = Object.freeze({
     "mobile-session-identity.test.mjs",
     "knowledge-recall-instructions.test.mjs",
     "instruction-settings.test.mjs",
+  "instruction-page.test.mjs",
     "memory-topics.test.mjs",
     "speech-model-downloads.test.mjs",
     "speech-preview.test.mjs",

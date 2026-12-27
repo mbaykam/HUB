@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.67
+
+- Settings, Instructions: the modes have their own names there, and each text says in plain words when it is sent.
+
 ## 1.10.66
 
 - Files: a page for everything HUB keeps, by time and with small pictures. Search by name or inside the files, also in the folders of the PC. Rename, share, use one in a chat, and delete with thirty days to change your mind.
