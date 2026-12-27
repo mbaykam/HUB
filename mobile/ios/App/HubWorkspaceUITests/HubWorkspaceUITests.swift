@@ -1044,7 +1044,7 @@ final class HubWorkspaceUITests: XCTestCase {
     func testBrainTab() {
         let app = readFixtureApp()
         openTab("brain", app)
-        XCTAssertTrue(app.buttons["hub.brain.search"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["hub.brain.search"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Coding Projects"].exists)
         sleep(3)
         capture("Brain")
@@ -1054,6 +1054,69 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(stocks, timeout: 10), "Home answers again after Brain")
         stocks.tap()
         XCTAssertTrue(app.textFields["hub.markets.search"].waitForExistence(timeout: 10))
+    }
+
+    /// A search lights up what it found; from there a tap leads to what is
+    /// connected, back again, and into the text, always with the graph above.
+    @MainActor
+    func testBrainSearchLeadsThroughTheGraph() {
+        let app = readFixtureApp(extraArguments: ["--hub-big-brain"])
+        openTab("brain", app)
+        let search = app.textFields["hub.brain.search"], count = app.staticTexts["hub.brain.count"]
+        XCTAssertTrue(waitUntilOnScreen(search, timeout: 10))
+        sleep(3)
+        capture("Brain of a useful size")
+        search.tap()
+        search.typeText("oil")
+        XCTAssertTrue(count.waitForExistence(timeout: 10))
+        XCTAssertEqual(count.label, "8 found")
+        XCTAssertFalse(app.buttons["hub.tab.home"].exists, "the keyboard has the bottom of the screen")
+        sleep(2)
+        capture("Brain search while typing")
+        search.typeText("\n")
+        XCTAssertTrue(app.staticTexts["Oak bench"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["hub.tab.home"].waitForExistence(timeout: 5))
+        sleep(2)
+        capture("Brain found")
+
+        app.buttons["hub.brain.card"].firstMatch.swipeLeft()
+        XCTAssertTrue(app.staticTexts["2 of 8"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Finishing oils"].exists)
+        sleep(2)
+        capture("Brain next found")
+
+        // On to something connected, and back.
+        let door = app.buttons["Squeaky door"].firstMatch
+        XCTAssertTrue(waitUntilOnScreen(door, timeout: 5))
+        touch(door, app)
+        let back = app.buttons["hub.brain.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertEqual(back.label, "Back to Finishing oils")
+        sleep(2)
+        capture("Brain walked on")
+        app.buttons["hub.brain.read"].tap()
+        XCTAssertTrue(app.staticTexts["Next time"].waitForExistence(timeout: 5), "the whole note, without leaving the graph")
+        sleep(2)
+        capture("Brain reading")
+        back.tap()
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        app.buttons["hub.brain.open"].tap()
+        let brain = app.navigationBars["Knowledge"].buttons["Brain"]
+        XCTAssertTrue(brain.waitForExistence(timeout: 8))
+        brain.tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.brain.close"], timeout: 8), "back where they were")
+        app.buttons["hub.brain.close"].tap()
+        XCTAssertTrue(app.staticTexts["Brain"].waitForExistence(timeout: 5))
+
+        app.buttons["Woodwork"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Birch shelf"].waitForExistence(timeout: 5), "a topic shows what is in it")
+        sleep(2)
+        capture("Brain topic")
+        app.buttons["hub.brain.close"].tap()
+        search.tap()
+        search.typeText("zeppelin")
+        XCTAssertTrue(app.staticTexts["hub.brain.nothing"].waitForExistence(timeout: 10))
+        capture("Brain nothing found")
     }
 
     private static let thesis = "7d3c4d0e-0d55-4e43-9d1e-5a0c4c1f2b11"
@@ -1508,17 +1571,16 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Tidy up undone")
     }
 
-    /// Knowledge opens from the Brain tab's search.
+    /// Everything as a list, from the Brain tab's menu.
     @MainActor
     private func openKnowledge(_ app: XCUIApplication) {
         openTab("brain", app)
-        let explore = app.buttons["hub.brain.search"]
-        XCTAssertTrue(waitUntilOnScreen(explore, timeout: 20))
-        touch(explore, app)
+        let add = app.buttons["Add to your brain"], list = app.buttons["Everything as a list"]
+        XCTAssertTrue(waitUntilOnScreen(add, timeout: 20))
+        touch(add, app)
+        XCTAssertTrue(waitUntilHittable(list, timeout: 8))
+        list.tap()
         XCTAssertTrue(app.navigationBars["Knowledge"].waitForExistence(timeout: 10))
-        // The search opens ready to type; Return puts the keyboard away.
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "The search is ready to type in")
-        app.textFields["Find records"].typeText("\n")
         sleep(1)
     }
 

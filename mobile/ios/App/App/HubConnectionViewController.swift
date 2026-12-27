@@ -277,7 +277,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             UserDefaults.standard.removeObject(forKey: key)
         }
         let decoder = JSONDecoder()
-        let graph = """
+        let graph = HubBrainFixture.graph ?? """
             {"nodes":[{"id":"note-project","title":"Planning a coding project","kind":"note"},
              {"id":"note-device","title":"Mobile development","kind":"note"},
              {"id":"note-research","title":"Research notes","kind":"note"},

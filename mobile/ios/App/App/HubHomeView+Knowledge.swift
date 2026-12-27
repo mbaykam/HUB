@@ -28,7 +28,7 @@ extension HubHomeView {
         VStack(alignment: .leading, spacing: 12) {
             if !pushed { HStack {
                 if selectedNoteID != nil {
-                    Button(action: clearKnowledgeSelection) { Label("Knowledge", systemImage: "chevron.left") }
+                    Button(action: leaveKnowledgeNote) { Label(knowledgeFromBrain ? "Brain" : "Knowledge", systemImage: "chevron.left") }
                         .disabled(noteSaving || noteEditing)
                 } else {
                     Text("Knowledge").font(.headline).accessibilityAddTraits(.isHeader)
@@ -79,7 +79,7 @@ extension HubHomeView {
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 if selectedNoteID != nil {
-                    Button(action: clearKnowledgeSelection) { Label("Knowledge", systemImage: "chevron.left").labelStyle(.titleAndIcon) }
+                    Button(action: leaveKnowledgeNote) { Label(knowledgeFromBrain ? "Brain" : "Knowledge", systemImage: "chevron.left").labelStyle(.titleAndIcon) }
                         .disabled(noteSaving || noteEditing)
                 }
             }
@@ -131,6 +131,11 @@ extension HubHomeView {
                 }
             }
         }
+    }
+
+    /// Back to where the note was opened from.
+    func leaveKnowledgeNote() {
+        if knowledgeFromBrain { knowledgeOpen = false } else { clearKnowledgeSelection() }
     }
 
     func refreshKnowledgeGraph() async {
@@ -188,6 +193,7 @@ extension HubHomeView {
                         .frame(minHeight: 44)
                         if model.knowledge?.nodes.contains(where: { $0.id == note.id }) == true {
                             Button {
+                                knowledgeFromBrain = false
                                 showLocalGraph(note.id)
                                 clearKnowledgeSelection()
                             } label: { Label("Local graph", systemImage: "point.3.connected.trianglepath.dotted") }
@@ -331,7 +337,7 @@ extension HubHomeView {
                     HubActionButton("Retry refreshing Knowledge") { Task { await refreshKnowledgeGraph() } }
                         .font(.footnote).frame(minHeight: 44)
                 }
-                HubKnowledgeSearchField(query: $knowledgeQuery, focusOnOpen: $knowledgeSearchOnOpen)
+                TextField("Find records", text: $knowledgeQuery).submitLabel(.search).hubSearchField(clearing: $knowledgeQuery)
                 // While searching, the results take the graph's place.
                 if query.isEmpty {
                     Picker("Knowledge view", selection: $knowledgeTab) {
@@ -548,27 +554,6 @@ extension HubHomeView {
             Button(action: connect) { Label(title, systemImage: "arrow.clockwise") }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("hub.home.connection")
-        }
-    }
-}
-
-/// Knowledge's search at the top of the page.
-struct HubKnowledgeSearchField: View {
-    @Binding var query: String
-    @Binding var focusOnOpen: Bool
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        TextField("Find records", text: $query)
-            .submitLabel(.search)
-            .focused($focused)
-            .hubSearchField(clearing: $query)
-        .task {
-            guard focusOnOpen else { return }
-            focusOnOpen = false
-            // The page is still sliding in; focus asked for too early is dropped.
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            if !Task.isCancelled { focused = true }
         }
     }
 }

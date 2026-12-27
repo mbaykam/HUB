@@ -86,8 +86,6 @@ struct HubHomeView: View {
     @State var draggingTile: String?
     @State var openingTile: String?
     @State var runningTileApp: HubAppRun?
-    /// How far the Brain tab's title and search reach down over the graph.
-    @State var brainHeaderHeight: CGFloat = 0
     @StateObject var markets = HubMarketsModel()
     @StateObject var steps = HubStepsModel()
     @State var naming: HubChannelNaming?
@@ -126,8 +124,8 @@ struct HubHomeView: View {
     @State var knowledgeGraphReset = 0
     @State var knowledgeTab = KnowledgeTab.graph
     @State var knowledgeQuery = ""
-    /// Opened from the Brain tab's search: the keyboard is ready at once.
-    @State var knowledgeSearchOnOpen = false
+    /// The note was opened from the Brain tab, and back leads there.
+    @State var knowledgeFromBrain = false
     @State var knowledgeSearchResponse: KnowledgeSearchResponse?
     @State var knowledgeSearchRetry = 0
     @State var selectedChat: (request: HubNativeChatRequest, api: HubConversationAPI)?
@@ -256,7 +254,7 @@ struct HubHomeView: View {
             guard !open else { return }
             clearKnowledgeSelection()
             knowledgeQuery = ""
-            knowledgeSearchOnOpen = false
+            knowledgeFromBrain = false
             knowledgeLocalCenter = nil
             knowledgeFocusedDomain = nil
         }
