@@ -648,6 +648,8 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         normalize(editedRange ?? textView.selectedRange)
         editedRange = nil
         applying = false
+        keepMarks()
+        showStyle()
         notify(typing: true)
     }
 
@@ -667,7 +669,21 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
             for key in [NSAttributedString.Key.hubLine, .hubIndent, .hubChecked, .font, .paragraphStyle, .foregroundColor] { attributes[key] = fresh[key] }
         }
         textView.typingAttributes = attributes
+        keepMarks()
         showStyle()
+    }
+
+    /// Bold, italic and struck through go on from the letter before the caret.
+    /// The text view forgets them each time the line gets its look.
+    private func keepMarks() {
+        guard let textView, textView.selectedRange.length == 0 else { return }
+        let at = textView.selectedRange.location, line = paragraphKind(at: at)
+        guard at > line.range.location + line.marker, at <= storage.length else { return }
+        let before = storage.attributes(at: at - 1, effectiveRange: nil)
+        guard before[.attachment] == nil else { return }
+        var attributes = textView.typingAttributes
+        for key in [NSAttributedString.Key.hubBold, .hubItalic, .hubStrike] { attributes[key] = before[key] }
+        textView.typingAttributes = attributes
     }
 
     func textViewDidBeginEditing(_ textView: UITextView) { tools?.editing = true; showStyle() }

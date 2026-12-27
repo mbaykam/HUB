@@ -1100,7 +1100,7 @@ final class HubBrainLayerView: UIView, UIGestureRecognizerDelegate {
             let below = node.radius * lastGrow * (node.kind == .project ? 1.9 : 1) * (i == focus ? 1.8 : 1) + 4
             var box: CGRect?
             if target > 0 {
-                let needed = i == focus || kinds[i] == .hub || kinds[i] == .project
+                let needed = i == focus || kinds[i] == .hub || kinds[i] == .project || found.count <= 12 && found.contains(i)
                 if let place = placer.place(layer.bounds.size, at: points[i], gap: below, last: labelSpots[i], needed: needed) {
                     box = place.box
                     labelSpots[i] = place.spot

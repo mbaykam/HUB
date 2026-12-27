@@ -18,6 +18,10 @@ final class HubFilesModel: ObservableObject {
     /// The file on its way to the phone, and how much of it is here.
     @Published private(set) var opening: (id: String, share: Double)?
 
+    /// Counts what was changed here, so a list asked for earlier is known to be old.
+    private var changes = 0
+    private var changing = 0
+
     /// Web pages run under Apps instead.
     var files: [HubSavedFile] { (list?.files ?? []).filter { $0.kind != .app } }
     var removed: [HubSavedFile] { (list?.removed ?? []).filter { $0.kind != .app } }
@@ -28,8 +32,15 @@ final class HubFilesModel: ObservableObject {
         if list == nil, let data = await Task.detached(operation: { try? Data(contentsOf: Self.kept) }).value, list == nil {
             list = try? JSONDecoder().decode(HubSavedFiles.self, from: data)
         }
-        do { use(try await api.savedFiles()); problem = nil }
-        catch { if !Task.isCancelled { problem = HubPCTransfers.words(error) } }
+        do {
+            // At most three times: a change on its way makes the answer old.
+            for _ in 0..<3 {
+                let asked = changes, value = try await api.savedFiles()
+                problem = nil
+                if asked == changes && changing == 0 { use(value); return }
+                while changing > 0 { try await Task.sleep(nanoseconds: 100_000_000) }
+            }
+        } catch { if !Task.isCancelled { problem = HubPCTransfers.words(error) } }
     }
 
     private func use(_ value: HubSavedFiles) {
@@ -75,6 +86,9 @@ final class HubFilesModel: ObservableObject {
         guard var next = list else { return false }
         let before = list
         edit(&next)
+        changes += 1
+        changing += 1
+        defer { changing -= 1 }
         withAnimation(.easeOut(duration: 0.2)) { list = next }
         do { try await work(); if let list { use(list) }; return true }
         catch {
@@ -107,6 +121,9 @@ final class HubFilesModel: ObservableObject {
     func rename(_ file: HubSavedFile, to name: String, api: HubConversationAPI) async {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != file.name else { return }
+        changes += 1
+        changing += 1
+        defer { changing -= 1 }
         do {
             let now = try await api.renameSavedFile(file.id, to: name)
             if var next = list, let at = next.files.firstIndex(where: { $0.id == file.id }) { next.files[at].name = now; use(next) }

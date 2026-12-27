@@ -32,7 +32,7 @@ extension HubHomeView {
             case .models:
                 if let api { HubBuildsView(api: api, embedded: true, visible: visible) } else { waiting("3D models") }
             case .files:
-                if let api { HubSavedFilesView(api: api, visible: visible, openChat: openChat, ask: { file in
+                if let api { HubSavedFilesView(api: api, visible: visible, typing: $todoFocused, openChat: openChat, ask: { file in
                         HubAttachmentTools.shared.bring(file)
                         newChat()
                     }) } else { waiting("Files") }

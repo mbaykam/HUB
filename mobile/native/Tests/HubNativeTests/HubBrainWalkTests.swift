@@ -54,12 +54,15 @@ final class HubBrainWalkTests: XCTestCase {
 
     func testAnExcerptShowsTheWordsThatWereSearched() {
         let note = "---\ntags: x\n---\n# Bench\n\n- **Top** of [[beech|beech wood]], see [plan](https://example.com)\n\nSource: abc\n" + String(repeating: "Plain filler words here. ", count: 20) + "Finished with Hardwax oil twice. " + String(repeating: "More words. ", count: 20)
-        XCTAssertTrue(HubBrainExcerpt.text(note).hasPrefix("Bench Top of beech wood, see plan Plain filler"))
+        XCTAssertTrue(HubBrainExcerpt.text(note).hasPrefix("Bench · Top of beech wood, see plan · Plain filler"))
         let found = HubBrainExcerpt.text(note, around: "hardwax finish")
         XCTAssertTrue(found.contains("Hardwax oil"), found)
         XCTAssertTrue(found.hasPrefix("…") && found.hasSuffix("…"))
         XCTAssertLessThanOrEqual(found.count, 172)
         XCTAssertEqual(HubBrainExcerpt.text("Short."), "Short.")
+        XCTAssertEqual(HubBrainExcerpt.text("It is quiet now.\n\n## Next time\n\n- Write it down\n- Take a picture"), "It is quiet now. Next time · Write it down · Take a picture")
+        XCTAssertEqual(HubBrainExcerpt.body("---\ntags: x\n---\n\n# Bench\n\nMade of beech.\n\n## Bench", title: "Bench"), "Made of beech.\n\n## Bench")
+        XCTAssertEqual(HubBrainExcerpt.body("# Other\n\nText", title: "Bench"), "# Other\n\nText")
         XCTAssertEqual(HubBrainExcerpt.text("# Bench\n\nMade of beech.", title: "Bench"), "Made of beech.")
         XCTAssertTrue(HubBrainExcerpt.text(String(repeating: "abc ", count: 90) + "Çınar dalı", around: "cinar").contains("Çınar"))
     }

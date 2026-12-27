@@ -134,9 +134,14 @@ struct HubBrainPanel: View {
     }
 
     private func about(_ spot: HubBrainSpot) -> some View {
-        HStack(spacing: 5) {
-            Text(spot.kindName)
-            if let domain = spot.domain { Text(verbatim: "·"); Text(domain.title) }
+        // The line on top says what it is when nothing else is there.
+        let said = walk.trail.isEmpty && walk.found.isEmpty
+        return HStack(spacing: 5) {
+            if !said { Text(spot.kindName) }
+            if let domain = spot.domain {
+                if !said { Text(verbatim: "·") }
+                Text(domain.title)
+            }
         }
         .font(.caption).foregroundStyle(HubWorkspacePalette.muted).lineLimit(1)
     }
@@ -209,7 +214,7 @@ struct HubBrainPanel: View {
     @ViewBuilder private var text: some View {
         if let note = explorer.notes[spot.id] {
             if !note.pictureSessions.isEmpty, let api { HubConversationPicturesStrip(api: api, sessionIDs: note.pictureSessions) }
-            HubMarkdownText(source: note.content)
+            HubMarkdownText(source: HubBrainExcerpt.body(note.content, title: spot.title))
         } else if explorer.failed.contains(spot.id) {
             HubActionButton("Try again") { Task { await explorer.load(spot.id, api: api) } }
         } else if api == nil {

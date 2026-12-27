@@ -2,6 +2,14 @@ import XCTest
 @testable import HubNative
 
 final class HubLabelPlacerTests: XCTestCase {
+    func testANameAtTheEdgeDoesNotCoverItsOwnDot() {
+        var placer = HubLabelPlacer(bounds: CGRect(x: 0, y: 0, width: 400, height: 400))
+        let dot = CGPoint(x: 330, y: 200)
+        let place = placer.place(CGSize(width: 150, height: 16), at: dot, gap: 10, last: .right, needed: true)
+        XCTAssertEqual(place?.spot, .below)
+        XCTAssertFalse(place?.box.contains(dot) ?? true)
+    }
+
     private let size = CGSize(width: 60, height: 14)
 
     func testANameMovesAwayFromADotUnderIt() {

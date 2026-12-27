@@ -92,7 +92,7 @@ public enum HubBrainExcerpt {
     public static func text(_ content: String, around query: String = "", title: String = "", limit: Int = 170) -> String {
         var plain = Self.plain(content)
         // The title stands above it already.
-        if !title.isEmpty, plain.hasPrefix(title) { plain = String(plain.dropFirst(title.count)).trimmingCharacters(in: .whitespaces) }
+        if !title.isEmpty, plain.hasPrefix(title) { plain = String(plain.dropFirst(title.count)).trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "·"))) }
         guard plain.count > limit else { return plain }
         let words = [query.trimmingCharacters(in: .whitespacesAndNewlines)] + query.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 2 }
         let searched = HubSearchMatch.dotted(plain)
@@ -106,19 +106,36 @@ public enum HubBrainExcerpt {
         return (start > plain.startIndex ? "…" : "") + String(cut) + (end < plain.endIndex ? "…" : "")
     }
 
-    /// Without the marks of Markdown, in one line.
+    /// The note without its own title on top, for a page that shows the title already.
+    public static func body(_ content: String, title: String) -> String {
+        var lines = content.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        if lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") { lines.removeSubrange(...end) }
+        guard let first = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }), lines[first].hasPrefix("# "),
+              lines[first].dropFirst(2).trimmingCharacters(in: .whitespaces) == title else { return content }
+        return lines[(first + 1)...].joined(separator: "\n").trimmingCharacters(in: .newlines)
+    }
+
+    /// Without the marks of Markdown, in one line. A dot stands between the
+    /// parts of a list and after a heading.
     static func plain(_ content: String) -> String {
         var lines = content.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         if lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") { lines.removeSubrange(...end) }
-        let kept = lines.compactMap { line -> String? in
+        let kept = lines.compactMap { line -> (text: String, apart: Bool)? in
             var text = line.trimmingCharacters(in: .whitespaces)
             if text.hasPrefix("```") || text.hasPrefix("Source:") || text.hasPrefix("|--") { return nil }
+            let whole = text
             text = text.replacingOccurrences(of: #"^(#{1,6}|>|[-*+]|\d+[.)])\s+"#, with: "", options: .regularExpression)
+            let apart = text != whole
             text = text.replacingOccurrences(of: #"!?\[\[(?:[^\]|]*\|)?([^\]]*)\]\]"#, with: "$1", options: .regularExpression)
             text = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
             text = text.replacingOccurrences(of: #"\*\*|__|`"#, with: "", options: .regularExpression)
-            return text.isEmpty ? nil : text
+            return text.isEmpty ? nil : (text, apart)
         }
-        return kept.joined(separator: " ")
+        var out = ""
+        for (at, line) in kept.enumerated() {
+            if at > 0 { out += (line.apart || kept[at - 1].apart) && !(out.last.map { ".!?:…".contains($0) } ?? false) ? " · " : " " }
+            out += line.text
+        }
+        return out
     }
 }

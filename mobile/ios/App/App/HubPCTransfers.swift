@@ -261,26 +261,11 @@ struct HubPCFileViewer: View {
     }
 }
 
-/// What is in a file. Short plain text is shown here; the system's viewer is
-/// slow with it.
-struct HubFileContent: View {
-    let url: URL
-    private let text: String?
-
-    init(url: URL) {
-        self.url = url
-        text = HubPlainText.read(url)
-    }
-
-    var body: some View {
-        if let text { HubPlainTextPage(text: text) } else {
-            HubQuickLookPreview(url: url).ignoresSafeArea(.container, edges: .bottom)
-        }
-    }
-}
-
-private struct HubPlainTextPage: View {
+struct HubPlainTextPage: View {
     let text: String
+
+    /// Nothing when the file is not short plain text.
+    static func read(_ url: URL) -> String? { HubPlainText.read(url) }
 
     var body: some View {
         ScrollView {

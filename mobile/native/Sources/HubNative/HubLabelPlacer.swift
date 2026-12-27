@@ -29,7 +29,8 @@ public struct HubLabelPlacer {
         for spot in order {
             let box = frame(size, at: point, gap: gap, spot: spot)
             if names.contains(where: { $0.insetBy(dx: -2, dy: -1).intersects(box) }) { continue }
-            if covers(box, except: point) {
+            // Moved in from the edge, it can end up on its own dot.
+            if box.insetBy(dx: -2, dy: 0).contains(point) || covers(box, except: point) {
                 if fallback == nil { fallback = (box, spot) }
                 continue
             }

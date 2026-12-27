@@ -21,30 +21,77 @@ private extension Shape {
 struct HubCameraOverlayLayer: View {
     let items: [HubProjectedOverlay]
 
-    struct PlacedLabel { let id: String; let text: String; let center: CGPoint }
+    struct PlacedLabel { let id: String; let text: String; let center: CGPoint; var from: CGPoint? }
 
-    /// Each label's usual spot, beside its own mark; when that would cover
-    /// another label or an edge pointer, the nearest free spot nearby.
+    /// Each label's usual spot, beside its own mark; when that would cover a
+    /// mark, another label or an edge pointer, the nearest free spot nearby.
     static func labels(_ items: [HubProjectedOverlay], size: CGSize) -> [PlacedLabel] {
         var taken: [CGRect] = items.filter { !$0.visible }.map {
             CGRect(x: $0.edgePoint.x - 30, y: $0.edgePoint.y - 26, width: 60, height: 76)
         } + items.filter { $0.visible && $0.style == .text }.map { HubCameraCard.frame($0, in: size) }
+        let drawn: [CGRect] = items.filter { $0.visible }.flatMap { Self.marks($0, size: size) }
         var placed: [PlacedLabel] = []
         for item in items where item.visible && item.style != .text {
             guard let text = item.label else { continue }
             let preferred = preferredCenter(item, size: size)
-            let candidates = [CGSize.zero] + [1, -1, 2, -2, 3].flatMap { step in
-                [CGSize(width: 0, height: CGFloat(step) * 40), CGSize(width: CGFloat(step) * 70, height: 0)]
-            }
             let bounds = CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 60)
-            let choice = candidates.lazy.map { CGPoint(x: preferred.x + $0.width, y: preferred.y + $0.height) }.first { center in
+            let free = nearby.lazy.map { CGPoint(x: preferred.x + $0.width, y: preferred.y + $0.height) }.filter { center in
                 let box = frame(text, center)
                 return bounds.contains(box) && !taken.contains { $0.insetBy(dx: -4, dy: -4).intersects(box) }
-            } ?? preferred
+            }
+            let clear = free.first { center in
+                let box = frame(text, center)
+                return !drawn.contains { $0.intersects(box) }
+            }
+            let choice = clear ?? free.first ?? preferred
+            let moved = hypot(choice.x - preferred.x, choice.y - preferred.y) > 30
             taken.append(frame(text, choice))
-            placed.append(PlacedLabel(id: item.id, text: text, center: choice))
+            placed.append(PlacedLabel(id: item.id, text: text, center: choice, from: item.style == .label || moved ? anchor(item) : nil))
         }
         return placed
+    }
+
+    /// Steps away from the usual spot, the closest first.
+    private static let nearby: [CGSize] = {
+        var all: [CGSize] = []
+        for x in -4...4 { for y in -5...5 { all.append(CGSize(width: CGFloat(x) * 36, height: CGFloat(y) * 24)) } }
+        return all.sorted { hypot($0.width, $0.height) < hypot($1.width, $1.height) }
+    }()
+
+    /// The part of a mark that its name belongs to.
+    private static func anchor(_ item: HubProjectedOverlay) -> CGPoint {
+        item.style == .path ? item.line.last ?? item.point : item.point
+    }
+
+    /// The room the drawing itself takes, in small pieces along a line.
+    static func marks(_ item: HubProjectedOverlay, size: CGSize) -> [CGRect] {
+        func around(_ point: CGPoint, _ reach: CGFloat) -> CGRect { CGRect(x: point.x - reach, y: point.y - reach, width: reach * 2, height: reach * 2) }
+        func along(_ from: CGPoint, _ to: CGPoint) -> [CGRect] {
+            let steps = max(1, Int(hypot(to.x - from.x, to.y - from.y) / 14))
+            return (0...steps).map { step in
+                let share = CGFloat(step) / CGFloat(steps)
+                return around(CGPoint(x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share), 7)
+            }
+        }
+        switch item.style {
+        case .circle: return [around(item.point, item.radius + 4)]
+        case .cross: return [around(item.point, min(item.radius, 26) + 4)]
+        case .step: return [around(item.point, 23)]
+        case .label, .text: return [around(item.point, 10)]
+        case .box:
+            guard let rect = item.rect, HubOverlayGlyph.frames(rect) else { return [around(item.point, item.radius + 4)] }
+            let inner = rect.insetBy(dx: 11, dy: 11)
+            return [around(CGPoint(x: inner.minX, y: inner.minY), 16), around(CGPoint(x: inner.maxX, y: inner.minY), 16),
+                    around(CGPoint(x: inner.minX, y: inner.maxY), 16), around(CGPoint(x: inner.maxX, y: inner.maxY), 16)]
+        case .path: return zip(item.line, item.line.dropFirst()).flatMap { along($0, $1) }
+        case .area: return zip(item.line, item.line.dropFirst() + item.line.prefix(1)).flatMap { along($0, $1) }
+        case .arrow:
+            let bend = HubOverlayArrow.bend(target: item.point, size: size)
+            let across: CGFloat = bend.start.x + bend.control.x * 2 + bend.end.x
+            let down: CGFloat = bend.start.y + bend.control.y * 2 + bend.end.y
+            let middle = CGPoint(x: across / 4, y: down / 4)
+            return along(bend.start, middle) + along(middle, bend.end) + [around(item.point, 12)]
+        }
     }
 
     /// The room a label takes on screen.
@@ -70,8 +117,9 @@ struct HubCameraOverlayLayer: View {
             let top = item.line.map(\.y).min() ?? p.y
             return CGPoint(x: p.x, y: max(top - 24, 70))
         case .path:
-            let end = item.line.last ?? p
-            return CGPoint(x: end.x, y: end.y - 34)
+            // On the side the way comes from, so the thing it leads to stays free.
+            guard let end = item.line.last, let before = item.line.dropLast().last else { return p }
+            return CGPoint(x: end.x + (before.x < end.x ? 40 : -40), y: end.y + (before.y > end.y ? 32 : -32))
         case .label, .text: return CGPoint(x: p.x, y: p.y - 56)
         case .arrow:
             let geometry = HubOverlayArrow.geometry(target: p, size: size)
@@ -90,7 +138,11 @@ struct HubCameraOverlayLayer: View {
                     }
                     .transition(.opacity)
                 }
-                ForEach(Self.labels(items, size: geometry.size), id: \.id) { label in
+                let labels = Self.labels(items, size: geometry.size)
+                ForEach(labels, id: \.id) { label in
+                    if let from = label.from { HubLeader(from: from, to: label.center).hubInk(2).transition(.opacity) }
+                }
+                ForEach(labels, id: \.id) { label in
                     HubOverlayTag(text: label.text).position(label.center).transition(.opacity)
                 }
             }
@@ -223,17 +275,8 @@ struct HubOverlayGlyph: View {
         .position(item.point)
     }
 
-    /// A dot with a short line up to its label.
-    private var pin: some View {
-        ZStack(alignment: .topLeading) {
-            Path { path in
-                path.move(to: item.point)
-                path.addLine(to: CGPoint(x: item.point.x, y: item.point.y - 38))
-            }
-            .hubInk(2)
-            HubPinDot().position(item.point)
-        }
-    }
+    /// A dot; the line to its name comes with the name.
+    private var pin: some View { HubPinDot().position(item.point) }
 
     private var way: some View {
         HubWayShape(points: item.line).hubInk(4)
@@ -254,6 +297,19 @@ struct HubOverlayGlyph: View {
             path.move(to: CGPoint(x: item.point.x + r, y: item.point.y - r)); path.addLine(to: CGPoint(x: item.point.x - r, y: item.point.y + r))
         }
         .hubInk(4.5)
+    }
+}
+
+/// From a mark to its name, which covers the end of the line.
+struct HubLeader: Shape {
+    let from: CGPoint
+    let to: CGPoint
+
+    func path(in _: CGRect) -> Path {
+        Path { path in
+            path.move(to: from)
+            path.addLine(to: to)
+        }
     }
 }
 
@@ -321,15 +377,19 @@ struct HubOverlayArrow: View {
         return (start, fromLeft, below)
     }
 
-    var body: some View {
-        let target = item.point
-        let (start, fromLeft, _) = Self.geometry(target: target, size: size)
+    /// The line itself: it ends just before its target.
+    static func bend(target: CGPoint, size: CGSize) -> (start: CGPoint, control: CGPoint, end: CGPoint) {
+        let (start, fromLeft, _) = geometry(target: target, size: size)
         let dx = target.x - start.x, dy = target.y - start.y, length = max(1, hypot(dx, dy))
         let end = CGPoint(x: target.x - dx / length * 14, y: target.y - dy / length * 14)
         let side: CGFloat = fromLeft ? -45 : 45
-        let control = CGPoint(x: (start.x + end.x) / 2 + side, y: (start.y + end.y) / 2)
+        return (start, CGPoint(x: (start.x + end.x) / 2 + side, y: (start.y + end.y) / 2), end)
+    }
+
+    var body: some View {
+        let target = item.point, bend = Self.bend(target: target, size: size)
         return ZStack(alignment: .topLeading) {
-            HubArrowShape(start: start, control: control, end: end).hubInk(4)
+            HubArrowShape(start: bend.start, control: bend.control, end: bend.end).hubInk(4)
             HubPulseRing(radius: 14).position(target)
             HubPinDot().position(target)
         }

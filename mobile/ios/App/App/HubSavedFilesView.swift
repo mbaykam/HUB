@@ -8,6 +8,7 @@ import HubNative
 struct HubSavedFilesView: View {
     let api: HubConversationAPI
     let visible: Bool
+    let typing: FocusState<Bool>.Binding
     let openChat: (String) -> Void
     /// Starts a chat with this file in its message.
     let ask: (URL) -> Void
@@ -52,7 +53,7 @@ struct HubSavedFilesView: View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HubTabTitle(title: chosen.map { $0.isEmpty ? Text("Select files") : Text("\($0.count) selected") } ?? Text("Files")) { actions }.padding(.bottom, 12)
-                TextField("Search files", text: $query).disableAutocorrection(true).submitLabel(.search).hubSearchField(clearing: $query)
+                TextField("Search files", text: $query).disableAutocorrection(true).submitLabel(.search).focused(typing).hubSearchField(clearing: $query)
                     .accessibilityIdentifier("hub.files.search")
                 HubPCTransferList().padding(.top, 12)
                 if let list = model.list {
@@ -72,6 +73,7 @@ struct HubSavedFilesView: View {
             .erased()
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+        .hubDismissesKeyboardOnScroll { typing.wrappedValue = false }
         .refreshable { await model.load(api) }
         .task(id: Load(visible: visible, landed: transfers.landed)) { if visible { await model.load(api) } }
         .task(id: words) { await model.search(words, api: api) }
@@ -81,6 +83,8 @@ struct HubSavedFilesView: View {
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { model.notice = nil } }
         }
         .onChange(of: visible) { if !$0 { chosen = nil; model.notice = nil } }
+        .onChange(of: page?.id) { if $0 != nil { typing.wrappedValue = false } }
+        .onChange(of: renaming?.id) { if $0 != nil { typing.wrappedValue = false } }
         .modifier(HubFilesDialogs(renaming: $renaming, name: $name, photos: $photos, picking: $picking,
                                   rename: { file, name in Task { await model.rename(file, to: name, api: api) } },
                                   add: { HubPCTransfers.shared.keep($0, api: api, temporary: $1) }))
@@ -252,6 +256,7 @@ struct HubSavedFilesView: View {
     }
 
     private func tap(_ file: HubSavedFile) {
+        typing.wrappedValue = false
         if let now = chosen { chosen = now.symmetricDifference([file.id]); return }
         Task { if let url = await model.bring(file, api: api) { page = .file(file, url) } }
     }
