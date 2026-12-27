@@ -301,6 +301,7 @@ const taskFiles = Object.freeze({
     "notes.test.mjs",
     "openrouter-speed.test.mjs",
     "pc-files.test.mjs",
+    "saved-files.test.mjs",
     "phone-context.test.mjs",
     "profile-core.test.mjs",
     "project-work.test.mjs",
