@@ -42,6 +42,14 @@ test('plain steps run without a look at the screen and say what happened',async(
   }finally{await at.end();}
 });
 
+test('an editor is opened with a warning, because it may show text of the user',async()=>{
+  const at=await pc([win('5','*my draft - Notepad','Notepad'),win('6','Song - Google Chrome','chrome')]);
+  try{
+    assert.match(await at.do({action:'open',target:'Notepad'}),/was open already.*ctrl\+n/);
+    assert.doesNotMatch(await at.do({action:'open',target:'Chrome'}),/ctrl\+n/);
+  }finally{await at.end();}
+});
+
 test('open finds an installed program, a page or a running window, and never a script',async()=>{
   const at=await pc([win('5','Spotify Premium','Spotify')]);
   try{

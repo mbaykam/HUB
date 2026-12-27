@@ -2,7 +2,7 @@ import {desktopLock, OWNER_IN_CONTROL} from "./desktop-lock.ts";
 import {DesktopApprovals, latestUserWords, riskOf} from "./desktop-safety.ts";
 import {DESKTOP_GUIDANCE} from "./desktop-guidance.ts";
 import type {DesktopPrograms} from "./desktop-programs.ts";
-import {QUICK_ACTIONS, quickStep, spokenHands, spokenStep, surely, windowsNamed, type QuickStep} from "./desktop-quick.ts";
+import {isEditor, QUICK_ACTIONS, quickStep, spokenHands, spokenStep, surely, windowsNamed, type QuickStep} from "./desktop-quick.ts";
 import {ACT_TOOL, LEARN_TOOL, LOOK_TOOL, QUICK_TOOL} from "./pc-tools.ts";
 import {screenWatched} from "./screen-watched.ts";
 import {DesktopUnavailable, type DesktopChange, type DesktopCommand, type DesktopControl, type DesktopInputPort, type DesktopTarget} from "./desktop-helper.ts";
@@ -140,6 +140,8 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
     told.set(agent.id, new Set([...known, ...tips]));
     return {learned: tips};
   };
+  /** Agents that opened an editor and have neither seen its text nor started a new document. */
+  const unseen = new Set<string>();
   const approvals = new DesktopApprovals();
   const projections = new WeakMap<object, {value: unknown; content: unknown[]}>();
   // One notification per spell of trouble, not one for every try.
@@ -168,6 +170,7 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
     const screen = {width: info.width, height: info.height};
     const base = {...extra, ...await tipsFor(agent, windows.find(w => w.focused)), screen, cursor: {x: info.cursorX, y: info.cursorY}, windows: list};
     if (windowsOnly) return {...base, screenshot: "not taken"};
+    unseen.delete(agent.id);
     // Without a picture, positions are given in screen pixels.
     const image = data ? pngSize(data) : screen;
     const onScreen = found.filter(c => { const p = middle(c); return p.x >= 0 && p.y >= 0 && p.x < screen.width && p.y < screen.height; });
@@ -213,6 +216,8 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
   });
 
   const resolveStep = async (args: any, agentId: string, signal: AbortSignal): Promise<Step> => {
+    // Small models leave the action out when keys or text already say it.
+    if (args && args.action === undefined && args.steps === undefined) { const only = [args.keys !== undefined && "keys", args.text !== undefined && "type"].filter(Boolean); if (only.length === 1) args.action = only[0]; }
     const current = () => {
       const look = looks.get(agentId);
       if (!look) throw new Error("Look at the screen with hub_desktop_look first, then use its coordinates.");
@@ -261,9 +266,9 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
   const same = (control: DesktopControl, target: DesktopTarget) => target.path.some(part => part.name === control.name && (part.kind === control.kind || control.name !== ""));
   /** Just before a step runs: is the thing still there, and may it be pressed? */
   const verify = async (one: Step, agent: any, first: boolean, approved: boolean, signal: AbortSignal): Promise<void> => {
-    const {input} = ports;
+    const {input} = ports, command = one.command;
+    if (command.op === "type" && unseen.has(agent.id)) throw new Error("Nothing was typed: this window may show the user's own text. Press ctrl+n for a new document and type there, or look at the screen first if their own text is what they want changed.");
     if (!input.at || !input.focused) return;
-    const command = one.command;
     let target: DesktopTarget | null = null;
     if (one.pointed && "x" in command) {
       target = await input.at(command.x, command.y, signal);
@@ -344,6 +349,7 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
         try {
           await verify(one, agent, i === 0, (steps[i].approved ?? args.approved) === true, exec.signal);
           const result = await orTell(agent, input.run(one.command, exec.signal));
+          if (one.label === "press ctrl+n") unseen.delete(agent.id);
           if (result?.typed === "not seen") typed.push(plan.length > 1 ? `step ${i + 1}: not found in the field` : "not found in the field; check the picture");
         } catch (error) {
           exec.signal.throwIfAborted();
@@ -370,6 +376,7 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
     const one = await resolveStep(args, exec.agent.id, exec.signal);
     await verify(one, exec.agent, true, args.approved === true, exec.signal);
     const result = await ports.input.run(one.command, exec.signal);
+    if (one.label === "press ctrl+n") unseen.delete(exec.agent.id);
     return one.label + (result?.typed === "not seen" ? "; the text was not found in the field" : "");
   }}));
   const inFront = async (signal: AbortSignal) => (await ports.input.windows(signal).catch(() => { signal.throwIfAborted(); return []; })).find(w => w.focused);
@@ -390,6 +397,7 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
       if (await desktopLock.free(exec.signal) === "held") throw new Error(OWNER_IN_CONTROL);
       count(exec.agent, 1);
       const done = await quick(args, exec), front = await inFront(exec.signal);
+      if (args.action === "open" || args.action === "show") { if (isEditor(front)) unseen.add(exec.agent.id); else unseen.delete(exec.agent.id); }
       return {done, ...(front ? {inFront: front.title.slice(0, 120)} : {}), ...await tipsFor(exec.agent, front)};
     },
   });
@@ -427,6 +435,6 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
   // Ready before the first question about them.
   if (programs) void programs.list().catch(() => {});
   const offGuide = ctx.systemPrompt?.section?.({name: "hub:desktop-control", order: 93, text: DESKTOP_GUIDANCE});
-  const offDisposed = ctx.on?.("agent/disposed", ({agent}: any) => { looks.delete(agent.id); counts.delete(agent.id); usedAt.delete(agent.id); told.delete(agent.id); approvals.forget(agent.id); }, {global: true});
+  const offDisposed = ctx.on?.("agent/disposed", ({agent}: any) => { looks.delete(agent.id); counts.delete(agent.id); usedAt.delete(agent.id); told.delete(agent.id); unseen.delete(agent.id); approvals.forget(agent.id); }, {global: true});
   return () => { offGuide?.(); offDisposed?.(); offAct(); offLook(); offQuick?.(); offLearn?.(); if (spokenHands.say === say) delete spokenHands.say; ports.input.dispose(); };
 }

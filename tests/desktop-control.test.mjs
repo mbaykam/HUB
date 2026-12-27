@@ -15,7 +15,7 @@ function pngOf(width, height) {
 
 const user = (seq, text) => ({type: "user/message", seq, data: {source: {kind: "user"}, content: [{type: "text", text}]}});
 
-function setup({vision = true, controls, run, capture, stuck, ...ports} = {}) {
+function setup({vision = true, controls, run, capture, stuck, programs, ...ports} = {}) {
   const tools = new Map();
   const commands = [];
   const sections = [];
@@ -32,7 +32,7 @@ function setup({vision = true, controls, run, capture, stuck, ...ports} = {}) {
     systemPrompt: {section(value) { sections.push(value); return () => {}; }},
   }, {
     async capture() { await capture?.(); return pngOf(1368, 768); }, stuck,
-    input,
+    input, programs,
     async vision() { return vision; },
     async save(data) { return {attachmentId: "sha256:" + "a".repeat(64), bytes: data.length, mediaType: "image/png"}; },
   });
@@ -103,6 +103,26 @@ test("an action returns the new screen, and controls can be used by id", async (
   assert.equal(value.done, 'click button "Save"');
   assert.equal(act.finalizeContent(run, {isError: false})[1].type, "image");
   await assert.rejects(act.execute({action: "click", control: "c9"}, exec()), /no control "c9"/);
+});
+
+test("an opened editor is not typed into before a new document or a look", async () => {
+  const programs = {async list() { return []; }, async find() {}, async countOpen() {}, async helpFor() { return []; }};
+  const {tools, commands, exec} = setup({programs}), act = tools.get(DESKTOP_ACT_TOOL), quick = tools.get("hub_pc"), look = tools.get(DESKTOP_LOOK_TOOL);
+  const typed = () => commands.filter(c => c.op === "type").length;
+  await quick.execute({action: "open", target: "Notepad"}, exec());
+  await assert.rejects(quick.execute({action: "type", text: "milk"}, exec()), /Nothing was typed.*ctrl\+n/);
+  await assert.rejects(act.execute({action: "type", text: "milk"}, exec()), /Nothing was typed/);
+  assert.equal(typed(), 0);
+  // The keys alone say what is meant.
+  await act.execute({keys: "ctrl+n", look: false}, exec());
+  await act.execute({action: "type", text: "milk", look: false}, exec());
+  assert.equal(typed(), 1);
+  await quick.execute({action: "open", target: "Notepad"}, exec());
+  await look.execute({windowsOnly: true}, exec());
+  await assert.rejects(quick.execute({action: "type", text: "more"}, exec()), /Nothing was typed/, "a list of windows does not show the text");
+  await look.execute({}, exec());
+  await quick.execute({action: "type", text: "more"}, exec());
+  assert.equal(typed(), 2);
 });
 
 test("steps run in order, are all checked first, and report where they stopped", async () => {

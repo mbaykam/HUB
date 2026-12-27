@@ -20,6 +20,10 @@ const RUNS = /\.(?:exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|s
 const SITES: Record<string, string> = {browser: "https://www.google.com", "web browser": "https://www.google.com", tarayici: "https://www.google.com", youtube: "https://www.youtube.com", google: "https://www.google.com", gmail: "https://mail.google.com", netflix: "https://www.netflix.com",
   "google maps": "https://maps.google.com", github: "https://github.com", wikipedia: "https://www.wikipedia.org", twitter: "https://x.com", x: "https://x.com", instagram: "https://www.instagram.com", reddit: "https://www.reddit.com"};
 const OWN = /^hub$/i;
+/** Editors bring back what was open last, saved or not: typing there would change the user's own text. */
+const EDITORS = /^(?:notepad(?:\+\+)?|wordpad|winword|excel|powerpnt|onenote|code|soffice(?:\.bin)?)$/i;
+export const isEditor = (w: DesktopWindow | undefined) => !!w && EDITORS.test(w.process);
+const ownText = (w: DesktopWindow | undefined) => isEditor(w) ? ". It may show text of the user's own: press ctrl+n for a new document before you type, unless their own text is what they want changed" : "";
 const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
   const stop = () => { clearTimeout(timer); reject(signal.reason as Error); };
   const timer = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, ms);
@@ -130,7 +134,7 @@ async function open(target: string, signal: AbortSignal, {input, programs}: Quic
   const program = await programs.find(target);
   // It is open already: a second copy is rarely what was meant.
   const running = windowsNamed(before, target)[0] ?? (program && windowsNamed(before, program.name)[0]);
-  if (running && !OWN.test(running.process)) { await toFront(running); return `${label(running)} was open already; it is in front now`; }
+  if (running && !OWN.test(running.process)) { await toFront(running); return `${label(running)} was open already; it is in front now${ownText(running)}`; }
   if (!program) {
     const site = SITES[plain(target)];
     if (site) return page(site);
@@ -140,7 +144,7 @@ async function open(target: string, signal: AbortSignal, {input, programs}: Quic
   void programs.countOpen(program.id).catch(() => {});
   const w = await wait(fresh, 8_000);
   if (w) await toFront(w);
-  return `opened ${program.name}${w ? "" : "; its window has not come up yet"}`;
+  return `opened ${program.name}${w ? "" : "; its window has not come up yet"}${ownText(w)}`;
 }
 
 // ---- Said in a call -----------------------------------------------------
