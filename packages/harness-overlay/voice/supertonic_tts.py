@@ -3,6 +3,7 @@ from functools import lru_cache
 import numpy as np
 from lingua import Language, LanguageDetectorBuilder
 from speech_settings import supertonic_path, SUPERTONIC_VOICES
+from spoken_numbers import spoken_numbers
 
 
 NORMAL_SPEED = 1.05  # The engine's own.
@@ -25,17 +26,31 @@ class SupertonicSynthesizer:
         self.style = self.runtime.get_voice_style(settings['voice'])
         self.turkish_style = self.style if turkish == settings['voice'] else self.runtime.get_voice_style(turkish)
         self.detector = LanguageDetectorBuilder.from_languages(Language.ENGLISH, Language.TURKISH).build()
+        self.last = None
 
-    def language(self, text, hint='en'):
+    def language(self, text, hint=None):
         forced = self.settings.get('language', 'auto')
         if forced != 'auto':
             return forced
-        found = self.detector.detect_language_of(text)
-        return 'tr' if found == Language.TURKISH else 'en' if found == Language.ENGLISH else hint
+        # A piece such as "49.334," has no language of its own: it belongs to
+        # the sentence before it.
+        found = self.detector.detect_language_of(text) if sum(char.isalpha() for char in text) > 2 else None
+        if found is None:
+            return hint or self.last or 'en'
+        self.last = 'tr' if found == Language.TURKISH else 'en'
+        return self.last
 
-    def synthesize(self, text, hint='en'):
+    def speakable(self, text):
+        """One sign the voice does not know made it refuse the whole sentence."""
+        _, unknown = self.runtime.model.text_processor.validate_text(text)
+        return text.translate({ord(char): ' ' for char in ''.join(unknown)})
+
+    def synthesize(self, text, hint=None):
         language = self.language(text, hint)
-        samples, _ = self.runtime.synthesize(text, voice_style=self.turkish_style if language == 'tr' else self.style,
+        said = self.speakable(spoken_numbers(text, language))
+        if not any(char.isalnum() for char in said):
+            return bytes(self.runtime.sample_rate // 10 * 2), self.runtime.sample_rate
+        samples, _ = self.runtime.synthesize(said, voice_style=self.turkish_style if language == 'tr' else self.style,
             lang=language, total_steps=self.settings.get('steps', 6), speed=self.settings.get('speed', NORMAL_SPEED))
         samples = np.asarray(samples, dtype=np.float32).reshape(-1)
         if not np.isfinite(samples).all():
