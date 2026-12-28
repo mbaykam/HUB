@@ -27,7 +27,7 @@ character and allowance, without an additional automation model request. It
 does not start a draft or override a human pause; its successful trigger receipt
 does not mean the goal has finished.
 
-Default tools are read-only search/knowledge tools intersected with character permissions. Additional tools require explicit permission in the saved task. Results are retained in the PWA. Opt-in Telegram notifications can be associated only with the originating authorized Telegram conversation; a PWA edit cannot invent a new destination.
+Default tools are read-only search/knowledge tools intersected with character permissions. Additional tools require explicit permission in the saved task. Results are retained in the PWA.
 
 Every execution gets a durable receipt before dispatch. Only an observed successful native turn with a final result counts as completed. Quota failures retain the job and block the provider across background queues. Use explicit provider recovery after restoring capacity. A quota failure after possible external actions pauses the task for review instead of replaying it. Power loss during execution leaves an interrupted receipt and requires review.
 

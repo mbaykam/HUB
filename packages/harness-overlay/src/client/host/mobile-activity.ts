@@ -33,7 +33,7 @@ const activeStatus = (status: Status) => ["running", "stopping", "waiting", "att
 const internal = (id: string) => /^hub-(memory-|character-(eval|check)-)/.test(id);
 const titleOf = (id: string, session?: ActivitySession) => {
   const title = (session?.title || session?.displayTitle || "").trim();
-  return title && title !== id && !/^minke-im-/.test(title) ? title.slice(0, 180) : id.startsWith("minke-im-telegram-") ? "Telegram conversation" : session?.origin === "subagent" ? "Delegated task" : "Conversation";
+  return title && title !== id ? title.slice(0, 180) : session?.origin === "subagent" ? "Delegated task" : "Conversation";
 };
 function pendingLabel(kind: string) { return /permission|approval/i.test(kind) ? "Waiting for your permission" : /plan/i.test(kind) ? "Waiting for your review" : "Waiting for your reply"; }
 

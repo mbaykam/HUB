@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.74
+
+- HUB no longer contains Telegram, Discord or WeChat: the bots, Telegram calls, their settings pages and the saved-login helper are gone. Settings and jobs saved by an older version still open. The iPhone app is the way to reach HUB.
+
 ## 1.10.73
 
 - Memory: a fact about you that changed takes the place of the old one, with Undo, and repeats stay out of your profile. A chat with many facts worth keeping no longer loses all but four.

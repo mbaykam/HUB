@@ -9,7 +9,6 @@
     "tests/github-actions-package.test.mjs": 46,
   "tests/harness-overlay.test.mjs": 152,
   "tests/harness-runtime-prune.test.mjs": 1,
-  "tests/im-gateway.test.mjs": 1,
   "tests/macos-tray.test.mjs": 6,
   "tests/macos-window-css.test.mjs": 141,
   "tests/mobile-right-drawer.test.mjs": 26,

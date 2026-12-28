@@ -53,7 +53,6 @@ export async function startVoiceSidecar(subprocess: VoiceSubprocess, config: {
   python: string; script: string; bridgeUrl: string; bridgeToken: string; callId: string;
   speech?: LocalSpeechConfig;
   iceServers?: VoiceIceServer[];
-  telegramAccount?: string;
 }, signal: AbortSignal, ports: { fetch?: typeof fetch; environment?: NodeJS.ProcessEnv; startupMs?: number } = {}): Promise<VoiceSidecar> {
   if (!isAbsolute(config.python) || !isAbsolute(config.script)) throw new Error("Voice runtime paths must be absolute");
   signal.throwIfAborted();
@@ -63,7 +62,7 @@ export async function startVoiceSidecar(subprocess: VoiceSubprocess, config: {
   const child = subprocess.spawn({ argv: [executable, "-u", config.script], cwd: dirname(config.script),
     stdio: { stdin: "ignore", stdout: "pipe", stderr: { maxBytes: 16_384 } }, graceMs: 1000, signal,
     env: { ...voiceSidecarEnvironment(ports.environment ?? process.env, { ...config, controlToken }),
-      ...(config.telegramAccount ? { HUB_TELEGRAM_CALL_ACCOUNT: config.telegramAccount } : {}) },
+ },
   });
   const fetcher = ports.fetch ?? fetch;
   let url = "";

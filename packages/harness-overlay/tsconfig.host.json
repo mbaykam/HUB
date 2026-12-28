@@ -46,7 +46,6 @@
     "src/voice.ts",
     "src/models.ts",
     "src/model-catalog-contract.ts",
-    "src/telegram-control-contract.ts",
     "src/voice-ice-contract.ts",
     "src/voice-profile-contract.ts",
     "src/speech-settings-contract.ts",
@@ -60,8 +59,7 @@
     "src/tabs/files-contract.ts",
     "src/tabs/terminal-contract.ts",
     "src/characters.ts",
-    "src/character-contract.ts",
-    "src/agent-activity-contract.ts"
+    "src/character-contract.ts"
   ],
   "references": [
     {

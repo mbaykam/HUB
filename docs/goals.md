@@ -101,13 +101,10 @@ output permission and an approved operation.
 
 ## Natural-language control
 
-HUB can use `hub_goals_manage` from text, the paired Telegram conversation or
+HUB can use `hub_goals_manage` from text or
 voice in response to your current request. For example: “Make this a goal owned
 by HUB, work for up to an hour, and show me the final report” or “Pause that
 research goal until I increase its allowance.” No fixed phrase is required.
-Telegram notifications are opt-in to the originating paired conversation and
-update one activity card at starts, milestones, completion or needed input.
-
 Before approving an additional tool operation, inspect its concrete draft,
 arguments, destination and intended effect in Activity. Scoped file tools check
 the selected paths and protect original Knowledge/HUB settings. Approved general

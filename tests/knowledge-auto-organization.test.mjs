@@ -68,7 +68,7 @@ test('model-declared local slugs resolve a new hierarchy, while note IDs and dan
 test('review mode waits for approval; manual, disabled and excluded channels never enqueue automatic note work',async t=>{
   const {store,note}=await fixture(t);await note('brain-one','I am building HUB.');let calls=0;
   const c=new KnowledgeCurator(store,async()=>{calls++;return JSON.stringify({version:1,decision:'organize',reason:'Review the topic',tags:['project'],relations:[],reflections:[],profileSuggestions:[]});});await c.initialize();
-  for(const settings of [{mode:'manual'},{enabled:false},{channels:['telegram']}]){await c.configure({...c.settings,enabled:true,mode:'automatic',channels:['pwa'],...settings});await c.tick();assert.equal(c.jobs.size,0);}
+  for(const settings of [{mode:'manual'},{enabled:false},{channels:['voice']}]){await c.configure({...c.settings,enabled:true,mode:'automatic',channels:['pwa'],...settings});await c.tick();assert.equal(c.jobs.size,0);}
   await c.configure({...c.settings,enabled:true,mode:'review',channels:['pwa']});await c.tick();await drain(c);assert.equal(calls,1);assert.equal([...c.jobs.values()][0].status,'review');assert.equal((await store.organization.state()).revisions.length,0);await c.tick();assert.equal(calls,1);await c.dispose();
 });
 

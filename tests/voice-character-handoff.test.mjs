@@ -51,7 +51,6 @@ test('direct picker queues a running voice reply, handles a start/save race and 
  await HubCharacters.prototype.prepare.call(manager,agent,active);assert.equal(disposals,0);assert.equal(mount.fibers[0],worker);assert.equal(mount.snapshot.bindings[agent.id],'second');
  agent.status='idle';const immediate=await HubCharacters.prototype.selectFromUI.call(manager,{action:'select',revision:2,id:'second',sessionId:agent.id});assert.equal(immediate.pending,false);assert.equal(mount.voiceCharacter.id,'second');assert.equal(mount.pendingVoiceCharacter,undefined);assert.equal(mount.assembled,undefined);assert.equal(sync,1);
  await assert.rejects(HubCharacters.prototype.selectFromUI.call(manager,{action:'select',revision:2,id:'second',sessionId:'hub-goal-managed'}),/assigned character/);
- agent.id='minke-im-telegram-fixture';manager.mounts.set(agent.id,mount);manager.voiceCalls.add(agent.id);await HubCharacters.prototype.selectFromUI.call(manager,{action:'select',revision:2,id:'first',sessionId:agent.id});assert.equal(mount.voiceCharacter.id,'first');manager.voiceCalls.delete(agent.id);await assert.rejects(HubCharacters.prototype.selectFromUI.call(manager,{action:'select',revision:2,id:'second',sessionId:agent.id}),/assigned character/);
 });
 
 test('in a call hard work runs on the main assistant while the quick voice model keeps talking and says the result',{timeout:25000},async()=>{

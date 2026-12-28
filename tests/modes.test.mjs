@@ -57,13 +57,13 @@ test('renaming the first mode leaves the name of the assistant alone',()=>withSt
   const main=s.characters.find(c=>c.id===id);assert.deepEqual([main.name,main.instructions,main.route.model],['Study','Be calm.','opus']);
 }));
 
-test('the mode of new chats counts where none was chosen, never for jobs or Telegram',()=>withStore(async({store,change})=>{
+test('the mode of new chats counts where none was chosen, never for jobs',()=>withStore(async({store,change})=>{
   let s=await change({action:'mode-save',id:null,mode:mode('Quick')});const id=modesOf(s).at(-1).id;
   await change({action:'select',id:s.voiceId,sessionId:'picked'});
   s=await change({action:'mode-default',id});
   assert.equal(modeView(s).defaultId,id);
   assert.equal(store.selected('new-chat').id,id);assert.equal(store.selected('picked').id,s.voiceId);
-  for(const other of ['hub-goal-1','minke-im-telegram-1',undefined])assert.equal(store.selected(other).id,s.mainId);
+  for(const other of ['hub-goal-1',undefined])assert.equal(store.selected(other).id,s.mainId);
   s=await change({action:'mode-default',id:s.mainId});assert.equal(store.selected('new-chat').id,s.mainId);
 }));
 

@@ -24,7 +24,6 @@ test('PWA Settings removes the host-document action even when native markup has 
 for(const [name,wrapper] of [
  ['Tools','<section data-hub-tools>'],
  ['Knowledge AI','<section data-knowledge-menu>'],
- ['Telegram','<dialog open aria-label="Telegram connection">'],
 ])test(`${name} expanded settings have an explicit collapse action and restore keyboard focus`,async t=>{
  const closing=wrapper.startsWith('<dialog')?'</dialog>':'</section>';
  const dom=new JSDOM(`<body>${wrapper}<details open><summary>Advanced options</summary><p>Configuration</p></details>${closing}</body>`,{pretendToBeVisual:true}),root=dom.window.document;

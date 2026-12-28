@@ -14,18 +14,6 @@ const projectRoot = resolve(
 );
 
 const productSourceEntries = Object.freeze({
-  "@lencx/minke-im-discord":
-    "packages/im-discord/src/index.ts",
-  "@lencx/minke-im-gateway":
-    "packages/im-gateway/src/index.ts",
-  "@lencx/minke-im-gateway/sqlite":
-    "packages/im-gateway/src/sqlite.ts",
-  "@lencx/minke-im-gateway/weixin":
-    "packages/im-gateway/src/weixin.ts",
-  "@lencx/minke-im-telegram":
-    "packages/im-telegram/src/index.ts",
-  "@lencx/minke-im-weixin":
-    "packages/im-weixin/src/index.ts",
   "@lencx/minke-model-runtime":
     "packages/model-runtime/src/core.ts",
   "@lencx/minke-model-runtime/contract":
@@ -85,7 +73,7 @@ test("product source aliases do not capture sibling specifiers", () => {
     assert.equal(
       aliasReplacement(
         config,
-        "@lencx/minke-im-discord-experimental",
+        "@lencx/minke-model-runtime-experimental",
       ),
       undefined,
     );

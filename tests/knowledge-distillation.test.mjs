@@ -9,7 +9,7 @@ import {KnowledgeCurator} from '../packages/harness-overlay/src/host/knowledge-c
 import {nativeConversation,conversationSources} from '../packages/harness-overlay/src/host/knowledge-archive.ts';
 import {distillMemories,validateMemories} from '../packages/harness-overlay/src/host/knowledge-distillation.ts';
 import {defaultKnowledgeSettings} from '../packages/harness-overlay/src/knowledge-contract.ts';
-const quote='I use Telegram for my daily conversations. Türkçe ve İngilizce konuşurum.';
+const quote='I use Mastodon for my daily conversations. Türkçe ve İngilizce konuşurum.';
 const memory={title:'Daily conversation channels and languages',category:'preferences',evidence:quote};
 const plan={version:1,decision:'organize',reason:'A durable user preference',tags:[],relations:[],reflections:[],profileSuggestions:[],memories:[memory]};
 async function fixture(t){const root=await mkdtemp(join(tmpdir(),'hub-eval-distill-'));t.after(()=>rm(root,{recursive:true,force:true}));const store=new KnowledgeStore(join(root,'vault'),join(root,'private'));await store.initialize();const at=Date.now();const conversation=nativeConversation({id:'personal-sourced-test'},[{seq:0,time:at,type:'user/message',data:{source:{kind:'user'},content:[{type:'text',text:quote}]}},{seq:1,time:at+1,type:'assistant/message',data:{message:{content:[{type:'text',text:'You probably live in Berlin.'}]}}}],'voice');await store.archive.put(conversation);const source=conversationSources(conversation)[0];return {root,store,conversation,source};}
@@ -55,7 +55,7 @@ test('disabled extraction and category settings fail closed before original text
 test('withdrawing an imported source also removes its derived memory from recall, without deleting any bytes',async t=>{
  const {store,source,conversation}=await fixture(t);const state=await store.admission.read();state.records[conversation.id]={batchId:randomUUID(),receiptId:randomUUID(),contentHash:digest(quote),state:'admitted',at:Date.now()};state.revision++;await store.admission.save(state);
  await distillMemories(store,plan,source,defaultKnowledgeSettings);assert.equal((await store.scan()).length,2);
- state.records[conversation.id].state='withdrawn';state.revision++;await store.admission.save(state);assert.equal((await store.scan()).length,0);assert.equal((await store.scan(undefined,true)).length,2);assert.equal((await store.recall('Telegram')).length,0);
+ state.records[conversation.id].state='withdrawn';state.revision++;await store.admission.save(state);assert.equal((await store.scan()).length,0);assert.equal((await store.scan(undefined,true)).length,2);assert.equal((await store.recall('Mastodon')).length,0);
  await assert.rejects(distillMemories(store,plan,{...source,id:'a-new-source'},defaultKnowledgeSettings),/withdrawn|staged/);
 });
 

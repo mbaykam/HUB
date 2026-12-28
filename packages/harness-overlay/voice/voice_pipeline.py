@@ -81,7 +81,7 @@ def voice_user_turn_params(cloud=False):
     )
 
 
-# Both Telegram PCM and WebRTC/Opus use a 48 kHz playback clock. Convert each
+# WebRTC/Opus uses a 48 kHz playback clock. Convert each
 # complete local utterance directly to that rate in BilingualTTSService. A second
 # streaming 16->48 kHz converter retains speech tails and clears them during the
 # CPU synthesis gap before the next clause (even while queued speech is playing).

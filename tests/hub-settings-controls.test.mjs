@@ -13,7 +13,7 @@ function fixture(userAgent) {
   dom.window.HTMLDialogElement.prototype.close = function() { this.removeAttribute("open"); this.dispatchEvent(new dom.window.Event("close")); };
   dom.window.fetch = async (url, options) => {
     requests.push({ url, ...options });
-    return { ok: true, json: async () => url.includes("telegram") ? { state: "connected" } : url.includes("view=organization")?{suggestions:[],reflections:[]}:{secondBrain:true,settings:{enabled:false},notes:3,todayEstimatedCost:0,jobs:[],vault:"fixture-vault",embedding:"fixture"} };
+    return { ok: true, json: async () => url.includes("view=organization")?{suggestions:[],reflections:[]}:{secondBrain:true,settings:{enabled:false},notes:3,todayEstimatedCost:0,jobs:[],vault:"fixture-vault",embedding:"fixture"} };
   };
   root.querySelector("[data-hub-settings-native-close]").addEventListener("click", () => changes.push("settings-closed"));
   root.querySelector("[data-minke-mobile-right-drawer-close]").addEventListener("click", () => changes.push("drawer-closed"));
@@ -36,20 +36,16 @@ test("header-free iPhone controls stay in Settings while old builds and ordinary
  }
 });
 
-test("Settings opens existing characters and Telegram controls without changing configuration", async () => {
+test("Settings opens existing characters and Knowledge controls without changing configuration", async () => {
   const f = fixture();
   try {
     let characterOpens = 0;
     f.dom.window.addEventListener("hub:characters-open", () => characterOpens++);
     f.container.querySelector("[data-hub-characters-launcher]").click();
     assert.equal(characterOpens, 1);
-    [...f.container.querySelectorAll("button")].find(b=>b.textContent==="Telegram").click();
-    await setImmediate();
-    assert.equal(f.root.querySelector('[aria-label="Telegram connection"]').open, true);
     f.container.querySelector("[data-hub-knowledge-launcher]").click();
     await setImmediate();
     assert.equal(f.root.querySelector('[aria-label="Knowledge AI ayarları"]').open,true,"Knowledge AI opens directly from its Settings tile");
-    assert.ok(f.requests.some(r => r.url === "/api/hub/telegram"));
     assert.ok(f.requests.some(r => r.url === "/api/hub/memory"));
     assert.ok(f.requests.every(r => r.method !== "POST"), "Browsing management must preserve user choices");
   } finally { f.dispose(); f.dom.window.close(); }
@@ -74,7 +70,6 @@ test("closing Settings removes contributed dialogs and controls", async () => {
     await setImmediate();
     f.dispose();
     assert.equal(f.container.children.length, 0);
-    assert.equal(f.root.querySelector('[aria-label="Telegram connection"]'), null);
     assert.equal(f.root.querySelector("[data-minke-usage-meter]"), null);
     assert.equal(f.root.querySelector('[data-hub-overlay-style="hub-settings-controls"]'), null);
   } finally { f.dom.window.close(); }

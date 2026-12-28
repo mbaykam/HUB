@@ -3,7 +3,7 @@
 [Documentation](README.md) · [Voice](voice.md) · [Goals](goals.md) · [Knowledge](knowledge.md)
 
 Open **Settings → HUB → Assistants** in the PWA. This is where you manage
-Characters, Speech, Models & providers, Telegram, Knowledge AI, usage and voice
+Characters, Speech, Models & providers, Knowledge AI, usage and voice
 history. **AI instructions** has the shared and character instruction files.
 General settings retain language, conversation display and permission defaults.
 The PWA hides inherited deployment-only Models, Plugins and Agent presets pages;
@@ -20,7 +20,7 @@ the assistant's steps remain separate from your personal commitments.
 ## One speech system, individual voices
 
 **Speech** sets the recognition model, recognition language, synthesis engine,
-spoken language and synthesis quality for every new PWA or Telegram call.
+spoken language and synthesis quality for every new call.
 The initial shared configuration comes from your existing voice character;
 installing this version does not change that character or its selected model.
 An ongoing call keeps its admitted configuration.

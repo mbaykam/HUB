@@ -5,7 +5,7 @@ From v1.0.0 onward, focus releases on complete, polished features. Use
 verify useful feedback and recovery, and avoid publishing placeholders or claims
 that go beyond the evidence.
 
-Daily user interfaces are the PWA and Telegram. Preserve existing conversations,
+The daily user interface is the iPhone app. Preserve existing conversations,
 Knowledge sources and account/model/character/speech settings. Label simulated
 checks honestly. Deliver matching installed host and PWA versions when publishing.
 

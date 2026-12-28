@@ -38,12 +38,12 @@ export function installCharactersClient(ctx:HarnessClientContext,root:Document=d
     const {tools:_tools,warning,sharedSpeech,...record}=value;if(sharedSpeech)speechSettings=speechSettingsSchema.parse(sharedSpeech);warningMessage=typeof warning==="string"?warning:"";state=charactersStateSchema.parse(record);return state;
   }
   function grid(){
-    editorCleanup?.();editorCleanup=undefined;heading.textContent="Characters";content.replaceChildren();status.textContent=warningMessage||"Your main assistant handles writing and Telegram. Your voice assistant delegates complex work to the main assistant. Ask for another character by name or role.";dialog.scrollTop=0;
+    editorCleanup?.();editorCleanup=undefined;heading.textContent="Characters";content.replaceChildren();status.textContent=warningMessage||"Your main assistant handles writing. Your voice assistant delegates complex work to the main assistant. Ask for another character by name or role.";dialog.scrollTop=0;
     if(!state)return;
     const list=el("div");list.className="hub-character-grid";
     for(const c of state.characters){
       const card=button("",()=>edit(c));card.setAttribute("data-character-id",c.id);card.append(picture(c),el("strong",c.name),el("span",c.description));
-      const roles=[c.id===state.mainId?"Writing · Telegram":"",c.id===state.voiceId?"Voice conversations":"",!c.route?"Model not configured":""].filter(Boolean);card.append(el("small",roles.join(" · ")));list.append(card);
+      const roles=[c.id===state.mainId?"Writing":"",c.id===state.voiceId?"Voice conversations":"",!c.route?"Model not configured":""].filter(Boolean);card.append(el("small",roles.join(" · ")));list.append(card);
     }
     content.append(list,button("Create character",()=>edit()));
   }
@@ -60,7 +60,7 @@ export function installCharactersClient(ctx:HarnessClientContext,root:Document=d
     if(!seed.id)promptPane.textContent="Save this character and send it a message to inspect its actual request.";
     function selectTab(name:string){for(const [key,pane]of panes)pane.hidden=key!==name;for(const [key,b]of tabs)b.setAttribute("aria-selected",String(key===name));save.hidden=name==="Full prompt";if(name==="Full prompt"&&seed.id)inspector.open();}
     form.append(tabbar,...panes.values());selectTab("Profile");
-    basics.append(el("p",seed.id===state.mainId?`${seed.name} · your assistant for writing and Telegram messages.`:seed.id===state.voiceId?`${seed.name} · your voice assistant. Complex requests go to HUB.`:"A specialist you can request by name in text or voice."));
+    basics.append(el("p",seed.id===state.mainId?`${seed.name} · your assistant for writing.`:seed.id===state.voiceId?`${seed.name} · your voice assistant. Complex requests go to HUB.`:"A specialist you can request by name in text or voice."));
 
     const field=(name:string,input:HTMLElement,parent:HTMLElement=basics)=>{const label=el("label");label.append(el("span",name),input);parent.append(label);};
     const input=(value:string,max:number)=>{const n=el("input");n.value=value;n.maxLength=max;return n;};

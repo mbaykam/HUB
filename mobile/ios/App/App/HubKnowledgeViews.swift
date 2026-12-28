@@ -1978,7 +1978,6 @@ struct HubKnowledgeActivityView: View {
         if review { return String(localized: "Domain review") }
         switch entry.source?.channel {
         case "web", "native", "pwa", "chat": return String(localized: "From a chat")
-        case "telegram": return String(localized: "From an older chat")
         case "voice": return String(localized: "From a voice call")
         case "workers": return String(localized: "From a background task")
         case "note", "notes": return String(localized: "From a note")

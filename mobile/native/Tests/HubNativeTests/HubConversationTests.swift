@@ -990,7 +990,7 @@ final class HubConversationTests: XCTestCase {
                     "workingHours":{"start":540,"end":1080,"days":[1,3,5],"timezone":"Europe/Istanbul"}},
           "schedule":{"trigger":{"kind":"interval","seconds":1800},"repeat":"continue","missed":"skip"},
           "recovery":"ask","humanApproval":true,"notification":"pwa",
-          "sourceSessionId":"minke-im-telegram-0123456789abcdef0123456789abcdef",
+          "sourceSessionId":"fixture-chat",
           "plan":[{"id":"milestone","title":"Original step","dependsOn":[],"status":"pending","evidence":["ref-1"]}]
         }]}
         """#
@@ -1031,7 +1031,7 @@ final class HubConversationTests: XCTestCase {
                 XCTAssertEqual(trigger["kind"] as? String, "event")
                 XCTAssertEqual(trigger["event"] as? String, "task.completed")
                 XCTAssertNil(trigger["operator"])
-                XCTAssertEqual(goal["notification"] as? String, "telegram")
+                XCTAssertEqual(goal["notification"] as? String, "pwa")
             }
             XCTAssertNil(goal["state"])
             return (200, Data(#"{"changedId":"saved-goal"}"#.utf8))
@@ -1050,14 +1050,13 @@ final class HubConversationTests: XCTestCase {
         draft.milestones = milestones
         XCTAssertTrue(draft.workingHours?.isValid == true)
         draft.workingHours?.start = 630
-        XCTAssertTrue(editor.canNotifyTelegram)
         var event = HubRoutineEditorData.Trigger(kind: .event)
         event.event = "task.completed"
         event.operatorName = ""
         draft.schedule?.trigger = event
         draft.schedule?.missed = .catchUp
         draft.schedule?.recurrence = .fresh
-        draft.notification = "telegram"
+        draft.notification = "pwa"
         let editedID = try await api.saveGoal(draft, from: editor)
         XCTAssertEqual(editedID, id)
     }

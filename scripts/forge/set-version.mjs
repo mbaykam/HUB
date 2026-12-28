@@ -4,8 +4,6 @@ import { fileURLToPath } from "node:url";
 
 export const PRODUCT_MANIFESTS = Object.freeze([
   "package.json", "packages/harness-overlay/package.json",
-  "packages/im-discord/package.json", "packages/im-gateway/package.json",
-  "packages/im-telegram/package.json", "packages/im-weixin/package.json",
   "packages/model-runtime/package.json", "packages/remote-access/package.json",
 ]);
 const root = fileURLToPath(new URL("../..", import.meta.url));

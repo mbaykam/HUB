@@ -485,7 +485,7 @@ test("Harness control runs and cancels Agent turns over private IPC", async () =
 
   assert.deepEqual(
     await control.runAgentTurn({
-      operationId: "weixin:account-1:message-7",
+      operationId: "remote-a:account-1:message-7",
       sessionId: "session-im-account-1-peer-2",
       text: "hello",
     }),
@@ -507,7 +507,7 @@ test("Harness control runs and cancels Agent turns over private IPC", async () =
     requestId: 1,
     type: "agent-turn/run",
     input: {
-      operationId: "weixin:account-1:message-7",
+      operationId: "remote-a:account-1:message-7",
       sessionId: "session-im-account-1-peer-2",
       text: "hello",
     },
@@ -525,7 +525,7 @@ test("Harness control runs and cancels Agent turns over private IPC", async () =
     new HarnessControlChannel(abortingChild, 50, 50, 50);
   const abort = new AbortController();
   const pending = abortingControl.runAgentTurn({
-    operationId: "telegram:account-1:update-9",
+    operationId: "remote-b:account-1:update-9",
     sessionId: "session-im-account-1-peer-9",
     text: "stop",
   }, { signal: abort.signal });
@@ -554,7 +554,7 @@ test("Harness Agent turn IPC rejects on timeout and child exit", async () => {
     new HarnessControlChannel(timeoutChild, 50, 50, 10);
   await assert.rejects(
     timeoutControl.runAgentTurn({
-      operationId: "discord:account-1:event-1",
+      operationId: "remote-c:account-1:event-1",
       sessionId: "session-im-account-1-peer-1",
       text: "wait",
     }),
@@ -571,7 +571,7 @@ test("Harness Agent turn IPC rejects on timeout and child exit", async () => {
   const exitControl =
     new HarnessControlChannel(exitChild, 50, 50, 1_000);
   const pending = exitControl.runAgentTurn({
-    operationId: "weixin:account-1:message-8",
+    operationId: "remote-a:account-1:message-8",
     sessionId: "session-im-account-1-peer-2",
     text: "hello",
   });
@@ -613,7 +613,7 @@ test("Harness control rejects Agent turn control-plane failures", async () => {
 
   await assert.rejects(
     control.runAgentTurn({
-      operationId: "weixin:account-1:message-12",
+      operationId: "remote-a:account-1:message-12",
       sessionId: "session-im-account-1-peer-2",
       text: "retry me",
     }),

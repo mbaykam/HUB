@@ -490,7 +490,7 @@ async function waitUntil(predicate) {
 }
 
 test("HUB Host recovers a completed Agent turn before prompting again", async () => {
-  const operationId = "weixin:account-1:message-7";
+  const operationId = "remote-a:account-1:message-7";
   const calls = [];
   const port = new EventEmitter();
   port.connected = true;
@@ -589,7 +589,7 @@ test("HUB Host recovers a completed Agent turn before prompting again", async ()
 });
 
 test("HUB Host skips alpha.2 ignorable external Session events with non-object data", async () => {
-  const operationId = "weixin:account-1:message-ignorable";
+  const operationId = "remote-a:account-1:message-ignorable";
   const base = agentTurnHistory(operationId, {
     answer: "compatible reply",
     userText: "hello",
@@ -650,7 +650,7 @@ test("HUB Host skips alpha.2 ignorable external Session events with non-object d
 });
 
 test("HUB Host ignores unconsumed events validated by SessionController", async () => {
-  const operationId = "weixin:account-1:message-required";
+  const operationId = "remote-a:account-1:message-required";
   const base = agentTurnHistory(operationId, {
     answer: "forward-compatible reply",
     userText: "hello",
@@ -698,7 +698,7 @@ test("HUB Host ignores unconsumed events validated by SessionController", async 
 });
 
 test("HUB Host scans a long Session once and follows its event tail without polling", async () => {
-  const operationId = "weixin:account-1:message-long-history";
+  const operationId = "remote-a:account-1:message-long-history";
   const prefixLength = 2_048;
   const events = Array.from(
     { length: prefixLength },
@@ -823,7 +823,7 @@ test("HUB Host scans a long Session once and follows its event tail without poll
 });
 
 test("HUB Host reconciles a truncated follow opening before deciding to prompt", async () => {
-  const operationId = "weixin:account-1:message-follow-gap";
+  const operationId = "remote-a:account-1:message-follow-gap";
   const input = {
     operationId,
     sessionId: "session-im-account-1-peer-follow-gap",
@@ -934,7 +934,7 @@ test("HUB Host reconciles a truncated follow opening before deciding to prompt",
 });
 
 test("HUB Host writes operationId to prompt requestId without exposing slash commands", async () => {
-  const operationId = "telegram:account-1:update-9";
+  const operationId = "remote-b:account-1:update-9";
   const calls = [];
   let inspectionReads = 0;
   const port = new EventEmitter();
@@ -997,7 +997,7 @@ test("HUB Host writes operationId to prompt requestId without exposing slash com
           };
           for (
             const { event } of agentTurnHistory(operationId, {
-              answer: "Telegram reply",
+              answer: "Remote reply",
               turn: 0,
               userText: "/status",
             })
@@ -1044,7 +1044,7 @@ test("HUB Host writes operationId to prompt requestId without exposing slash com
   assert.deepEqual(response.result, {
     outcome: "completed",
     sessionId: "session-im-account-1-peer-9",
-    text: "Telegram reply",
+    text: "Remote reply",
     turn: 0,
     endReason: "completed",
   });
@@ -1052,7 +1052,7 @@ test("HUB Host writes operationId to prompt requestId without exposing slash com
 });
 
 test("HUB Host publishes previews only for successful produced files", async () => {
-  const operationId = "weixin:account-1:message-preview";
+  const operationId = "remote-a:account-1:message-preview";
   const published = [];
   const result = await runAgentTurnInHarness(
     {
@@ -1072,7 +1072,7 @@ test("HUB Host publishes previews only for successful produced files", async () 
     },
     {
       operationId,
-      sessionId: "minke-im-weixin-preview-session",
+      sessionId: "fixture-preview-session",
       text: "build it",
     },
     new AbortController().signal,
@@ -1093,12 +1093,12 @@ test("HUB Host publishes previews only for successful produced files", async () 
   assert.deepEqual(published, [{
     operationId,
     paths: ["demo.html", "notes.txt"],
-    sessionId: "minke-im-weixin-preview-session",
+    sessionId: "fixture-preview-session",
     turn: 3,
   }]);
   assert.deepEqual(result, {
     outcome: "completed",
-    sessionId: "minke-im-weixin-preview-session",
+    sessionId: "fixture-preview-session",
     text: "Built the page.",
     turn: 3,
     endReason: "completed",
@@ -1110,7 +1110,7 @@ test("HUB Host publishes previews only for successful produced files", async () 
 });
 
 test("HUB Host cancellation detaches while an operation remains single-flight", async () => {
-  const operationId = "discord:account-1:event-1";
+  const operationId = "remote-c:account-1:event-1";
   const delayedInspection = Promise.withResolvers();
   let inspectionReads = 0;
   let promptCalls = 0;
@@ -1203,7 +1203,7 @@ test("HUB Host cancellation detaches while an operation remains single-flight", 
 
 test("Agent turn control-plane failures reject instead of becoming terminal results", async () => {
   const input = {
-    operationId: "weixin:account-2:message-4",
+    operationId: "remote-a:account-2:message-4",
     sessionId: "session-im-account-2-peer-4",
     text: "hello",
   };
@@ -1329,81 +1329,6 @@ test("Agent turn control-plane failures reject instead of becoming terminal resu
   );
 });
 
-test("HUB Host calibrates identity only for external IM agents", async (t) => {
-  const cleanups = [];
-  let onAgentCreated;
-  t.after(async () => {
-    await Promise.allSettled(
-      cleanups.reverse().map((cleanup) => Promise.resolve(cleanup())),
-    );
-  });
-  const context = {
-    effect(callback) {
-      const cleanup = callback();
-      if (typeof cleanup === "function") cleanups.push(cleanup);
-      return cleanup;
-    },
-    connection: {
-      replaceTrustedHosts() {},
-      rpc: {
-        handle() {
-          return async () => {};
-        },
-      },
-    },
-    credentials: {
-      async resolve() {
-        return undefined;
-      },
-    },
-    on(event, listener) {
-      if (event === "agent/created") onAgentCreated = listener;
-      return () => {};
-    },
-    webServer: {
-      register() {
-        return () => {};
-      },
-      tapIndex() {
-        return () => {};
-      },
-    },
-  };
-
-  applyMinkeHost(context, { rootPath: tmpdir() });
-  assert.equal(typeof onAgentCreated, "function");
-
-  const sections = [];
-  const agent = (sessionId) => ({
-    id: sessionId,
-    session: { id: sessionId },
-    ctx: {
-      systemPrompt: {
-        section(value) {
-          sections.push(value);
-          return () => {};
-        },
-      },
-      tools: {
-        restrict() {
-          return () => {};
-        },
-      },
-    },
-  });
-  onAgentCreated({ agent: agent("local-session") });
-  assert.deepEqual(sections, []);
-
-  onAgentCreated({
-    agent: agent("minke-im-weixin-668c2acc6e7863238fcfd3e302dc41b2"),
-  });
-  assert.equal(sections.length, 1);
-  assert.equal(sections[0].name, "harness:identity");
-  assert.equal(sections[0].order, -100);
-  assert.match(sections[0].text, /\bHUB\b/u);
-  assert.doesNotMatch(sections[0].text, /DeepSeek Harness/u);
-});
-
 test("Remote preview snapshots HTML behind a durable capability route", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "minke-preview-root-"));
   const storePath = await mkdtemp(
@@ -1436,7 +1361,7 @@ test("Remote preview snapshots HTML behind a durable capability route", async (t
   const firstRuntime = createRuntime();
   const first = await firstRuntime.publish({
     cwd: root,
-    operationId: "minke-im-agent-reply:operation-1",
+    operationId: "agent-reply:operation-1",
     paths: ["demo.html"],
   });
   const request = async (route, method, url) => {
@@ -1499,7 +1424,7 @@ test("Remote preview snapshots HTML behind a durable capability route", async (t
   const secondRuntime = createRuntime();
   const recovered = await secondRuntime.publish({
     cwd: root,
-    operationId: "minke-im-agent-reply:operation-1",
+    operationId: "agent-reply:operation-1",
     paths: ["demo.html"],
   });
   secondRuntime.dispose();
@@ -1571,7 +1496,7 @@ test("Remote preview recovers JSON-escaped near-limit snapshots after restart", 
   const firstRuntime = createRuntime();
   const first = await firstRuntime.publish({
     cwd: root,
-    operationId: "minke-im-agent-reply:escaped-operation",
+    operationId: "agent-reply:escaped-operation",
     paths: ["escaped.html"],
   });
   firstRuntime.dispose();
@@ -1587,7 +1512,7 @@ test("Remote preview recovers JSON-escaped near-limit snapshots after restart", 
   const secondRuntime = createRuntime();
   const recovered = await secondRuntime.publish({
     cwd: root,
-    operationId: "minke-im-agent-reply:escaped-operation",
+    operationId: "agent-reply:escaped-operation",
     paths: ["escaped.html"],
   });
   secondRuntime.dispose();

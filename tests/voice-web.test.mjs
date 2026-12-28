@@ -72,7 +72,7 @@ test('owned native health exposes listening mode without transcripts and rejects
  }finally{gate.resolve();await f.dispose();}
 });
 
-test('PWA and Telegram call identity follows explicit character handoffs without reopening speech',async()=>{
+test('call identity follows explicit character handoffs without reopening speech',async()=>{
  let character={id:'voice-fixture',name:'Voice fixture'};
  const f=await fixture({character:session=>{assert.equal(session,'synthetic-voice-chat');return character;}});
  try{
@@ -82,12 +82,11 @@ test('PWA and Telegram call identity follows explicit character handoffs without
   character={id:'specialist-fixture',name:'Renamed specialist'};
   assert.deepEqual((await status()).activeCall,{callId:f.call.callId,sessionId:f.call.sessionId,profile:{...character,revision:7}});
   assert.deepEqual(f.web.activeProfile(),{...character,revision:7});
-  f.call.transport='telegram';assert.equal((await status()).externalCall.profile.name,'Renamed specialist');
   assert.equal(f.opened,1);assert.equal(f.closed,0);assert.equal(f.requests.length,0);
   await f.post('close',{callId:f.call.callId});assert.equal((await status()).activeCall,undefined);
  }finally{await f.dispose();}
 });
-test('listening controls require the owned live call and accept only a bounded mode, including Telegram',async()=>{
+test('listening controls require the owned live call and accept only a bounded mode',async()=>{
  const f=await fixture();try{
   const body={callId:f.call.callId,mode:'background'};
   assert.equal((await f.post('attention',body)).status,410);
@@ -96,20 +95,20 @@ test('listening controls require the owned live call and accept only a bounded m
   assert.equal((await f.post('attention',body,{'sec-fetch-site':'cross-site'})).status,403);
   assert.equal((await f.post('attention',{...body,callId:randomUUID()})).status,410);
   for(const bad of [{...body,mode:'anything'},{...body,prompt:'run task'},{callId:body.callId}])assert.equal((await f.post('attention',bad)).status,400);
-  assert.equal((await f.post('attention',body)).status,200);f.call.transport='telegram';
+  assert.equal((await f.post('attention',body)).status,200);
   assert.equal((await f.post('attention',{...body,mode:'active'})).status,200);
   assert.deepEqual(f.requests.filter(r=>r.path==='/attention').map(r=>r.body),[{mode:'background'},{mode:'active'}]);assert.equal(f.opened,1);
  }finally{await f.dispose();}
 });
 
-test('camera sharing authenticates the active call and accepts both PWA and Telegram without reopening audio',async()=>{
+test('camera sharing authenticates the active call without reopening audio',async()=>{
  const shared=[],f=await fixture({share:async(...args)=>shared.push(args)});const body={callId:f.call.callId,requestId:randomUUID(),uploads:[randomUUID()],instruction:'Read this label'};
  try{
   assert.equal((await f.post('share',body,{'x-hub-voice-share':'1'})).status,410);await f.post('open',admission());
   assert.equal((await f.post('share',body)).status,403);assert.equal((await f.post('share',body,{'x-hub-voice-share':'1',cookie:''})).status,401);
   assert.equal((await f.post('share',{...body,callId:randomUUID()},{'x-hub-voice-share':'1'})).status,410);
   assert.equal((await f.post('share',{...body,uploads:[]},{'x-hub-voice-share':'1'})).status,400);
-  for(const transport of [undefined,'telegram']){f.call.transport=transport;assert.equal((await f.post('share',body,{'x-hub-voice-share':'1'})).status,200);}
+  for(let n=0;n<2;n++){assert.equal((await f.post('share',body,{'x-hub-voice-share':'1'})).status,200);}
   assert.equal(shared.length,2);assert.equal(f.opened,1);assert.equal(f.closed,0);assert.equal(f.requests.length,0);
   await f.post('close',{callId:f.call.callId});assert.equal((await f.post('share',body,{'x-hub-voice-share':'1'})).status,410);
  }finally{await f.dispose();}
@@ -142,8 +141,7 @@ test("interruption requires authentication and current-call ownership without ad
     assert.equal((await f.post('interrupt',{callId:f.call.callId},{cookie:''})).status,401);
     assert.equal((await f.post('interrupt',{callId:randomUUID()})).status,410);
     assert.equal((await f.post('interrupt',{callId:f.call.callId,text:'replay'})).status,400);
-    for (const transport of [undefined,'telegram']) {
-      f.call.transport=transport;
+    for (let n=0;n<2;n++) {
       assert.deepEqual(await (await f.post('interrupt',{callId:f.call.callId})).json(),{ok:true});
       assert.deepEqual(f.requests.at(-1),{path:'/interrupt',method:'POST',body:{}});
     }

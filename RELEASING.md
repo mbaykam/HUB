@@ -5,7 +5,7 @@ the personal assistant easier to trust and use in daily life.
 
 ## Definition of done
 
-- Finish a concrete user workflow through the PWA and, where relevant, Telegram.
+- Finish a concrete user workflow through the iPhone app or the PWA.
   An API endpoint or a partially connected screen alone is not a finished feature.
 - Give the user clear progress, success, empty and error states. Include recovery
   for cancellation, lost connections and provider limits when the feature uses them.

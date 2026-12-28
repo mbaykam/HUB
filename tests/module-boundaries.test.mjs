@@ -19,10 +19,6 @@ const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const sourceRoots = [
   "desktop",
   "packages/harness-overlay/src",
-  "packages/im-discord/src",
-  "packages/im-gateway/src",
-  "packages/im-telegram/src",
-  "packages/im-weixin/src",
   "packages/model-runtime/src",
   "packages/remote-access/src",
   "src",
@@ -38,7 +34,6 @@ const sourceExtensions = new Set([
   ".cjs",
 ]);
 const desktopOverlayContracts = new Set([
-  "@minke/harness-overlay/agent-activity-contract",
   "@minke/harness-overlay/agent-browser-annotation-contract",
   "@minke/harness-overlay/agent-browser-contract",
   "@minke/harness-overlay/agent-browser-history-contract",
@@ -50,14 +45,12 @@ const desktopOverlayContracts = new Set([
   "@minke/harness-overlay/session-export-contract",
   "@minke/harness-overlay/data-home-contract",
   "@minke/harness-overlay/plugin-install-contract",
-  "@minke/harness-overlay/remote-hub-contract",
   "@minke/harness-overlay/shortcut-contract",
   "@minke/harness-overlay/tabs/contract",
   "@minke/harness-overlay/tabs/files-contract",
   "@minke/harness-overlay/tabs/terminal-contract",
   "@minke/harness-overlay/tabs/web-link-contract",
   "@minke/harness-overlay/terminal-settings-contract",
-  "@minke/harness-overlay/telegram-control-contract",
   "@minke/harness-overlay/trusted-host-control-contract",
   "@minke/harness-overlay/web-search-settings-contract",
 ]);
@@ -197,7 +190,6 @@ test("desktop main implementation modules stay behind their facades", () => {
 test("the desktop entry remains a composition root", () => {
   const expectedImports = [
     "./application",
-    "./credential-storage-helper",
     "electron",
     "electron-squirrel-startup",
   ];
@@ -241,106 +233,6 @@ test("the remote-access package stays independent of desktop transports", () => 
       relative(projectRoot, path),
       specifier,
     ]),
-    [],
-  );
-});
-
-test("the Weixin transport stays independent of host runtimes", () => {
-  const weixinRoot = resolve(
-    projectRoot,
-    "packages/im-weixin/src",
-  );
-  const violations = productionImports.filter(
-    ({ path, specifier }) =>
-      path.startsWith(`${weixinRoot}${sep}`) &&
-      (
-        specifier === "electron" ||
-        specifier === "openclaw" ||
-        specifier.startsWith("openclaw/") ||
-        specifier.startsWith("@deepseek-ai/") ||
-        specifier.startsWith("@minke/desktop/") ||
-        specifier.startsWith("@minke/harness-overlay/")
-      ),
-  );
-  assert.deepEqual(
-    violations.map(({ path, specifier }) => [
-      relative(projectRoot, path),
-      specifier,
-    ]),
-    [],
-  );
-});
-
-test("Telegram and Discord transports stay independent of host runtimes", () => {
-  const transportRoots = [
-    "packages/im-telegram/src",
-    "packages/im-discord/src",
-  ].map((path) => resolve(projectRoot, path));
-  const violations = productionImports.filter(
-    ({ path, specifier }) =>
-      transportRoots.some((root) =>
-        path.startsWith(`${root}${sep}`)
-      ) &&
-      (
-        specifier === "electron" ||
-        specifier === "openclaw" ||
-        specifier.startsWith("openclaw/") ||
-        specifier.startsWith("@deepseek-ai/") ||
-        specifier.startsWith("@minke/desktop/") ||
-        specifier.startsWith("@minke/harness-overlay/")
-      ),
-  );
-  assert.deepEqual(
-    violations.map(({ path, specifier }) => [
-      relative(projectRoot, path),
-      specifier,
-    ]),
-    [],
-  );
-});
-
-test("the IM Gateway core stays independent of desktop and Host runtimes", () => {
-  const gatewayRoot = resolve(
-    projectRoot,
-    "packages/im-gateway/src",
-  );
-  const weixinAdapter = resolve(gatewayRoot, "weixin.ts");
-  const violations = productionImports.filter(
-    ({ path, specifier }) =>
-      path.startsWith(`${gatewayRoot}${sep}`) &&
-      (
-        specifier === "electron" ||
-        specifier === "openclaw" ||
-        specifier.startsWith("openclaw/") ||
-        specifier.startsWith("@deepseek-ai/") ||
-        specifier.startsWith("@minke/desktop/") ||
-        specifier.startsWith("@minke/harness-overlay/") ||
-        (
-          specifier === "@lencx/minke-im-weixin" &&
-          path !== weixinAdapter
-        )
-      ),
-  );
-  assert.deepEqual(
-    violations.map(({ path, specifier }) => [
-      relative(projectRoot, path),
-      specifier,
-    ]),
-    [],
-  );
-});
-
-test("the IM Gateway root entry does not re-export provider adapters", () => {
-  const gatewayEntry = resolve(
-    projectRoot,
-    "packages/im-gateway/src/index.ts",
-  );
-  assert.deepEqual(
-    importSpecifiers(gatewayEntry).filter((specifier) =>
-      /(?:^|\/)(?:weixin|telegram|discord)(?:\.ts)?$/u.test(
-        specifier,
-      ),
-    ),
     [],
   );
 });

@@ -32,7 +32,7 @@ presence and account access are separate: select a model your account can use.
 
 Open Characters in the companion menu and configure:
 
-- **HUB:** the main text/Telegram character, with a model suited to tools and
+- **HUB:** the main text character, with a model suited to tools and
   longer tasks.
 - **Conversation:** a responsive voice model, its speech settings and a
   delegation target pointing to HUB.
@@ -73,13 +73,12 @@ owns profile composition; HUB's exported entries are described below.
 
 | Entry | Configuration | Setup |
 | --- | --- | --- |
-| `@lencx/minke-harness-overlay/voice` | Absolute Python path, explicit provider/model route; optional call account and ICE servers | [Voice](voice.md) |
+| `@lencx/minke-harness-overlay/voice` | Absolute Python path, explicit provider/model route; optional ICE servers | [Voice](voice.md) |
 | `@lencx/minke-harness-overlay/memory` | `secondBrain: true`, vault path, stable activation time; optional local embedding Python | [Knowledge](knowledge.md) |
-| Telegram bot | Bot credentials in Connections/Telegram and an approved pairing | [Telegram](telegram.md) |
 | Camofox | Separately installed Windows launcher and local runtime descriptor | [Browsing](browsing.md) |
 
 End active calls before restarting the host for profile changes. Speech models,
-Python environments, Telegram sessions and vaults belong outside the checkout.
+Python environments and vaults belong outside the checkout.
 
 ## Check the setup
 
@@ -96,5 +95,5 @@ pnpm harness:smoke
 ```
 
 The normal test suite uses fixtures and local temporary data. Actual provider,
-microphone, Telegram and mobile-network checks are separate opt-ins described
+microphone and mobile-network checks are separate opt-ins described
 in the feature guides and verification scripts.

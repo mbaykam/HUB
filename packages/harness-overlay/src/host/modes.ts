@@ -27,9 +27,9 @@ export function modeTitle(s:HubCharactersState,id:string){return modesOf(s).find
 export function isUnrestricted(s:HubCharactersState,id:string){return id===s.unrestrictedId||!!s.modes?.some(m=>m.id===id&&m.unrestricted);}
 /** A mode the user made, as opposed to the ones HUB came with. */
 export function isMade(s:HubCharactersState,id:string){return !!s.modes?.some(m=>m.id===id&&m.made);}
-/** The mode of a chat in which none was chosen. Jobs and Telegram keep the main one. */
+/** The mode of a chat in which none was chosen. Jobs keep the main one. */
 export function startingMode(s:HubCharactersState,sessionId?:string){
-  return sessionId&&s.defaultModeId&&!/^(?:hub-|minke-im-)/.test(sessionId)&&s.characters.some(c=>c.id===s.defaultModeId&&c.route)?s.defaultModeId:s.mainId;
+  return sessionId&&s.defaultModeId&&!/^hub-/.test(sessionId)&&s.characters.some(c=>c.id===s.defaultModeId&&c.route)?s.defaultModeId:s.mainId;
 }
 /** The model that works on the PC's screen: the one the user chose, or the quick
  * one. Never an uncensored one unless it was chosen for this. */

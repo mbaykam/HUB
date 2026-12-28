@@ -545,7 +545,7 @@ export function installClaudeCodeProvider(ctx:any,_fallbackRoute?:ClaudeCodeFall
   let off:(()=>void)|undefined;
   try{off=ctx.llm.registerAdapter([CLAUDE_CODE_PROVIDER],adapter as any);}catch{adapter.dispose();return ()=>{};}
   // Chats and calls the user is in; helpers and background work start one when needed.
-  adapter.keepReady=id=>!/^(hub-|minke-im-)/.test(id)&&ctx.agents?.get?.(id)?.session?.header?.origin!=="subagent";
+  adapter.keepReady=id=>!/^hub-/.test(id)&&ctx.agents?.get?.(id)?.session?.header?.origin!=="subagent";
   started?.(adapter);
   return ()=>{started?.(undefined);off?.();adapter.dispose();};
 }

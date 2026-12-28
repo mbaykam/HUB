@@ -11,8 +11,8 @@ import {KnowledgeImportBatches} from '../packages/harness-overlay/src/host/knowl
 import {Context} from '@deepseek-ai/cordis';
 
 const at=1791900000000;
-const original=id=>nativeConversation({id},[{seq:0,time:at,type:'user/message',data:{source:{kind:'user'},content:[{type:'text',text:'I use Telegram. Türkçe de konuşurum.'}]}}],'pwa');
-const plan=targetId=>({version:1,decision:'organize',reason:'Actual relationship',tags:[],relations:[{targetId,label:'Same project',evidence:'I use Telegram.'}],reflections:[],profileSuggestions:[]});
+const original=id=>nativeConversation({id},[{seq:0,time:at,type:'user/message',data:{source:{kind:'user'},content:[{type:'text',text:'I use Mastodon. Türkçe de konuşurum.'}]}}],'pwa');
+const plan=targetId=>({version:1,decision:'organize',reason:'Actual relationship',tags:[],relations:[{targetId,label:'Same project',evidence:'I use Mastodon.'}],reflections:[],profileSuggestions:[]});
 async function fixture(t){
   const root=await mkdtemp(join(tmpdir(),'hub-projection-isolation-'));
   t.after(()=>rm(root,{recursive:true,force:true}));

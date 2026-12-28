@@ -22,7 +22,7 @@ export const CHECK_IN_TOOLS=["hub_check_in"] as const;
 export const CHECKS_PER_DAY=3,CHECK_GAP_MS=3*3600_000,QUIET_AFTER_USE_MS=20*60_000,PRICE_MOVE_PERCENT=5;
 /** Sessions that are answering a check-in: their own notification is enough. */
 export const checkInSessions=new Set<string>();
-const DAY=86400_000,BACKGROUND=/^(hub-|minke-im-|web-widget-)/;
+const DAY=86400_000,BACKGROUND=/^(hub-|web-widget-)/;
 
 export interface CheckInChat {id:string;asked:string;answered:string;at:number}
 export interface CheckInFact {key:string;text:string}

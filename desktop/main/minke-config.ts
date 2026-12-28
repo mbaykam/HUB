@@ -42,12 +42,6 @@ import {
   type WebSearchSettings,
 } from "@minke/harness-overlay/web-search-settings-contract.ts";
 import {
-  parseDiscordNetworkSettings,
-  parseTelegramNetworkSettings,
-  type DiscordNetworkSettings,
-  type TelegramNetworkSettings,
-} from "@minke/harness-overlay/remote-hub-contract.ts";
-import {
   createDefaultMinkeConfigDocument,
   parseMinkeConfigDocument,
   type MinkeConfigDocument,
@@ -88,10 +82,6 @@ export class MinkeConfigStore {
   readonly remote: MinkeConfigSection<RemoteSettings>;
   readonly plugins: MinkeConfigSection<PluginManagementSettings>;
   readonly webSearch: MinkeConfigSection<WebSearchSettings>;
-  readonly telegramNetwork:
-    MinkeConfigSection<TelegramNetworkSettings>;
-  readonly discordNetwork:
-    MinkeConfigSection<DiscordNetworkSettings>;
   readonly appUpdate: MinkeConfigSection<AppUpdateSettings>;
   readonly browser: MinkeConfigSection<BrowserSettings>;
   readonly dshHome: MinkeConfigSection<string | undefined>;
@@ -126,16 +116,6 @@ export class MinkeConfigStore {
     this.webSearch = Object.freeze({
       read: () => this.#readWebSearch(),
       write: (value: unknown) => this.#writeWebSearch(value),
-    });
-    this.telegramNetwork = Object.freeze({
-      read: () => this.#readTelegramNetwork(),
-      write: (value: unknown) =>
-        this.#writeTelegramNetwork(value),
-    });
-    this.discordNetwork = Object.freeze({
-      read: () => this.#readDiscordNetwork(),
-      write: (value: unknown) =>
-        this.#writeDiscordNetwork(value),
     });
     this.appUpdate = Object.freeze({
       read: () => this.#readAppUpdate(),
@@ -229,18 +209,6 @@ export class MinkeConfigStore {
   #readWebSearch(): Promise<WebSearchSettings> {
     return this.#runExclusive(async () => ({
       ...(await this.#load()).webSearch,
-    }));
-  }
-
-  #readTelegramNetwork(): Promise<TelegramNetworkSettings> {
-    return this.#runExclusive(async () => ({
-      ...(await this.#load()).telegramNetwork,
-    }));
-  }
-
-  #readDiscordNetwork(): Promise<DiscordNetworkSettings> {
-    return this.#runExclusive(async () => ({
-      ...(await this.#load()).discordNetwork,
     }));
   }
 
@@ -338,32 +306,6 @@ export class MinkeConfigStore {
       const next: MinkeConfigDocument = {
         ...(await this.#load()),
         webSearch,
-      };
-      await this.#persist(next);
-      this.#document = next;
-    });
-  }
-
-  #writeTelegramNetwork(value: unknown): Promise<void> {
-    return this.#runExclusive(async () => {
-      const telegramNetwork =
-        parseTelegramNetworkSettings(value);
-      const next: MinkeConfigDocument = {
-        ...(await this.#load()),
-        telegramNetwork,
-      };
-      await this.#persist(next);
-      this.#document = next;
-    });
-  }
-
-  #writeDiscordNetwork(value: unknown): Promise<void> {
-    return this.#runExclusive(async () => {
-      const discordNetwork =
-        parseDiscordNetworkSettings(value);
-      const next: MinkeConfigDocument = {
-        ...(await this.#load()),
-        discordNetwork,
       };
       await this.#persist(next);
       this.#document = next;

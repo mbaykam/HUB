@@ -254,7 +254,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
     // Reopening a chat replays its old ends against today's request header.
     // Those are archive evidence, not fresh provider availability failures.
     if(!replay&&event.time>=bootAt&&event.type==="turn/end"){const failure=operationFailure(event.data?.reason),provider=session.requestHeader?.()?.config?.provider;if(failure?.quota&&typeof provider==="string")track(gate.block(provider,redactKnowledgeSecrets(failure.message)));}
-    const characters=ctx.hubCharacters??ctx.get?.("hubCharacters"),activeAgent=ctx.agents.list?.().find((a:any)=>a.id===session.header.id),captureCharacter=activeAgent?effectiveKnowledgeCharacter(ctx,activeAgent):characters?.effectiveCharacter?.(session.header.id),channel=session.header.origin==="subagent"?"hub-worker-result":session.header.id.startsWith("minke-im-telegram-")?"telegram":characters?.voiceCalls?.has(session.header.id)?"voice":"pwa";
+    const characters=ctx.hubCharacters??ctx.get?.("hubCharacters"),activeAgent=ctx.agents.list?.().find((a:any)=>a.id===session.header.id),captureCharacter=activeAgent?effectiveKnowledgeCharacter(ctx,activeAgent):characters?.effectiveCharacter?.(session.header.id),channel=session.header.origin==="subagent"?"hub-worker-result":characters?.voiceCalls?.has(session.header.id)?"voice":"pwa";
     if(["user/message","assistant/message","turn/end"].includes(event.type))track(ready.then(async()=>{const archived=await archiveConversation(session.header,session.snapshotEvents(),channel,session.inheritedEventCount??0),record=archived?.record,endKey=session.header.id+":"+event.seq;if(record&&event.type==="turn/end"&&event.time>=bootAt&&!publishedEnds.has(endKey)){publishedEnds.add(endKey);if(publishedEnds.size>2000)publishedEnds.delete(publishedEnds.values().next().value!);ctx.emit("hub/knowledge-archived",{id:record.id,channel:record.channel,sessionId:record.sessionId});}
       if(record&&event.type==="turn/end"&&event.time>=config.captureSince&&event.data?.reason?.kind!=="completed")for(const source of conversationSources({...record,messages:record.messages.filter(m=>m.role!=="status").slice(-4)}))await curator.enqueue({...source,characterId:captureCharacter?.id});
     }));
@@ -402,7 +402,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
     const signal=AbortSignal.any([curator.lifetime.signal,AbortSignal.timeout(300000)]);let archived=0;
     for(const {header}of await ctx.sessionQuery.listSessions(signal)){
       signal.throwIfAborted();if(header.id.startsWith("hub-goal-")||header.parentSession?.startsWith("hub-goal-")||isKnowledgeEvaluation(header.id)||header.parentSession&&isKnowledgeEvaluation(header.parentSession))continue;
-      const observation=await ctx.sessionQuery.observeSession(header.id,{signal,projectionMode:"none"});try{const record=nativeConversation(header,[...observation.events],header.id.startsWith("minke-im-telegram-")?"telegram":header.origin==="subagent"?"hub-worker-result":"pwa",observation.inheritedEventCount??0,await store.cutoff());if(record&&await store.archive.put(record))archived++;}finally{observation[Symbol.dispose]();}
+      const observation=await ctx.sessionQuery.observeSession(header.id,{signal,projectionMode:"none"});try{const record=nativeConversation(header,[...observation.events],header.origin==="subagent"?"hub-worker-result":"pwa",observation.inheritedEventCount??0,await store.cutoff());if(record&&await store.archive.put(record))archived++;}finally{observation[Symbol.dispose]();}
     }
     await atomicJson(join(store.root,"original-archive-v1.json"),{version:1,at:Date.now(),archived});
   }));
@@ -515,7 +515,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
           try{
             const events=[...observation.events];
             const forgetBefore=await store.cutoff();
-            const original=nativeConversation(header,events,header.id.startsWith("minke-im-telegram-")?"telegram":header.origin==="subagent"?"hub-worker-result":"pwa",observation.inheritedEventCount??0,forgetBefore);if(original)await putOriginal(header,original,true);
+            const original=nativeConversation(header,events,header.origin==="subagent"?"hub-worker-result":"pwa",observation.inheritedEventCount??0,forgetBefore);if(original)await putOriginal(header,original,true);
             for(const event of events){if(event.type!=="turn/end"||!event.time)continue;let sources;try{sources=knowledgeTurnSources(header,events,event,observation.inheritedEventCount??0,forgetBefore);}catch{skipped++;continue;}
               for(const source of sources){if(await curator.enqueue({...await enrich(source,events,event,header.id),id:"organize-v1-"+source.id,conversationId:original?archiveIdAt(header.id,event.time):undefined,channel:source.channel==="hub"?"hub-history":source.channel}))queued++;else duplicates++;}
             }

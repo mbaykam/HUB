@@ -14,13 +14,13 @@ const chat=(id,text)=>nativeConversation({id},[message(0,'user',text),message(1,
 async function fixture(t){const root=await mkdtemp(join(tmpdir(),'hub-resilience-'));t.after(()=>rm(root,{recursive:true,force:true}));const store=new KnowledgeStore(join(root,'vault'),join(root,'private'));await store.initialize();return store;}
 
 test('one misquoted link is dropped while verified links in the same plan are kept',()=>{
- const source={id:'s',channel:'pwa',completedAt:at,conversationId:'c-now',content:'I keep HUB on the mini PC. Telegram is my daily chat.'};
- const candidates=[{id:'c-pc',body:'The mini PC runs HUB at home.'},{id:'c-tg',body:'Telegram bot setup notes.'}];
+ const source={id:'s',channel:'pwa',completedAt:at,conversationId:'c-now',content:'I keep HUB on the mini PC. Mastodon is my daily chat.'};
+ const candidates=[{id:'c-pc',body:'The mini PC runs HUB at home.'},{id:'c-tg',body:'Mastodon bot setup notes.'}];
  const plan={version:2,decision:'organize',relations:[
   {targetId:'c-pc',label:'Same machine',evidence:'I keep HUB on the mini PC.',targetEvidence:'The mini PC runs HUB at home.'},
-  {targetId:'c-tg',label:'Invented quote',evidence:'Telegram is my daily chat.',targetEvidence:'Telegram is the only app.'},
-  {targetId:'c-unread',label:'Never read',evidence:'Telegram is my daily chat.',targetEvidence:'Anything here.'},
-  {targetId:'c-tg',label:'Source quote invented',evidence:'I never said this.',targetEvidence:'Telegram bot setup notes.'},
+  {targetId:'c-tg',label:'Invented quote',evidence:'Mastodon is my daily chat.',targetEvidence:'Mastodon is the only app.'},
+  {targetId:'c-unread',label:'Never read',evidence:'Mastodon is my daily chat.',targetEvidence:'Anything here.'},
+  {targetId:'c-tg',label:'Source quote invented',evidence:'I never said this.',targetEvidence:'Mastodon bot setup notes.'},
   {targetId:'c-now',label:'Self link',evidence:'I keep HUB on the mini PC.',targetEvidence:'The mini PC runs HUB at home.'}]};
  const dropped=dropUnsupportedRelations(plan,source,['c-pc','c-tg','c-unread','c-now'],candidates);
  assert.equal(dropped,4);

@@ -22,32 +22,8 @@ const modelRuntimePackageRoot = join(
   "packages",
   "model-runtime",
 );
-const imGatewayPackageRoot = join(
-  projectRoot,
-  "packages",
-  "im-gateway",
-);
-const weixinPackageRoot = join(
-  projectRoot,
-  "packages",
-  "im-weixin",
-);
-const telegramPackageRoot = join(
-  projectRoot,
-  "packages",
-  "im-telegram",
-);
-const discordPackageRoot = join(
-  projectRoot,
-  "packages",
-  "im-discord",
-);
 const overlayOutputRoot = join(overlayPackageRoot, "lib");
 const modelRuntimeOutputRoot = join(modelRuntimePackageRoot, "lib");
-const imGatewayOutputRoot = join(imGatewayPackageRoot, "lib");
-const weixinOutputRoot = join(weixinPackageRoot, "lib");
-const telegramOutputRoot = join(telegramPackageRoot, "lib");
-const discordOutputRoot = join(discordPackageRoot, "lib");
 const tsconfigPath = join(projectRoot, "tsconfig.json");
 
 async function readManifest(packageRoot) {
@@ -59,17 +35,9 @@ async function readManifest(packageRoot) {
 const [
   overlayManifest,
   modelRuntimeManifest,
-  imGatewayManifest,
-  weixinManifest,
-  telegramManifest,
-  discordManifest,
 ] = await Promise.all([
   readManifest(overlayPackageRoot),
   readManifest(modelRuntimePackageRoot),
-  readManifest(imGatewayPackageRoot),
-  readManifest(weixinPackageRoot),
-  readManifest(telegramPackageRoot),
-  readManifest(discordPackageRoot),
 ]);
 const overlayPackageId = overlayManifest.name;
 const modelRuntimePackageId = modelRuntimeManifest.name;
@@ -83,86 +51,14 @@ if (modelRuntimePackageId !== "@lencx/minke-model-runtime") {
     "HUB model runtime package name must be @lencx/minke-model-runtime",
   );
 }
-const imGatewayPackageId = imGatewayManifest.name;
-if (imGatewayPackageId !== "@lencx/minke-im-gateway") {
-  throw new Error(
-    "HUB IM Gateway package name must be @lencx/minke-im-gateway",
-  );
-}
-const weixinPackageId = weixinManifest.name;
-if (weixinPackageId !== "@lencx/minke-im-weixin") {
-  throw new Error(
-    "HUB Weixin package name must be @lencx/minke-im-weixin",
-  );
-}
-const telegramPackageId = telegramManifest.name;
-if (telegramPackageId !== "@lencx/minke-im-telegram") {
-  throw new Error(
-    "HUB Telegram package name must be @lencx/minke-im-telegram",
-  );
-}
-const discordPackageId = discordManifest.name;
-if (discordPackageId !== "@lencx/minke-im-discord") {
-  throw new Error(
-    "HUB Discord package name must be @lencx/minke-im-discord",
-  );
-}
-
-await Promise.all([
-  rm(imGatewayOutputRoot, { force: true, recursive: true }),
-  rm(weixinOutputRoot, { force: true, recursive: true }),
-  rm(telegramOutputRoot, { force: true, recursive: true }),
-  rm(discordOutputRoot, { force: true, recursive: true }),
-]);
-
 await Promise.all([
   mkdir(overlayOutputRoot, { recursive: true }),
   mkdir(modelRuntimeOutputRoot, { recursive: true }),
-  mkdir(imGatewayOutputRoot, { recursive: true }),
-  mkdir(weixinOutputRoot, { recursive: true }),
-  mkdir(telegramOutputRoot, { recursive: true }),
-  mkdir(discordOutputRoot, { recursive: true }),
   rm(join(overlayOutputRoot, "model-runtime.js"), { force: true }),
   rm(join(overlayOutputRoot, "model-runtime.js.map"), { force: true }),
 ]);
 
 await Promise.all([
-  build({
-    entryPoints: [
-      join(weixinPackageRoot, "src", "index.ts"),
-    ],
-    outfile: join(weixinOutputRoot, "index.js"),
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    target: "es2022",
-    tsconfig: tsconfigPath,
-    sourcemap: true,
-  }),
-  build({
-    entryPoints: [
-      join(telegramPackageRoot, "src", "index.ts"),
-    ],
-    outfile: join(telegramOutputRoot, "index.js"),
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    target: "es2022",
-    tsconfig: tsconfigPath,
-    sourcemap: true,
-  }),
-  build({
-    entryPoints: [
-      join(discordPackageRoot, "src", "index.ts"),
-    ],
-    outfile: join(discordOutputRoot, "index.js"),
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    target: "es2022",
-    tsconfig: tsconfigPath,
-    sourcemap: true,
-  }),
   build({
     entryPoints: [
       join(modelRuntimePackageRoot, "src", "core.ts"),
@@ -224,48 +120,6 @@ await Promise.all([
       join(modelRuntimePackageRoot, "src", "dsh.ts"),
     ],
     outfile: join(modelRuntimeOutputRoot, "dsh.js"),
-    bundle: true,
-    packages: "external",
-    format: "esm",
-    platform: "node",
-    target: "es2022",
-    tsconfig: tsconfigPath,
-    sourcemap: true,
-  }),
-]);
-
-await Promise.all([
-  build({
-    entryPoints: [
-      join(imGatewayPackageRoot, "src", "index.ts"),
-    ],
-    outfile: join(imGatewayOutputRoot, "index.js"),
-    bundle: true,
-    packages: "external",
-    format: "esm",
-    platform: "node",
-    target: "es2022",
-    tsconfig: tsconfigPath,
-    sourcemap: true,
-  }),
-  build({
-    entryPoints: [
-      join(imGatewayPackageRoot, "src", "weixin.ts"),
-    ],
-    outfile: join(imGatewayOutputRoot, "weixin.js"),
-    bundle: true,
-    packages: "external",
-    format: "esm",
-    platform: "node",
-    target: "es2022",
-    tsconfig: tsconfigPath,
-    sourcemap: true,
-  }),
-  build({
-    entryPoints: [
-      join(imGatewayPackageRoot, "src", "sqlite.ts"),
-    ],
-    outfile: join(imGatewayOutputRoot, "sqlite.js"),
     bundle: true,
     packages: "external",
     format: "esm",
@@ -416,7 +270,7 @@ const compatibilityFiles = [
   "config/harness-runtime.json", "pnpm-lock.yaml", ...runtimeConfig.patches,
   "packages/harness-overlay/package.json", "packages/harness-overlay/cordis.patch.yml",
   ...["index.js", "characters.js", "models.js", "memory.js", "voice.js", "web-search.js", "presentation-renderer.js"].map(name => `packages/harness-overlay/lib/${name}`),
-    ...["server.py", "runtime_server.py", "voice_pipeline.py", "voice_attention.py", "soniox_stt.py", "wake_word.py", "playback_guard.py", "echo_audio.py", "speech_segments.py", "spoken_numbers.py", "speech_settings.py", "speech_download.py", "hub_native_llm.py", "bilingual_tts.py", "supertonic_tts.py", "streaming_asr.py", "native_streaming_stt.py", "speech_preview.py", "telegram_calls.py", "telegram_transport.py", "whisper_auto.py", "speech_health.py", "streaming_preview.py", "knowledge_extract.py", "knowledge_ocr.ps1", "media_inspect.py", "mail_imap.py"].map(name => `packages/harness-overlay/voice/${name}`),
+    ...["server.py", "runtime_server.py", "voice_pipeline.py", "voice_attention.py", "soniox_stt.py", "wake_word.py", "playback_guard.py", "echo_audio.py", "speech_segments.py", "spoken_numbers.py", "speech_settings.py", "speech_download.py", "hub_native_llm.py", "bilingual_tts.py", "supertonic_tts.py", "streaming_asr.py", "native_streaming_stt.py", "speech_preview.py", "whisper_auto.py", "speech_health.py", "streaming_preview.py", "knowledge_extract.py", "knowledge_ocr.ps1", "media_inspect.py", "mail_imap.py"].map(name => `packages/harness-overlay/voice/${name}`),
   "packages/model-runtime/lib/index.js", "packages/model-runtime/lib/dsh.js",
 ];
 const compatibility = createHash("sha256");
@@ -428,10 +282,4 @@ await writeFile(join(overlayOutputRoot, "ui-host.json"), JSON.stringify({ schema
 console.log(
   `Built ${modelRuntimePackageId} in ${modelRuntimeOutputRoot}`,
 );
-console.log(
-  `Built ${imGatewayPackageId} in ${imGatewayOutputRoot}`,
-);
-console.log(`Built ${weixinPackageId} in ${weixinOutputRoot}`);
-console.log(`Built ${telegramPackageId} in ${telegramOutputRoot}`);
-console.log(`Built ${discordPackageId} in ${discordOutputRoot}`);
 console.log(`Built ${overlayPackageId} in ${overlayOutputRoot}`);

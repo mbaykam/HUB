@@ -4,7 +4,7 @@ import {NativePushStore,createApplePushSender,createNativePushHandler,type Apple
 import {installNotificationSources} from "./notification-sources.ts";
 import {effectiveKnowledgeCharacter} from "./knowledge-identity.ts";
 
-/** Opt-in native device delivery is independent from Telegram destinations and
+/** Opt-in native device delivery is independent from other destinations and
  * never changes a character's tools, prompts, model or external-message policy. */
 export function installNativePush(ctx:any,characters:any){
   // Apple delivery is optional. Missing credentials must never prevent ordinary

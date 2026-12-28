@@ -34,9 +34,7 @@ OpenCode, and not claims of affiliation or endorsement.
 - [Sherpa ONNX](https://github.com/k2-fsa/sherpa-onnx): local streaming recognition infrastructure.
 - [Whisper](https://github.com/openai/whisper): speech recognition family supported by the local stack.
 - [Obsidian](https://obsidian.md/): an optional editor for the normal Markdown vault; its app is not embedded or redistributed.
-- [Telegram Bot API](https://core.telegram.org/bots/api): text-bot transport, separate from user-account calling.
 
 The source license does not relicense downloaded model weights or optional apps.
 Consult each component's license/model card. Existing MIT/third-party notices
-remain in [license resources](../resources/licenses/) and the
-[Weixin transport notices](../packages/im-weixin/THIRD_PARTY_NOTICES.md).
+remain in [license resources](../resources/licenses/).

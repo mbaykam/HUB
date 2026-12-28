@@ -337,14 +337,6 @@ test('native character delegation uses the target model/persona while the coordi
   assert.ok(mainAdapter.requests[0].tools.some(t=>t.name==='camofox_open'));
   await offVoiceTasks?.();
   state=characters.store.snapshot();const custom=state.characters.find(c=>c.name==='B4D');assert.equal(custom.route,null);
-  assert.equal(characters.store.selected('minke-im-telegram-example').id,state.mainId);
-  // Same-process recall must pass the real Telegram coordinator guard without
-  // allowing a knowledge write tool or starting another paid model request.
-  const telegram=ctx.agentLoop.create('minke-im-telegram-knowledge-check',{provider:'claude-code',model:'mock'});await characters.prepare(telegram);
-  let writeRan=false;
-  for(const name of ['hub_knowledge_search','hub_knowledge_read','hub_knowledge_write'])telegram.ctx.tools.register({name,description:'Synthetic saved note test',parameters:{type:'object',properties:{},additionalProperties:false},output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:String(value)}]},execute:async()=>{if(name==='hub_knowledge_write')writeRan=true;return 'Relevant saved note';}});
-  for(const name of ['hub_knowledge_search','hub_knowledge_read']){const result=await telegram.ctx.tools.execute({agent:telegram,name,arguments:{},callId:'knowledge-'+name,signal:AbortSignal.timeout(1000)});assert.equal(result.isError,false,JSON.stringify(result));}
-  const denied=await telegram.ctx.tools.execute({agent:telegram,name:'hub_knowledge_write',arguments:{},callId:'knowledge-write-denied',signal:AbortSignal.timeout(1000)});assert.equal(denied.isError,true);assert.equal(writeRan,false);
  }finally{await ctx.fiber.dispose();await facility?.closeAll();await backend?.close();assert.equal(dirname(root),tmpdir());assert.ok(basename(root).startsWith('hub-characters-native-'));await rm(root,{recursive:true,force:true});}
 });
 
@@ -358,7 +350,7 @@ test('model identity and natural conversation handoffs stay consistent without a
   let legacyRan=false;ctx.tools.register({name:'mcp__hub_memory__search_notes',description:'Retired fixture store',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:()=>[]},execute:async()=>{legacyRan=true;return 'Must not run';}});ctx.effect(()=>installKnowledgeToolPolicy(ctx));
   backend=new JsonStorageBackend(join(root,'domains'));ctx.storage.backend.register('json',backend);facility=new DomainFacility(ctx,{backend:'json'});ctx.storage.mount('domain',facility);
   let voiceIdentity;
-  const main=new MockAdapter([()=>toolCallResponse('natural-handoff','hub_switch_character',{character:voiceIdentity}),textResponse('HUB is back.'),textResponse('A new chat starts with HUB.'),toolCallResponse('text-canvas','hub_present',{title:'Native conversation canvas',kind:'html',html:'<p>Fixture plan</p>'}),textResponse('The visual is available.'),textResponse('Telegram coordinator ready.')]);
+  const main=new MockAdapter([()=>toolCallResponse('natural-handoff','hub_switch_character',{character:voiceIdentity}),textResponse('HUB is back.'),textResponse('A new chat starts with HUB.'),toolCallResponse('text-canvas','hub_present',{title:'Native conversation canvas',kind:'html',html:'<p>Fixture plan</p>'}),textResponse('The visual is available.'),textResponse('Main assistant ready.')]);
   const fast=new MockAdapter([textResponse('Hi, I am Vera.'),textResponse('I run fast/mock.'),toolCallResponse('return-hub','hub_switch_character',{character:'HUB'})]);
   ctx.llm.registerAdapter(['main'],main);ctx.llm.registerAdapter(['fast'],fast);ctx.llm.registerAdapter(['legacy'],new MockAdapter([textResponse('Must not run')]));
   let deployment={provider:'main',model:'mock'};const selections=new Map();
@@ -375,7 +367,7 @@ test('model identity and natural conversation handoffs stay consistent without a
   await characters.store.change({action:'save',revision:state.revision,character:{...voice,name:'Vera',route:{provider:'fast',model:'mock'}}},c=>characters.validate(c));
   const parent=ctx.agentLoop.create('handoff-parent',{provider:'legacy',model:'old-qwen'});
   const instructionFiles=new InstructionFiles(join(root,'characters','instructions'));await instructionFiles.load();const soul=instructionFiles.files().find(f=>f.id==='SOUL.md');await instructionFiles.save('SOUL.md',soul.hash,'Shared instruction proof for native requests.');
-  const userFile=instructionFiles.files().find(f=>f.id==='USER.md');await instructionFiles.save('USER.md',userFile.hash,'User fixture version one: daily PWA and Telegram use.');
+  const userFile=instructionFiles.files().find(f=>f.id==='USER.md');await instructionFiles.save('USER.md',userFile.hash,'User fixture version one: daily phone use.');
   let navigation='Memory index revision one: retrieve sources by stable identity.';
   const offMemory=characters.instructions.registerManaged('memory.md',async()=>navigation);t.after(offMemory);
   async function say(agent,text){const before=agent.session.snapshotEvents().filter(e=>e.type==='turn/end').length;agent.followup(createUserMessage({content:[{type:'text',text}],source:{kind:'user'}}));const end=Date.now()+8000;while(agent.status!=='idle'||agent.session.snapshotEvents().filter(e=>e.type==='turn/end').length<=before){assert.ok(Date.now()<end,'Turn did not settle');await new Promise(r=>setTimeout(r,10));}}
@@ -417,20 +409,18 @@ test('model identity and natural conversation handoffs stay consistent without a
   const revision=characters.store.snapshot().revision;
   const denied=await parent.ctx.tools.execute({agent:parent,name:'hub_switch_character',arguments:{character:voice.id},callId:'notification-switch',signal:AbortSignal.timeout(1000)});
   assert.equal(denied.isError,true);assert.equal(characters.store.snapshot().revision,revision);
-  // A selected specialist owns its Telegram work; forced coordinator handoffs
-  // must not override its instructions or its configured tool permissions.
+  // A selected specialist follows its own instructions and tool permissions.
   const specialistAdapter=new MockAdapter([textResponse('I will solve the specialist task myself.')]);ctx.llm.registerAdapter(['specialist'],specialistAdapter);
   const unconfigured=characters.store.snapshot().characters.find(c=>c.id!==state.mainId&&c.id!==state.voiceId);
   await characters.store.change({action:'save',revision:characters.store.snapshot().revision,character:{...unconfigured,route:{provider:'specialist',model:'mock'},instructions:'Own your task. Delegate only neutral auxiliary work.',tools:{mode:'allow',names:['fixture_local_check']}}},c=>characters.validate(c));
-  const telegram=ctx.agentLoop.create('minke-im-telegram-specialist-policy',{provider:'legacy',model:'old-qwen'});let localRuns=0;
-  telegram.ctx.tools.register({name:'fixture_local_check',description:'Isolated permitted fixture action',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:()=>[]},execute:async()=>{localRuns++;return 'Done';}});
-  telegram.ctx.tools.register({name:'fixture_disabled_check',description:'Isolated disabled fixture action',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:()=>[]},execute:async()=>{throw Error('Must remain disabled');}});
-  const execute=name=>telegram.ctx.tools.execute({agent:telegram,name,arguments:{},callId:'telegram-policy-'+name,signal:AbortSignal.timeout(1000)});
-  await say(telegram,'Hello, main assistant.');assert.match(main.requests.at(-1).system,/This is the Telegram conversation/);
-  assert.equal((await execute('fixture_local_check')).isError,true);assert.equal(localRuns,0);
-  await characters.store.change({action:'select',revision:characters.store.snapshot().revision,id:unconfigured.id,sessionId:telegram.id},c=>characters.validate(c));
-  await say(telegram,'Please handle this specialist task yourself.');
-  assert.match(specialistAdapter.requests[0].system,/Own your task/);assert.doesNotMatch(specialistAdapter.requests[0].system,/This is the Telegram conversation/);
+  const chat=ctx.agentLoop.create('fixture-specialist-policy',{provider:'legacy',model:'old-qwen'});let localRuns=0;
+  chat.ctx.tools.register({name:'fixture_local_check',description:'Isolated permitted fixture action',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:()=>[]},execute:async()=>{localRuns++;return 'Done';}});
+  chat.ctx.tools.register({name:'fixture_disabled_check',description:'Isolated disabled fixture action',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:()=>[]},execute:async()=>{throw Error('Must remain disabled');}});
+  const execute=name=>chat.ctx.tools.execute({agent:chat,name,arguments:{},callId:'specialist-policy-'+name,signal:AbortSignal.timeout(1000)});
+  await say(chat,'Hello, main assistant.');
+  await characters.store.change({action:'select',revision:characters.store.snapshot().revision,id:unconfigured.id,sessionId:chat.id},c=>characters.validate(c));
+  await say(chat,'Please handle this specialist task yourself.');
+  assert.match(specialistAdapter.requests[0].system,/Own your task/);
   assert.match(specialistAdapter.requests[0].system,/User fixture version two/);
   assert.equal((await execute('fixture_local_check')).isError,false);assert.equal(localRuns,1);
   assert.equal((await execute('fixture_disabled_check')).isError,true);

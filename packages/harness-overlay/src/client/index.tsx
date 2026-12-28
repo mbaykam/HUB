@@ -15,7 +15,6 @@ import {
 import { installOnboarding } from "./onboarding/install.tsx";
 import { installPwa } from "./pwa/install.tsx";
 import { installRemote } from "./remote/install.tsx";
-import { installRemoteHub } from "./remote-hub/install.tsx";
 import { installShortcuts } from "./shortcuts/install.tsx";
 import { installTabs } from "./tabs/install.tsx";
 import { installHubDeepLink } from "./host/hub-deep-link.ts";
@@ -46,10 +45,9 @@ export function apply(ctx: HarnessClientContext): void {
   installBrandlessShell(ctx);
   installPwa(ctx);
   installLocalModel(ctx);
-  const remote = installRemote(ctx);
-  installRemoteHub(ctx, remote);
+  installRemote(ctx);
   const tabsRuntimes = installTabs(ctx, minkeSettings);
-  ctx.effect(() => installHubDeepLink(ctx), "hub: authenticated Telegram conversation links");
+  ctx.effect(() => installHubDeepLink(ctx), "hub: authenticated conversation links");
   ctx.effect(() => installCharactersClient(ctx), "hub: character management");
   ctx.effect(()=>installDesktopRightPanel(),"hub: desktop secondary right panel");
   installShortcuts(ctx, tabsRuntimes, minkeSettings);

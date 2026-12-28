@@ -57,11 +57,9 @@ async def test_complete_speech_tail_reaches_native_call_rate_after_synthesis_gap
 
 
 @pytest.mark.asyncio
-async def test_pwa_and_telegram_raw_playback_preserve_every_sample(monkeypatch):
+async def test_raw_playback_preserve_every_sample(monkeypatch):
     from pipecat.transports.smallwebrtc.transport import RawAudioTrack
     import pipecat.transports.smallwebrtc.transport as webrtc
-    import telegram_transport
-    from pipecat.transports.base_transport import TransportParams
 
     assert CALL_OUTPUT_SAMPLE_RATE == 48000
     samples = (np.arange(4800, dtype=np.int32) % 24001 - 12000).astype('<i2')
@@ -76,13 +74,3 @@ async def test_pwa_and_telegram_raw_playback_preserve_every_sample(monkeypatch):
     received = b''.join([(await track.recv()).to_ndarray().tobytes() for _ in range(10)])
     await done
     assert received == original
-
-    sent = []
-    async def send_frame(peer, device, audio): sent.append(audio)
-    owner = SimpleNamespace(ready=True, peer=1, calls=SimpleNamespace(send_frame=send_frame))
-    output = telegram_transport.TelegramOutput(TransportParams(), owner)
-    monkeypatch.setattr(telegram_transport.time, 'perf_counter', now)
-    assert await output.write_audio_frame(TTSAudioRawFrame(original, 48000, 1))
-    assert len(sent) == 10 and all(len(chunk) == 960 for chunk in sent)
-    assert b''.join(sent) == original
-    assert not output.pending

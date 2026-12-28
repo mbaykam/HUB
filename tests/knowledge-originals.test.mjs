@@ -13,7 +13,7 @@ import {Context} from '@deepseek-ai/cordis';
 import {applyKnowledge} from '../packages/harness-overlay/src/host/knowledge.ts';
 const at=1791900000000;
 const message=(seq,role,text)=>({seq,time:at+seq,type:role==='user'?'user/message':'assistant/message',data:role==='user'?{source:{kind:'user'},content:[{type:'text',text}]}:{message:{content:[{type:'text',text}]}}});
-const original=(id='real-chat')=>nativeConversation({id},[message(0,'user','I use Telegram. Türkçe de konuşurum.'),message(1,'assistant','We can connect HUB.')],'pwa');
+const original=(id='real-chat')=>nativeConversation({id},[message(0,'user','I use Mastodon. Türkçe de konuşurum.'),message(1,'assistant','We can connect HUB.')],'pwa');
 const proposal=(extra={})=>({version:1,decision:'organize',reason:'Actual relationship',tags:['HUB'],relations:[],reflections:[],profileSuggestions:[],...extra});
 async function fixture(t){const root=await mkdtemp(join(tmpdir(),'hub-originals-'));t.after(()=>rm(root,{recursive:true,force:true}));const store=new KnowledgeStore(join(root,'vault'),join(root,'private'));await store.initialize();return {root,store};}
 
@@ -48,7 +48,7 @@ test('resuming historical quota errors never blocks the currently selected provi
 test('original body and raw messages stay unchanged when real relations are projected for Obsidian',async t=>{
  const {store}=await fixture(t),a=original('first'),b=original('second');await store.archive.put(a);await store.archive.put(b);
  const before=await store.note(a.id),canonical=await readFile(join(store.root,'conversations',a.id+'.json'),'utf8'),source={...conversationSources(a)[0],authorRole:'user'};
- const p=proposal({relations:[{targetId:b.id,label:'Same HUB project',evidence:'I use Telegram.'}],reflections:[{scope:'user',observation:'Two languages appear in the conversation.',evidence:'Türkçe de konuşurum.'}]});
+ const p=proposal({relations:[{targetId:b.id,label:'Same HUB project',evidence:'I use Mastodon.'}],reflections:[{scope:'user',observation:'Two languages appear in the conversation.',evidence:'Türkçe de konuşurum.'}]});
  const revision=await store.organization.apply(p,source);assert.equal((await store.note(a.id)).content,before.content);assert.equal(await readFile(join(store.root,'conversations',a.id+'.json'),'utf8'),canonical);assert.equal((await store.graph()).edges[0].target,b.id);assert.deepEqual(JSON.parse((await store.scan()).find(n=>n.id===a.id).front.split('hub_related: ')[1].split('\n')[0]),['[[Conversations/'+b.id+']]']);
  assert.equal((await store.scan()).length,2);assert.equal((await store.organization.snapshot()).reflections.length,1);await store.organization.undo(revision);assert.equal((await store.graph()).edges.length,0);assert.equal((await store.note(a.id)).content,before.content);
 });
@@ -84,13 +84,13 @@ test('Obsidian renames retain the original identity, continuation and real relat
 });
 test('profile suggestions require current genuine user evidence and never write shared SOUL or another character',async t=>{
  const {store}=await fixture(t),c=original();await store.archive.put(c);const source={...conversationSources(c)[0],characterId:'mira-id'};
- for(const extra of [{profileSuggestions:[{target:'USER.md',text:'Invented preference',evidence:'We can connect HUB.'}]},{profileSuggestions:[{target:'SOUL.md',text:'Rewrite everybody',evidence:'I use Telegram.'}]},{reflections:[{scope:'character',characterId:'hub-id',observation:'Wrong character',evidence:'I use Telegram.'}]}])assert.throws(()=>validateCuration(proposal(extra),source,[c.id]));
- const p=proposal({profileSuggestions:[{target:'USER.md',text:'Uses Telegram.',evidence:'I use Telegram.'}]});await store.organization.apply(p,source);
+ for(const extra of [{profileSuggestions:[{target:'USER.md',text:'Invented preference',evidence:'We can connect HUB.'}]},{profileSuggestions:[{target:'SOUL.md',text:'Rewrite everybody',evidence:'I use Mastodon.'}]},{reflections:[{scope:'character',characterId:'hub-id',observation:'Wrong character',evidence:'I use Mastodon.'}]}])assert.throws(()=>validateCuration(proposal(extra),source,[c.id]));
+ const p=proposal({profileSuggestions:[{target:'USER.md',text:'Uses Mastodon.',evidence:'I use Mastodon.'}]});await store.organization.apply(p,source);
  const files=new InstructionFiles(join(store.root,'instructions'));await files.load();await files.save('USER.md',digest(''),'Operator content stays.');const ports={read:async id=>({content:files.text(id),hash:digest(files.text(id))}),save:(id,hash,content)=>files.save(id,hash,content)};
  const s=(await store.organization.snapshot()).suggestions[0];assert.equal(files.text('USER.md'),'Operator content stays.');await store.organization.decideProfile(s.id,'approve',ports);assert.ok(files.text('USER.md').startsWith('Operator content stays.'));assert.equal(files.text('SOUL.md'),'');await store.organization.decideProfile(s.id,'undo',ports);assert.equal(files.text('USER.md'),'Operator content stays.');
 });
 test('prepared profile receipt recovers exactly once; undo removes only its own lines and refuses a hand-edited one',async t=>{
- const {store}=await fixture(t),c=original();await store.archive.put(c);await store.organization.apply(proposal({profileSuggestions:[{target:'USER.md',text:'Uses Telegram.',evidence:'I use Telegram.'}]}),conversationSources(c)[0]);
+ const {store}=await fixture(t),c=original();await store.archive.put(c);await store.organization.apply(proposal({profileSuggestions:[{target:'USER.md',text:'Uses Mastodon.',evidence:'I use Mastodon.'}]}),conversationSources(c)[0]);
  const state=await store.organization.state(),s=state.suggestions[0];s.before='Human';s.after='Human\nAlready added';await atomicJson(join(store.root,'organization.json'),state);let text=s.after,writes=0;
  const ports={read:async()=>({content:text,hash:digest(text)}),save:async(_target,_hash,next)=>{writes++;text=next;}};await store.organization.decideProfile(s.id,'approve',ports);assert.equal(writes,0);
  // Newer lines after this change are kept; only its own lines come out.
@@ -108,7 +108,7 @@ test('a long conversation organization excerpt retains exact message provenance 
 });
 test('a newer fact replaces the old line in one write; undo brings the old one back and keeps later additions',async t=>{
  const {store}=await fixture(t),c=original();await store.archive.put(c);const source=conversationSources(c)[0];
- const teach=async text=>{await store.organization.apply(proposal({profileSuggestions:[{target:'USER.md',text,evidence:'I use Telegram.'}]}),{...source,id:source.id+text});return (await store.organization.snapshot()).suggestions.find(s=>s.text===text).id;};
+ const teach=async text=>{await store.organization.apply(proposal({profileSuggestions:[{target:'USER.md',text,evidence:'I use Mastodon.'}]}),{...source,id:source.id+text});return (await store.organization.snapshot()).suggestions.find(s=>s.text===text).id;};
  let text='Human line.\n\n### Reviewed user fact · 2026-01-02\nLikes tea.\nSource: x\n',writes=0;const ports={read:async()=>({content:text,hash:digest(text)}),save:async(_target,_hash,next)=>{writes++;text=next;}};
  const block=words=>text.match(new RegExp('\\n\\n### \\w+ user fact · \\S+\\n'+words+'\\nSource: \\S+\\n'))[0];
  const izmir=await teach('Lives in Izmir.'),ankara=await teach('Lives in Ankara.'),oud=await teach('Plays the oud.');

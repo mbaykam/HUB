@@ -102,12 +102,6 @@ test("the desktop store writes the shared HUB config", async () => {
     webSearch: {
       fallbackEnabled: true,
     },
-    telegramNetwork: {
-      httpProxyUrl: "",
-    },
-    discordNetwork: {
-      httpProxyUrl: "",
-    },
     appUpdate: {
       autoDownload: true,
     },

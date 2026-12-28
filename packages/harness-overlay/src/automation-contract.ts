@@ -12,7 +12,7 @@ export type AutomationTrigger =
 export type AutomationKind="task"|"reminder"|"heartbeat";
 /** Minutes after local midnight; end may be before start (overnight). */
 export interface ActiveHours {start:number;end:number;timezone:string}
-export interface AutomationInput {title:string;prompt:string;characterId:string;trigger:AutomationTrigger;missed:"skip"|"catch-up";tools:string[];allowWrites:boolean;maxOutputTokens:number;maxSteps:number;dailyMaxRuns:number;dailyBudget:number;inputPrice:number;outputPrice:number;notification:"pwa"|"telegram";sourceSessionId?:string;goalId?:string;kind?:AutomationKind;activeHours?:ActiveHours}
+export interface AutomationInput {title:string;prompt:string;characterId:string;trigger:AutomationTrigger;missed:"skip"|"catch-up";tools:string[];allowWrites:boolean;maxOutputTokens:number;maxSteps:number;dailyMaxRuns:number;dailyBudget:number;inputPrice:number;outputPrice:number;notification:"pwa";sourceSessionId?:string;goalId?:string;kind?:AutomationKind;activeHours?:ActiveHours}
 export type AutomationStatus="scheduled"|"checking"|"running"|"waiting-credit"|"budget-paused"|"delayed"|"failed"|"completed"|"paused"|"cancelled";
 export interface AutomationRun {id:string;at:number;dueAt:number;sessionId:string;route?:string;status:"running"|"completed"|"failed"|"waiting-credit"|"interrupted";result?:string;error?:string;code?:string;estimatedCost:number;finishedAt?:number}
 export interface HubAutomation extends AutomationInput {id:string;revision:number;state:"active"|"paused"|"cancelled"|"completed";status:AutomationStatus;createdAt:number;updatedAt:number;nextAt?:number;lastCheckAt?:number;lastValue?:string;lastMatch?:boolean;pendingEvent?:string;lastError?:string;runs:AutomationRun[];

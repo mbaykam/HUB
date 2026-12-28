@@ -346,12 +346,6 @@ test("the desktop store writes Terminal settings into HUB config", async () => {
     webSearch: {
       fallbackEnabled: true,
     },
-    telegramNetwork: {
-      httpProxyUrl: "",
-    },
-    discordNetwork: {
-      httpProxyUrl: "",
-    },
     appUpdate: {
       autoDownload: true,
     },
