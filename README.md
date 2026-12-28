@@ -128,7 +128,7 @@ behind a sign-in. More in [Security and private data](SECURITY.md).
 ## Good to know
 
 - The PC has to stay on for calls, reminders and scheduled work.
-- Windows permission screens can only be answered at the PC.
+- Windows permission screens, the lock screen and administrator windows need two small extra programs, installed once ([how](docs/pc-control-everywhere.md)).
 - How fast and how good the answers are depends on the model you choose.
 - Only Windows is released and tested. There are no Mac or Linux downloads.
 

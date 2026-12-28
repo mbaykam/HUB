@@ -207,6 +207,7 @@ const taskFiles = Object.freeze({
     "browser-view.test.mjs",
     "live-screen.test.mjs",
     "admin-hands.test.mjs",
+    "permission-screens.test.mjs",
     "desktop-control.test.mjs", "pc-quick-steps.test.mjs", "pc-helper.test.mjs",
     "presentation.test.mjs",
     "memory-capture.test.mjs",
