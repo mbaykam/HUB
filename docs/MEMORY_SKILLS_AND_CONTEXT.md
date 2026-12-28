@@ -26,6 +26,30 @@ when the files still match the saved transaction. Conflicting external edits
 and malformed skills remain untouched and need review. Do not store passwords
 or blindly copy instructions from websites into skills.
 
+### The Skills page on the iPhone
+
+Tap the plus in a chat and choose **Skills**, or open **Knowledge → Manage →
+Skills**. Skills stand in three groups:
+
+- **Comes with HUB**: part of the program (`src/host/builtin-skills`), so an
+  update can improve them. Changing one saves your own version as an ordinary
+  skill with the same name, and that one is used. **Bring back HUB's version**
+  removes it from the vault; a copy stays in the private skill history.
+- **Yours**: written by you, or by the assistant because you asked for it.
+- **Learned by HUB**: saved by the assistant on its own after work that will
+  come back.
+
+The switch decides whether the assistant sees a skill. While it is off, the
+skill is missing from the assistant's instructions, `hub_skill_read` and
+`hub_memory_index`, and Knowledge search leaves it out. The file is not touched:
+the names of the skills that are off are in `skills-off.json` beside the private
+Knowledge state. Skills saved before this page existed load as they are; the
+header lines `summary` and `example` are optional.
+
+When the assistant loads a skill, the result carries `{kind: "hub-skill", name,
+title}`. The chat shows it as a mark above the reply. Skills that a background
+helper uses are listed in that helper's steps, not in the chat.
+
 ## Available tools
 
 **Settings → HUB → Tools** shows actual registered tools and character policy.

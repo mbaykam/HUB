@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Skills: a page of its own behind the plus in a chat, in three groups: what comes with HUB, yours, and what HUB learned. Every skill has a line that says what it does, something to try, and a switch. A skill that is off is not used, in no chat and not through Knowledge, and nothing of it is deleted. Commands and abilities are on a page of their own.
+- Skills: four come with HUB: Learn, Deep research, Canvas design and Skill creator. Each can be changed, and the original brought back.
+- Skills: add one by hand, or describe it in the chat and HUB writes the whole page. What HUB learned by itself is still saved the same way, now as a complete page.
+- Chats: a reply made with a skill says which one above it. A tap opens the skill.
+
 ## 1.10.74
 
 - HUB no longer contains Telegram, Discord or WeChat: the bots, Telegram calls, their settings pages and the saved-login helper are gone. Settings and jobs saved by an older version still open. The iPhone app is the way to reach HUB.
