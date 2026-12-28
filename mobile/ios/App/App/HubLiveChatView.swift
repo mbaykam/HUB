@@ -105,6 +105,7 @@ struct HubLiveChatView: View {
     @State var bottomRequest = 0
     @State var researchMode: ResearchMode?
     @State var watchedResearch: HubResearchWatch?
+    @State var openedSkill: HubUsedSkill?
     @State var addMenuOpen = false
     @State var addChoice: HubAddChoice?
     @State var filePickerOpen = false
@@ -335,19 +336,7 @@ struct HubLiveChatView: View {
                 composerFocused = true
             }
         }) {
-            HubChatCommandsView(api: api, sessionID: chat.sessionId, useSkill: { title in
-                focusAfterCommandPick = true
-                let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                draft = "Use the \"\(title)\" skill: " + text
-            }) { name in
-                focusAfterCommandPick = true
-                let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                if text.isEmpty || (text.hasPrefix("/") && !text.contains(where: \.isWhitespace)) {
-                    draft = "/\(name) "
-                } else {
-                    draft = "/\(name) " + draft
-                }
-            }
+            skillsSheet
         }
         .sheet(isPresented: $modelPickerOpen) {
             HubChatModelPicker(api: api, sessionID: chat.sessionId, current: selectedModel ?? snapshot?.model) {

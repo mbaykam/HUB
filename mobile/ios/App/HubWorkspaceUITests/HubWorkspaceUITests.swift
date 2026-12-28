@@ -1524,29 +1524,103 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Conversation file output")
     }
 
+    /// Skills from the plus menu: in groups, switched, opened, changed, added.
     @MainActor
     func testNativeKnowledgeSkillsFindsExistingWorkflows() {
-        let app = readFixtureApp()
-        openKnowledge(app)
-        let manage = app.buttons["Manage Knowledge"].firstMatch
-        XCTAssertTrue(manage.waitForExistence(timeout: 5))
-        manage.tap()
-        let skills = app.buttons["Skills"].firstMatch
-        XCTAssertTrue(skills.waitForExistence(timeout: 8))
-        skills.tap()
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-skills-fixture"])
+        openMain(app)
+        let mark = app.buttons["hub.chat.skill.learn"]
+        XCTAssertTrue(mark.waitForExistence(timeout: 15), "A reply says which skill it was made with")
+        XCTAssertTrue(app.buttons["hub.chat.skill.deep-research"].exists && app.buttons["hub.chat.skill.weekly-review"].exists)
+        sleep(1)
+        capture("Skills used in a chat")
+        mark.tap()
+        XCTAssertTrue(app.navigationBars["Learn"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["hub.skill.instructions"].waitForExistence(timeout: 8))
+        sleep(1)
+        capture("Skill opened from a chat")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let more = app.buttons["hub.chat.more"]
+        XCTAssertTrue(waitUntilHittable(more, timeout: 8))
+        more.tap()
+        let entry = app.buttons["hub.chat.add.commands"]
+        XCTAssertTrue(waitUntilHittable(entry, timeout: 5))
+        entry.tap()
+        let learn = app.buttons["hub.skills.open.learn"]
+        XCTAssertTrue(learn.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["What HUB can do"].exists, "Commands and tools are on a page of their own")
+        sleep(1)
+        capture("Skills")
+        let toggle = app.switches["hub.skills.switch.canvas-design"]
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.tap()
+        XCTAssertTrue(waitForValue("0", of: toggle))
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["hub.skills.open.label-photo"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches["hub.skills.switch.label-photo"].value as? String, "0")
+        sleep(1)
+        capture("Skills further down")
+
         let search = app.textFields["Find a skill"]
-        XCTAssertTrue(search.waitForExistence(timeout: 8))
         search.tap()
         search.typeText("Weekly")
-        let skill = app.buttons["hub.knowledge.skill.weekly-review"]
-        XCTAssertTrue(skill.waitForExistence(timeout: 5))
-        skill.tap()
-        XCTAssertTrue(app.navigationBars["Edit skill"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.textViews["What to do"].value as? String, "Gather the latest updates.")
-        XCTAssertFalse(app.textFields["Short name"].isEnabled)
-        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        let review = app.buttons["hub.skills.open.weekly-review"]
+        XCTAssertTrue(waitUntilHittable(review, timeout: 5))
+        XCTAssertFalse(learn.exists)
+        review.tap()
+        XCTAssertTrue(app.buttons["hub.skill.edit"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("Own skill")
+        app.buttons["hub.skill.edit"].tap()
+        let content = app.textViews["hub.skill.content"]
+        XCTAssertTrue(content.waitForExistence(timeout: 5))
+        XCTAssertEqual(content.value as? String, "Gather the latest updates.")
+        XCTAssertFalse(app.buttons["hub.skill.save"].isEnabled)
+        sleep(1)
+        capture("Skill editor")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.skill.edit"], timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Clear search"].firstMatch.tap()
+
+        let new = app.buttons["hub.skills.new"]
+        for _ in 0..<4 where !new.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(new, timeout: 5))
+        new.tap()
+        let name = app.textFields["hub.skill.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["hub.skill.describe"].exists)
+        sleep(1)
+        capture("New skill")
+        name.tap()
+        name.typeText("Bread day")
+        let when = app.textViews["hub.skill.when"]
+        when.tap()
+        when.typeText("When I bake bread")
+        content.tap()
+        content.typeText("Start the dough in the morning.")
+        let save = app.buttons["hub.skill.save"]
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        let bread = app.buttons["hub.skills.open.bread-day"]
+        XCTAssertTrue(waitUntilHittable(bread, timeout: 8), "It stands with the user's own")
+        bread.tap()
+        let use = app.buttons["hub.skill.use"]
+        XCTAssertTrue(waitUntilHittable(use, timeout: 5))
+        use.tap()
+        XCTAssertTrue(waitUntilHittable(more, timeout: 8))
+        let draft = app.descendants(matching: .any)["hub.chat.draft"].firstMatch
+        XCTAssertEqual((draft.value as? String)?.trimmingCharacters(in: .whitespaces), "Use the \"Bread day\" skill:")
+        sleep(1)
+        capture("Skill chosen for a message")
         XCTAssertEqual(app.webViews.count, 0)
-        capture("Knowledge Skills")
+    }
+
+    @MainActor
+    private func waitForValue(_ value: String, of element: XCUIElement) -> Bool {
+        let changed = NSPredicate { item, _ in (item as? XCUIElement)?.value as? String == value }
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: element)], timeout: 5) == .completed
     }
 
     /// A visual the model made with hub_present opens as a canvas in the chat

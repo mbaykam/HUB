@@ -102,6 +102,25 @@ final class HubConversationTests: XCTestCase {
         XCTAssertEqual(CatalogFixture.requests.count, 3)
     }
 
+    func testASkillIsSwitchedAndBroughtBackOnlyWhenHUBConfirmsIt() async throws {
+        let api = try client()
+        CatalogFixture.responder = { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.requestBody(request)) as? [String: Any])
+            XCTAssertEqual(body["name"] as? String, "learn")
+            let on = body["action"] as? String == "set" ? body["enabled"] as? Bool ?? true : true
+            return (200, Data("""
+            {"skills":[{"id":"builtin-learn","name":"learn","title":"Learn","description":"Use when","requiredTools":[],
+              "hash":"\(String(repeating: "b", count: 64))","group":"default","enabled":\(on),"original":true}]}
+            """.utf8))
+        }
+        let off = try await api.setKnowledgeSkill("learn", on: false)
+        XCTAssertEqual(off.skills.first?.isOn, false)
+        let back = try await api.resetKnowledgeSkill("learn")
+        XCTAssertEqual(back.skills.first?.original, true)
+        do { _ = try await api.setKnowledgeSkill("../learn", on: true); XCTFail("Only a real name is sent") } catch {}
+        XCTAssertEqual(CatalogFixture.requests.count, 2)
+    }
+
     func testKnowledgeAttachmentUploadAndReadAreScopedAndVerifyOriginalBytes() async throws {
         let api = try client()
         let original = Data(#"{"fixture":true}"#.utf8)

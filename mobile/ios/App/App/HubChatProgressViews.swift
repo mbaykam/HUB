@@ -132,6 +132,8 @@ enum HubLiveSteps {
     static func describe(tool name: String) -> String {
         let key = name.lowercased()
         let known: [(String, String)] = [
+            ("skill_read", "Using a skill"),
+            ("skill_save", "Saving a skill"),
             ("use_pc", "Using the PC"),
             ("pc_learned", "Checking what it knows about the PC"),
             ("hub_pc", "Using the PC"),

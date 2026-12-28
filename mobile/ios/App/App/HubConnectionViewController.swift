@@ -1531,6 +1531,10 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respond(with: answer)
             return
         }
+        if let answer = HubSkillsFixture.shared.answer(for: request, body: requestJSON) {
+            respond(with: answer)
+            return
+        }
         if let answer = HubProjectsFixture.shared.answer(for: request, body: requestJSON) {
             respond(with: answer)
             return
@@ -1759,17 +1763,6 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
         if url.path == "/api/settings/describe", request.httpMethod == "POST" {
             return settingsDescription()
         }
-        if url.path == "/api/hub/skills", request.httpMethod == "GET",
-           request.value(forHTTPHeaderField: "x-hub-skills") == "1" {
-            let skill = #"""
-            {"id":"fixture-skill","name":"weekly-review","title":"Weekly review","description":"Review progress",
-             "requiredTools":["read"],"hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-             "content":"Gather the latest updates."}
-            """#
-            if url.query == "name=weekly-review" { return Data("{\"skill\":\(skill)}".utf8) }
-            if url.query == nil { return Data("{\"skills\":[\(skill)],\"issues\":[]}".utf8) }
-            return nil
-        }
         guard url.path == "/api/hub/memory", request.httpMethod == "GET",
               request.value(forHTTPHeaderField: "x-hub-memory") == "1" else { return nil }
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -1891,6 +1884,11 @@ private actor HubWorkspaceChatFixture {
             return
         }
         let now = Int(Date().timeIntervalSince1970 * 1000), day = 86_400_000
+        if HubSkillsFixture.chatAsked {
+            if case .terminated = continuation.yield(HubSkillsFixture.chat(now: now)) { return }
+            observers[id] = continuation
+            return
+        }
         if session == "fixture-thesis-thread", let lead = HubProjectsFixture.leadChat(now: now) {
             if case .terminated = continuation.yield(lead) { return }
             observers[id] = continuation
