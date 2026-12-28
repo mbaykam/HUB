@@ -86,7 +86,7 @@ done`;
 let source;
 if(nativeDevelopment){
   const {GITHUB_REPOSITORY:repository,GITHUB_REF:ref,GITHUB_SHA:sha,GITHUB_RUN_ID:runId}=process.env;
-  const allowedRefs=['refs/heads/codex/ios-native-workspace',...(screensOnly?['refs/heads/codex/ios-native-screens']:[])];
+  const allowedRefs=['refs/heads/codex/ios-native-workspace',...(screensOnly?['refs/heads/codex/ios-native-screens','refs/heads/claude/hub-admin-screens-ui']:[])];
   if(repository!=='mbaykam/HUB'||!allowedRefs.includes(ref)||!/^[a-f0-9]{40}$/.test(sha??'')||
       !/^\d{1,15}$/.test(runId??'')||run('git',['rev-parse','HEAD'])!==sha)throw Error('Unexpected development build source.');
   source={repository,sha,runId,source:'same-run unsigned development build'};
