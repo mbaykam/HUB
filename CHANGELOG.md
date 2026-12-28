@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.78
+
+- Skills: the description, when to use a skill, can have 2,000 characters instead of 500, with line breaks. The assistant now sees all of it in every chat; before, it saw only the first 180 characters. With very many skills the longest descriptions are shortened, and no skill leaves the list. The iPhone app shows and uses such skills, but until its next update it cannot save changes to one whose description is over 500 characters.
+- Skills: a script on the PC saves skills that are written as text (`scripts/skills/save-skills.mts`).
+
 ## 1.10.77
 
 - Chats: the assistant reads the rules of a project (`AGENTS.md` and `CLAUDE.md`) when it works on that project's files, wherever they are on the PC. Before, it read them only in the folder of the chat itself, so chats from the phone missed them.

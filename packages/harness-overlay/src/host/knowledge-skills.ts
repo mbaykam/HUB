@@ -14,6 +14,9 @@ export type SkillGroup="default"|"yours"|"learned";
 /** A skill as the Skills page and the assistant see it. original is there for
  * one that comes with HUB: whether it is still as HUB made it. */
 export interface LibrarySkill extends KnowledgeSkill {group:SkillGroup;enabled:boolean;icon?:string;original?:boolean}
+/** Room for a description that names every situation a skill is for. */
+export const SKILL_DESCRIPTION_MAX=2000;
+const SKILL_FILE_MAX=40000;
 const validName=(name:unknown):name is string=>typeof name==="string"&&name.length<=80&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
 
 const builtins=new Map(BUILTIN_SKILLS.map(s=>[s.name,s]));
@@ -56,7 +59,7 @@ export class KnowledgeSkills {
   async read(name:string):Promise<KnowledgeSkill|undefined>{
     if(!validName(name))throw Error("Use a lowercase hyphen-separated skill name");
     const path=await this.store.skillPath(name),info=await lstat(path).catch(e=>{if(e.code!=="ENOENT")throw e;return undefined;});
-    if(!info)return undefined;if(info.isSymbolicLink()||!info.isFile()||info.size>40000)throw Error("Skill must be a regular Markdown file under 40 KB");
+    if(!info)return undefined;if(info.isSymbolicLink()||!info.isFile()||info.size>SKILL_FILE_MAX)throw Error("Skill must be a regular Markdown file under 40 KB");
     const raw=await readFile(path,"utf8"),front=raw.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/)?.[0];if(!front)throw Error("Skill metadata is missing");
     // HUB writes one JSON value per line; Obsidian and other editors rewrite
     // the header as YAML (bare strings, "- item" lists, nested keys). Read both.
@@ -118,7 +121,8 @@ export class KnowledgeSkills {
     });
   }
   async save(input:{name:string;title:string;description:string;content:string;summary?:string;example?:string;requiredTools?:string[];expectedHash:string|null},origin:SkillOrigin={kind:"user"}){
-    if(!validName(input.name)||typeof input.title!=="string"||!input.title.trim()||input.title.length>100||/[\u0000-\u001f]/.test(input.title)||typeof input.description!=="string"||!input.description.trim()||input.description.length>500||typeof input.content!=="string"||!input.content.trim()||Buffer.byteLength(input.content)>30000||!Array.isArray(input.requiredTools??[])||(input.requiredTools??[]).length>32||(input.requiredTools??[]).some(t=>typeof t!=="string"||!/^[-\w.]+$/.test(t))||!line(input.summary,200)||!line(input.example,200))throw Error("Provide a title, short description, reusable instructions and valid required tool names");
+    if(typeof input.description==="string"&&input.description.length>SKILL_DESCRIPTION_MAX)throw Error(`The description, when to use the skill, has ${input.description.length} characters. Keep it under ${SKILL_DESCRIPTION_MAX}`);
+    if(!validName(input.name)||typeof input.title!=="string"||!input.title.trim()||input.title.length>100||/[\u0000-\u001f]/.test(input.title)||typeof input.description!=="string"||!input.description.trim()||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(input.description)||typeof input.content!=="string"||!input.content.trim()||Buffer.byteLength(input.content)>30000||!Array.isArray(input.requiredTools??[])||(input.requiredTools??[]).length>32||(input.requiredTools??[]).some(t=>typeof t!=="string"||!/^[-\w.]+$/.test(t))||!line(input.summary,200)||!line(input.example,200))throw Error("Provide a title, a description, reusable instructions and valid required tool names");
     return this.store.exclusive(async()=>{
       await this.recoverPending();
       // Changing a skill that comes with HUB saves the user's own version of it.
@@ -137,6 +141,7 @@ export class KnowledgeSkills {
       // An older app does not know these two lines, so what it leaves out stays.
       const plain=(key:"summary"|"example")=>{const value=(input[key]??base?.[key])?.trim();return value?`\n${key}: ${JSON.stringify(value)}`:"";};
       const raw=`---\nhub_id: ${JSON.stringify(id)}\ntitle: ${JSON.stringify(input.title.trim())}\nname: ${JSON.stringify(input.name)}\ndescription: ${JSON.stringify(input.description.trim())}${plain("summary")}${plain("example")}\nrequired_tools: ${JSON.stringify([...new Set(input.requiredTools??[])])}\nhub_skill_domain: ${JSON.stringify(domainId)}\nhub_skill_source: ${JSON.stringify(before?.source??origin)}\nhub_skill_updated_by: ${JSON.stringify(origin)}\ntype: hub_skill\n---\n${input.content.trim()}\n`;
+      if(Buffer.byteLength(raw)>SKILL_FILE_MAX)throw Error("This skill is over 40 KB with its description. Make the instructions shorter");
       await mkdir(join(this.store.vault,"Skills",input.name),{recursive:true});await this.store.skillPath(input.name);
       const previous=before?await readFile(path,"utf8"):null;
       if(before){const history=join(this.store.root,"skills-history",id);await mkdir(history,{recursive:true});await writeFile(join(history,before.hash+".md"),previous!,{mode:0o600});}

@@ -10,7 +10,7 @@ export function createKnowledgeSkillsPanel(root:Document,onSaved:()=>void=()=>{}
   status.setAttribute("role","status");search.type="search";search.placeholder="Find a skill…";search.setAttribute("aria-label","Find a skill");list.className="knowledge-skill-list";form.hidden=true;
   const field=(text:string,multiline=false)=>{const label=el("label",text),input=multiline?el("textarea"):el("input");label.append(input);form.append(label);return input;};
   form.append(heading);
-  const title=field("Name"),description=field("When to use this"),content=field("Workflow instructions",true) as HTMLTextAreaElement;content.rows=10;
+  const title=field("Name"),description=field("When to use this",true) as HTMLTextAreaElement,content=field("Workflow instructions",true) as HTMLTextAreaElement;content.rows=10;description.rows=4;
   const advanced=el("details"),name=el("input"),tools=el("input"),path=el("code");advanced.append(el("summary","Advanced"));
   for(const [text,input]of [["Stable skill name",name],["Required tools (optional, comma-separated)",tools]] as const){const label=el("label",text);label.append(input);advanced.append(label);}
   advanced.append(path,el("p","The required-tools list describes this workflow. It does not grant access; character permissions still apply."));form.append(advanced);

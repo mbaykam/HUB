@@ -56,7 +56,7 @@ export class InstructionFiles {
       // Never continue with yesterday's routing index if its authoritative
       // registry is unavailable. A failed refresh must not block normal chat.
       try{
-        const content=await source.generate();if(Buffer.byteLength(content)>16000)throw Error("Managed index exceeds its context budget");
+        const content=await source.generate();if(Buffer.byteLength(content)>30000)throw Error("Managed index exceeds its context budget");
         const path=join(this.root,name),info=await lstat(path).catch(e=>{if(e.code!=="ENOENT")throw e;return undefined;});
         if(info&&(info.isSymbolicLink()||!info.isFile()))throw Error("Managed index must be a regular file");
         if(!info||await readFile(path,"utf8")!==content){const temp=path+`.${randomUUID()}.tmp`;await writeFile(temp,content,{flag:"wx",mode:0o600});await rename(temp,path);}
