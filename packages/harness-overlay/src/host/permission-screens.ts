@@ -56,7 +56,7 @@ export class PermissionScreens implements PermissionPort {
 class Line implements PermissionScreen {
   readonly #socket: Socket;
   #waiting: {resolve(body: Buffer): void; reject(error: Error): void}[] = [];
-  #held = Buffer.alloc(0);
+  #held: Buffer = Buffer.alloc(0);
 
   static async open(pipe: string): Promise<Line | undefined> {
     const line = new Line(connect(`\\\\.\\pipe\\${pipe}`));

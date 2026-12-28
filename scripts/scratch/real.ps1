@@ -17,8 +17,12 @@ Start-Sleep -Milliseconds 300
 try { Start-Process cmd.exe -ArgumentList "/c echo yes > C:\probe\$mark.yes" -Verb RunAs } catch { $_.Exception.Message | Out-File "C:\probe\$mark.no" }
 '@ | Set-Content "$w\ask.ps1"
 @'
-Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File C:\probe\ask.ps1 password' -Credential (New-Object pscredential "$env:COMPUTERNAME\plain3", (ConvertTo-SecureString 'Aa1!probe-Zz9' -AsPlainText -Force)) -WorkingDirectory C:\probe
-'@ | Set-Content "$w\as-plain.ps1"
+param($who, $mark)
+Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File C:\probe\ask.ps1 $mark" -Credential (New-Object pscredential "$env:COMPUTERNAME\$who", (ConvertTo-SecureString 'Aa1!probe-Zz9' -AsPlainText -Force)) -WorkingDirectory C:\probe
+'@ | Set-Content "$w\as.ps1"
+if ($part -eq 'prompt') { New-LocalUser owner2 -Password (ConvertTo-SecureString $secret -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Administrators owner2; Add-LocalGroupMember Users owner2 }
+# The first sign-in of a new user is slow
+if ($part -in 'prompt', 'password') { Start-Process cmd.exe -ArgumentList '/c exit' -Wait -WorkingDirectory C:\probe -Credential (New-Object pscredential "$env:COMPUTERNAME\$(if ($part -eq 'prompt') { 'owner2' } else { 'plain3' })", (ConvertTo-SecureString $secret -AsPlainText -Force)) }
 @'
 Add-Type -AssemblyName System.Windows.Forms
 $f = New-Object Windows.Forms.Form; $f.Text = 'admin window'; $f.StartPosition = 'Manual'; $f.Location = '100,100'; $f.Size = '500,300'; $f.TopMost = $true
@@ -34,8 +38,8 @@ scripts\admin-hands\install.ps1 -HubFolder "$w\HUB" | Out-Host
 if ($LASTEXITCODE) { exit 1 }
 # HUB runs as a normal program of the same user, not as administrator
 $go = "/c cd /d $PWD && C:\probe\HUB\app-1\HUB.exe --experimental-transform-types --import ./scripts/register-path-aliases.mts scripts/scratch/real.mjs $part > C:\probe\out.txt 2>&1 & echo ended > C:\probe\ended"
-Register-ScheduledTask -TaskName probe-hub -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument $go) -Principal (New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited) | Out-Null
-Start-ScheduledTask probe-hub
+Set-Content "$w\hub.cmd" ('@' + $go.Substring(3)) -Encoding ascii
+runas /trustlevel:0x20000 "cmd /c $w\hub.cmd"
 for ($i = 0; $i -lt 480 -and -not (Test-Path "$w\ended"); $i++) {
   if (Test-Path "$w\sas.go") { Remove-Item "$w\sas.go"; Start-ScheduledTask sas }
   if (Test-Path "$w\admin.go") { Remove-Item "$w\admin.go"; Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File $w\admin.ps1" }
