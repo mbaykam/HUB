@@ -2,7 +2,6 @@ import SwiftUI
 import UIKit
 import PhotosUI
 import VisionKit
-import PencilKit
 import CryptoKit
 import HubNative
 
@@ -14,8 +13,13 @@ struct HubNoteEditorView: View {
     let noteID: String
     let isNew: Bool
     let folder: String
+    /// Opened to be talked into.
+    var speak = false
 
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var tools = HubNoteTools()
+    @StateObject private var dictation = HubDictation()
+    @State private var changedAt: Date?
     @State private var loaded = false
     @State private var markdown = ""
     @State private var revision = 0
@@ -31,29 +35,61 @@ struct HubNoteEditorView: View {
     var body: some View {
         Group {
             if loaded {
-                HubNoteTextView(markdown: markdown, revision: revision, startEditing: isNew || markdown.isEmpty,
-                                library: model.library, api: model.api) { text in
+                HubNoteTextView(markdown: markdown, revision: revision, startEditing: !speak && (isNew || markdown.isEmpty),
+                                tools: tools, library: model.library, api: model.api) { text in
                     markdown = text
                     scheduleSave()
                 }
-                .ignoresSafeArea(.container, edges: .bottom)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    // While drawing, the pens have the bottom of the screen.
+                    if !tools.drawing { HubNoteBar(tools: tools, dictation: dictation, talk: talk) }
+                }
             } else {
                 ProgressView()
             }
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(Color(uiColor: HubWorkspacePalette.background).ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                if let changedAt, !tools.editing {
+                    Text(changedAt.formatted(date: .long, time: .shortened)).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button { pinned.toggle(); scheduleSave(after: 0) } label: { Image(systemName: pinned ? "pin.fill" : "pin") }
-                    .accessibilityLabel(pinned ? "Unpin note" : "Pin note")
-                Menu {
-                    Button { share() } label: { Label("Share", systemImage: "square.and.arrow.up") }
-                    Button { moveOpen = true } label: { Label("Move to Folder", systemImage: "folder") }
-                    Button { historyOpen = true } label: { Label("Version History", systemImage: "clock.arrow.circlepath") }
-                    Button(role: .destructive) { deleteAsk = true } label: { Label("Delete", systemImage: "trash") }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .accessibilityLabel("Note options")
+                if tools.drawing {
+                    Button { tools.editor?.undo() } label: { Image(systemName: "arrow.uturn.backward") }.accessibilityLabel("Undo")
+                    Button { tools.editor?.redo() } label: { Image(systemName: "arrow.uturn.forward") }.accessibilityLabel("Redo")
+                    Button("Done") { tools.editor?.finishDrawing() }.font(.body.weight(.semibold))
+                        .accessibilityIdentifier("hub.note.drawn")
+                } else {
+                    if tools.editing || tools.canUndo {
+                        Button { tools.editor?.undo() } label: { Image(systemName: "arrow.uturn.backward").foregroundStyle(tools.canUndo ? Color.primary : HubWorkspacePalette.muted.opacity(0.7)) }
+                            .disabled(!tools.canUndo)
+                            .accessibilityLabel("Undo")
+                            .accessibilityIdentifier("hub.note.undo")
+                        Button { tools.editor?.redo() } label: { Image(systemName: "arrow.uturn.forward").foregroundStyle(tools.canRedo ? Color.primary : HubWorkspacePalette.muted.opacity(0.7)) }
+                            .disabled(!tools.canRedo)
+                            .accessibilityLabel("Redo")
+                            .accessibilityIdentifier("hub.note.redo")
+                    }
+                    Button { pinned.toggle(); scheduleSave(after: 0) } label: { Image(systemName: pinned ? "pin.fill" : "pin") }
+                        .accessibilityLabel(pinned ? "Unpin note" : "Pin note")
+                    Menu {
+                        Button { share() } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                        if #available(iOS 16.0, *) {
+                            Button { tools.editor?.find() } label: { Label("Find in Note", systemImage: "magnifyingglass") }
+                        }
+                        if markdown.contains("- [x] ") {
+                            Button { tools.editor?.rewriteLists(HubNoteMarkdown.tickedLast) } label: { Label("Move Ticked Items Down", systemImage: "arrow.down.to.line") }
+                            Button { tools.editor?.rewriteLists(HubNoteMarkdown.withoutTicked) } label: { Label("Remove Ticked Items", systemImage: "checklist.checked") }
+                        }
+                        Button { moveOpen = true } label: { Label("Move to Folder", systemImage: "folder") }
+                        Button { historyOpen = true } label: { Label("Version History", systemImage: "clock.arrow.circlepath") }
+                        HubDeleteAction(title: "Delete") { deleteAsk = true }
+                    } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
+                    .accessibilityLabel("Note options")
+                }
             }
         }
         .confirmationDialog("Delete this note?", isPresented: $deleteAsk, titleVisibility: .visible) {
@@ -81,7 +117,13 @@ struct HubNoteEditorView: View {
             }
         }
         .task { await load() }
-        .onDisappear { finish() }
+        .onChange(of: dictation.text) { tools.editor?.dictate($0) }
+        .onChange(of: dictation.phase) { if $0 == .idle { tools.editor?.endDictation() } }
+        .onDisappear {
+            dictation.cancel()
+            tools.editor?.finishDrawing()
+            finish()
+        }
     }
 
     private func load() async {
@@ -92,10 +134,24 @@ struct HubNoteEditorView: View {
             noteFolder = note.folder
             existed = true
             lastSaved = (note.body, note.pinned, note.folder)
+            changedAt = Date(timeIntervalSince1970: note.updatedAt / 1_000)
         } else {
             noteFolder = folder
         }
         loaded = true
+        guard speak else { return }
+        // The page slides in first; then the words have somewhere to go.
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        if !Task.isCancelled, !dictation.isActive { talk() }
+    }
+
+    /// Starts or ends voice typing; the words appear where the caret is.
+    private func talk() {
+        if !dictation.isActive {
+            tools.editor?.beginDictation { [weak dictation] in dictation?.cancel() }
+        }
+        dictation.toggle(api: model.connectedAPI)
+        if !dictation.isActive { tools.editor?.endDictation() }
     }
 
     private func scheduleSave(after delay: Double = 0.8) {
@@ -148,17 +204,21 @@ struct HubNoteTextView: UIViewRepresentable {
     let markdown: String
     let revision: Int
     let startEditing: Bool
+    let tools: HubNoteTools
     let library: HubNotesLibrary?
     let api: () -> HubConversationAPI?
     let changed: (String) -> Void
 
     func makeCoordinator() -> HubNoteEditorCoordinator {
-        HubNoteEditorCoordinator(library: library, api: api, changed: changed)
+        let coordinator = HubNoteEditorCoordinator(library: library, api: api, changed: changed)
+        coordinator.tools = tools
+        tools.editor = coordinator
+        return coordinator
     }
 
     func makeUIView(context: Context) -> UITextView {
-        let view: UITextView
-        if #available(iOS 16.0, *) { view = UITextView(usingTextLayoutManager: false) } else { view = UITextView() }
+        let view = HubNoteUITextView.make()
+        view.widthChanged = { [weak coordinator = context.coordinator] in coordinator?.fitObjects() }
         context.coordinator.attach(view)
         context.coordinator.load(markdown)
         context.coordinator.revision = revision
@@ -199,10 +259,21 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
     let api: () -> HubConversationAPI?
     var changed: (String) -> Void
     var revision = 0
-    private weak var textView: UITextView?
-    private var applying = false
+    weak var textView: UITextView?
+    weak var tools: HubNoteTools?
+    var history = HubNoteHistory(.init(markdown: "", caret: 0))
+    /// Where the spoken words are, what goes before them, and how to stop listening.
+    var spoken: (range: NSRange, lead: String, stop: () -> Void)?
+    var applying = false
     private var editedRange: NSRange?
-    private var images: [String: UIImage] = [:]
+    var images: [String: UIImage] = [:]
+    /// The picture that was tapped, with its frame, and the drawing in progress.
+    weak var chosen: NSTextAttachment?
+    var frameView: HubNotePictureFrame?
+    var pinchStart: CGFloat = 0
+    var sketch: HubNoteSketch?
+    /// What is drawn on, what it was, and the note before it.
+    var sketched: (attachment: NSTextAttachment, was: HubNotePicture?, before: String, caret: Int)?
 
     init(library: HubNotesLibrary?, api: @escaping () -> HubConversationAPI?, changed: @escaping (String) -> Void) {
         self.library = library
@@ -210,8 +281,8 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         self.changed = changed
     }
 
-    private var storage: NSTextStorage { textView!.textStorage }
-    private var containerWidth: CGFloat {
+    var storage: NSTextStorage { textView!.textStorage }
+    var containerWidth: CGFloat {
         guard let view = textView else { return 320 }
         return max(120, view.bounds.width - view.textContainerInset.left - view.textContainerInset.right - 2 * view.textContainer.lineFragmentPadding)
     }
@@ -219,8 +290,8 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
     func attach(_ view: UITextView) {
         textView = view
         view.delegate = self
-        view.backgroundColor = .systemBackground
-        view.textContainerInset = UIEdgeInsets(top: 14, left: 18, bottom: 160, right: 18)
+        view.backgroundColor = HubWorkspacePalette.background
+        view.textContainerInset = UIEdgeInsets(top: 14, left: 18, bottom: 60, right: 18)
         view.textContainer.lineFragmentPadding = 0
         view.alwaysBounceVertical = true
         view.keyboardDismissMode = .interactive
@@ -228,11 +299,13 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         view.isSelectable = true
         view.dataDetectorTypes = [.link, .phoneNumber]
         view.linkTextAttributes = [.foregroundColor: HubWorkspacePalette.accentUIColor]
-        view.inputAccessoryView = makeToolbar()
         view.accessibilityIdentifier = "hub.note.text"
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.delegate = self
         view.addGestureRecognizer(tap)
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+        pinch.delegate = self
+        view.addGestureRecognizer(pinch)
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
@@ -288,7 +361,7 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         return attachment
     }
 
-    private func lineAttributes(_ kind: HubNoteLineKind, indent: Int, checked: Bool) -> [NSAttributedString.Key: Any] {
+    func lineAttributes(_ kind: HubNoteLineKind, indent: Int, checked: Bool) -> [NSAttributedString.Key: Any] {
         [.hubLine: kind.rawValue, .hubIndent: indent, .hubChecked: checked]
     }
 
@@ -315,7 +388,14 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
     // MARK: Markdown in and out
 
     func load(_ markdown: String) {
+        fill(markdown)
+        history = HubNoteHistory(.init(markdown: serialize(), caret: storage.length))
+    }
+
+    /// Shows this text without touching the undo steps.
+    func fill(_ markdown: String) {
         guard let textView else { return }
+        choose(nil)
         applying = true
         let document = NSMutableAttributedString()
         let lines = markdown.isEmpty ? [HubNoteLine()] : HubNoteMarkdown.parse(markdown)
@@ -338,7 +418,6 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         normalize(NSRange(location: 0, length: document.length))
         textView.typingAttributes = typing(for: lines.last?.kind ?? .body, indent: 0, checked: false)
         if document.length == 0 { textView.typingAttributes = typing(for: .body, indent: 0, checked: false, firstLine: true) }
-        textView.undoManager?.removeAllActions()
         applying = false
     }
 
@@ -392,7 +471,7 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
 
     // MARK: Keeping every line consistent
 
-    private func typing(for kind: HubNoteLineKind, indent: Int, checked: Bool, firstLine: Bool = false) -> [NSAttributedString.Key: Any] {
+    func typing(for kind: HubNoteLineKind, indent: Int, checked: Bool, firstLine: Bool = false) -> [NSAttributedString.Key: Any] {
         var attributes = lineAttributes(kind, indent: indent, checked: false)
         let shown = firstLine && kind == .body ? .title : kind
         attributes[.font] = Self.baseFont(shown)
@@ -404,7 +483,7 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
     /// Makes each paragraph in range uniform: one kind from its start, a
     /// marker only at the start and only for lists, numbers in order, and
     /// fonts and colors from the kind.
-    private func normalize(_ range: NSRange) {
+    func normalize(_ range: NSRange) {
         guard let textView else { return }
         let text = storage.string as NSString
         var selection = textView.selectedRange
@@ -453,7 +532,8 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
             // One kind for the whole line.
             storage.addAttributes(lineAttributes(kind, indent: indent, checked: checked), range: current)
             let first = current.location == 0
-            let shown: HubNoteLineKind = first && kind == .body ? .title : kind
+            // A long first line, such as a spoken note, is text and not a name.
+            let shown: HubNoteLineKind = first && kind == .body && current.length <= 90 ? .title : kind
             storage.addAttribute(.paragraphStyle, value: paragraphStyle(shown, indent: indent), range: current)
             storage.enumerateAttributes(in: current) { values, run, _ in
                 if values[.hubMarker] as? Bool == true || values[.attachment] != nil { return }
@@ -503,7 +583,7 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         }
     }
 
-    private func paragraphKind(at location: Int) -> (range: NSRange, kind: HubNoteLineKind, indent: Int, checked: Bool, marker: Int) {
+    func paragraphKind(at location: Int) -> (range: NSRange, kind: HubNoteLineKind, indent: Int, checked: Bool, marker: Int) {
         let text = storage.string as NSString
         let paragraph = text.paragraphRange(for: NSRange(location: min(location, text.length), length: 0))
         let attributes: [NSAttributedString.Key: Any] = paragraph.length > 0 ? storage.attributes(at: paragraph.location, effectiveRange: nil) : (textView?.typingAttributes ?? [:])
@@ -518,14 +598,20 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
                 attributes[.hubIndent] as? Int ?? 0, attributes[.hubChecked] as? Bool ?? false, markerLength)
     }
 
-    private func notify() {
-        guard !applying else { return }
-        changed(serialize())
+    func notify(typing: Bool = false) {
+        guard !applying, sketched == nil, let textView else { return }
+        let text = serialize()
+        history.add(.init(markdown: text, caret: textView.selectedRange.location), typing: typing)
+        tools?.show(history)
+        changed(text)
     }
 
     // MARK: Typing
 
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        choose(nil)
+        // Typing takes over from voice typing; what was heard stays.
+        if let spoken { spoken.stop(); endDictation() }
         let line = paragraphKind(at: range.location)
         let contentLength = line.range.length - line.marker - ((storage.string as NSString).substring(with: line.range).hasSuffix("\n") ? 1 : 0)
         if text == "\n", range.length == 0 {
@@ -562,7 +648,9 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         normalize(editedRange ?? textView.selectedRange)
         editedRange = nil
         applying = false
-        notify()
+        keepMarks()
+        showStyle()
+        notify(typing: true)
     }
 
     func textViewDidChangeSelection(_ textView: UITextView) {
@@ -581,10 +669,28 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
             for key in [NSAttributedString.Key.hubLine, .hubIndent, .hubChecked, .font, .paragraphStyle, .foregroundColor] { attributes[key] = fresh[key] }
         }
         textView.typingAttributes = attributes
+        keepMarks()
+        showStyle()
     }
+
+    /// Bold, italic and struck through go on from the letter before the caret.
+    /// The text view forgets them each time the line gets its look.
+    private func keepMarks() {
+        guard let textView, textView.selectedRange.length == 0 else { return }
+        let at = textView.selectedRange.location, line = paragraphKind(at: at)
+        guard at > line.range.location + line.marker, at <= storage.length else { return }
+        let before = storage.attributes(at: at - 1, effectiveRange: nil)
+        guard before[.attachment] == nil else { return }
+        var attributes = textView.typingAttributes
+        for key in [NSAttributedString.Key.hubBold, .hubItalic, .hubStrike] { attributes[key] = before[key] }
+        textView.typingAttributes = attributes
+    }
+
+    func textViewDidBeginEditing(_ textView: UITextView) { tools?.editing = true; showStyle() }
 
     func textViewDidEndEditing(_ textView: UITextView) {
         textView.isEditable = false
+        tools?.editing = false
         notify()
     }
 
@@ -594,7 +700,6 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         storage.replaceCharacters(in: range, with: value)
         textView.selectedRange = NSRange(location: range.location + value.length, length: 0)
         normalize(NSRange(location: range.location, length: value.length))
-        textView.undoManager?.removeAllActions()
         applying = false
         notify()
         textView.scrollRangeToVisible(textView.selectedRange)
@@ -611,8 +716,9 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
     // MARK: Taps: checkboxes, objects, start editing
 
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
-        guard let textView, gesture.state == .ended else { return }
+        guard let textView, gesture.state == .ended, sketch == nil else { return }
         var point = gesture.location(in: textView)
+        if frameView?.holds(point) == true { return }
         point.x -= textView.textContainerInset.left
         point.y -= textView.textContainerInset.top
         let layout = textView.layoutManager
@@ -632,6 +738,8 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
                 }
             }
         }
+        // Next to a chosen picture: it is let go, and nothing else happens.
+        if chosen != nil { choose(nil); return }
         if !textView.isEditable {
             var fraction: CGFloat = 0
             let caret = layout.characterIndex(for: point, in: textView.textContainer, fractionOfDistanceBetweenInsertionPoints: &fraction)
@@ -690,9 +798,9 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
             normalize(NSRange(location: first.location, length: max(0, (all.last.map(NSMaxRange) ?? first.location) - first.location)))
         }
         textView.typingAttributes = typing(for: kind, indent: 0, checked: false)
-        textView.undoManager?.removeAllActions()
         applying = false
         notify()
+        showStyle()
     }
 
     func toggleChecklist() {
@@ -707,6 +815,7 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
             var attributes = textView.typingAttributes
             attributes[key] = attributes[key] as? Bool == true ? nil : true
             textView.typingAttributes = attributes
+            showStyle()
             return
         }
         var all = true
@@ -716,6 +825,7 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         normalize(range)
         applying = false
         notify()
+        showStyle()
     }
 
     func shiftIndent(_ delta: Int) {
@@ -732,22 +842,42 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
 
     // MARK: Objects: pictures, scans, drawings, tables
 
-    private func objectString(_ markdown: String) -> NSAttributedString {
+    func objectString(_ markdown: String) -> NSAttributedString {
         let attachment = NSTextAttachment()
+        draw(markdown, in: attachment)
+        let value = NSMutableAttributedString(attachment: attachment)
+        value.addAttributes(lineAttributes(.body, indent: 0, checked: false), range: NSRange(location: 0, length: value.length))
+        value.addAttribute(.hubObject, value: markdown, range: NSRange(location: 0, length: value.length))
+        return value
+    }
+
+    /// Pictures and tables take the width of the page, which is only known
+    /// once the page is on screen and changes when the phone turns.
+    func fitObjects() {
+        guard let textView, storage.length > 0 else { return }
+        choose(nil)
+        finishDrawing()
+        storage.enumerateAttribute(.hubObject, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            guard let markdown = value as? String,
+                  let attachment = storage.attribute(.attachment, at: range.location, effectiveRange: nil) as? NSTextAttachment else { return }
+            draw(markdown, in: attachment)
+            textView.layoutManager.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+            textView.layoutManager.invalidateDisplay(forCharacterRange: range)
+        }
+    }
+
+    func draw(_ markdown: String, in attachment: NSTextAttachment) {
         let width = containerWidth
         let rows = HubNoteMarkdown.tableRows(markdown)
         if markdown.hasPrefix("|"), !rows.isEmpty {
             attachment.image = HubNoteTableRenderer.image(rows: rows, width: width)
             attachment.bounds = CGRect(origin: .zero, size: attachment.image?.size ?? CGSize(width: width, height: 44))
         } else {
-            attachment.image = placeholder(width: width)
-            attachment.bounds = CGRect(x: 0, y: 0, width: width, height: width * 0.6)
-            if let image = HubNoteMarkdown.image(markdown) { loadImage(image.path, into: attachment) }
+            let picture = HubNotePicture(markdown), wanted = picture?.width.map { min(width, CGFloat($0)) }
+            attachment.image = placeholder(width: wanted ?? width)
+            attachment.bounds = CGRect(x: 0, y: 0, width: wanted ?? width, height: (wanted ?? width) * 0.6)
+            if let picture { loadImage(picture.path, width: wanted, into: attachment) }
         }
-        let value = NSMutableAttributedString(attachment: attachment)
-        value.addAttributes(lineAttributes(.body, indent: 0, checked: false), range: NSRange(location: 0, length: value.length))
-        value.addAttribute(.hubObject, value: markdown, range: NSRange(location: 0, length: value.length))
-        return value
     }
 
     private func placeholder(width: CGFloat) -> UIImage {
@@ -757,8 +887,8 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         }
     }
 
-    private func loadImage(_ path: String, into attachment: NSTextAttachment) {
-        if let cached = images[path] { place(cached, in: attachment); return }
+    private func loadImage(_ path: String, width: CGFloat?, into attachment: NSTextAttachment) {
+        if let cached = images[path] { place(cached, width: width, in: attachment); return }
         let library = library, api = api()
         Task { [weak self] in
             var data: Data?
@@ -766,36 +896,30 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
             else { data = await library?.attachment(path, api: api) }
             guard let self, let data, let image = UIImage(data: data) else { return }
             self.images[path] = image
-            self.place(image, in: attachment)
+            self.place(image, width: width, in: attachment)
         }
     }
 
-    private func place(_ image: UIImage, in attachment: NSTextAttachment) {
-        guard let textView else { return }
-        let width = min(containerWidth, image.size.width)
+    func place(_ image: UIImage, width wanted: CGFloat?, in attachment: NSTextAttachment) {
+        let width = wanted.map { min(containerWidth, max(60, $0)) } ?? min(containerWidth, image.size.width)
         let size = CGSize(width: width, height: image.size.height * width / max(1, image.size.width))
         attachment.image = UIGraphicsImageRenderer(size: size).image { _ in
             UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 12).addClip()
             image.draw(in: CGRect(origin: .zero, size: size))
         }
         attachment.bounds = CGRect(origin: .zero, size: size)
-        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, stop in
-            if (value as? NSTextAttachment) === attachment {
-                textView.layoutManager.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
-                textView.layoutManager.invalidateDisplay(forCharacterRange: range)
-                stop.pointee = true
-            }
-        }
+        layOut(attachment)
     }
 
     /// Puts an object on its own line at the caret.
-    private func insertObject(_ markdown: String, image: UIImage? = nil, replacing range: NSRange? = nil) {
+    func insertObject(_ markdown: String, image: UIImage? = nil, replacing range: NSRange? = nil) {
         guard let textView else { return }
         applying = true
         let object = NSMutableAttributedString(attributedString: objectString(markdown))
         if let image, let attachment = object.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment {
-            if let path = HubNoteMarkdown.image(markdown)?.path { images[path] = image }
-            place(image, in: attachment)
+            let picture = HubNotePicture(markdown)
+            if let path = picture?.path { images[path] = image }
+            place(image, width: picture?.width.map { CGFloat($0) }, in: attachment)
         }
         if let range {
             storage.replaceCharacters(in: range, with: object)
@@ -811,85 +935,22 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
             textView.selectedRange = NSRange(location: min(at, storage.length), length: 0)
         }
         normalize(NSRange(location: 0, length: storage.length))
-        textView.undoManager?.removeAllActions()
         applying = false
         notify()
+        // A new picture is ready to be made smaller.
+        if image != nil { choose(object.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment) }
     }
 
     private func open(_ object: String, at index: Int) {
         let range = NSRange(location: index, length: 1)
         if object.hasPrefix("|") {
             presentTable(rows: HubNoteMarkdown.tableRows(object), replacing: range)
-        } else if let image = HubNoteMarkdown.image(object), let drawing = image.title, drawing.hasPrefix("drawing:") {
-            let path = String(drawing.dropFirst("drawing:".count))
-            Task { [weak self] in
-                guard let self else { return }
-                let data = await self.library?.attachment(path, api: self.api())
-                self.presentDrawing(existing: data.flatMap { try? PKDrawing(data: $0) }, replacing: range)
-            }
-        } else if let image = HubNoteMarkdown.image(object), let picture = images[image.path] {
-            let viewer = UIHostingController(rootView: HubNoteImageViewer(image: picture))
-            viewer.modalPresentationStyle = .fullScreen
-            HubNotePresenter.top()?.present(viewer, animated: true)
+        } else if let attachment = storage.attribute(.attachment, at: index, effectiveRange: nil) as? NSTextAttachment {
+            // First it is chosen; tapped again, it opens.
+            if attachment !== chosen { choose(attachment) }
+            else if HubNotePicture(object)?.strokes != nil { drawOnChosen() }
+            else { openChosen() }
         }
-    }
-
-    // MARK: Toolbar
-
-    private func makeToolbar() -> UIToolbar {
-        let toolbar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
-        let styles = UIMenu(title: "", children: [
-            UIAction(title: String(localized: "Title")) { [weak self] _ in self?.setKind(.title) },
-            UIAction(title: String(localized: "Heading")) { [weak self] _ in self?.setKind(.heading) },
-            UIAction(title: String(localized: "Subheading")) { [weak self] _ in self?.setKind(.subheading) },
-            UIAction(title: String(localized: "Body")) { [weak self] _ in self?.setKind(.body) },
-            UIAction(title: String(localized: "Monospaced")) { [weak self] _ in self?.setKind(.monospaced) },
-            UIMenu(title: "", options: .displayInline, children: [
-                UIAction(title: String(localized: "Bulleted List"), image: UIImage(systemName: "list.bullet")) { [weak self] _ in self?.setKind(.bullet) },
-                UIAction(title: String(localized: "Dashed List"), image: UIImage(systemName: "list.dash")) { [weak self] _ in self?.setKind(.dashed) },
-                UIAction(title: String(localized: "Numbered List"), image: UIImage(systemName: "list.number")) { [weak self] _ in self?.setKind(.numbered) },
-                UIAction(title: String(localized: "Block Quote"), image: UIImage(systemName: "text.quote")) { [weak self] _ in self?.setKind(.quote) },
-            ]),
-            UIMenu(title: "", options: .displayInline, children: [
-                UIAction(title: String(localized: "Bold"), image: UIImage(systemName: "bold")) { [weak self] _ in self?.toggleInline(.hubBold) },
-                UIAction(title: String(localized: "Italic"), image: UIImage(systemName: "italic")) { [weak self] _ in self?.toggleInline(.hubItalic) },
-                UIAction(title: String(localized: "Strikethrough"), image: UIImage(systemName: "strikethrough")) { [weak self] _ in self?.toggleInline(.hubStrike) },
-            ]),
-            UIMenu(title: "", options: .displayInline, children: [
-                UIAction(title: String(localized: "Indent"), image: UIImage(systemName: "increase.indent")) { [weak self] _ in self?.shiftIndent(1) },
-                UIAction(title: String(localized: "Outdent"), image: UIImage(systemName: "decrease.indent")) { [weak self] _ in self?.shiftIndent(-1) },
-            ]),
-        ])
-        let attach = UIMenu(title: "", children: [
-            UIAction(title: String(localized: "Choose Photo"), image: UIImage(systemName: "photo.on.rectangle")) { [weak self] _ in self?.pickPhotos() },
-            UIAction(title: String(localized: "Take Photo"), image: UIImage(systemName: "camera")) { [weak self] _ in self?.takePhoto() },
-            UIAction(title: String(localized: "Scan Documents"), image: UIImage(systemName: "doc.viewfinder")) { [weak self] _ in self?.scan() },
-        ])
-        func space() -> UIBarButtonItem { UIBarButtonItem(systemItem: .flexibleSpace) }
-        func button(_ symbol: String, _ action: @escaping () -> Void) -> UIBarButtonItem {
-            UIBarButtonItem(title: nil, image: UIImage(systemName: symbol), primaryAction: UIAction { _ in action() }, menu: nil)
-        }
-        toolbar.items = [
-            UIBarButtonItem(title: nil, image: UIImage(systemName: "textformat"), primaryAction: nil, menu: styles),
-            space(),
-            button("checklist") { [weak self] in self?.toggleChecklist() },
-            space(),
-            button("tablecells") { [weak self] in self?.presentTable(rows: [["", ""], ["", ""]], replacing: nil) },
-            space(),
-            UIBarButtonItem(title: nil, image: UIImage(systemName: "paperclip"), primaryAction: nil, menu: attach),
-            space(),
-            button("pencil.tip.crop.circle") { [weak self] in self?.presentDrawing(existing: nil, replacing: nil) },
-            space(),
-            button("keyboard.chevron.compact.down") { [weak self] in self?.textView?.resignFirstResponder() },
-        ]
-        toolbar.items?[0].accessibilityLabel = String(localized: "Text style")
-        toolbar.items?[2].accessibilityLabel = String(localized: "Checklist")
-        toolbar.items?[4].accessibilityLabel = String(localized: "Table")
-        toolbar.items?[6].accessibilityLabel = String(localized: "Attach")
-        toolbar.items?[8].accessibilityLabel = String(localized: "Drawing")
-        toolbar.items?[10].accessibilityLabel = String(localized: "Hide keyboard")
-        toolbar.sizeToFit()
-        return toolbar
     }
 
     // MARK: Photos, camera, scanning
@@ -903,7 +964,7 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         HubNotesModel.shared.sync(after: 1)
     }
 
-    private func pickPhotos() {
+    func pickPhotos() {
         var configuration = PHPickerConfiguration()
         configuration.filter = .images
         configuration.selectionLimit = 0
@@ -924,7 +985,7 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         }
     }
 
-    private func takePhoto() {
+    func takePhoto() {
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else { return }
         let picker = UIImagePickerController()
         picker.sourceType = .camera
@@ -944,7 +1005,7 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         Task { @MainActor in picker.dismiss(animated: true) }
     }
 
-    private func scan() {
+    func scan() {
         guard VNDocumentCameraViewController.isSupported else { return }
         let scanner = VNDocumentCameraViewController()
         scanner.delegate = self
@@ -967,41 +1028,15 @@ final class HubNoteEditorCoordinator: NSObject, UITextViewDelegate, UIGestureRec
         Task { @MainActor in controller.dismiss(animated: true) }
     }
 
-    // MARK: Tables and drawings
+    // MARK: Tables
 
-    private func presentTable(rows: [[String]], replacing range: NSRange?) {
+    func presentTable(rows: [[String]], replacing range: NSRange?) {
         let editor = UIHostingController(rootView: HubNoteTableEditor(rows: rows) { [weak self] edited in
             guard let self else { return }
             let markdown = HubNoteMarkdown.table(edited)
             self.insertObject(markdown, replacing: range)
         })
         HubNotePresenter.top()?.present(editor, animated: true)
-    }
-
-    private func presentDrawing(existing: PKDrawing?, replacing range: NSRange?) {
-        let controller = HubDrawingController(drawing: existing ?? PKDrawing()) { [weak self] drawing in
-            guard let self, !drawing.strokes.isEmpty else { return }
-            let data = drawing.dataRepresentation()
-            let bounds = drawing.bounds.insetBy(dx: -24, dy: -24)
-            let image = UIGraphicsImageRenderer(size: bounds.size).image { _ in
-                UIColor.white.setFill()
-                UIRectFill(CGRect(origin: .zero, size: bounds.size))
-                drawing.image(from: bounds, scale: UIScreen.main.scale).draw(at: .zero)
-            }
-            guard let png = image.pngData() else { return }
-            let hex = { (bytes: Data) in SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() }
-            let drawingPath = HubNotesLibrary.attachmentPath(sha256: hex(data), fileExtension: "drawing")
-            let imagePath = HubNotesLibrary.attachmentPath(sha256: hex(png), fileExtension: "png")
-            Task {
-                await self.library?.keepAttachment(data, path: drawingPath)
-                await self.library?.keepAttachment(png, path: imagePath)
-            }
-            self.insertObject("![\(String(localized: "Drawing"))](\(imagePath) \"drawing:\(drawingPath)\")", image: image, replacing: range)
-            HubNotesModel.shared.sync(after: 1)
-        }
-        let navigation = UINavigationController(rootViewController: controller)
-        navigation.modalPresentationStyle = .fullScreen
-        HubNotePresenter.top()?.present(navigation, animated: true)
     }
 }
 
@@ -1101,48 +1136,6 @@ struct HubNoteTableEditor: View {
             }
         }
         .navigationViewStyle(.stack)
-    }
-}
-
-// MARK: - Drawing
-
-final class HubDrawingController: UIViewController {
-    private let canvas = PKCanvasView()
-    private let picker = PKToolPicker()
-    private let initial: PKDrawing
-    private let done: (PKDrawing) -> Void
-
-    init(drawing: PKDrawing, done: @escaping (PKDrawing) -> Void) {
-        initial = drawing
-        self.done = done
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        title = String(localized: "Drawing")
-        view.backgroundColor = .white
-        canvas.drawing = initial
-        canvas.backgroundColor = .white
-        canvas.drawingPolicy = .anyInput
-        canvas.overrideUserInterfaceStyle = .light
-        canvas.frame = view.bounds
-        canvas.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(canvas)
-        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
-        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in
-            guard let self else { return }
-            let drawing = self.canvas.drawing
-            self.dismiss(animated: true) { self.done(drawing) }
-        })
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        picker.setVisible(true, forFirstResponder: canvas)
-        picker.addObserver(canvas)
-        canvas.becomeFirstResponder()
     }
 }
 

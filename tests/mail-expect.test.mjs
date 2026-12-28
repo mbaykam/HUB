@@ -27,7 +27,7 @@ test("a wait is a Gmail search limited to mail that arrives after it starts", ()
 test("on arrival HUB notifies once and asks the chat to read it, retrying a busy chat", async () => {
   const root = await mkdtemp(join(tmpdir(), "hub-mail-expect-"));
   try {
-    const store = new MailExpectStore(root); await store.load();
+    const store = new MailExpectStore(root, () => T0); await store.load();
     const wait = await store.add(parseExpect({query: "subject:RSVP", what: "RSVP", show: "the date"}, "session-a", T0));
     let inbox = [], notified = 0, told = [], accept = false, searches = 0;
     const ports = {
@@ -60,7 +60,7 @@ test("on arrival HUB notifies once and asks the chat to read it, retrying a busy
     await checkWaits(store, ports, signal, T0 + 60_000 + 3 * CHECK_EVERY_MS);
     assert.equal(told.length, 2);
     // Saved to disk.
-    const again = new MailExpectStore(root); await again.load();
+    const again = new MailExpectStore(root, () => T0); await again.load();
     assert.equal(again.waits[0].found.subject, "You're going: DevFest");
     assert.equal(again.waits[0].id, wait.id);
   } finally { await rm(root, {recursive: true, force: true}); }
@@ -69,7 +69,7 @@ test("on arrival HUB notifies once and asks the chat to read it, retrying a busy
 test("a wait that runs out stops being checked, and only its own chat can cancel it", async () => {
   const root = await mkdtemp(join(tmpdir(), "hub-mail-expect-"));
   try {
-    const store = new MailExpectStore(root); await store.load();
+    const store = new MailExpectStore(root, () => T0); await store.load();
     const a = await store.add(parseExpect({query: "subject:A", what: "A", hours: 1}, "session-a", T0));
     const b = await store.add(parseExpect({query: "subject:B", what: "B"}, "session-a", T0));
     await assert.rejects(store.cancel(b.id, "session-other"), /No such wait/);

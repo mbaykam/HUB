@@ -164,6 +164,16 @@ public final class HubVoiceAPI {
         return value.highlight
     }
 
+    /// Tells HUB the shared picture has not changed, so it stays fresh without
+    /// sending it again. `hasFrame` is false when HUB needs the picture anew.
+    public func screenUnchanged(callId: String, shareID: UUID) async throws -> HubScreenStatus {
+        guard Self.validID(callId) else { throw HubVoiceAPIError.invalidResponse }
+        let data = try await request("screen", method: "POST", body: ["shareId": shareID.uuidString.lowercased()], callId: callId)
+        let value = try JSONDecoder().decode(HubScreenStatus.self, from: data)
+        guard value.maxAgeMs == 5000, value.sharing else { throw HubVoiceAPIError.invalidResponse }
+        return value
+    }
+
     /// Sends one live camera frame with its numbered marks; the reply carries
     /// any overlays the assistant pinned.
     public func cameraFrame(callId: String, shareID: UUID, sequence: Int, frame: HubScreenFrame) async throws -> HubScreenStatus {

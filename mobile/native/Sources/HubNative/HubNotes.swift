@@ -193,6 +193,7 @@ public actor HubNotesLibrary {
     private var state = State()
     private var loaded = false
     public private(set) var syncState: SyncState = .idle
+    private var running: Task<SyncState, Never>?
 
     public init(directory: URL) { self.directory = directory }
 
@@ -287,8 +288,21 @@ public actor HubNotesLibrary {
     public func setFolders(_ folders: [String]) { load(); state.index.folders = folders; persist() }
 
     /// Sends what changed here, then takes what changed on HUB.
+    /// One at a time: two saves on their way at once would name the same older
+    /// version, and HUB would keep the second as a copy of the note.
     @discardableResult
     public func sync(_ api: HubConversationAPI) async -> SyncState {
+        while let running { _ = await running.value }
+        let work = Task { () -> SyncState in
+            let result = await exchange(api)
+            running = nil
+            return result
+        }
+        running = work
+        return await work.value
+    }
+
+    private func exchange(_ api: HubConversationAPI) async -> SyncState {
         load()
         syncState = .syncing
         do {
@@ -309,7 +323,8 @@ public actor HubNotesLibrary {
                     let result = try await api.saveNote(id: id, folder: change.folder, body: change.body, pinned: change.pinned, baseVersion: change.baseVersion)
                     state.bodies[result.note.id] = result.note
                     if let copy = result.conflict { state.bodies[copy.id] = copy }
-                    else { saved = result.note.version }
+                    // Also after a copy was made: one is enough, the next edit goes on from here.
+                    saved = result.note.version
                 }
                 settle(id: id, sent: change, savedVersion: saved)
                 persist()
@@ -400,6 +415,16 @@ public enum HubNoteMarkdown {
         return (0..<found.numberOfRanges).map { index in
             Range(found.range(at: index), in: line).map { String(line[$0]) } ?? ""
         }
+    }
+
+    /// The lines a note's card shows: the page from its first words on. A short
+    /// plain first line is the heading, as it is in the editor.
+    public static func preview(_ lines: [HubNoteLine]) -> [HubNoteLine] {
+        let shown = lines.filter { $0.object?.hasPrefix("![") != true }
+        func blank(_ line: HubNoteLine) -> Bool { line.object == nil && line.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        var page = Array(shown.drop(while: blank))
+        if let first = page.first, first.object == nil, first.kind == .body, first.text.count <= 90 { page[0].kind = .title }
+        return page
     }
 
     public static func parse(_ markdown: String) -> [HubNoteLine] {

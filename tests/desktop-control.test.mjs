@@ -13,14 +13,15 @@ function pngOf(width, height) {
   return data;
 }
 
-function setup({vision = true} = {}) {
+function setup({vision = true, controls, run} = {}) {
   const tools = new Map();
   const commands = [];
   const sections = [];
   const input = {
     async info() { return {width: 2736, height: 1536, cursorX: 10, cursorY: 20}; },
     async windows() { return [{handle: "42", title: "Notepad", process: "notepad", left: 0, top: 0, width: 800, height: 600, focused: true, minimized: false}]; },
-    async run(command) { commands.push(command); },
+    ...(controls ? {controls} : {}),
+    async run(command) { await run?.(command); commands.push(command); },
     dispose() {},
   };
   const dispose = installDesktopControl({
@@ -85,4 +86,43 @@ test("a model without image input gets the window list instead of a screenshot",
   const value = await tools.get(DESKTOP_LOOK_TOOL).execute({}, exec());
   assert.match(value.screenshot, /does not read images/);
   assert.equal(value.windows.length, 1);
+});
+
+const button = {kind: "button", name: "Save", left: 200, top: 100, width: 40, height: 20};
+
+test("an action returns the new screen, and controls can be used by id", async () => {
+  const {tools, commands, exec} = setup({controls: async () => [button, {...button, name: "Off screen", left: -900}]});
+  const act = tools.get(DESKTOP_ACT_TOOL), first = await tools.get(DESKTOP_LOOK_TOOL).execute({}, exec());
+  assert.deepEqual(first.controls, ['c1 button "Save" 110,55']);
+  const run = exec(), value = await act.execute({action: "click", control: "c1", wait_ms: 0}, run);
+  assert.deepEqual(commands, [{op: "click", x: 220, y: 110, button: "left", count: 1}]);
+  assert.equal(value.done, "click");
+  assert.equal(act.finalizeContent(run, {isError: false})[1].type, "image");
+  await assert.rejects(act.execute({action: "click", control: "c9"}, exec()), /no control "c9"/);
+});
+
+test("steps run in order, are all checked first, and report where they stopped", async () => {
+  const {tools, commands, exec} = setup({run: command => { if (command.op === "focus") throw new Error("That window is gone."); }});
+  const act = tools.get(DESKTOP_ACT_TOOL);
+  const open = [{action: "keys", keys: "win", wait_ms: 0}, {action: "type", text: "notepad", wait_ms: 0}];
+  await assert.rejects(act.execute({steps: [...open, {action: "click", x: 5, y: 5}]}, exec()), /Look at the screen/);
+  assert.equal(commands.length, 0, "a bad last step stops the others from starting");
+  await assert.rejects(act.execute({steps: [...open, {action: "focus", window: "7"}]}, exec()), /Step 3 \(focus\) failed: That window is gone\. Already done: keys, type\./);
+  assert.deepEqual((await act.execute({steps: open, look: false}, exec())).done, ["keys", "type"]);
+  await assert.rejects(act.execute({steps: Array(9).fill(open[0])}, exec()), /between 1 and 8/);
+});
+
+test("stopping the reply stops the remaining steps", async () => {
+  const {tools, commands, exec} = setup(), stop = new AbortController();
+  const running = tools.get(DESKTOP_ACT_TOOL).execute({steps: [{action: "type", text: "a", wait_ms: 5000}, {action: "type", text: "b"}]}, {...exec(), signal: stop.signal});
+  setTimeout(() => stop.abort(), 50);
+  await assert.rejects(running);
+  assert.equal(commands.length, 1);
+});
+
+test("a slow or broken control list does not break looking", async () => {
+  const {tools, exec} = setup({controls: async () => { throw new Error("timed out"); }});
+  const value = await tools.get(DESKTOP_LOOK_TOOL).execute({}, exec());
+  assert.equal(value.controls, undefined);
+  assert.equal(value.screenshot.width, 1368);
 });

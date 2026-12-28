@@ -1,0 +1,15 @@
+diff --git a/node_modules/@deepseek-ai/dsh-token-meter/lib/index.js b/node_modules/@deepseek-ai/dsh-token-meter/lib/index.js
+--- a/node_modules/@deepseek-ai/dsh-token-meter/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-token-meter/lib/index.js
+@@ -628,7 +628,10 @@
+ 		if (anchor !== void 0 && optionalHeaderEquals(anchor.header, header)) {
+ 			const anchorSurfaceTokens = priceSurface(anchor.nodes, pricing).surfaceTokens + anchor.assistantTokens;
+ 			const estimatedAnchorTokens = estimateHeader(header) + anchorSurfaceTokens;
+-			const usage = anchor.usage;
++			// Claude Code keeps its own copy of the conversation for a whole turn, so
++			// its reported size cannot fall when HUB compacts. Judge by HUB's copy,
++			// or every later step compacts again to no effect.
++			const usage = header?.config?.provider === "claude-code" ? void 0 : anchor.usage;
+ 			baseline = usage !== void 0 && usageTokens(usage) >= estimatedAnchorTokens ? {
+ 				kind: "usage",
+ 				tokens: usageTokens(usage),

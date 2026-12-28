@@ -15,20 +15,54 @@ enum HubLiveSteps {
         let detail: String?
         let failed: Bool
         var thought = false
+        var callID: String? = nil
+        /// A step on the PC, which says itself what it did.
+        var onPC = false
+        /// A search or a page, to watch live.
+        var web: HubResearchWatch? = nil
+        /// Its result is there. Tools can run side by side, so the order says nothing.
+        var finished = false
+
+        var isRunning: Bool { !failed && !finished && !thought && callID != nil }
+        /// "Reading a web page" while it runs, "Read a web page" after.
+        var words: String { failed || isRunning ? title : HubLiveSteps.past(title) }
     }
 
     static let shown = 8
 
+    /// The first word of what a tool does, once it is done.
+    static func past(_ title: String) -> String {
+        let done = ["Looking": "Looked", "Using": "Used", "Taking": "Took", "Searching": "Searched", "Asking": "Asked", "Checking": "Checked",
+                    "Pointing": "Pointed", "Building": "Built", "Researching": "Researched", "Handing": "Handed", "Messaging": "Messaged",
+                    "Stopping": "Stopped", "Switching": "Switched", "Updating": "Updated", "Planning": "Planned", "Saving": "Saved",
+                    "Reading": "Read", "Opening": "Opened", "Writing": "Wrote", "Editing": "Edited", "Running": "Ran", "Retrying": "Retried",
+                    "Closing": "Closed", "Showing": "Showed", "Minimizing": "Minimized", "Maximizing": "Maximized", "Restoring": "Restored",
+                    "Clicking": "Clicked", "Typing": "Typed", "Scrolling": "Scrolled", "Pressing": "Pressed"]
+        let first = String(title.prefix(while: { $0 != " " }))
+        return done[first].map { $0 + title.dropFirst(first.count) } ?? title
+    }
+
     static func steps(_ entries: [HubChatActivity]) -> [Step] {
         var result: [Step] = []
+        var controls: [String: String] = [:]
         for entry in entries {
+            if let seen = entry.controls { controls = seen }
             switch entry.title {
-            case "System prompt", "Context updated", "Tool result", "Command finished", "This turn failed": continue
+            case "System prompt", "Context updated", "Command finished", "This turn failed": continue
+            case "Tool result":
+                if let id = entry.callID, let index = result.lastIndex(where: { $0.callID == id }) {
+                    if result[index].onPC, let words = entry.detail {
+                        result[index] = Step(id: result[index].id, title: HubComputerWords.done(words), detail: nil, failed: false, callID: id, onPC: true)
+                    }
+                    result[index].finished = true
+                }
             case "Tool failed":
-                if let index = result.lastIndex(where: { !$0.thought }) {
+                // Several tools can run at once, so the failure goes to the call it names.
+                let named = entry.callID.flatMap { id in result.lastIndex { $0.callID == id } }
+                if let index = named ?? result.lastIndex(where: { !$0.thought && ($0.callID == nil || entry.callID == nil) }) {
                     let last = result[index]
                     let reason = entry.detail.map { "Failed: " + $0 }
-                    result[index] = Step(id: last.id, title: last.title, detail: reason ?? last.detail, failed: true)
+                    result[index] = Step(id: last.id, title: last.title, detail: reason ?? last.detail, failed: true, callID: last.callID, web: last.web)
                 }
             case "Waiting to retry model request", "Retrying model request":
                 result.append(Step(id: entry.sequence, title: "Retrying the model", detail: short(entry.detail), failed: false))
@@ -39,11 +73,23 @@ enum HubLiveSteps {
             case HubChatActivity.thinkingTitle:
                 result.append(Step(id: entry.sequence, title: "Thought it through", detail: short(entry.detail, limit: 4_000), failed: false, thought: true))
             default:
-                result.append(Step(id: entry.sequence, title: describe(tool: entry.title),
-                                   detail: subject(of: entry.detail), failed: entry.failed))
+                let doing = HubComputerWords.doing(entry.title, arguments: entry.detail, controls: controls)
+                result.append(Step(id: entry.sequence, title: doing ?? describe(tool: entry.title),
+                                   detail: doing == nil ? subject(of: entry.detail) : nil, failed: entry.failed, callID: entry.callID, onPC: doing != nil,
+                                   web: watch(tool: entry.title, arguments: entry.detail)))
             }
         }
         return result
+    }
+
+    /// What a web step opens: its own page, or the research that is going on.
+    private static func watch(tool: String, arguments: String?) -> HubResearchWatch? {
+        let key = tool.lowercased()
+        guard ["web_search", "web_research", "web_fetch"].contains(where: { key.contains($0) }) else { return nil }
+        guard key.contains("web_fetch") else { return HubResearchWatch() }
+        let object = arguments.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
+        guard let url = (object?["url"] as? String).flatMap({ URL(string: $0) }), ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { return nil }
+        return HubResearchWatch(page: url)
     }
 
     /// The part of a tool call's arguments that says what it is about.
@@ -86,6 +132,12 @@ enum HubLiveSteps {
     static func describe(tool name: String) -> String {
         let key = name.lowercased()
         let known: [(String, String)] = [
+            ("use_pc", "Using the PC"),
+            ("pc_learned", "Checking what it knows about the PC"),
+            ("hub_pc", "Using the PC"),
+            ("desktop_look", "Looking at the PC screen"),
+            ("desktop_act", "Using the PC"),
+            ("capture_desktop", "Taking a picture of the PC"),
             ("image_search", "Searching for pictures"),
             ("ask_choice", "Asking you a question"),
             ("phone_context", "Checking your phone"),
@@ -127,40 +179,43 @@ enum HubLiveSteps {
     }
 }
 
+/// The running turn: one grey line with the step of the moment, and all of
+/// them under it once it is tapped.
 struct HubLiveStepsView: View {
     let steps: [HubLiveSteps.Step]
     /// What the model is thinking right now, when it shares it.
     var thinking: String = ""
+    var watch: (HubResearchWatch) -> Void = { _ in }
     @State private var showAll = false
     @State private var opened: Set<Int> = []
     @State private var thoughtOpen = false
 
+    /// The step of the moment. Between two steps the model is thinking.
+    private var now: String { steps.last { $0.isRunning }?.title ?? "Thinking" }
+
     var body: some View {
+        HubWorkLine(words: now, running: true, name: "hub.chat.liveSteps") { list }
+    }
+
+    private var list: some View {
         let hidden = showAll ? 0 : max(0, steps.count - HubLiveSteps.shown)
         let visible = Array(steps.suffix(steps.count - hidden))
         let thought = thinking.trimmingCharacters(in: .whitespacesAndNewlines)
-        VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 8) {
             if hidden > 0 {
                 Button("\(hidden) earlier step\(hidden == 1 ? "" : "s")") { withAnimation { showAll = true } }
                     .font(.caption.weight(.semibold))
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .foregroundStyle(HubWorkspacePalette.accent)
                     .accessibilityIdentifier("hub.chat.liveSteps.earlier")
             }
-            ForEach(Array(visible.enumerated()), id: \.element.id) { index, step in
-                let current = thought.isEmpty && index == visible.count - 1
-                row(step, current: current)
+            ForEach(visible) { step in
+                row(step, current: step.isRunning)
             }
             if !thought.isEmpty { thinkingRow(thought) }
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HubWorkspacePalette.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .animation(.easeOut(duration: 0.2), value: steps.map(\.id))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Working: " + steps.suffix(3).map(\.title).joined(separator: ", "))
-        .accessibilityIdentifier("hub.chat.liveSteps")
     }
 
     private func row(_ step: HubLiveSteps.Step, current: Bool) -> some View {
@@ -168,16 +223,16 @@ struct HubLiveStepsView: View {
         return HStack(alignment: .top, spacing: 8) {
             Group {
                 if step.failed {
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(HubTint.warm)
                 } else if current {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(HubWorkspacePalette.accent.opacity(0.7))
+                    Image(systemName: "checkmark").font(.caption2.weight(.semibold)).foregroundStyle(HubWorkspacePalette.muted)
                 }
             }
             .frame(width: 16, height: 16)
             VStack(alignment: .leading, spacing: 2) {
-                Text(step.title)
+                Text(current ? step.title : step.words)
                     .font(.footnote.weight(current ? .semibold : .regular))
                     .foregroundStyle(current ? Color.primary : Color.secondary)
                     .lineLimit(1)
@@ -190,9 +245,19 @@ struct HubLiveStepsView: View {
                 }
             }
             Spacer(minLength: 0)
+            if let web = step.web, !step.failed {
+                Button { watch(web) } label: {
+                    Label(current ? LocalizedStringKey("Watch") : LocalizedStringKey("Open"), systemImage: "globe").font(.footnote.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
+                        .padding(.horizontal, 10).frame(minHeight: 32)
+                        .background(HubWorkspacePalette.accent.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.hub)
+                .accessibilityIdentifier("hub.chat.step.watch")
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture {
+            if let web = step.web, !step.failed { watch(web); return }
             guard step.detail != nil else { return }
             withAnimation(.easeOut(duration: 0.15)) {
                 if open { opened.remove(step.id) } else { opened.insert(step.id) }
@@ -223,62 +288,10 @@ struct HubLiveStepsView: View {
 }
 
 struct HubThinkingIndicator: View {
-    @State private var phase = 0
-
     var body: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<3) { index in
-                Circle()
-                    .fill(HubWorkspacePalette.accent)
-                    .frame(width: 7, height: 7)
-                    .opacity(phase == index ? 1 : 0.3)
-                    .scaleEffect(phase == index ? 1.15 : 0.9)
-            }
-        }
-        .padding(.vertical, 6)
-        .animation(.easeInOut(duration: 0.3), value: phase)
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 350_000_000)
-                phase = (phase + 1) % 3
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("Working")
-    }
-}
-
-/// A running helper in the chat: its task, a live indicator, Open and Stop.
-struct HubHelperCard: View {
-    let helper: HubHomeWork.Helper
-    let open: () -> Void
-    let stop: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Button(action: open) {
-                HStack(spacing: 10) {
-                    HubHelperStateIcon(state: helper.state)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(helper.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                        Text(HubHelperStateIcon.label(helper.state)).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Shows the helper's steps")
-            if helper.state == .running {
-                Button(action: stop) { Image(systemName: "stop.circle").font(.title3).frame(width: 44, height: 44) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Stop helper")
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(HubWorkspacePalette.border.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityIdentifier("hub.chat.helper.\(helper.id)")
+        HubWorkWords(words: "Thinking", running: true)
+            .accessibilityElement()
+            .accessibilityLabel("Working")
     }
 }
 
@@ -299,7 +312,7 @@ struct HubHelperStateIcon: View {
             switch state {
             case .running: ProgressView()
             case .done: Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
-            case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+            case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundColor(HubTint.warm)
             case .stopped: Image(systemName: "stop.circle.fill").foregroundColor(.secondary)
             }
         }
@@ -322,7 +335,7 @@ struct HubHelpersSheet: View {
         HubNavigation(pushed: pushed) {
             List {
                 Section {
-                    Text("Helpers are separate tasks with their own recorded work and model. Open one to see its progress, findings and result.")
+                    Text("Helpers work on separate jobs. Open one to see how it is going.")
                         .font(.footnote).foregroundStyle(.secondary)
                     HubHelperRoutingPolicySection()
                 }
@@ -346,78 +359,6 @@ struct HubHelpersSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { if !pushed { Button("Done") { dismiss() } } } }
             .onAppear { if selection == nil { selection = opened?.id } }
-        }
-    }
-}
-
-/// One helper's work, read-only: its brief, each step and what it wrote.
-struct HubHelperWorkView: View {
-    let api: HubConversationAPI
-    let helper: HubHomeWork.Helper
-    let stop: (HubHomeWork.Helper) async -> Void
-    @State private var work: HubHelperWork?
-    @State private var failed = false
-    @State private var stopping = false
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let work {
-                    Text("Task").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    HubMarkdownText(source: work.brief.isEmpty ? helper.title : work.brief)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(HubWorkspacePalette.border.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    ForEach(Array(work.entries.enumerated()), id: \.offset) { _, entry in
-                        if entry.kind == "step" {
-                            Label {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.title ?? "Step").font(.footnote.weight(.semibold))
-                                    if let detail = entry.detail, !detail.isEmpty {
-                                        Text(detail).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(3)
-                                    }
-                                }
-                            } icon: {
-                                Image(systemName: entry.failed == true ? "xmark.circle" : "wrench.and.screwdriver")
-                                    .foregroundColor(entry.failed == true ? .orange : .secondary)
-                            }
-                        } else if let text = entry.text {
-                            HubMarkdownText(source: text)
-                        }
-                    }
-                    if work.running {
-                        HStack(spacing: 8) { ProgressView(); Text("Working…").foregroundStyle(.secondary) }
-                    }
-                } else if failed {
-                    Text("Could not load this helper's work. Check that HUB is online.").foregroundStyle(.secondary)
-                } else {
-                    ProgressView("Loading…")
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-        }
-        .navigationTitle(helper.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if work?.running ?? (helper.state == .running) {
-                ToolbarItem(placement: .primaryAction) {
-                    Button(stopping ? "Stopping…" : "Stop") {
-                        stopping = true
-                        Task { await stop(helper); stopping = false }
-                    }
-                    .disabled(stopping)
-                }
-            }
-        }
-        .task {
-            // Refreshes while the helper is still working.
-            while !Task.isCancelled {
-                if let value = try? await api.helperWork(sessionID: helper.id) { work = value; failed = false }
-                else if work == nil { failed = true }
-                guard work?.running == true else { return }
-                do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
-            }
         }
     }
 }

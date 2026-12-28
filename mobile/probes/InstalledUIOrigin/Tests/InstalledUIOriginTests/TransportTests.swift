@@ -52,7 +52,7 @@ final class TransportTests: XCTestCase, WKNavigationDelegate {
         }
         try process.run()
         let ready = directory.appendingPathComponent("ready.json")
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(60)
         while !FileManager.default.fileExists(atPath: ready.path), process.isRunning, Date() < deadline {
             try await Task.sleep(nanoseconds: 50_000_000)
         }

@@ -47,6 +47,8 @@ struct HubLiveChatView: View {
     /// Opening from the saved copy: the connection check stays quiet unless it is slow.
     @State var quietCheck = false
     @State var attempt = 0
+    /// Failed connections in a row; each waits longer before the next try.
+    @State var failures = 0
     @State var sending = false
     @State var awaitingAfter: String?
     @State var deliveryUncertain = false
@@ -67,9 +69,7 @@ struct HubLiveChatView: View {
     @State var readingLatest = true
     @State var historyTopVisible = false
     @State var historyAutoPaused = false
-    @State var readingMessageID: String?
     @State var restoredPosition = false
-    @State var readingOffset: CGFloat = 0
     @State var pendingReadingPosition: (id: String, offset: CGFloat)?
     @State var scrollAccess = ChatScrollAccess()
     /// The chat's normal and unrestricted models, for the lock and retry.
@@ -87,18 +87,26 @@ struct HubLiveChatView: View {
     /// Emails the assistant wrote for the user to send from their mail app.
     @State var mailDrafts: [HubMailState.Draft] = []
     @State var speedSentAt: Date?
+    /// When the last message arrived, so a quick second tap does not stop the reply.
+    @State var deliveredAt: Date?
     @State var speedFirstAt: Date?
     @State var speedModel: String?
     @State var speedOpen = false
     @State var latestVisible = false
     /// Height of the chat's content and whether a finger is on it, to catch a
     /// view left scrolled past its end when content gets shorter.
-    @State var contentHeight: CGFloat = 0
-    @State var dragging = false
+    var contentHeight: CGFloat { get { scrollAccess.contentHeight } nonmutating set { scrollAccess.contentHeight = newValue } }
+    var dragging: Bool { get { scrollAccess.dragging } nonmutating set { scrollAccess.dragging = newValue } }
+    /// The message being read and its place on screen. These change with every
+    /// scrolled point, so they live outside the view's state: nothing is drawn
+    /// again because of them.
+    var readingMessageID: String? { get { scrollAccess.messageID } nonmutating set { scrollAccess.messageID = newValue } }
+    var readingOffset: CGFloat { get { scrollAccess.offset } nonmutating set { scrollAccess.offset = newValue } }
     @State var bottomRequest = 0
-    @State var characterPickerOpen = false
-    @State var character: String?
     @State var researchMode: ResearchMode?
+    @State var watchedResearch: HubResearchWatch?
+    @State var addMenuOpen = false
+    @State var addChoice: HubAddChoice?
     @State var filePickerOpen = false
     @State var photoPickerOpen = false
     @State var fileDrafts: [HubAttachmentDraft] = []
@@ -211,7 +219,11 @@ struct HubLiveChatView: View {
             }
         }
         .task(id: attempt) { await follow() }
-        .onDisappear { saveTranscript() }
+        .onAppear { HubThreadsModel.shared.read(chat.sessionId) }
+        .onDisappear {
+            saveTranscript()
+            HubThreadsModel.shared.read(chat.sessionId)
+        }
         .onChange(of: activity.isActive) { active in
             if !active { saveTranscript() }
             if active && connectionLost { reconnect() }
@@ -254,8 +266,8 @@ struct HubLiveChatView: View {
                     .navigationTitle("Subscription continuation")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
-                        if !pushed {
-                            ToolbarItem(placement: .confirmationAction) {
+                        ToolbarItem(placement: .confirmationAction) {
+                            if !pushed {
                                 Button("Done") { quotaResumeOpen = false }
                             }
                         }
@@ -303,11 +315,6 @@ struct HubLiveChatView: View {
                 case .success(let items): Task { await stagePicked(items) }
                 case .failure: error = "Could not add these photos or videos."
                 }
-            }
-        }
-        .sheet(isPresented: $characterPickerOpen) {
-            HubChatCharacterView(sessionID: chat.sessionId, api: api) { name in
-                character = name
             }
         }
         .hubPage(isPresented: $instructionsOpen) { pushed in
@@ -391,31 +398,7 @@ struct HubLiveChatView: View {
         }
         .foregroundStyle(.primary)
         .tint(accent)
-        // Home's living backdrop shows through; it comes alive while you type
-        // and while HUB works.
-        .preference(key: HubBackdropEnergyPreference.self, value: composerFocused || snapshot?.running == true ? 1 : 0)
     }
-}
-
-/// The chat's own colours: a softer charcoal than the app's near-black, with
-/// off-white text, so long reading is easier on the eyes.
-enum HubChatPalette {
-    /// The chat background from the Theme page: soft (default), the app's own, or warm paper.
-    static let background = Color(uiColor: UIColor { traits in
-        let dark = traits.userInterfaceStyle == .dark
-        switch HubThemeSettings.current.chatTone {
-        case .soft: return HubThemeSettings.rgb(dark ? 0x1E2026 : 0xF4F5F8)
-        case .app: return HubWorkspacePalette.background.resolvedColor(with: traits)
-        case .paper: return HubThemeSettings.rgb(dark ? 0x24211C : 0xFBF7EE)
-        }
-    })
-    /// Your own messages: tinted with the accent, or neutral grey.
-    static var userBubble: Color {
-        HubThemeSettings.current.bubble == .neutral ? Color(uiColor: .tertiarySystemFill) : HubWorkspacePalette.accent.opacity(0.16)
-    }
-    static let text = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(white: 0.86, alpha: 1) : UIColor(white: 0.13, alpha: 1)
-    })
 }
 
 /// Unsent text per chat, kept on the phone so leaving a chat and coming back

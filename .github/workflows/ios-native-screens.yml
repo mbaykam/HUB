@@ -19,20 +19,23 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ios-native-screens-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  screens:
-    if: github.repository == 'mbaykam/HUB' && (github.ref == 'refs/heads/codex/ios-native-workspace' || github.ref == 'refs/heads/codex/ios-native-screens')
-    # The app needs Xcode 27; macos-latest (Xcode 26.6) does not compile it.
-    runs-on: xcode-27
-    timeout-minutes: 60
-    # Only to publish the PNGs on the ci-screens branch (see the last step).
-    permissions:
-      contents: write
+  # Macs with Xcode 27 can stay busy for a long time. The standard ones have
+  # Xcode 26, which leaves out the iOS 27 screen sharing code but builds and
+  # shows everything else. Good for a design review; it proves no release.
+  # One Mac compiles while the others already start their iPhone; then those run
+  # the UI tests at the same time.
+  compile:
+    if: github.repository == 'mbaykam/HUB'
+    # Intel: the arm64 ones are the Macs that run out.
+    runs-on: macos-26-intel
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: mobile
@@ -51,49 +54,102 @@ jobs:
           cache-dependency-path: mobile/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm ios:prepare
-      - run: pnpm ios:build:simulator
+      - name: Compile the app and its UI tests
         env:
           HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+        run: pnpm ios:build:simulator
+      - name: Pack the build for the other Macs
+        run: tar -czf build/ui-test-build.tgz build/HUB-ios-simulator.zip build/DerivedData/Build/Products
+      - name: Hand the build to the other Macs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: HUB-ui-test-build-${{ github.sha }}
+          path: mobile/build/ui-test-build.tgz
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+      - name: Test the shared Swift package
+        run: swift test --package-path native
+
+  screens:
+    if: github.repository == 'mbaykam/HUB'
+    strategy:
+      fail-fast: false
+      matrix:
+        # GitHub runs five Macs at a time: four here and the one that compiles.
+        # With five here they can take every place and wait for a build that never starts.
+        group: [1, 2, 3, 4]
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Start the iPhone and wait for the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node mobile/scripts/prepare-simulator.mjs
+      - run: tar -xzf mobile/build/ui-test-build.tgz -C mobile
       - name: Capture the screens on an isolated iPhone
+        if: inputs.test == '' || matrix.group == 1
+        env:
+          HUB_NATIVE_WORKSPACE_SIMULATOR: '1'
+          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+          HUB_SCREENS_ONLY: '1'
+          HUB_SCREENS_TEST: ${{ inputs.test }}
+          HUB_SCREENS_SHARD: ${{ matrix.group }}/4
+          HUB_UI_TEST_MINUTES: '40'
+        run: node mobile/scripts/launch-simulator.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: HUB-native-screens-${{ matrix.group }}-${{ github.sha }}
+          path: mobile/build/simulator-launch/screens/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # The iOS 27 screen sharing code only compiles with Xcode 27, and phones run
+  # iOS 27. When no such Mac is free, this job alone is dropped; nothing waits for it.
+  # Only when started by hand, so it never takes such a Mac from a release.
+  xcode-27:
+    if: github.repository == 'mbaykam/HUB' && github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+        with:
+          version: 11.7.0
+          run_install: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm ios:prepare
+      - name: Compile everything, with the iOS 27 code
+        env:
+          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
+        run: pnpm ios:build:simulator
+      - name: Run the UI tests on iOS 27
         working-directory: .
         env:
           HUB_NATIVE_WORKSPACE_SIMULATOR: '1'
           HUB_NATIVE_WORKSPACE_UI_TEST: '1'
           HUB_SCREENS_ONLY: '1'
           HUB_SCREENS_TEST: ${{ inputs.test }}
+          HUB_UI_TEST_MINUTES: '45'
         run: node mobile/scripts/launch-simulator.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: HUB-native-screens-${{ github.sha }}
+          name: HUB-native-screens-ios27-${{ github.sha }}
           path: mobile/build/simulator-launch/screens/
           if-no-files-found: ignore
           retention-days: 30
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: failure()
-        with:
-          name: HUB-native-screens-failure-${{ github.sha }}
-          path: |
-            mobile/build/simulator-launch/*.json
-            mobile/build/simulator-launch/*.txt
-          if-no-files-found: ignore
-          retention-days: 7
-      # Some review machines can reach GitHub over git but not the storage
-      # that serves artifacts, so the PNGs also go to the ci-screens branch:
-      #   git fetch origin ci-screens && git worktree add /tmp/screens FETCH_HEAD
-      - name: Publish the screens on the ci-screens branch
-        if: always()
-        working-directory: .
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          dir=mobile/build/simulator-launch/screens
-          [ -d "$dir" ] && [ -n "$(ls -A "$dir")" ] || { echo "No screens to publish"; exit 0; }
-          cd "$dir"
-          echo "$GITHUB_SHA" > COMMIT
-          git init -q -b ci-screens
-          git config user.name "github-actions[bot]"
-          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Screens for $GITHUB_SHA"
-          git push -q --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-screens

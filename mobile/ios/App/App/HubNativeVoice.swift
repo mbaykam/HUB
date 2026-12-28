@@ -16,6 +16,12 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
     /// it; cleared once HUB starts answering or a little after they stop.
     private(set) var hearing = ""
     private var hearingClear: DispatchWorkItem?
+    /// What the assistant is saying right now; cleared a little after it stops.
+    private(set) var saying = ""
+    private var sayingClear: DispatchWorkItem?
+    /// When the assistant first listened in this call.
+    private(set) var connectedAt: Date?
+    private var loudness: Task<Void, Never>?
     private(set) var isActive = false
     private(set) var muted = false
     private let api: HubVoiceAPI
@@ -58,6 +64,12 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
     private var observers: [NSObjectProtocol] = []
     private var readyTimeout: Task<Void, Never>?
     private var ready = false
+    private var readyAt = Date.distantPast
+    /// Getting a lost connection back, without ending the call.
+    private var recovery: Task<Void, Never>?
+    private var connectionGivenUp = false
+    private var replacedPeers: [RTCPeerConnection] = []
+    private var audioPaused = false
     private var ownsAudio = false
     private(set) var listeningInBackground = false
     private(set) var changingAttention = false
@@ -65,7 +77,7 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
     private var attentionChange: Task<HubVoiceAttention, Error>?
     private var attentionRevision = 0
     private var inputPaused = false
-    private var wakePhrase = "your wake phrase"
+    private(set) var wakePhrase = HubAssistantName.current
     var canChangeAttention: Bool { isActive && ready && !ending && !changingAttention }
     /// The conversation this call speaks into, once the assistant is listening.
     var connectedSessionID: String? { isActive && ready && !ending ? lease?.sessionId : nil }
@@ -100,6 +112,49 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
         }
         notify()
     }
+    private func say(_ text: String) {
+        sayingClear?.cancel()
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        let joined = saying.isEmpty || words.first?.isPunctuation == true ? saying + words : saying + " " + words
+        saying = String(joined.suffix(260))
+        notify()
+    }
+    private func clearSaying(after seconds: TimeInterval) {
+        sayingClear?.cancel()
+        guard seconds > 0 else { saying = ""; return }
+        let clear = DispatchWorkItem { [weak self] in self?.saying = ""; self?.notify() }
+        sayingClear = clear
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: clear)
+    }
+
+    /// The light at the bottom of the screen rises with whoever is talking.
+    private func followLoudness() {
+        guard loudness == nil else { return }
+        loudness = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.isActive, !self.ending else { break }
+                if self.ready, let peer = self.peer, UIApplication.shared.applicationState == .active {
+                    let mine = !self.muted && !self.listeningInBackground
+                    peer.statistics { [weak self] report in
+                        let loud = Self.loudness(report, mine: mine)
+                        DispatchQueue.main.async { if self?.isActive == true, self?.ending == false { HubGlowLevel.shared.set(loud) } }
+                    }
+                }
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+            HubGlowLevel.shared.set(0)
+            self?.loudness = nil
+        }
+    }
+    /// 0 to 1 from WebRTC's own reading of the microphone and the reply.
+    nonisolated private static func loudness(_ report: RTCStatisticsReport, mine: Bool) -> CGFloat {
+        let kinds: Set<String> = mine ? ["media-source", "inbound-rtp"] : ["inbound-rtp"]
+        let levels = report.statistics.values.filter { kinds.contains($0.type) }.compactMap { ($0.values["audioLevel"] as? NSNumber)?.doubleValue }
+        // Room noise stays dark; normal speech reaches most of the way.
+        return CGFloat(max(0, min(1, ((levels.max() ?? 0).squareRoot() - 0.08) * 2.2)))
+    }
+
     private func update(_ value: String) { status = value; notify() }
     func waitForStartup() async -> Bool { await starting?.value; return isActive && lease != nil && peer != nil }
     func conversationDestination() -> HubNotificationDestination? {
@@ -123,7 +178,7 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
 
     func start() {
         guard !isActive, starting == nil, lease == nil else { return }
-        ending = false; isActive = true; transcript = ""; hearing = ""; muted = false
+        ending = false; isActive = true; transcript = ""; hearing = ""; saying = ""; connectedAt = nil; muted = false
         tappedAt = Date()
         RTCAudioSession.sharedInstance().isAudioEnabled = false
         update("Connecting…")
@@ -196,7 +251,7 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
                 try deviceState.rememberVoice(HubVoiceCheckpoint(server: server, lease: admitted, peerID: recoveredPeer))
                 guard !ending else { return }
                 try configureAudio()
-                try await connect(admitted, restart: false, recoveredPeer: recoveredPeer)
+                try await connect(admitted, recoveredPeer: recoveredPeer)
                 installAudioObservers()
             } catch {
                 guard !ending else { return }
@@ -236,33 +291,23 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
         try? audio.overrideOutputAudioPort(.speaker)
     }
 
-    private func connect(_ admitted: HubVoiceLease, restart: Bool, recoveredPeer: String? = nil) async throws {
+    private func connect(_ admitted: HubVoiceLease, recoveredPeer: String? = nil) async throws {
         readyTimeout?.cancel()
-        let next: RTCPeerConnection
-        if restart {
-            // Closing the existing peer first would tell Pipecat to cancel its
-            // worker. Renegotiate ICE on this same owned connection instead.
-            guard let existing = peer, peerID != nil else { throw HubVoiceAPIError.callUnavailable }
-            next = existing
-        } else {
-            ready = false
-            let config = RTCConfiguration()
-            config.sdpSemantics = .unifiedPlan
-            config.iceServers = (admitted.iceServers ?? []).map { RTCIceServer(urlStrings: $0.urls, username: $0.username, credential: $0.credential) }
-            let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: ["DtlsSrtpKeyAgreement": "true"])
-            guard let created = factory.peerConnection(with: config, constraints: constraints, delegate: self) else { throw HubVoiceAPIError.serviceUnavailable }
-            next = created; peer = created
-            let source = factory.audioSource(with: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil))
-            let track = factory.audioTrack(with: source, trackId: "hub-microphone")
-            track.isEnabled = !muted; input = track
-            next.add(track, streamIds: ["hub-native"])
-            channel = next.dataChannel(forLabel: "rtvi-events", configuration: RTCDataChannelConfiguration())
-            channel?.delegate = self
-        }
-        var offerConstraints = ["OfferToReceiveAudio": "true"]
-        if restart { offerConstraints["IceRestart"] = "true" }
+        ready = false
+        let config = RTCConfiguration()
+        config.sdpSemantics = .unifiedPlan
+        config.iceServers = (admitted.iceServers ?? []).map { RTCIceServer(urlStrings: $0.urls, username: $0.username, credential: $0.credential) }
+        let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: ["DtlsSrtpKeyAgreement": "true"])
+        guard let next = factory.peerConnection(with: config, constraints: constraints, delegate: self) else { throw HubVoiceAPIError.serviceUnavailable }
+        peer = next
+        let source = factory.audioSource(with: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil))
+        let track = factory.audioTrack(with: source, trackId: "hub-microphone")
+        track.isEnabled = !muted; input = track
+        next.add(track, streamIds: ["hub-native"])
+        channel = next.dataChannel(forLabel: "rtvi-events", configuration: RTCDataChannelConfiguration())
+        channel?.delegate = self
         let offer: RTCSessionDescription = try await withCheckedThrowingContinuation { continuation in
-            next.offer(for: RTCMediaConstraints(mandatoryConstraints: offerConstraints, optionalConstraints: nil)) { value, error in
+            next.offer(for: RTCMediaConstraints(mandatoryConstraints: ["OfferToReceiveAudio": "true"], optionalConstraints: nil)) { value, error in
                 if let value { continuation.resume(returning: value) } else { continuation.resume(throwing: error ?? HubVoiceAPIError.invalidResponse) }
             }
         }
@@ -291,7 +336,6 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
         step("gathered")
         guard !ending, let description = next.localDescription else { throw CancellationError() }
         var payload: [String: Any] = ["sdp": description.sdp, "type": "offer"]
-        if restart, let peerID { payload["pc_id"] = peerID }
         if let recoveredPeer { payload["pc_id"] = recoveredPeer; payload["restart_pc"] = true }
         let answer = try await api.offer(callId: admitted.callId, payload: payload)
         step("answered")
@@ -313,7 +357,7 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
         readyTimeout = Task { [weak self, weak next] in
             do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
             guard let self, let next, self.peer === next, !self.ready, !self.ending else { return }
-            self.update("Voice did not become ready. Choose Reconnect or End.")
+            self.connectionLost("not ready")
         }
     }
 
@@ -323,8 +367,8 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
         ending = true; attentionMonitor?.cancel(); attentionMonitor = nil; attentionRevision += 1
         input?.isEnabled = false; channel?.close(); peer?.close()
         update("Ending…")
-        let pending = starting
-        Task { await pending?.value; await finish() }
+        let pending = starting, recovering = recovery
+        Task { await pending?.value; await recovering?.value; await finish() }
     }
     /// Starts the first-words capture. False when it is not available (no
     /// Soniox connection, microphone busy); the call then connects as before.
@@ -363,13 +407,15 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
 
     private func finish() async {
         early?.cancel(); early = nil
-        RTCAudioSession.sharedInstance().isAudioEnabled = true
         attentionMonitor?.cancel(); attentionMonitor = nil; attentionRevision += 1
         changingAttention = false; attentionChange = nil
         readyTimeout?.cancel()
         input?.isEnabled = false; channel?.close(); peer?.close()
-        channel = nil; peer = nil; input = nil; peerID = nil
+        channel = nil; peer = nil; input = nil; peerID = nil; closeReplacedPeers()
         observers.forEach(NotificationCenter.default.removeObserver); observers.removeAll()
+        // Let go of the microphone first: telling HUB can take a while without
+        // a connection, and the microphone sign stayed on that long.
+        await releaseAudio()
         if let owned = lease {
             do { try await api.close(callId: owned.callId); lease = nil }
             catch {
@@ -377,15 +423,26 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
                 else { update("Audio stopped. Tap End to retry server cleanup before starting again.") }
             }
         }
-        if ownsAudio {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            ownsAudio = false
-        }
         isActive = lease != nil
         ending = false
         if status == "Ending…" {
             update((try? deviceState.admission()) != nil ? "Audio stopped. Reopen Voice to recover the interrupted startup." : "Conversation ended")
         } else { notify() }
+    }
+    /// iOS refuses to close the audio while the microphone is still winding
+    /// down, so ask again for a moment.
+    private func releaseAudio() async {
+        RTCAudioSession.sharedInstance().isAudioEnabled = false
+        guard ownsAudio else { return }
+        ownsAudio = false
+        for attempt in 1...8 {
+            do {
+                try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                if attempt > 1 { HubDiagnostics.note("voice", "audio-released", "try \(attempt)") }
+                return
+            } catch { try? await Task.sleep(nanoseconds: 250_000_000) }
+        }
+        HubDiagnostics.note("voice", "audio-not-released")
     }
     func toggleMute() { muted.toggle(); input?.isEnabled = !muted; notify() }
     func toggleAttention() {
@@ -429,7 +486,12 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
                         if self.status == previous { self.update(self.listeningStatus) }
                     }
                 } catch {
-                    if error as? HubVoiceAPIError == .callUnavailable { self.end(); return }
+                    if error as? HubVoiceAPIError == .callUnavailable, self.recovery == nil, !self.connectionGivenUp, self.lease?.callId == owned.callId {
+                        // HUB no longer has this call. Go on in the same chat,
+                        // unless it keeps ending right after it starts.
+                        if Date().timeIntervalSince(self.readyAt) < 20 { self.end(); return }
+                        self.connectionLost("call gone")
+                    }
                     // A transient health failure must not end audio or replay work.
                 }
                 do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
@@ -440,14 +502,79 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
         guard let lease, !ending else { return }
         Task { do { try await api.interrupt(callId: lease.callId) } catch { update("Could not interrupt. Check the connection.") } }
     }
-    func reconnect() {
-        guard let lease, isActive, !ending, starting == nil else { return }
-        update("Reconnecting audio…")
-        starting = Task {
-            defer { starting = nil }
-            do { try configureAudio(); try await connect(lease, restart: true) }
-            catch { if !ending { update("Reconnect failed. End the conversation or try again.") } }
+    func reconnect() { connectionLost("asked", wait: false) }
+
+    /// A lost connection never ends the call by itself. A short dip often heals
+    /// alone; after that the phone joins the same call again with a fresh
+    /// connection, and when HUB has let that call go, it carries on in the
+    /// same chat with a new one.
+    private func connectionLost(_ reason: String, wait: Bool = true) {
+        guard isActive, !ending, starting == nil, recovery == nil, let lost = lease else { return }
+        connectionGivenUp = false
+        let started = Date()
+        HubDiagnostics.note("voice", "reconnect", reason)
+        update("Reconnecting…")
+        recovery = Task { @MainActor [weak self] in
+            defer { self?.recovery = nil }
+            if wait { try? await Task.sleep(nanoseconds: 2_000_000_000) }
+            guard let self, !self.ending else { return }
+            if wait, self.ready, let state = self.peer?.iceConnectionState, state == .connected || state == .completed {
+                self.update(self.listeningStatus); return
+            }
+            var policy = HubCallRecovery(startedAt: started), step = HubCallRecovery.Step.rejoin
+            while !self.ending, step != .stop {
+                do {
+                    try self.configureAudio()
+                    if step == .rejoin, let current = self.lease, let peerID = self.peerID {
+                        self.setPeerAside()
+                        try await self.connect(current, recoveredPeer: peerID)
+                    } else { try await self.continueInSameChat(lost) }
+                    if await self.becameReady(within: 10) {
+                        HubDiagnostics.note("voice", "reconnected", String(Int(Date().timeIntervalSince(started) * 1000)) + " ms")
+                        return
+                    }
+                    step = policy.next(after: nil, now: Date())
+                } catch { step = policy.next(after: error as? HubVoiceAPIError, now: Date()) }
+                if step != .stop, !self.ending { try? await Task.sleep(nanoseconds: 1_500_000_000) }
+            }
+            guard !self.ending else { return }
+            self.connectionGivenUp = true
+            HubDiagnostics.note("voice", "reconnect-failed")
+            self.update("No connection. The call goes on when you open HUB with a connection.")
         }
+    }
+    /// Closing the old connection first would tell HUB that the user hung up,
+    /// so it stays until HUB has moved the call to the new one.
+    private func setPeerAside() {
+        readyTimeout?.cancel(); input?.isEnabled = false
+        if let peer { replacedPeers.append(peer) }
+        peer = nil; channel = nil; input = nil; ready = false
+    }
+    private func closeReplacedPeers() {
+        replacedPeers.forEach { $0.close() }; replacedPeers.removeAll()
+    }
+    private func becameReady(within seconds: TimeInterval) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !ready, !ending, Date() < deadline { try? await Task.sleep(nanoseconds: 100_000_000) }
+        return ready
+    }
+    private func continueInSameChat(_ lost: HubVoiceLease) async throws {
+        setPeerAside(); closeReplacedPeers(); peerID = nil
+        let next: HubVoiceLease
+        if let pending = try? deviceState.admission() {
+            do { next = try await api.recover(pending) }
+            catch {
+                if error as? HubVoiceAPIError == .admissionExpired || error as? HubVoiceAPIError == .callUnavailable { try deviceState.clearAdmission() }
+                throw error
+            }
+            lease = next
+            try deviceState.rememberVoice(HubVoiceCheckpoint(server: server, lease: next, peerID: nil))
+            try deviceState.clearAdmission()
+        } else {
+            if let current = lease { try? await api.close(callId: current.callId) }
+            next = try await admitTracked(sessionID: lost.sessionId)
+        }
+        try await connect(next)
     }
 
     private func installAudioObservers() {
@@ -456,19 +583,30 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
             let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             Task { @MainActor [weak self] in self?.handleInterruption(raw: raw, options: options) }
         })
+        observers.append(NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isActive, !self.ending else { return }
+                if self.audioPaused { self.resumeAudio() }
+                if self.connectionGivenUp { self.connectionLost("opened", wait: false) }
+            }
+        })
         observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in HubNativeVoice.preferSpeaker() }
         })
     }
     private func handleInterruption(raw: UInt?, options: UInt) {
         guard let raw, let type = AVAudioSession.InterruptionType(rawValue: raw), isActive, !ending else { return }
-        if type == .began { input?.isEnabled = false; update("Audio interrupted") }
-        else {
-            if AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) {
-                do { try configureAudio(); input?.isEnabled = !muted; update(listeningStatus) }
-                catch { update("Audio paused. Choose Reconnect to continue.") }
-            } else { update("Audio paused. Choose Reconnect to continue.") }
-        }
+        if type == .began { audioPaused = true; input?.isEnabled = false; update("Paused while something else uses the sound") }
+        else { resumeAudio() }
+    }
+    /// The phone call or other app is done. When iOS refuses the microphone
+    /// (HUB is in the background), opening HUB tries again.
+    private func resumeAudio() {
+        do {
+            try configureAudio()
+            audioPaused = false; input?.isEnabled = !muted
+            if recovery == nil { update(listeningStatus) }
+        } catch { update("Paused. Open HUB to go on.") }
     }
 
     // WebRTC delegates arrive on its own queues. UI and call ownership stay main-thread.
@@ -483,15 +621,15 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
     nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceConnectionState) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.peer === peerConnection, !self.ending else { return }
-            if newState == .failed || newState == .disconnected { self.update("Audio disconnected. Choose Reconnect to resume this conversation.") }
-            else if self.ready && (newState == .connected || newState == .completed) { self.update(self.listeningStatus) }
+            if newState == .failed || newState == .disconnected { self.connectionLost("network") }
+            else if self.ready && self.recovery == nil && (newState == .connected || newState == .completed) { self.update(self.listeningStatus) }
         }
     }
     nonisolated func dataChannelDidChangeState(_ dataChannel: RTCDataChannel) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.channel === dataChannel, !self.ending else { return }
             if dataChannel.readyState == .open, let data = try? HubRTVI.ready() {
-                if !dataChannel.sendData(RTCDataBuffer(data: data, isBinary: true)) { self.update("Could not finish connecting. Choose Reconnect.") }
+                if !dataChannel.sendData(RTCDataBuffer(data: data, isBinary: true)) { self.connectionLost("handshake") }
             }
         }
     }
@@ -501,19 +639,21 @@ final class HubNativeVoice: NSObject, RTCPeerConnectionDelegate, RTCDataChannelD
             guard let self, self.channel === dataChannel, !self.ending else { return }
             switch event.type {
             case "bot-ready":
-                self.ready = true; self.readyTimeout?.cancel(); self.update(self.listeningStatus); self.monitorAttention()
+                self.ready = true; self.readyAt = Date(); if self.connectedAt == nil { self.connectedAt = Date() }; self.followLoudness(); self.connectionGivenUp = false; self.closeReplacedPeers(); self.readyTimeout?.cancel(); self.update(self.listeningStatus); self.monitorAttention()
                 self.step("ready"); self.deliverEarlyWords()
-            case "bot-stopped-speaking": self.update(self.listeningStatus)
+            case "bot-stopped-speaking": self.clearSaying(after: 4); self.update(self.listeningStatus)
             case "bot-started-speaking": self.hear(""); self.update("Speaking")
-            case "bot-llm-started": self.update("Thinking…")
+            case "bot-llm-started": self.clearSaying(after: 0); self.update("Thinking…")
             case "error":
                 self.update(event.fatal == false
                     ? "Part of the reply had a problem. You can keep talking; check HUB before repeating a task."
-                    : "Voice service interrupted. End or reconnect; check HUB before repeating a task.")
+                    : "The voice service stopped. Reconnecting…")
+                if event.fatal != false { self.connectionLost("voice service") }
             case "user-transcription", "bot-tts-text":
                 if event.type == "user-transcription", let text = event.text {
+                    if !text.isEmpty { self.clearSaying(after: 0) }
                     self.hear(text, final: event.final)
-                }
+                } else if let text = event.text { self.say(text) }
                 if let text = event.text, event.final {
                     self.transcript += "\(event.type == "user-transcription" ? "You" : "Assistant"): \(text)\n\n"
                     self.transcript = String(self.transcript.suffix(24_000)); self.notify()

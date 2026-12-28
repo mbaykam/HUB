@@ -35,6 +35,15 @@ public struct HubDictationSession: Equatable, Sendable {
     public let url: URL
     /// JSON text sent as the first socket message.
     public let configuration: String
+    private let key: String
+
+    /// Opens the socket. From 15 January 2027 Soniox takes the key only from
+    /// this header; the first message still carries it for older servers.
+    public var request: URLRequest {
+        var request = URLRequest(url: url)
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        return request
+    }
 
     public init(data: Data) throws {
         guard data.count <= 8_192,
@@ -52,6 +61,7 @@ public struct HubDictationSession: Equatable, Sendable {
         }
         url = Self.endpoint
         configuration = text
+        self.key = key
     }
 }
 
@@ -95,7 +105,16 @@ public struct HubDictationTranscript: Equatable, Sendable {
             finished = true
             pending = ""
         }
-        if confirmed.utf8.count > 20_000 { throw Failure.service }
+        if confirmed.utf8.count > 200_000 { throw Failure.service }
+    }
+
+    /// The connection was lost and opens again: what was heard so far stays,
+    /// and the next words follow it.
+    public mutating func reconnect() {
+        let heard = text
+        confirmed = heard.isEmpty ? "" : heard + " "
+        pending = ""
+        finished = false
     }
 
     /// Adds dictated text after what was already in the composer.

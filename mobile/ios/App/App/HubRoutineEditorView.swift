@@ -28,7 +28,7 @@ struct HubRoutineEditorView: View {
                     Button(id == nil ? "Save and schedule" : "Save routine") { Task { await save() } }
                         .disabled(!canSave(draft, data: data))
                 } else if !loading {
-                    Button("Retry") { attempt += 1 }
+                    HubActionButton("Retry") { attempt += 1 }
                 }
             }
             .disabled(saving)
@@ -47,12 +47,12 @@ struct HubRoutineEditorView: View {
 
     private func purpose(_ current: HubRoutineEditorData.Draft, data: HubRoutineEditorData) -> some View {
         Section("Routine") {
-            TextField("Name", text: field(\.title, current))
+            TextField("Name", text: field(\.title, current), prompt: Text.hint("Name"))
             Text("What should the routine do?").font(.caption).foregroundStyle(.secondary)
             TextEditor(text: field(\.prompt, current)).frame(minHeight: 100)
                 .accessibilityLabel("Routine instructions")
-            Picker("Character", selection: field(\.characterId, current)) {
-                if current.characterId.isEmpty { Text("Choose a character").tag("") }
+            Picker("Done by", selection: field(\.characterId, current)) {
+                if current.characterId.isEmpty { Text("Choose").tag("") }
                 ForEach(data.characters) { character in
                     Text(character.route == nil ? "\(character.name) · model needed" : character.name)
                         .tag(character.id).disabled(character.route == nil)
@@ -77,7 +77,7 @@ struct HubRoutineEditorView: View {
     }
 
     private func limits(_ current: HubRoutineEditorData.Draft) -> some View {
-        Section("Limits, tools & notifications") {
+        Section("Limits & tools") {
             Picker("If HUB missed a run", selection: field(\.missed, current)) {
                 Text("Catch up once").tag("catch-up")
                 Text("Skip").tag("skip")
@@ -88,13 +88,9 @@ struct HubRoutineEditorView: View {
             TextField("Daily estimated cost limit ($)", value: field(\.dailyBudget, current), format: .number).keyboardType(.decimalPad)
             TextField("Input estimate per million tokens ($)", value: field(\.inputPrice, current), format: .number).keyboardType(.decimalPad)
             TextField("Output estimate per million tokens ($)", value: field(\.outputPrice, current), format: .number).keyboardType(.decimalPad)
-            TextField("Allowed tools, separated by commas", text: $tools)
+            TextField("Allowed tools, separated by commas", text: $tools, prompt: Text.hint("Allowed tools, separated by commas"))
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             Toggle("Allow the listed tools to make external changes", isOn: field(\.allowWrites, current))
-            Picker("Results", selection: field(\.notification, current)) {
-                Text("HUB activity").tag("pwa")
-                if current.sourceSessionId != nil { Text("Originating Telegram chat").tag("telegram") }
-            }
         }
     }
 
@@ -172,7 +168,7 @@ struct HubScheduleTriggerFields: View {
         case .calendar:
             Stepper("Hour · \(current.hour ?? 9)", value: field(\.hour, default: 9), in: 0...23)
             Stepper("Minute · \(current.minute ?? 0)", value: field(\.minute, default: 0), in: 0...59)
-            TextField("Time zone", text: field(\.timezone, default: TimeZone.current.identifier))
+            TextField("Time zone", text: field(\.timezone, default: TimeZone.current.identifier), prompt: Text.hint("Time zone"))
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             let weekdays = Calendar.current.weekdaySymbols
             ForEach(weekdays.indices, id: \.self) { day in
@@ -183,7 +179,7 @@ struct HubScheduleTriggerFields: View {
                 }))
             }
         case .watch:
-            TextField("Public HTTPS URL", text: field(\.url, default: ""))
+            TextField("Public HTTPS URL", text: field(\.url, default: ""), prompt: Text.hint("Public HTTPS URL"))
                 .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             intervalField
             Picker("Condition", selection: field(\.rule, default: "changed")) {
@@ -193,8 +189,8 @@ struct HubScheduleTriggerFields: View {
                 Text("Value above").tag("above")
                 Text("Value below").tag("below")
             }
-            if (current.rule ?? "changed") != "changed" { TextField("Comparison value", text: field(\.value, default: "")) }
-            TextField("Optional JSON field", text: field(\.jsonPath, default: ""))
+            if (current.rule ?? "changed") != "changed" { TextField("Comparison value", text: field(\.value, default: ""), prompt: Text.hint("Comparison value")) }
+            TextField("Optional JSON field", text: field(\.jsonPath, default: ""), prompt: Text.hint("Optional JSON field"))
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             Toggle("Run if the first check meets the condition", isOn: field(\.fireOnFirst, default: false))
         case .event:
@@ -210,9 +206,9 @@ struct HubScheduleTriggerFields: View {
                 Text("Value below").tag("below")
             }
             if let operation = current.operatorName, !operation.isEmpty {
-                TextField("Event field", text: field(\.path, default: ""))
+                TextField("Event field", text: field(\.path, default: ""), prompt: Text.hint("Event field"))
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("Comparison value", text: field(\.value, default: ""))
+                TextField("Comparison value", text: field(\.value, default: ""), prompt: Text.hint("Comparison value"))
             }
         }
     }

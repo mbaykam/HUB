@@ -41,9 +41,9 @@ struct HubPlannerEditor: View {
         NavigationView {
             HubForm {
                 if let error { Text(error).foregroundStyle(.secondary) }
-                TextField("Title", text: $draft.title)
+                TextField("Title", text: $draft.title, prompt: Text.hint("Title"))
                 if draft.kind == .todo {
-                    Picker("Planning horizon", selection: $draft.horizon) {
+                    Picker("When", selection: $draft.horizon) {
                         Text("Soon").tag(HubHomePlanner.Horizon.near)
                         Text("Later").tag(HubHomePlanner.Horizon.later)
                     }
@@ -59,7 +59,7 @@ struct HubPlannerEditor: View {
                         DatePicker("Date", selection: $selectedDate, displayedComponents: .date)
                     }
                     HStack {
-                        TextField("Place (optional)", text: $draft.location)
+                        TextField("Place (optional)", text: $draft.location, prompt: Text.hint("Place (optional)"))
                             .textContentType(.fullStreetAddress)
                             .accessibilityIdentifier("hub.planner.location")
                         if !draft.location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -83,7 +83,8 @@ struct HubPlannerEditor: View {
                         Text("To-do").tag(HubPlannerDraft.Kind.todo)
                         Text("Calendar event").tag(HubPlannerDraft.Kind.event)
                     }
-                    TextEditor(text: $draft.details).frame(minHeight: 76).accessibilityLabel("Details")
+                    TextEditor(text: $draft.details).frame(minHeight: 76)
+                        .hubWritingArea("Details", empty: draft.details.isEmpty, line: false).accessibilityLabel("Details")
                     if draft.kind == .event, timed {
                         TextField("Time zone", text: $draft.timeZone)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -93,9 +94,7 @@ struct HubPlannerEditor: View {
                     }
                 }
                 if item != nil {
-                    Button(role: .destructive) { confirmRemove = true } label: {
-                        Label("Delete", systemImage: "trash").frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    HubDeleteAction(title: "Delete") { confirmRemove = true }
                     .accessibilityIdentifier("hub.planner.delete")
                 }
             }
@@ -106,7 +105,9 @@ struct HubPlannerEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { await submit() } }.disabled(busy || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    let ready = !busy && !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    // The tint of the bar would keep a disabled Save looking ready.
+                    Button("Save") { Task { await submit() } }.disabled(!ready).opacity(ready ? 1 : 0.4)
                 }
             }
         }

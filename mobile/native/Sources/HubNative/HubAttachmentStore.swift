@@ -22,10 +22,13 @@ public struct HubAttachmentRecovery {
 /// Private, bounded outbox. IDs and immutable bytes survive response loss;
 /// retries cannot substitute a different document or voice conversation.
 public actor HubAttachmentStore {
-    public static let maximumBytes = 25_000_000
+    public static let maximumBytes = 200_000_000
     private let root: URL
-    public init(root: URL) throws {
+    private let capacity: Int
+    /// `capacity` counts every conversation together: drafts waiting in one chat must not block another.
+    public init(root: URL, capacity: Int = 40) throws {
         self.root = root
+        self.capacity = capacity
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let attributes = try root.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard attributes.isDirectory == true, attributes.isSymbolicLink != true else { throw HubAttachmentError.invalidFile }
@@ -34,6 +37,7 @@ public actor HubAttachmentStore {
     }
     private func file(_ id: UUID, _ suffix: String) -> URL { root.appendingPathComponent(id.uuidString.lowercased() + suffix) }
     private func readRegular(_ url: URL, maximum: Int) throws -> Data {
+        var url = url; url.removeAllCachedResourceValues()
         let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard attributes.isRegularFile == true, attributes.isSymbolicLink != true else { throw HubAttachmentError.invalidFile }
         guard (attributes.fileSize ?? Int.max) <= maximum else { throw HubAttachmentError.tooLarge }
@@ -76,7 +80,73 @@ public actor HubAttachmentStore {
         }
     }
     public func stage(source: URL, server: HubServer, sessionID: String, callID: String) throws -> HubAttachmentDraft {
-        try stage(data: readRegular(source, maximum: Self.maximumBytes), name: source.lastPathComponent, server: server, sessionID: sessionID, callID: callID)
+        guard HubVoiceAPI.validID(sessionID), HubVoiceAPI.validID(callID) else { throw HubAttachmentError.wrongConversation }
+        let name = source.lastPathComponent
+        try admit(name)
+        let id = UUID(), blob = file(id, ".bin")
+        // Copied piece by piece: a large video must not have to fit in memory.
+        let (bytes, hash) = try Self.copy(source, to: blob)
+        let draft = HubAttachmentDraft(id: id, requestID: UUID(), origin: server.origin.absoluteString, sessionID: sessionID, callID: callID, name: name, bytes: bytes, sha256: hash)
+        do { try JSONEncoder().encode(draft).write(to: file(id, ".json"), options: Self.options) }
+        catch { try? FileManager.default.removeItem(at: blob); throw error }
+        return draft
+    }
+    static var options: Data.WritingOptions {
+        #if os(iOS)
+        return [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        #else
+        return .atomic
+        #endif
+    }
+    /// Copies a regular file in pieces and returns its size and hash. Without a
+    /// target it only measures; `skipping` leaves out that many first bytes.
+    static func copy(_ source: URL, to target: URL?, appending: Bool = false, skipping: Int = 0, maximum: Int = maximumBytes) throws -> (Int, String) {
+        // A URL remembers the size it saw first; a file that has changed since must be measured again.
+        var source = source; source.removeAllCachedResourceValues()
+        let info = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink != true else { throw HubAttachmentError.invalidFile }
+        guard (1...maximum).contains((info.fileSize ?? 0) - skipping) else { throw HubAttachmentError.tooLarge }
+        if let target, !appending {
+            var attributes: [FileAttributeKey: Any] = [:]
+            #if os(iOS)
+            attributes[.protectionKey] = FileProtectionType.completeUntilFirstUserAuthentication
+            #endif
+            guard FileManager.default.createFile(atPath: target.path, contents: nil, attributes: attributes) else { throw HubAttachmentError.unavailable }
+        }
+        do {
+            let input = try FileHandle(forReadingFrom: source); defer { try? input.close() }
+            let output = try target.map { try FileHandle(forWritingTo: $0) }; defer { try? output?.close() }
+            _ = try output?.seekToEnd()
+            try input.seek(toOffset: UInt64(skipping))
+            var hash = SHA256(), total = 0
+            while let chunk = try input.read(upToCount: 1_048_576), !chunk.isEmpty {
+                total += chunk.count
+                guard total <= maximum else { throw HubAttachmentError.tooLarge }
+                hash.update(data: chunk)
+                try output?.write(contentsOf: chunk)
+            }
+            guard total > 0 else { throw HubAttachmentError.tooLarge }
+            return (total, hash.finalize().map { String(format: "%02x", $0) }.joined())
+        } catch {
+            if let target, !appending { try? FileManager.default.removeItem(at: target) }
+            throw error
+        }
+    }
+    private func admit(_ name: String) throws {
+        let existing = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        guard existing.filter({ $0.pathExtension == "bin" }).count < capacity else { throw HubAttachmentError.full }
+        guard !name.isEmpty, name.utf8.count <= 240, !name.contains("/"), !name.contains("\\"), !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { throw HubAttachmentError.invalidFile }
+    }
+    /// The private copy, for a preview. It is never changed.
+    public func location(_ draft: HubAttachmentDraft) -> URL { file(draft.id, ".bin") }
+    /// One piece of a copy, for sending it in parts. The hash is checked by HUB at the end.
+    public func part(_ draft: HubAttachmentDraft, from offset: Int, count: Int) throws -> Data {
+        let handle = try FileHandle(forReadingFrom: file(draft.id, ".bin")); defer { try? handle.close() }
+        guard Int(try handle.seekToEnd()) == draft.bytes, offset >= 0, offset < draft.bytes else { throw HubAttachmentError.invalidFile }
+        try handle.seek(toOffset: UInt64(offset))
+        let data = try handle.read(upToCount: min(count, draft.bytes - offset)) ?? Data()
+        guard !data.isEmpty else { throw HubAttachmentError.invalidFile }
+        return data
     }
     public func stage(data: Data, name: String, server: HubServer, sessionID: String, callID: String, id: UUID = UUID(), requestID: UUID = UUID()) throws -> HubAttachmentDraft {
         guard HubVoiceAPI.validID(sessionID), HubVoiceAPI.validID(callID) else { throw HubAttachmentError.wrongConversation }
@@ -89,17 +159,11 @@ public actor HubAttachmentStore {
             return old
         }
         guard !FileManager.default.fileExists(atPath: file(id, ".bin").path) else { throw HubAttachmentError.invalidFile }
-        let existing = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-        guard existing.filter({ $0.pathExtension == "bin" }).count < 8 else { throw HubAttachmentError.full }
-        guard !name.isEmpty, name.utf8.count <= 240, !name.contains("/"), !name.contains("\\"), !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { throw HubAttachmentError.invalidFile }
+        try admit(name)
         let draft = HubAttachmentDraft(id: id, requestID: requestID, origin: server.origin.absoluteString, sessionID: sessionID, callID: callID, name: name, bytes: data.count, sha256: Self.digest(data))
-        var options: Data.WritingOptions = .atomic
-        #if os(iOS)
-        options.insert(.completeFileProtectionUntilFirstUserAuthentication)
-        #endif
         let blob = file(draft.id, ".bin")
-        try data.write(to: blob, options: options)
-        do { try JSONEncoder().encode(draft).write(to: file(draft.id, ".json"), options: options) }
+        try data.write(to: blob, options: Self.options)
+        do { try JSONEncoder().encode(draft).write(to: file(draft.id, ".json"), options: Self.options) }
         catch { try? FileManager.default.removeItem(at: blob); throw error }
         return draft
     }

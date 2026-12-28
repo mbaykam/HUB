@@ -1,0 +1,148 @@
+import SwiftUI
+import UIKit
+import HubNative
+
+// The main tabs (Home, PC, Data, Brain), the bar under them and the
+// panels that open from Home's tiles.
+extension HubHomeView {
+    /// Nothing covers the main tabs.
+    var uncovered: Bool { selectedChat == nil && !pageOpen }
+    /// Home is on screen with nothing covering it.
+    var homeVisible: Bool { tab == .home && uncovered }
+
+    /// A tab is built when it is first opened and then kept, so it comes back
+    /// at once and where you left it.
+    var workspaceContent: some View {
+        AnyView(ZStack {
+            ForEach(HubTab.allCases, id: \.self) { value in
+                if value == tab || seenTabs.contains(value) {
+                    tabContent(value)
+                        .opacity(value == tab ? 1 : 0)
+                        .allowsHitTesting(value == tab)
+                        .accessibilityHidden(value != tab)
+                        // The open tab lies on top: a tab kept underneath, such
+                        // as the Brain graph, never takes a touch meant for it.
+                        .zIndex(value == tab ? 1 : 0)
+                }
+            }
+        }
+        // What scrolls fades out above the bar; the light behind stays.
+        .hubFadesAtBottom(under: true)
+        .overlay(alignment: .top) { HubStatusBarShade() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // While typing, the keyboard has the bottom of the screen.
+            if !todoFocused { tabBar }
+        }
+        .accessibilityHidden(channels.drawerOpen)
+        .overlay { chatsDrawer }
+        .animation(.easeOut(duration: 0.16), value: tab)
+        .onChange(of: tab) { value in
+            hideKeyboard()
+            seenTabs.insert(value)
+        }
+        .onAppear { seenTabs.insert(tab) }
+        .hubChannelNaming($naming) { name, parent in await createChannel(name, parent: parent) }
+        .task(id: HomeLoad(api: connectedAPI, visible: homeVisible)) {
+            guard homeVisible, let api = chatAPI(), connectedAPI != nil else { return }
+            steps.load()
+            if markets.api !== api { markets.restore(api) }
+            await markets.follow()
+        }
+        // Live while Home is on screen: every few seconds when something runs, slowly otherwise.
+        .task(id: homeVisible) {
+            guard homeVisible else { return }
+            while !Task.isCancelled {
+                let busy = model.work?.byId.values.contains { $0.running } == true
+                do { try await Task.sleep(nanoseconds: busy ? 3_000_000_000 : 15_000_000_000) } catch { return }
+                refreshWork()
+            }
+        })
+    }
+
+    struct HomeLoad: Equatable {
+        let api: ObjectIdentifier?
+        let visible: Bool
+    }
+
+    var connectedAPI: ObjectIdentifier? {
+        model.connection == .connected ? chatAPI().map { ObjectIdentifier($0) } : nil
+    }
+
+    func tabContent(_ value: HubTab) -> AnyView {
+        switch value {
+        case .home: return AnyView(homeTab)
+        case .pc: return AnyView(pcTab)
+        case .data: return AnyView(dataTab)
+        case .brain: return AnyView(brainTab)
+        }
+    }
+
+    // MARK: - The bar and the assistant
+
+    var tabBar: some View {
+        HubTabBar(tab: $tab, assistant: HubAssistantName.current, opening: channels.opening == HubChannelRef.main.id,
+                  motion: channels.drawer, openAssistant: openAssistant, liftDrawer: prepareDrawer, openDrawer: openDrawer)
+    }
+
+    /// A tap on the assistant: a quick chat, ready to type in.
+    func openAssistant() {
+        guard canOpen else { connect(); return }
+        // Not connected: try again; what is typed meanwhile is kept.
+        if model.connection == .unavailable { connect() }
+        newChat()
+    }
+
+    func startChatAction(_ title: LocalizedStringKey, icon: String, action: HubNativeChatRequest.ComposerAction) -> some View {
+        Button {
+            hideKeyboard()
+            newChat(action: action)
+        } label: { Label(title, systemImage: icon) }
+        .disabled(model.connection != .connected)
+    }
+
+    var canEditPlanner: Bool {
+        model.connection == .connected && !model.plannerSaving
+    }
+
+    // MARK: - Panels
+
+    /// What opens over Home from a tile.
+    enum HomePanel: String, Identifiable {
+        case stocks, work, limits
+        var id: String { rawValue }
+        var title: LocalizedStringKey {
+            switch self {
+            case .stocks: return "Stocks"
+            case .work: return "Work"
+            case .limits: return "Limits on Home"
+            }
+        }
+    }
+
+    func homePanelView(_ panel: HomePanel) -> some View {
+        HubNavigation {
+            ScrollView {
+                homePanelContent(panel)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .hubBackdrop()
+            .navigationTitle(panel.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { homePanel = nil } } }
+        }
+        .tint(accent)
+        .hubPanelSize()
+    }
+
+    @ViewBuilder func homePanelContent(_ panel: HomePanel) -> some View {
+        switch panel {
+        case .stocks: HubMarketsPanel(model: markets)
+        case .limits: HubUsageChoice(api: chatAPI(), saved: saved.usage)
+        case .work:
+            if let work = model.work { workSummary(work) }
+            else { Text("Could not load the work on your PC.").foregroundStyle(.secondary) }
+        }
+    }
+}

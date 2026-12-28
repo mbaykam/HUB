@@ -17,6 +17,9 @@ enum HubTrajectory {
         let detail: String?
         let result: String?
         let failed: Bool
+        var callID: String? = nil
+        /// What the model saw after this step.
+        var photo: HubChatMessage.Photo? = nil
     }
 
     struct Turn: Identifiable {
@@ -27,7 +30,6 @@ enum HubTrajectory {
         let steps: [Step]
         let usage: HubChatTurnUsage?
         var toolCount: Int { steps.filter { $0.kind == .tool }.count }
-        var failures: Int { steps.filter(\.failed).count }
     }
 
     static func turns(messages: [HubChatMessage], activity: [HubChatActivity], usage: [Int: HubChatTurnUsage]) -> [Turn] {
@@ -54,14 +56,22 @@ enum HubTrajectory {
     /// Pairs each tool call with its result and names it in plain words.
     static func steps(_ entries: [HubChatActivity]) -> [Step] {
         var steps: [Step] = []
+        var controls: [String: String] = [:]
         for entry in entries {
+            if let seen = entry.controls { controls = seen }
             switch entry.title {
             case "Tool result", "Tool failed":
-                if let index = steps.lastIndex(where: { $0.kind == .tool && $0.result == nil }) {
+                // Several tools can run at once, so the result goes to the call it names.
+                let open = { (step: Step) in step.kind == .tool && step.result == nil }
+                let named = entry.callID.flatMap { id in steps.lastIndex { open($0) && $0.callID == id } }
+                if let index = named ?? steps.lastIndex(where: { open($0) && ($0.callID == nil || entry.callID == nil) }) {
                     let call = steps[index]
-                    steps[index] = Step(id: call.id, kind: .tool, title: call.title, rawName: call.rawName, detail: call.detail,
-                                        result: entry.detail ?? (entry.title == "Tool failed" ? "Failed" : "Done"),
-                                        failed: entry.title == "Tool failed" || entry.failed)
+                    // A computer step says itself what it did, in plain words.
+                    let onPC = HubComputerWords.isStep(call.rawName)
+                    steps[index] = Step(id: call.id, kind: .tool, title: onPC && !entry.failed ? entry.detail.map(HubComputerWords.done) ?? call.title : call.title,
+                                        rawName: call.rawName, detail: call.detail,
+                                        result: (onPC && !entry.failed ? nil : entry.detail) ?? (entry.title == "Tool failed" ? "Failed" : "Done"),
+                                        failed: entry.title == "Tool failed" || entry.failed, callID: call.callID, photo: entry.photo)
                 }
             case "System prompt":
                 steps.append(Step(id: entry.sequence, kind: .instructions, title: "Instructions sent to the model", rawName: nil, detail: entry.detail, result: nil, failed: false))
@@ -74,9 +84,11 @@ enum HubTrajectory {
             case HubChatActivity.thinkingTitle:
                 steps.append(Step(id: entry.sequence, kind: .thinking, title: "Thought it through", rawName: nil, detail: entry.detail, result: nil, failed: false))
             case "This turn failed":
-                steps.append(Step(id: entry.sequence, kind: .failure, title: "This turn failed", rawName: nil, detail: entry.detail, result: nil, failed: true))
+                steps.append(Step(id: entry.sequence, kind: .failure, title: "This one failed", rawName: nil, detail: entry.detail, result: nil, failed: true))
             default:
-                steps.append(Step(id: entry.sequence, kind: .tool, title: HubLiveSteps.describe(tool: entry.title), rawName: entry.title, detail: entry.detail, result: nil, failed: entry.failed))
+                let doing = HubComputerWords.doing(entry.title, arguments: entry.detail, controls: controls)
+                steps.append(Step(id: entry.sequence, kind: .tool, title: doing ?? HubLiveSteps.describe(tool: entry.title), rawName: entry.title,
+                                  detail: doing == nil ? entry.detail : nil, result: nil, failed: entry.failed, callID: entry.callID))
             }
         }
         // Context refreshes are noise once there are real steps.
@@ -84,52 +96,34 @@ enum HubTrajectory {
     }
 }
 
+/// Which model did this and what it used, in one quiet line.
 struct HubTrajectorySummary: View {
     let turns: [HubTrajectory.Turn]
     let model: String?
 
     var body: some View {
-        let tools = turns.reduce(0) { $0 + $1.toolCount }
-        let failures = turns.reduce(0) { $0 + $1.failures }
         let tokens = turns.reduce(0) { $0 + ($1.usage.map { $0.input + $0.output } ?? 0) }
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                stat("\(turns.count)", "turns")
-                stat("\(tools)", "tool calls")
-                stat("\(failures)", failures == 1 ? "failure" : "failures", warn: failures > 0)
-                if tokens > 0 { stat(HubChatModels.tokens(tokens), "tokens") }
-            }
-            if let model { Text(model).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-        }
-        .padding(.bottom, 4)
-    }
-
-    private func stat(_ value: String, _ label: String, warn: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(value).font(.headline).foregroundStyle(warn ? Color.orange : Color.primary)
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HubWorkspacePalette.border.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        let line = [model, tokens > 0 ? HubChatModels.tokens(tokens) + " tokens" : nil].compactMap { $0 }.joined(separator: " · ")
+        if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
     }
 }
 
 struct HubTrajectoryTurnCard: View {
     let turn: HubTrajectory.Turn
     let running: Bool
+    /// Loads a step's picture. Without it, steps show their text only.
+    var picture: ((HubChatMessage.Photo) async throws -> Data)? = nil
     @State private var expanded: Set<Int> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Turn \(turn.number)").font(.caption.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
+                Text("Message \(turn.number)").font(.caption.weight(.semibold)).foregroundStyle(HubWorkspacePalette.accent)
                 Spacer()
                 Group {
                     if running { Text("Working…") }
                     else {
-                        Text([turn.toolCount > 0 ? "\(turn.toolCount) tools" : nil,
+                        Text([turn.toolCount > 0 ? turn.toolCount == 1 ? "1 step" : "\(turn.toolCount) steps" : nil,
                               turn.usage.map { HubChatModels.tokens($0.input + $0.output) + " tokens" }]
                             .compactMap { $0 }.joined(separator: " · "))
                     }
@@ -153,31 +147,37 @@ struct HubTrajectoryTurnCard: View {
                 }
             }
         }
-        .padding(12)
-        .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(HubWorkspacePalette.border.opacity(0.06)))
+        .hubTile(padding: 14)
     }
 
     private func icon(_ step: HubTrajectory.Step) -> (String, Color) {
-        if step.failed { return ("exclamationmark.circle.fill", .orange) }
+        if step.failed { return ("exclamationmark.circle.fill", HubTint.warm) }
         switch step.kind {
         case .tool: return (step.result == nil && running ? "circle.dotted" : "checkmark.circle.fill", HubWorkspacePalette.accent)
         case .thinking: return ("brain", .secondary)
         case .instructions: return ("doc.text", .secondary)
         case .context: return ("arrow.triangle.2.circlepath", .secondary)
-        case .retry: return ("arrow.clockwise", .orange)
+        case .retry: return ("arrow.clockwise", HubTint.warm)
         case .command: return ("terminal", .secondary)
-        case .failure: return ("xmark.octagon.fill", .red)
+        case .failure: return ("xmark.octagon.fill", HubTint.down)
         }
     }
 
     private func stepRow(_ step: HubTrajectory.Step, last: Bool) -> some View {
         let open = expanded.contains(step.id)
         let (symbol, tint) = icon(step)
-        let hasDetail = (step.detail?.isEmpty == false) || (step.result?.isEmpty == false)
+        // Why it failed is always in sight; it is not worth a tap.
+        let reason = step.failed ? step.kind == .tool ? step.result : step.detail : nil
+        let result = step.failed || step.result == "Done" ? nil : step.result
+        let detail = step.failed && step.kind != .tool ? nil : step.detail
+        let hasDetail = detail?.isEmpty == false || result?.isEmpty == false
         return HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 0) {
-                Image(systemName: symbol).font(.footnote).foregroundStyle(tint).frame(width: 18, height: 18)
+                Group {
+                    if step.kind == .tool, !step.failed, step.result == nil, running { ProgressView().controlSize(.small).tint(tint) }
+                    else { Image(systemName: symbol).font(.footnote).foregroundStyle(tint) }
+                }
+                .frame(width: 18, height: 18)
                 if !last { Rectangle().fill(HubWorkspacePalette.border.opacity(0.12)).frame(width: 1.5).frame(maxHeight: .infinity) }
             }
             VStack(alignment: .leading, spacing: 3) {
@@ -186,26 +186,30 @@ struct HubTrajectoryTurnCard: View {
                     if open { expanded.remove(step.id) } else { expanded.insert(step.id) }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(step.title).font(.footnote.weight(step.kind == .tool ? .semibold : .regular))
-                            .foregroundStyle(step.failed ? Color.orange : Color.primary)
-                        if let raw = step.rawName, raw != step.title {
-                            Text(raw).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(1)
-                        }
+                        Text(step.failed && step.kind == .tool ? String(localized: "\(step.title): did not work") : step.title)
+                            .font(.footnote.weight(step.kind == .tool ? .semibold : .regular))
+                            .foregroundStyle(Color.primary).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         if hasDetail { Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(.secondary) }
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
+                if let reason, !reason.isEmpty, reason != "Failed" {
+                    Text(reason).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+                if let photo = step.photo, let picture {
+                    HubChatImageView(name: step.title) { try await picture(photo) }
+                }
                 if open {
-                    if let detail = step.detail, !detail.isEmpty {
+                    if let detail, !detail.isEmpty {
                         Text(detail.count > 4000 ? String(detail.prefix(4000)) + "…" : detail)
                             .font(.caption.monospaced()).textSelection(.enabled)
                             .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                             .background(HubWorkspacePalette.border.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
                     }
-                    if let result = step.result, !result.isEmpty, result != "Done" {
-                        Text(result).font(.caption.monospaced()).foregroundStyle(step.failed ? Color.orange : Color.secondary).textSelection(.enabled)
+                    if let result, !result.isEmpty {
+                        Text(result).font(.caption.monospaced()).foregroundStyle(Color.secondary).textSelection(.enabled)
                     }
                 }
             }

@@ -53,6 +53,15 @@ final class HubNotesTests: XCTestCase {
         XCTAssertEqual(HubNoteMarkdown.image("![drawing](attachments/x.png \"drawing:attachments/y.drawing\")")?.title, "drawing:attachments/y.drawing")
     }
 
+    func testACardShowsTheHeadingAndWhatFollows() {
+        let lines = HubNoteMarkdown.preview(HubNoteMarkdown.parse("Shopping\n\n![a](x.png)\n- [ ] Rice\n- [x] Salt"))
+        XCTAssertEqual(lines.map(\.text).filter { !$0.isEmpty }, ["Shopping", "Rice", "Salt"])
+        XCTAssertEqual(lines.first?.kind, .title)
+        XCTAssertEqual(HubNoteMarkdown.preview(HubNoteMarkdown.parse("\nJust a title")).map(\.text), ["Just a title"], "A note with only a heading is not an empty page")
+        XCTAssertEqual(HubNoteMarkdown.preview(HubNoteMarkdown.parse("- [ ] Rice")).first?.kind, .checklist)
+        XCTAssertTrue(HubNoteMarkdown.preview([]).isEmpty)
+    }
+
     func testInlineStyles() {
         let runs = HubNoteInline.parse("a **kalın** ve *eğik* ~~çizik~~ 2*3")
         XCTAssertEqual(runs.map(\.text).joined(), "a kalın ve eğik çizik 2*3")

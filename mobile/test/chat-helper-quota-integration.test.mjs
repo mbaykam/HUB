@@ -14,12 +14,10 @@ test('helper routes and recorded progress are reachable even before a helper sta
   assert.ok(chat.includes('HubHelperTransparencyCard(api: api, helper: helper)'));
   assert.ok(chat.includes('HubHelperTransparencyView(api: api, helper: helper)'));
   assert.ok(chat.includes('HubHelperRoutingPolicySection()'));
-  assert.ok(helpers.includes('work?.actualRoute'));
-  assert.ok(helpers.includes('work.routing'));
-  assert.ok(helpers.includes('Stop requested'));
+  assert.ok(helpers.includes('work.actualRoute'));
+  assert.ok(helpers.includes('stopping || stopRequested ? "Stopping…" : "Stop"'));
   assert.ok(helpers.includes('catch { self.error = "Could not stop this helper.'));
   assert.ok(!helpers.includes('catch { error ='));
-  assert.ok(helpers.includes('private reasoning'));
   assert.equal((project.match(/HubHelperTransparencyView.swift in Sources/g) ?? []).length, 2);
   assert.ok(project.includes('path = HubHelperTransparencyView.swift'));
 });

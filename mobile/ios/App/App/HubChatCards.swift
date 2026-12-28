@@ -76,7 +76,7 @@ struct HubModelSpeedView: View {
                 }
                 Section {
                 } footer: {
-                    Text("Measured on this phone from the last 20 replies of each model: the wait includes the network and any tools the model used before writing. Typical values, not a benchmark.")
+                    Text("Measured on this phone from the last 20 replies of each model: the wait includes the network and any tools the model used before writing. Typical values, not a benchmark.").foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Model speed")
@@ -192,13 +192,13 @@ struct HubEarlierChatCard: View {
             .padding(14)
             .background(HubWorkspacePalette.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.chat.earlierChat")
     }
 }
 
 /// The web pages behind a reply: which sites were read, how long it took and
-/// roughly what it cost. Tap to see every page with its link and the searches.
+/// nothing more. Tap to see every page with its link and the searches.
 struct HubWebSourcesView: View {
     let web: HubWebSources
     @State private var open = false
@@ -212,26 +212,9 @@ struct HubWebSourcesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(.easeInOut(duration: 0.2)) { open.toggle() } } label: {
-                HStack(spacing: 8) {
-                    HStack(spacing: -6) {
-                        ForEach(Array(sites.prefix(4)), id: \.self) { site in
-                            Text(String(site.prefix(1)).uppercased())
-                                .font(.caption2.weight(.bold))
-                                .frame(width: 20, height: 20)
-                                .background(Circle().fill(HubWorkspacePalette.accent.opacity(0.22)))
-                                .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
-                        }
-                    }
-                    Text(headline).font(.footnote.weight(.medium)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(open ? 180 : 0))
-                }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(Capsule().fill(Color.secondary.opacity(0.1)))
+                HubWorkWords(words: headline, symbol: "chevron.right", turned: open)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .accessibilityLabel("Sources: \(web.summary)")
             .accessibilityIdentifier("hub.chat.sources")
             if open {
@@ -254,24 +237,22 @@ struct HubWebSourcesView: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.hub)
                     }
                     if !web.queries.isEmpty {
                         Text("Searched: " + web.queries.map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", "))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.secondary.opacity(0.07)))
                 .transition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var headline: String {
-        var parts = [web.search == true ? "\(web.sources.count) results" : "\(sites.count) \(sites.count == 1 ? "site" : "sites")"]
+        var parts = [web.search == true ? "Found \(web.sources.count) results" : "Read \(sites.count) \(sites.count == 1 ? "site" : "sites")"]
         if web.elapsedMs > 0 { parts.append(HubWebSources.seconds(web.elapsedMs)) }
-        if web.tokens > 0 { parts.append("~\(HubWebSources.tokenCount(web.tokens)) tokens") }
         return parts.joined(separator: " · ")
     }
 }

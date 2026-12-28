@@ -24,7 +24,7 @@ struct HubChatCommandsView: View {
     var body: some View {
         NavigationView {
             HubList {
-                if loading { ProgressView("Loading commands and skills…") }
+                if loading { ProgressView().accessibilityLabel("Loading commands and skills") }
                 if let commands {
                     Section("Commands") {
                         let matching = commands.filter { matches($0.name, description: $0.description) }
@@ -65,7 +65,7 @@ struct HubChatCommandsView: View {
                     } header: {
                         Text("HUB skills")
                     } footer: {
-                        Text("Skills HUB saved or learned. Tap one to ask Vera to use it.")
+                        Text("Skills HUB saved or learned. Tap one to ask \(HubAssistantName.current) to use it.").foregroundStyle(.secondary)
                     }
                 } else if !loading {
                     Text("HUB skills could not be loaded.").foregroundStyle(.secondary)
@@ -84,15 +84,15 @@ struct HubChatCommandsView: View {
                     } header: {
                         Text("What HUB can do")
                     } footer: {
-                        Text("Tools Vera uses on her own when a task needs them.")
+                        Text("\(HubAssistantName.current) uses these by itself when a task needs them.").foregroundStyle(.secondary)
                     }
                 }
                 if !loading && (commands == nil || skills == nil || hubSkills == nil) {
-                    Button("Retry") { attempt += 1 }
+                    HubActionButton("Retry") { attempt += 1 }
                 }
             }
-            .searchable(text: $query, prompt: "Find a command or skill")
-            .navigationTitle("Commands & skills")
+            .hubSearchBar("Find a command or skill", text: $query)
+            .navigationTitle("Skills")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
@@ -239,10 +239,10 @@ struct HubChatModelPicker: View {
 
     private var catalogue: some View {
         HubList {
-            if loading { ProgressView("Loading models…") }
+            if loading { ProgressView().accessibilityLabel("Loading models") }
             if let error {
                 Text(error).foregroundStyle(.secondary)
-                Button("Retry") { attempt += 1 }
+                HubActionButton("Retry") { attempt += 1 }
             }
             if let catalog {
                 let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -263,7 +263,7 @@ struct HubChatModelPicker: View {
                                         .background(filter == option ? HubWorkspacePalette.accent.opacity(0.2) : HubWorkspacePalette.border.opacity(0.06),
                                                     in: Capsule())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.hub)
                                 .accessibilityAddTraits(filter == option ? .isSelected : [])
                             }
                         }
@@ -293,7 +293,7 @@ struct HubChatModelPicker: View {
                 }
             }
         }
-        .searchable(text: $query, prompt: "Find a model…")
+        .hubSearchBar("Find a model", text: $query)
     }
 
     private func lookup(_ selection: HubChatModelSelection, in catalog: HubChatModels) -> (model: HubChatModels.Provider.Model, provider: String)? {
@@ -341,7 +341,7 @@ struct HubChatModelPicker: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityIdentifier("hub.model.\(provider).\(choice.id)")
     }
 
@@ -394,7 +394,7 @@ struct HubChatModelPicker: View {
                 } header: {
                     Text("Reasoning effort")
                 } footer: {
-                    Text("More effort thinks longer and costs more tokens; lower effort answers faster.")
+                    Text("More effort thinks longer and costs more tokens; lower effort answers faster.").foregroundStyle(.secondary)
                 }
             }
             Section {
@@ -442,7 +442,7 @@ struct HubChatModelPicker: View {
             .frame(minHeight: 40)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityAddTraits(effort == id ? .isSelected : [])
     }
 
@@ -457,97 +457,6 @@ struct HubChatModelPicker: View {
             dismiss()
         } catch {
             self.error = "Could not confirm the selection. Reopen the chat to check its model."
-        }
-    }
-}
-
-@MainActor
-struct HubChatCharacterView: View {
-    let sessionID: String
-    let api: HubConversationAPI
-    var stillAvailable: () -> Bool = { true }
-    let selected: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var picker: HubChatCharacterPicker?
-    @State private var attempt = 0
-    @State private var changing = false
-    @State private var error: String?
-    @State private var notice: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Choose character").font(.headline)
-                Spacer()
-                Button("Done") { dismiss() }.disabled(changing)
-            }
-            if let error {
-                Text(error).foregroundStyle(.secondary)
-                Button("Retry") { attempt += 1 }
-            }
-            if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
-            if let picker {
-                if !picker.canSelect {
-                    Text("This conversation has an assigned character.").font(.footnote).foregroundStyle(.secondary)
-                }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(picker.characters) { option in
-                            Button { Task { await select(option, revision: picker.revision) } } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(option.name).font(.headline)
-                                        Text(option.model.map { "\(option.role) · \($0)" } ?? "Model not configured")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if option.id == picker.selectedId { Image(systemName: "checkmark") }
-                                }
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(changing || error != nil || !picker.canSelect || option.model == nil || option.id == picker.selectedId)
-                        }
-                    }
-                }
-            } else if error == nil {
-                ProgressView("Loading characters…")
-            }
-        }
-        .task(id: attempt) { await load() }
-        .interactiveDismissDisabled(changing)
-        .padding(18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .foregroundStyle(.primary)
-        .hubBackdrop()
-    }
-
-    private func load() async {
-        error = nil
-        guard stillAvailable() else { error = "The voice conversation has ended."; return }
-        do {
-            let value = try await api.chatCharacters(sessionID: sessionID)
-            guard !Task.isCancelled else { return }
-            picker = value
-            if value.pending, notice == nil { notice = "Selection applies to the next reply." }
-        } catch {
-            if !Task.isCancelled { self.error = "Could not load characters." }
-        }
-    }
-
-    private func select(_ option: HubChatCharacterPicker.Character, revision: Int) async {
-        guard !changing else { return }
-        guard stillAvailable() else { error = "The voice conversation has ended."; return }
-        changing = true
-        defer { changing = false }
-        do {
-            let pending = try await api.selectChatCharacter(sessionID: sessionID, id: option.id, revision: revision)
-            notice = pending ? "\(option.name) will reply next." : "Now speaking with \(option.name)."
-            selected(option.name)
-            await load()
-        } catch {
-            self.error = "Could not confirm the switch. Reload to check the selected character."
         }
     }
 }

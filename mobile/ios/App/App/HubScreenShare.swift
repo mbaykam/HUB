@@ -32,6 +32,8 @@ import HubNative
     private var live: HubLiveScreenSharing?
     /// The newest frame captured while HUB itself was not on screen.
     private var outsideFrame: HubScreenFrame?
+    /// The newest picture sent, for marks that arrive while the screen is still.
+    private var lastJPEG: Data?
     private var shownMarks: [String] = []
     private var markClear: Task<Void, Never>?
     private var watchdog: Timer?
@@ -63,6 +65,10 @@ import HubNative
             if let mark = try await context.voiceAPI.screenFrame(callId: context.callID, shareID: id, sequence: sequence, frame: frame) {
                 await self?.received(mark, on: frame.jpeg)
             }
+        }, unchanged: { [weak self] id in
+            let status = try await context.voiceAPI.screenUnchanged(callId: context.callID, shareID: id)
+            if let mark = status.highlight { await self?.receivedOnStillScreen(mark) }
+            return status.hasFrame
         }, owned: context.stillOwned)
         self.context = context; self.capture = capture; self.live = live
         connecting = true; status = "Choose what to share"
@@ -74,6 +80,7 @@ import HubNative
         capture.frameReady = { [weak self] frame in
             guard let self else { return }
             if UIApplication.shared.applicationState != .active { self.outsideFrame = frame }
+            self.lastJPEG = frame.jpeg
             self.live?.offer(frame)
         }
         live.changed = { [weak self] in self?.liveChanged() }
@@ -157,7 +164,7 @@ import HubNative
         self.capture = nil; self.live = nil; self.context = nil
         capture?.ended = nil; capture?.changed = nil; capture?.frameReady = nil; live?.changed = nil
         live?.stop(); capture?.stop()
-        outsideFrame = nil; mark = nil; markNote = nil; markClear?.cancel()
+        outsideFrame = nil; lastJPEG = nil; mark = nil; markNote = nil; markClear?.cancel()
         sharing = false; connecting = false; collapsed = false
         HubScreenShareStatus.active = false
         hidePanel()
@@ -173,6 +180,10 @@ import HubNative
     }
 
     // MARK: Marks
+
+    private func receivedOnStillScreen(_ highlight: HubScreenHighlight) async {
+        if let lastJPEG { await received(highlight, on: lastJPEG) }
+    }
 
     private func received(_ highlight: HubScreenHighlight, on jpeg: Data) async {
         guard !shownMarks.contains(highlight.id), let image = UIImage(data: jpeg) else { return }
@@ -295,6 +306,7 @@ import HubNative
 @available(iOS 27.0, *)
 @MainActor private final class HubScreenPictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
     private var controller: AVPictureInPictureController?
+    private var observers: [NSObjectProtocol] = []
     init?(source: UIView, model: HubScreenShare) {
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return nil }
         super.init()
@@ -314,6 +326,25 @@ import HubNative
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         self.controller = controller
         controller.delegate = self
+        let center = NotificationCenter.default
+        // iOS opens the window by itself when HUB leaves the screen. If it did
+        // not, ask once, and note why it could not.
+        observers = [center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.leftHub() }
+        }, center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                if self?.controller?.isPictureInPictureActive == true { self?.controller?.stopPictureInPicture() }
+            }
+        }]
+    }
+    private func leftHub() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard let controller = self?.controller, !controller.isPictureInPictureActive,
+                  UIApplication.shared.applicationState == .background else { return }
+            HubDiagnostics.note("screen", "pip-not-open", controller.isPictureInPicturePossible ? "possible" : "not possible")
+            if controller.isPictureInPicturePossible { controller.startPictureInPicture() }
+        }
     }
     // Step notes: whether PiP opens on its own with the in-app panel hidden.
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
@@ -324,6 +355,7 @@ import HubNative
         Task { @MainActor in HubDiagnostics.note("screen", "pip-failed", detail) }
     }
     func stop() {
+        observers.forEach(NotificationCenter.default.removeObserver); observers = []
         controller?.canStartPictureInPictureAutomaticallyFromInline = false
         if controller?.isPictureInPictureActive == true { controller?.stopPictureInPicture() }
         controller = nil
@@ -402,7 +434,7 @@ private struct HubScreenPanel: View {
                 .accessibilityLabel("Stop sharing")
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
     }
 }
 
@@ -459,7 +491,7 @@ private struct HubScreenPointView: View {
             } label: {
                 Text(sending ? "Sending…" : "Send to HUB").font(.headline).frame(maxWidth: .infinity, minHeight: 50)
             }
-            .buttonStyle(.borderedProminent)
+            .hubGlassButton(prominent: true)
             .tint(HubWorkspacePalette.accent)
             .disabled(strokes.isEmpty || sending)
             .padding(.horizontal)

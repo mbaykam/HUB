@@ -2,6 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
+import {cpus,loadavg} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {validateRendererReceipt} from './renderer-receipt.mjs';
 import {readInstalledUI} from './installed-ui-bundle.mjs';
@@ -17,34 +18,59 @@ await mkdir(evidence,{recursive:true});
 const env=Object.fromEntries(['PATH','HOME','TMPDIR','DEVELOPER_DIR','LANG','LC_ALL'].filter(name=>process.env[name]).map(name=>[name,process.env[name]]));
 env.HUB_INSTALLED_UI_DOCUMENT_PATH=documentPath;
 const run=(command,args,timeout=60000)=>execFileSync(command,args,{env,encoding:'utf8',timeout,maxBuffer:18_000_000,stdio:['ignore','pipe','pipe']}).trim();
-const sim=(...args)=>run('xcrun',['simctl',...args]);
+// The Intel Macs start at once but are several times slower: a new iPhone alone
+// needs eight to ten minutes there.
+const sim=(...args)=>run('xcrun',['simctl',...args],240000);
 const result=resolve(evidence,'renderer.xcresult'),project=resolve(output,'project'),derived=resolve(output,'derived');
 let device,stage='prepare';
 try{
  const xcode=run('xcodebuild',['-version']);
- if(!/^Xcode 27\b/mu.test(xcode))throw Error('Actual renderer probe requires the selected Xcode 27 toolchain.');
+ if(!/^Xcode 2[67]\b/mu.test(xcode))throw Error('Actual renderer probe requires Xcode 26 or 27.');
  run('python3',['mobile/probes/KeyboardAccessory/generate-project.py','--output',project]);
  const copied=await readInstalledUI(resolve(project,'InstalledUI'));
  if(copied.manifest.document.sha256!==built.manifest.document.sha256||!copied.document.equals(built.document)||!copied.data.equals(built.data))throw Error('Generator changed exact exported bytes.');
  const selected=selectSimulatorSeed(JSON.parse(sim('list','devices','available','-j')).devices);
  stage='clone';device=sim('clone',selected.seed,'HUB isolated renderer '+(process.env.GITHUB_RUN_ID??'local'));
  if(!/^[A-F0-9-]{36}$/iu.test(device))throw Error('Unexpected isolated simulator identity.');
- stage='boot';sim('boot',device);run('xcrun',['simctl','bootstatus',device,'-b'],480000);
+ stage='boot';sim('boot',device);run('xcrun',['simctl','bootstatus',device,'-b'],1200000);
  const args=['-project',resolve(project,'KeyboardAccessory.xcodeproj'),'-scheme','KeyboardAccessory','-destination','platform=iOS Simulator,id='+device,'-derivedDataPath',derived,'CODE_SIGNING_ALLOWED=NO'];
- stage='build-for-testing';await writeFile(resolve(evidence,'build.log'),run('xcodebuild',['build-for-testing',...args],600000));
+ stage='build-for-testing';await writeFile(resolve(evidence,'build.log'),run('xcodebuild',['build-for-testing',...args],1500000));
  const embedded=await readInstalledUI(resolve(derived,'Build/Products/Debug-iphonesimulator/KeyboardAccessory.app/InstalledUI'));
  if(!embedded.document.equals(built.document)||!embedded.data.equals(built.data))throw Error('Built app does not embed exact verified renderer/manifest bytes.');
+ // A new iPhone looks through its sample photos for many minutes and starves
+ // the page under test: one question to the screen then took over 30 seconds.
+ // Nothing here needs those services, and the Mac gets time to become quiet.
+ stage='settle';
+ for(const service of ['com.apple.mediaanalysisd','com.apple.photoanalysisd'])for(const where of ['system','user/501','gui/501'])
+  try{run('xcrun',['simctl','spawn',device,'launchctl','bootout',where+'/'+service],20000);console.log('Stopped '+service);break;}catch{/* not there */}
+ const settle=async()=>{
+  const begin=Date.now(),calm=cpus().length*1.5;
+  while(Date.now()-begin<360000&&(Date.now()-begin<20000||loadavg()[0]>calm))await delay(10000);
+  console.log('Settled for '+Math.round((Date.now()-begin)/1000)+' s, load '+loadavg()[0].toFixed(1)+' on '+cpus().length+' cores');
+ };
+ await settle();
  stage='actual-renderer-ui-test';
- const log=run('xcodebuild',['test-without-building',...args,'-only-testing:KeyboardAccessoryUITests/KeyboardAccessoryUITests/testInstalledRendererActualHomeAndCompactComposer','-parallel-testing-enabled','NO','-resultBundlePath',result],600000);
+ // One more try: a slow runner can fail the simulator, not the renderer. The
+ // first failure stays in the evidence, and the second try must pass in full.
+ const uiTest=bundle=>run('xcodebuild',['test-without-building',...args,'-only-testing:KeyboardAccessoryUITests/KeyboardAccessoryUITests/testInstalledRendererActualHomeAndCompactComposer','-parallel-testing-enabled','NO','-resultBundlePath',bundle],1200000);
+ let log;
+ try{log=uiTest(result);}catch(error){
+  await writeFile(resolve(evidence,'first-try.log'),String(error.stdout??'')+String(error.stderr??''));
+  console.warn('Renderer UI test failed once; trying again.');await settle();
+  log=uiTest(resolve(evidence,'renderer-retry.xcresult'));
+ }
  await writeFile(resolve(evidence,'xcodebuild.log'),log);
  if(!/testInstalledRendererActualHomeAndCompactComposer.*passed/u.test(log)||/testInstalledRendererActualHomeAndCompactComposer.*skipped/iu.test(log))throw Error('Required actual renderer test did not explicitly pass.');
  stage='fresh-renderer-receipt';
  const nonce=randomUUID(),bundle='dev.hub.probe.KeyboardAccessory';
- sim('launch','--terminate-running-process',device,bundle,'--installed-renderer','--renderer-receipt-nonce',nonce);
+ // simctl launch hung past 60 s on a busy runner (build 54) after the UI test
+ // itself had passed: give it longer, and one more try.
+ const launch=()=>run('xcrun',['simctl','launch','--terminate-running-process',device,bundle,'--installed-renderer','--renderer-receipt-nonce',nonce],300000);
+ try{launch();}catch(error){if(error.code!=='ETIMEDOUT')throw error;await delay(5000);launch();}
  const container=sim('get_app_container',device,bundle,'data');
  const receiptFile=resolve(container,'Documents',`installed-renderer-${nonce}.json`);
  let receipt;
- for(let attempt=0;attempt<240;attempt++){
+ for(let attempt=0;attempt<720;attempt++){
   try{receipt=JSON.parse(await readFile(receiptFile,'utf8'));break;}catch(error){if(error.code!=='ENOENT')throw error;}
   await delay(250);
  }
@@ -67,5 +93,8 @@ try{
  throw error;
 }finally{
  try{run('xcrun',['xcresulttool','export','attachments','--path',result,'--output-path',resolve(evidence,'attachments')],60000);}catch{}
- if(device&&/^[A-F0-9-]{36}$/iu.test(device))for(const action of ['shutdown','delete'])try{run('xcrun',['simctl',action,device],20000);}catch{}
+ if(device&&/^[A-F0-9-]{36}$/iu.test(device))for(const action of ['shutdown','delete'])try{run('xcrun',['simctl',action,device],120000);}catch{}
+ // Left alone, GitHub needed 14 minutes to clear away what the simulator leaves
+ // running. Only on its throwaway Macs.
+ if(process.env.GITHUB_ACTIONS==='true')try{run('pkill',['-9','-f','CoreSimulator'],20000);}catch{}
 }

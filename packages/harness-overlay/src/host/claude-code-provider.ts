@@ -21,6 +21,9 @@ export const CLAUDE_CODE_MODELS=[
   {id:"sonnet",name:"Claude Sonnet · Claude Code",description:"Fast and strong for most work, on your Claude subscription."},
   {id:"haiku",name:"Claude Haiku · Claude Code",description:"Quickest and lightest, on your Claude subscription."},
 ] as const;
+// The CLI's own "opus" name can lag behind the newest model, so name it in full.
+// HUB keeps "opus" as the saved id, so existing chats and settings carry over.
+const CLI_MODELS:Record<string,string>={opus:"claude-opus-5-6"};
 const EFFORTS=["low","medium","high","xhigh","max"];
 
 interface Tool {name:string;description:string;parameters:Record<string,unknown>}
@@ -305,7 +308,7 @@ export class ClaudeCodeAdapter {
     const effort=options.reasoningEffort&&EFFORTS.includes(options.reasoningEffort)?["--effort",options.reasoningEffort]:[];
     const args=["-p","--input-format","stream-json","--output-format","stream-json","--verbose","--include-partial-messages",
       // Newer Claude models omit thinking text unless asked; the phone shows the summary live.
-      "--model",options.model,...effort,"--thinking-display","summarized","--tools","","--strict-mcp-config","--mcp-config",mcp,"--allowedTools","mcp__hub",
+      "--model",CLI_MODELS[options.model]??options.model,...effort,"--thinking-display","summarized","--tools","","--strict-mcp-config","--mcp-config",mcp,"--allowedTools","mcp__hub",
       "--system-prompt-file",systemFile,"--setting-sources","","--max-turns","100"];
     const proc=this.launch(this.command,args,{cwd:run.dir,env:{...process.env,MCP_TOOL_TIMEOUT:"3600000",CLAUDE_CODE_ENTRYPOINT:"sdk-ts"}});
     run.proc=proc;let stderr="",result=false;

@@ -40,19 +40,21 @@ struct HubGoalEditorView: View {
     @ViewBuilder
     private func fields(_ current: HubGoalEditorData.Draft, data: HubGoalEditorData) -> some View {
         Section("Outcome") {
-            TextField("Goal name", text: field(\.title, current))
+            TextField("Goal name", text: field(\.title, current), prompt: Text.hint("Goal name"))
             Text("Desired outcome").font(.caption).foregroundStyle(.secondary)
             TextEditor(text: field(\.objective, current)).frame(minHeight: 95)
+                .hubWritingArea("What should be true at the end?", empty: current.objective.isEmpty, line: false)
                 .accessibilityLabel("Desired outcome")
             Text("What counts as done · one criterion per line").font(.caption).foregroundStyle(.secondary)
             TextEditor(text: $criteria).frame(minHeight: 90)
+                .hubWritingArea("One per line", empty: criteria.isEmpty, line: false)
                 .accessibilityLabel("Acceptance criteria")
             Toggle("Ask me to accept the final result", isOn: field(\.humanApproval, current))
         }
-        Section("Character & approach") {
-            Picker("Owner character", selection: field(\.characterID, current)) {
+        Section("Who and how") {
+            Picker("Done by", selection: field(\.characterID, current)) {
                 if !data.characters.contains(where: { $0.id == current.characterID }) {
-                    Text("Choose a character").tag(current.characterID)
+                    Text("Choose").tag(current.characterID)
                 }
                 ForEach(data.characters) { character in
                     Text(character.route == nil ? "\(character.name) · model needed" : character.name).tag(character.id)
@@ -66,6 +68,7 @@ struct HubGoalEditorView: View {
             }
             Text("Goal-specific instructions").font(.caption).foregroundStyle(.secondary)
             TextEditor(text: field(\.instructions, current)).frame(minHeight: 80)
+                .hubWritingArea("Optional", empty: current.instructions.isEmpty, line: false)
                 .accessibilityLabel("Goal-specific instructions")
         }
         if let milestones = current.milestones { plan(milestones) }
@@ -104,14 +107,6 @@ struct HubGoalEditorView: View {
             workingHours(current)
             if let schedule = current.schedule { scheduleFields(schedule) }
             collaborators(data, current: current)
-        }
-        if data.canNotifyTelegram {
-            Section("Results") {
-                Picker("Notify me in", selection: optional(\.notification, default: "pwa")) {
-                    Text("HUB activity").tag("pwa")
-                    Text("Originating Telegram chat").tag("telegram")
-                }
-            }
         }
         Section {
             Button(id == nil ? "Save draft" : "Save changes") { Task { await save() } }
@@ -189,7 +184,7 @@ struct HubGoalEditorView: View {
             if milestones.isEmpty { Text("No milestones yet.").foregroundStyle(.secondary) }
             ForEach(milestones) { milestone in
                 DisclosureGroup(milestone.title.isEmpty ? "New milestone" : milestone.title) {
-                    TextField("Milestone title", text: milestoneField(\.title, for: milestone))
+                    TextField("Milestone title", text: milestoneField(\.title, for: milestone), prompt: Text.hint("Milestone title"))
                     Picker("Progress", selection: milestoneField(\.status, for: milestone)) {
                         ForEach(HubGoalEditorData.Milestone.Status.allCases, id: \.self) { status in
                             Text(status.rawValue.capitalized).tag(status)
@@ -259,7 +254,7 @@ struct HubGoalEditorView: View {
             Picker("Independent verifier", selection: optional(\.verifierID, default: "")) {
                 Text("None").tag("")
                 if let verifier = current.verifierID, !verifier.isEmpty, !characters.contains(where: { $0.id == verifier }) {
-                    Text("Unavailable character").tag(verifier)
+                    Text("Not available").tag(verifier)
                 }
                 ForEach(characters) { Text($0.name).tag($0.id) }
             }

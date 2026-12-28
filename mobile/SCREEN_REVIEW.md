@@ -12,7 +12,7 @@ Every UI change to the iPhone app goes through this loop before it is called don
    ```
 
    `Native iPhone screens` builds for the simulator, runs the UI tests on fixtures,
-   and uploads every captured screen as a PNG (artifact `HUB-native-screens-<sha>`).
+   and uploads every captured screen as a PNG (artifacts `HUB-native-screens-<group>-<sha>`).
    The full check on `codex/ios-native-workspace` uploads the same artifact.
 2. Fetch the screens. The script waits for the run to finish:
 
@@ -34,7 +34,7 @@ and large-type states the change can show.
 
 ## Checklist
 
-What Mete dislikes about the app today: it is clunky, looks "AI-sloppy", feels slow
+What the owner dislikes about the app today: it is clunky, looks "AI-sloppy", feels slow
 like a website loading content, and file/media input is poor. Each screen is checked
 for these first.
 
@@ -61,4 +61,4 @@ for these first.
 
 Simulator screenshots are not physical-device acceptance. Push notifications, Live
 Activities, real camera/microphone, keyboard feel and performance on the phone are
-marked "simulator only" until Mete confirms them with screenshots from his iPhone.
+marked "simulator only" until the owner confirms them with screenshots from his iPhone.

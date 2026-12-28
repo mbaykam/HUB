@@ -155,7 +155,7 @@ struct HubMonthGrid: View {
             .frame(maxWidth: .infinity, minHeight: 40)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .accessibilityLabel(day.formatted(date: .complete, time: .omitted) + (isSpecial ? ", special day" : "") + (busy(day) ? ", has plans" : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

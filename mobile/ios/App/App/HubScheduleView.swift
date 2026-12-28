@@ -50,7 +50,7 @@ struct HubReminderView: View {
                     Button { openSchedule() } label: { Label("Open Schedule", systemImage: "clock") }
                 } else if failed {
                     Text("Could not load the reminder. Check that HUB is online.").font(.subheadline).foregroundStyle(.secondary)
-                    Button("Retry") { failed = false; attempt += 1 }
+                    HubActionButton("Retry") { failed = false; attempt += 1 }
                 } else {
                     ProgressView("Loading the reminder…")
                 }
@@ -106,13 +106,13 @@ struct HubScheduleView: View {
                     Section {
                         heartbeatRow(schedule.heartbeat)
                     } header: {
-                        Text("Heartbeat")
+                        Text("Regular check")
                     } footer: {
-                        Text("Every so often HUB goes through this list and messages you only when something needs you. An empty list costs nothing.")
+                        Text("Every so often \(HubAssistantName.current) goes through this list and messages you only when something needs you. An empty list costs nothing.").foregroundStyle(.secondary)
                     }
                     Section("Scheduled") {
                         if schedule.jobs.isEmpty {
-                            Text("Nothing scheduled. Ask HUB in any chat (\"remind me tomorrow at 9…\") or tap + to add one.")
+                            Text("Nothing scheduled. Ask \(HubAssistantName.current) in any chat (\"remind me tomorrow at 9…\") or tap + to add one.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         ForEach(schedule.jobs) { jobRow($0) }
@@ -123,7 +123,7 @@ struct HubScheduleView: View {
                         }
                     }
                 } else if failed {
-                    Button("Retry loading the schedule") { failed = false; attempt += 1 }
+                    HubActionButton("Retry loading the schedule") { failed = false; attempt += 1 }
                 } else {
                     ProgressView("Loading the schedule…")
                 }
@@ -140,7 +140,11 @@ struct HubScheduleView: View {
                 }
             }
             .refreshable { await reload() }
-            .task(id: attempt) { await reload() }
+            .task(id: attempt) {
+                // The list as it was last time, while HUB sends the current one.
+                if schedule == nil { schedule = api.saved(.schedule) }
+                await reload()
+            }
             .sheet(item: $editing) { target in
                 HubScheduleJobEditor(draft: target.draft) { await change($0.command()) }
             }
@@ -160,7 +164,7 @@ struct HubScheduleView: View {
                 Task { await change(["action": "heartbeat", "heartbeat": ["enabled": on]]) }
             })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(heartbeat.enabled ? "On" : "Off").font(.body.weight(.semibold))
+                    Text("Goes through your checklist").font(.body.weight(.semibold))
                     Text("Every \(Self.interval(heartbeat.everyMinutes)), \(heartbeat.start)–\(heartbeat.end)")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -172,7 +176,7 @@ struct HubScheduleView: View {
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .foregroundStyle(heartbeat.checklist.isEmpty ? HubWorkspacePalette.accent : Color.primary)
             if let last = heartbeat.last {
                 Text("Last check \(Self.ago(last.at)): \(last.text ?? last.status)")
@@ -285,9 +289,20 @@ struct HubScheduleView: View {
         case "daily":
             let time = String(format: "%02d:%02d", job.when.hour ?? 0, job.when.minute ?? 0)
             return days(job.when.days ?? Array(0...6)) + " at " + time + paused
+        case "monthly", "yearly":
+            let time = String(format: "%02d:%02d", job.when.hour ?? 0, job.when.minute ?? 0)
+            let day = job.when.day ?? 1
+            guard job.when.kind == "yearly" else { return "Monthly on day \(day) at \(time)" + upcoming(next) + paused }
+            let names = Calendar.current.shortMonthSymbols, month = (job.when.month ?? 1) - 1
+            return "Every year on \(day) \(names.indices.contains(month) ? names[month] : "") at \(time)" + upcoming(next) + paused
         default:
             return (job.when.summary ?? "Automation") + paused
         }
+    }
+
+    /// The next date of something that comes back rarely.
+    private static func upcoming(_ next: Date?) -> String {
+        next.map { " · next " + $0.formatted(.dateTime.day().month(.abbreviated).year()) } ?? ""
     }
 
     static func days(_ days: [Int]) -> String {
@@ -316,33 +331,38 @@ private struct HubScheduleJobEditor: View {
                 Section {
                     Picker("Kind", selection: $draft.kind) {
                         Text("Reminder").tag(HubScheduleDraft.Kind.reminder)
-                        Text("HUB does it").tag(HubScheduleDraft.Kind.task)
+                        Text("\(HubAssistantName.current) does it").tag(HubScheduleDraft.Kind.task)
                     }
                     .pickerStyle(.segmented)
                 } footer: {
                     Text(draft.kind == .reminder
                          ? "At the time, your phone gets this text as a notification."
-                         : "At the time, HUB does this in the background and tells you only if something needs you.")
+                         : "At the time, \(HubAssistantName.current) does this in the background and tells you only if something needs you.")
                 }
                 Section {
-                    TextField("Name", text: $draft.name)
+                    TextField("Name", text: $draft.name, prompt: Text.hint("Name"))
                     TextEditor(text: $draft.text)
                         .frame(minHeight: 90)
-                        .accessibilityLabel(draft.kind == .reminder ? "Reminder text" : "What HUB should do")
-                } header: { Text(draft.kind == .reminder ? "Reminder" : "What HUB should do") }
+                        .accessibilityLabel(draft.kind == .reminder ? "Reminder text" : "What \(HubAssistantName.current) should do")
+                } header: { Text(draft.kind == .reminder ? "Reminder" : "What \(HubAssistantName.current) should do") }
                 Section("When") {
                     Picker("Repeat", selection: $draft.repeats) {
                         Text("Once").tag(HubScheduleDraft.Repeat.once)
                         Text("Daily").tag(HubScheduleDraft.Repeat.daily)
+                        Text("Monthly").tag(HubScheduleDraft.Repeat.monthly)
+                        Text("Yearly").tag(HubScheduleDraft.Repeat.yearly)
                         Text("Every…").tag(HubScheduleDraft.Repeat.every)
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
                     switch draft.repeats {
                     case .once:
                         DatePicker("Date and time", selection: $draft.at, in: Date()..., displayedComponents: [.date, .hourAndMinute])
                     case .daily:
                         DatePicker("Time", selection: $draft.at, displayedComponents: .hourAndMinute)
                         dayPicker
+                    case .monthly, .yearly:
+                        DatePicker(draft.repeats == .yearly ? "Day of the year" : "Day of the month",
+                                   selection: $draft.at, displayedComponents: [.date, .hourAndMinute])
                     case .every:
                         Picker("Every", selection: $draft.everyMinutes) {
                             ForEach(Self.everyChoices, id: \.self) { Text(HubScheduleView.interval($0)).tag($0) }
@@ -384,7 +404,7 @@ private struct HubScheduleJobEditor: View {
                         .background(on ? HubWorkspacePalette.accent.opacity(0.25) : HubWorkspacePalette.border.opacity(0.06),
                                     in: RoundedRectangle(cornerRadius: 10))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hub)
                 .accessibilityLabel(Calendar.current.weekdaySymbols.indices.contains(day) ? Calendar.current.weekdaySymbols[day] : "\(day)")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -426,18 +446,18 @@ private struct HubHeartbeatEditor: View {
                     DatePicker("From", selection: $start, displayedComponents: .hourAndMinute)
                     DatePicker("Until", selection: $end, displayedComponents: .hourAndMinute)
                 } footer: {
-                    Text("Outside these hours HUB does not check at all.")
+                    Text("Outside these hours HUB does not check at all.").foregroundStyle(.secondary)
                 }
                 Section {
                     TextEditor(text: $checklist).frame(minHeight: 140).accessibilityLabel("Things to check")
                 } header: {
                     Text("Things to check")
                 } footer: {
-                    Text("One per line, for example \"anything due today in my planner I haven't done\". HUB stays quiet when there is nothing to tell you.")
+                    Text("One per line, for example \"anything due today in my planner I haven't done\". HUB stays quiet when there is nothing to tell you.").foregroundStyle(.secondary)
                 }
             }
             .disabled(saving)
-            .navigationTitle("Heartbeat")
+            .navigationTitle("Regular check")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -523,11 +543,11 @@ private struct HubTasksView: View {
                         taskSection("Routines", tasks.routines, routine: true)
                     }
                 }
-                Button("Refresh") { attempt += 1 }
+                HubActionButton("Refresh") { attempt += 1 }
                 if let outputError { Text(outputError).font(.footnote).foregroundStyle(.secondary) }
                 if changeError { Text("Could not confirm the change. Refresh the task before trying again.").font(.footnote) }
             } else if failed {
-                Button("Retry loading tasks") { failed = false; attempt += 1 }
+                HubActionButton("Retry loading tasks") { failed = false; attempt += 1 }
             } else {
                 ProgressView("Loading tasks…")
             }
@@ -654,7 +674,7 @@ private struct HubTasksView: View {
                         if let detail = run.result ?? run.summary ?? run.error {
                             Text(detail).lineLimit(4)
                         }
-                        Button("Open work session") {
+                        HubActionButton("Open work session") {
                             openChat(HubConversationChoice(sessionId: run.sessionId, title: task.title, updatedAt: run.at))
                         }
                     }

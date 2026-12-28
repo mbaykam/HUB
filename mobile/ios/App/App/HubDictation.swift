@@ -88,7 +88,7 @@ final class HubDictationStream: @unchecked Sendable {
         let settings = URLSessionConfiguration.ephemeral
         settings.timeoutIntervalForRequest = 15
         let session = URLSession(configuration: settings)
-        let socket = session.webSocketTask(with: info.url)
+        let socket = session.webSocketTask(with: info.request)
         socket.maximumMessageSize = 262_144
         lock.lock()
         guard !closed else {
@@ -97,21 +97,21 @@ final class HubDictationStream: @unchecked Sendable {
             return
         }
         self.session = session
+        self.socket = socket
         socket.resume()
         // Sent in order on the socket: the configuration, the held audio, and
         // the end of the take if it was already ended.
-        socket.send(.string(info.configuration)) { [weak self] error in
-            if error != nil { self?.fail() }
+        socket.send(.string(info.configuration)) { [weak self, weak socket] error in
+            if error != nil, let socket { self?.fail(socket) }
         }
         for chunk in held {
-            socket.send(.data(chunk)) { [weak self] error in
-                if error != nil { self?.fail() }
+            socket.send(.data(chunk)) { [weak self, weak socket] error in
+                if error != nil, let socket { self?.fail(socket) }
             }
         }
         held = []
         heldBytes = 0
         let end = endPending
-        self.socket = socket
         lock.unlock()
         listen(socket)
         if end { sendEnd(socket) }
@@ -128,8 +128,8 @@ final class HubDictationStream: @unchecked Sendable {
     }
 
     private func sendEnd(_ socket: URLSessionWebSocketTask) {
-        socket.send(.string("")) { [weak self] error in
-            if error != nil { self?.fail() }
+        socket.send(.string("")) { [weak self, weak socket] error in
+            if error != nil, let socket { self?.fail(socket) }
         }
     }
 
@@ -164,8 +164,17 @@ final class HubDictationStream: @unchecked Sendable {
         return !closed && (capturing || !requireCapture)
     }
 
-    private func fail() {
-        if isOpen(requireCapture: false) { continuation.yield(.failed) }
+    /// The connection is gone, not the microphone: audio is held again until
+    /// the next `connect`. Several callbacks report one loss; only the first counts.
+    private func fail(_ lost: URLSessionWebSocketTask) {
+        lock.lock()
+        guard !closed, socket === lost else { lock.unlock(); return }
+        socket = nil
+        let old = session
+        session = nil
+        lock.unlock()
+        old?.invalidateAndCancel()
+        continuation.yield(.failed)
     }
 
     private func listen(_ socket: URLSessionWebSocketTask) {
@@ -180,7 +189,7 @@ final class HubDictationStream: @unchecked Sendable {
                 }
                 self.listen(socket)
             case .failure:
-                self.fail()
+                self.fail(socket)
             }
         }
     }
@@ -213,8 +222,8 @@ final class HubDictationStream: @unchecked Sendable {
             return
         }
         lock.unlock()
-        socket.send(.data(data)) { [weak self] error in
-            if error != nil { self?.fail() }
+        socket.send(.data(data)) { [weak self, weak socket] error in
+            if error != nil, let socket { self?.fail(socket) }
         }
     }
 }
@@ -245,6 +254,8 @@ final class HubDictation: ObservableObject {
     private var stream: HubDictationStream?
     private var transcript = HubDictationTranscript()
     private var take = 0
+    private var losses = 0
+    private weak var api: HubConversationAPI?
     private var reader: Task<Void, Never>?
     private var limit: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -290,6 +301,8 @@ final class HubDictation: ObservableObject {
             return
         }
         take += 1
+        losses = 0
+        self.api = api
         let current = take
         phase = .starting
         notice = nil
@@ -314,7 +327,7 @@ final class HubDictation: ObservableObject {
                     }
                 }
                 limit = Task { [weak self] in
-                    try? await Task.sleep(nanoseconds: 300_000_000_000)
+                    try? await Task.sleep(nanoseconds: 1_800_000_000_000)
                     if !Task.isCancelled, let self, self.take == current { self.finish() }
                 }
                 let session = try await api.dictationSession()
@@ -342,13 +355,40 @@ final class HubDictation: ObservableObject {
         case .message(let data):
             do {
                 try transcript.receive(data)
+                losses = 0
+                notice = nil
                 text = transcript.text
                 if transcript.finished { stop(keeping: nil) }
             } catch {
                 stop(keeping: "Soniox stopped voice typing. Your text so far is kept.")
             }
         case .failed:
-            stop(keeping: phase == .finishing ? nil : "Voice typing lost its connection. Your text so far is kept.")
+            if phase == .listening { reconnect() } else { stop(keeping: nil) }
+        }
+    }
+
+    /// Keeps listening while the connection opens again; the words spoken
+    /// meanwhile (up to 30 seconds) are sent first.
+    private func reconnect() {
+        losses += 1
+        guard losses <= 6, let api, let stream else {
+            stop(keeping: "Voice typing lost its connection. Your text so far is kept.")
+            return
+        }
+        transcript.reconnect()
+        notice = "Reconnecting… keep talking."
+        let current = take, wait = UInt64(losses - 1) * 1_500_000_000
+        Task {
+            try? await Task.sleep(nanoseconds: wait)
+            guard take == current, phase != .idle else { return }
+            do {
+                let session = try await api.dictationSession()
+                guard take == current else { return }
+                stream.connect(session)
+            } catch {
+                guard take == current else { return }
+                if phase == .listening { reconnect() } else { stop(keeping: nil) }
+            }
         }
     }
 
@@ -398,7 +438,7 @@ struct HubComposerField: View {
     @State private var lastSubmit = Date.distantPast
 
     var body: some View {
-        let prompt = Text("Chat…").foregroundColor(HubWorkspacePalette.accent.opacity(0.75))
+        let prompt = Text("Message").foregroundColor(HubWorkspacePalette.muted)
         Group {
             if live {
                 ScrollViewReader { scroll in
@@ -419,11 +459,12 @@ struct HubComposerField: View {
                 }
                 .accessibilityIdentifier(identifier + ".live")
             } else if #available(iOS 16.0, *) {
-                TextField("Chat…", text: $text, prompt: prompt, axis: .vertical).lineLimit(1...5)
+                TextField("Message", text: $text, prompt: prompt, axis: .vertical).lineLimit(1...5)
             } else {
-                TextField("Chat…", text: $text, prompt: prompt)
+                TextField("Message", text: $text, prompt: prompt)
             }
         }
+        .foregroundStyle(Color.white)
         .focused(focus)
         .accessibilityIdentifier(identifier)
         .frame(minHeight: 44)

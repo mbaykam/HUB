@@ -104,7 +104,11 @@ jobs:
           python -m venv "$HOME/.dsh/runtimes/pipecat"
           "$HOME/.dsh/runtimes/pipecat/bin/python" -m pip install -r scripts/tests/requirements-media.txt
 
+      # The Windows machine names its own temp folder in the short form (RUNNER~1).
       - name: Test desktop
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: pnpm test:desktop
 
       - name: Test Electron runtimes

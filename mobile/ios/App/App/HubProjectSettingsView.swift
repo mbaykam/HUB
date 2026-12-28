@@ -45,22 +45,23 @@ struct HubProjectSettingsView: View {
         HubNavigation(pushed: pushed) {
             HubForm {
                 Section("Name") {
-                    TextField("Project name", text: $name).accessibilityIdentifier("hub.project.name")
+                    TextField("Project name", text: $name, prompt: Text.hint("Project name")).accessibilityIdentifier("hub.project.name")
                 }
                 Section {
                     TextEditor(text: $instructions)
                         .frame(minHeight: 120)
+                        .hubWritingArea("What should it know or do in this project?", empty: instructions.isEmpty)
                         .accessibilityIdentifier("hub.project.instructions")
                 } header: { Text("Instructions") } footer: {
-                    Text("How HUB should work in this project, for example \"Answer in Turkish, be formal, the deadline is 1 March.\"")
+                    Text("For example \"Be formal, the deadline is 1 March.\"").foregroundStyle(.secondary)
                 }
                 Section {
                     TextEditor(text: $note)
-                        .font(.callout.monospaced())
                         .frame(minHeight: 220)
+                        .hubWritingArea("Nothing written yet", empty: note.isEmpty)
                         .accessibilityIdentifier("hub.project.note")
                 } header: { Text("Project note") } footer: {
-                    Text("Shared memory for every chat in this project. HUB updates it as decisions and progress come up.")
+                    Text("Every chat in this project reads it, and it is kept up to date as you work.").foregroundStyle(.secondary)
                 }
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
@@ -74,7 +75,7 @@ struct HubProjectSettingsView: View {
                     }
                 }
                 if let failure {
-                    Section { Text(failure).foregroundStyle(.red).font(.footnote) }
+                    Section { Text(failure).foregroundStyle(HubTint.down).font(.subheadline) }
                 }
             }
             .navigationTitle(project.name)

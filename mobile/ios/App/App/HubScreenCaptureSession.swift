@@ -5,21 +5,36 @@ import CoreImage
 import ImageIO
 import HubNative
 
-// CIContext is reusable. A nonblocking lock also bounds work if a delegate is
-// ever delivered concurrently; most frames are dropped before JPEG conversion.
+/// The newest picture of the screen, turned into a JPEG about once a second.
+/// iOS sends pictures only while the screen changes, so the last one of a
+/// movement is kept here until its turn instead of being dropped: otherwise
+/// HUB would go on seeing the middle of a page change.
 private final class HubScreenJPEGEncoder: @unchecked Sendable {
+    enum Turn { case picture(Data, Date), unchanged, nothing }
     private let lock = NSLock()
     private let context = CIContext()
-    private var last = Date.distantPast
-    func encode(_ pixels: CVPixelBuffer) -> Data? {
-        guard lock.try() else { return nil }; defer { lock.unlock() }
-        guard Date().timeIntervalSince(last) >= 1.2 else { return nil }; last = Date()
+    private var waiting: (pixels: CVPixelBuffer, at: Date)?
+    private var visible = false
+    func reset() { lock.lock(); waiting = nil; visible = false; lock.unlock() }
+    /// The screen went blank or iOS paused the capture: nothing to show.
+    func hide() { reset() }
+    func receive(_ pixels: CVPixelBuffer, at: Date) { lock.lock(); waiting = (pixels, at); visible = true; lock.unlock() }
+    /// Call from the capture queue only, about once a second.
+    func turn() -> Turn {
+        lock.lock(); let next = waiting; waiting = nil; let visible = self.visible; lock.unlock()
+        guard let next else { return visible ? .unchanged : .nothing }
+        guard let jpeg = encode(next.pixels) else { return .nothing }
+        // No newer picture has come since, so this one is still on screen.
+        return .picture(jpeg, max(next.at, Date().addingTimeInterval(-1)))
+    }
+    private func encode(_ pixels: CVPixelBuffer) -> Data? {
         let image = CIImage(cvPixelBuffer: pixels)
         guard image.extent.width > 0, image.extent.height > 0 else { return nil }
-        let scale = min(1, 1440 / max(image.extent.width, image.extent.height))
+        // Large enough for small text on a phone screen.
+        let scale = min(1, 1900 / max(image.extent.width, image.extent.height))
         let sized = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-        return context.jpegRepresentation(of: sized, colorSpace: CGColorSpaceCreateDeviceRGB(), options: [quality: 0.8])
+        return context.jpegRepresentation(of: sized, colorSpace: CGColorSpaceCreateDeviceRGB(), options: [quality: 0.7])
     }
 }
 
@@ -35,6 +50,9 @@ private final class HubScreenJPEGEncoder: @unchecked Sendable {
     private var pickerEpoch = UUID()
     private var observing = false
     private var lockObserver: NSObjectProtocol?
+    private var turns: Timer?
+    private var turning = false
+    private var lastOffer = Date.distantPast
     private let queue = DispatchQueue(label: "hub.screen.video", qos: .userInitiated)
     private nonisolated let encoder = HubScreenJPEGEncoder()
     private(set) var status = "Screen sharing is off."
@@ -65,17 +83,18 @@ private final class HubScreenJPEGEncoder: @unchecked Sendable {
         picker.defaultConfiguration = configuration
         if !observing { picker.add(self); observing = true }
         picker.isActive = true
-        update("Choose what to share in the system picker. Nothing is sent to HUB automatically.")
+        update("Choose what to share.")
         picker.present()
     }
     func stop() {
         pickerEpoch = UUID()
+        turns?.invalidate(); turns = nil; encoder.reset()
         let old = stream; stream = nil
         if let generation { Task { await frames.stop(generation: generation) } }
         generation = nil
         if observing { SCContentSharingPicker.shared.remove(self); SCContentSharingPicker.shared.isActive = false; observing = false }
         if let old { Task { try? await old.stopCapture() } }
-        update("Screen sharing stopped. Your voice conversation can continue.")
+        update("Screen sharing is off. The call goes on.")
         ended?()
     }
     func snapshotForExplicitReview() async throws -> HubScreenFrame {
@@ -100,11 +119,10 @@ private final class HubScreenJPEGEncoder: @unchecked Sendable {
             if let old { try? await old.stopCapture() }
             guard self.pickerEpoch == epoch, self.context.stillOwned() else { return }
             do {
-                let config = SCStreamConfiguration()
-                // iOS owns stream pacing/geometry. macOS-only configuration
-                // properties must not be used here; bound work in our encoder.
-                config.capturesAudio = false
-                let active = SCStream(filter: filter, configuration: config, delegate: self)
+                // iOS owns stream pacing and size, and records no sound unless
+                // asked to. macOS-only settings must not be used here.
+                let active = SCStream(filter: filter, configuration: SCStreamConfiguration(), delegate: self)
+                self.encoder.reset()
                 try active.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.queue)
                 let generation = await self.frames.beginAfterSystemConsent(owner: self.owner)
                 guard self.pickerEpoch == epoch else { await self.frames.stop(generation: generation); return }
@@ -113,35 +131,75 @@ private final class HubScreenJPEGEncoder: @unchecked Sendable {
                 try await active.startCapture()
                 guard self.pickerEpoch == epoch else { try? await active.stopCapture(); return }
                 guard self.stream === active, self.context.stillOwned() else { self.stop(); return }
-                self.update("Screen capture is active. Frames stay on this iPhone until explicitly shared.")
-            } catch { guard self.pickerEpoch == epoch else { return }; self.stop(); self.update("Capture could not start. Voice was not stopped; retry sharing.") }
+                self.startTurns()
+                self.update("Sharing your screen.")
+            } catch {
+                let code = (error as NSError).code
+                HubDiagnostics.note("screen", "capture-failed", "code \(code)")
+                guard self.pickerEpoch == epoch else { return }
+                self.stop(); self.update("Screen sharing could not start. Try again; the call goes on.")
+            }
         }
     }
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
-        Task { @MainActor in if self.stream === stream { self.stop() } }
+        let code = (error as NSError).code
+        Task { @MainActor in
+            HubDiagnostics.note("screen", "stopped-by-ios", "code \(code)")
+            if self.stream === stream { self.stop() }
+        }
     }
     nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, CMSampleBufferIsValid(buffer), let pixels = CMSampleBufferGetImageBuffer(buffer) else { return }
-        // Preserve capture age across queueing/conversion instead of assigning
-        // a new timestamp when a delayed callback finally reaches the frame gate.
-        guard let clock = stream.synchronizationClock else { return }
-        let hostClock = CMClockGetHostTimeClock()
-        let timestamp = CMSyncConvertTime(CMSampleBufferGetPresentationTimeStamp(buffer), from: clock, to: hostClock)
-        let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(hostClock), timestamp))
-        guard elapsed.isFinite, elapsed >= 0, elapsed <= HubScreenFrames.maximumAge else { return }
-        let capturedAt = Date().addingTimeInterval(-elapsed)
-        guard let jpeg = encoder.encode(pixels) else { return }
-        Task { @MainActor in
-            guard self.stream === stream, let generation = self.generation else { return }
-            guard self.context.stillOwned() else { self.stop(); return }
-            do {
-                try await self.frames.accept(jpeg: jpeg, generation: generation, capturedAt: capturedAt)
-                let frame = try await self.frames.snapshot(generation: generation, owner: self.owner)
-                guard self.stream === stream, self.generation == generation, self.context.stillOwned() else { return }
-                self.frameReady?(frame); self.changed?()
-            }
-            catch { await self.frames.pause(generation: generation); if self.generation == generation { self.update("Waiting for a valid fresh frame. Restart sharing if needed.") } }
+        guard type == .screen, CMSampleBufferIsValid(buffer) else { return }
+        if let info = (CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
+           let raw = info[.status] as? Int, let state = SCFrameStatus(rawValue: raw), state == .blank || state == .suspended || state == .stopped {
+            encoder.hide(); return
         }
+        guard let pixels = CMSampleBufferGetImageBuffer(buffer) else { return }
+        // Keep the picture's real age if this callback came late.
+        let hostClock = CMClockGetHostTimeClock()
+        var timestamp = CMSampleBufferGetPresentationTimeStamp(buffer)
+        if let clock = stream.synchronizationClock { timestamp = CMSyncConvertTime(timestamp, from: clock, to: hostClock) }
+        let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(hostClock), timestamp))
+        let age = elapsed.isFinite && elapsed >= 0 && elapsed < 60 ? elapsed : 0
+        encoder.receive(pixels, at: Date().addingTimeInterval(-age))
+    }
+
+    private func startTurns() {
+        turns?.invalidate()
+        turns = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.takeTurn() }
+        }
+    }
+    private func takeTurn() {
+        guard !turning, let generation, stream != nil else { return }
+        guard context.stillOwned() else { stop(); return }
+        turning = true
+        let encoder = self.encoder
+        queue.async { [weak self] in
+            let turn = encoder.turn()
+            Task { @MainActor in await self?.offer(turn, generation: generation) }
+        }
+    }
+    private func offer(_ turn: HubScreenJPEGEncoder.Turn, generation: UUID) async {
+        defer { turning = false }
+        guard self.generation == generation, stream != nil else { return }
+        let frame: HubScreenFrame
+        do {
+            switch turn {
+            case .nothing: return
+            case .picture(let jpeg, let at):
+                try await frames.accept(jpeg: jpeg, generation: generation, capturedAt: at)
+                frame = try await frames.snapshot(generation: generation, owner: owner)
+            case .unchanged:
+                // A still screen gives no new pictures; HUB forgets one after
+                // five seconds unless it hears that nothing has changed.
+                guard Date().timeIntervalSince(lastOffer) >= 1.9 else { return }
+                frame = try await frames.refresh(generation: generation, owner: owner)
+            }
+        } catch { return } // One unusable picture; the next turn brings another.
+        guard self.generation == generation, stream != nil, context.stillOwned() else { return }
+        lastOffer = Date()
+        frameReady?(frame)
     }
 }
 #endif

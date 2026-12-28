@@ -23,6 +23,8 @@ struct HubConversationAppsView: View {
     @State private var fileError = false
     @State private var loadingFiles = true
     @State private var exporting = false
+    /// Chosen by holding a file in the list: it is saved as soon as it is here.
+    @State private var exportWhenReady = false
     @State private var exportError = false
     @State private var selected: HubConversationApp?
     @State private var document: HubConversationAppDocument?
@@ -42,7 +44,7 @@ struct HubConversationAppsView: View {
 
     var body: some View {
         content
-            .navigationTitle(selected?.name ?? selectedFile?.name ?? "Conversation outputs")
+            .navigationTitle(selected?.name ?? selectedFile?.name ?? "Made in this chat")
             .navigationBarTitleDisplayMode(.inline)
             // Inside an output, its own back button returns to the list of outputs.
             .navigationBarBackButtonHidden(pushed && !directFile && (selected != nil || selectedFile != nil))
@@ -64,7 +66,7 @@ struct HubConversationAppsView: View {
                             Label("Outputs", systemImage: "chevron.left")
                         }
                     }
-                    Text(selected?.name ?? selectedFile?.name ?? "Conversation outputs").font(.headline).lineLimit(1)
+                    Text(selected?.name ?? selectedFile?.name ?? "Made in this chat").font(.headline).lineLimit(1)
                     Spacer()
                     Button("Done") { dismiss() }
                 }
@@ -75,10 +77,10 @@ struct HubConversationAppsView: View {
             } else if let document {
                 HubContainedDocumentView(document: document.document)
             } else if failed {
-                Button("Retry") { failed = false; attempt += 1 }
+                HubActionButton("Retry") { failed = false; attempt += 1 }
                 Spacer()
             } else if selected != nil || artifacts == nil {
-                ProgressView("Loading outputs…").frame(maxHeight: .infinity)
+                ProgressView().accessibilityLabel("Loading outputs").frame(maxHeight: .infinity)
             } else if let artifacts {
                 List {
                     if !artifacts.isEmpty {
@@ -88,26 +90,35 @@ struct HubConversationAppsView: View {
                                     selected = item
                                     failed = false
                                 } label: {
-                                    Label(item.name, systemImage: "doc.richtext").frame(minHeight: 44)
+                                    Label(item.name, systemImage: "doc.richtext").lineLimit(2).frame(minHeight: 44)
+                                }
+                                .contextMenu {
+                                    Button { failed = false; selected = item } label: { Label("Open", systemImage: "arrow.up.forward") }
+                                    Button { UIPasteboard.general.string = item.name } label: { Label("Copy name", systemImage: "doc.on.doc") }
                                 }
                             }
                         }
                     }
                     Section("Files") {
                         if let files {
-                            if files.isEmpty { Text("No saved outputs in this conversation.").foregroundStyle(.secondary) }
+                            if files.isEmpty { Text("Nothing here yet.").foregroundStyle(.secondary) }
                             ForEach(files) { file in
                                 Button { selectedFile = file } label: {
-                                    Label(file.name, systemImage: "doc").frame(minHeight: 44)
+                                    Label(file.name, systemImage: "doc").lineLimit(2).frame(minHeight: 44)
+                                }
+                                .contextMenu {
+                                    Button { selectedFile = file } label: { Label("Open", systemImage: "arrow.up.forward") }
+                                    Button { exportWhenReady = true; selectedFile = file } label: { Label("Save to Files", systemImage: "square.and.arrow.down") }
+                                    Button { UIPasteboard.general.string = file.name } label: { Label("Copy name", systemImage: "doc.on.doc") }
                                 }
                                 .accessibilityIdentifier("hub.chat.output.\(file.id)")
                             }
                         } else if fileError {
-                            Button("Retry files") { attempt += 1 }
+                            HubActionButton("Retry files") { attempt += 1 }
                         } else if loadingFiles {
-                            ProgressView("Loading files…")
+                            ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Loading files")
                         } else {
-                            Text("File downloads require an updated HUB host.").font(.footnote).foregroundStyle(.secondary)
+                            Text("Update HUB on the PC to see files here.").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -122,7 +133,10 @@ struct HubConversationAppsView: View {
                 fileFailureMessage = nil
                 do {
                     let value = try await api.conversationFileBytes(sessionID: sessionID, file: selectedFile)
-                    if !Task.isCancelled { fileBytes = value }
+                    if !Task.isCancelled {
+                        fileBytes = value
+                        if exportWhenReady { exportWhenReady = false; exporting = true }
+                    }
                 } catch {
                     if !Task.isCancelled {
                         fileError = true
@@ -177,6 +191,7 @@ struct HubConversationAppsView: View {
         failed = false
         fileError = false
         exportError = false
+        exportWhenReady = false
     }
 
     @ViewBuilder private func fileDetail(_ file: HubConversationFile) -> some View {
@@ -245,11 +260,11 @@ struct HubConversationAppsView: View {
         } else if fileError {
             Text(fileFailureMessage ?? "Could not load this output.")
                 .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
-            Button("Retry download") { attempt += 1 }
+            HubActionButton("Retry download") { attempt += 1 }
                 .frame(minHeight: 44)
             Spacer()
         } else {
-            ProgressView("Loading file…").frame(maxHeight: .infinity)
+            ProgressView().accessibilityLabel("Loading file").frame(maxHeight: .infinity)
         }
     }
 
@@ -278,7 +293,7 @@ struct HubFullScreenPage: View {
                     .frame(width: 36, height: 36)
                     .background(.ultraThinMaterial, in: Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hub)
             .padding(.trailing, 14).padding(.top, 6)
             .accessibilityLabel("Exit full screen")
             .accessibilityIdentifier("hub.output.exitFullScreen")
@@ -327,6 +342,7 @@ struct HubContainedDocumentView: UIViewRepresentable {
             """
         let prefix = "<!doctype html><html><head>"
         let html = prefix + csp + document.dropFirst(prefix.count)
+        context.coordinator.showLoading(in: view)
         view.loadHTMLString(html, baseURL: nil)
         return view
     }
@@ -349,6 +365,29 @@ struct HubContainedDocumentView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        private weak var spinner: UIActivityIndicatorView?
+
+        /// Web content takes a moment to start: a spinner instead of an empty box.
+        func showLoading(in view: WKWebView) {
+            let spinner = UIActivityIndicatorView(style: .medium)
+            spinner.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(spinner)
+            NSLayoutConstraint.activate([
+                spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+            ])
+            spinner.startAnimating()
+            self.spinner = spinner
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            spinner?.removeFromSuperview()
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            spinner?.removeFromSuperview()
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let target = action.targetFrame, let url = action.request.url,
@@ -609,7 +648,7 @@ struct HubQuickLookFileView: View {
     }
 }
 
-private struct HubQuickLookPreview: UIViewControllerRepresentable {
+struct HubQuickLookPreview: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> QLPreviewController {
@@ -629,7 +668,7 @@ private struct HubQuickLookPreview: UIViewControllerRepresentable {
         func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { url as NSURL }
     }
 }
-/// A picture Vera sent, shown inside the chat. Downloaded once per version and
+/// A picture the assistant sent, shown inside the chat. Downloaded once per version and
 /// scaled down for the chat; the full file opens on tap.
 struct HubSentImagePreview: View {
     let api: HubConversationAPI

@@ -134,7 +134,7 @@ const taskFiles = Object.freeze({
     "phone-diagnostics.test.mjs",
     "mail-expect.test.mjs",
     "chat-questions.test.mjs",
-    "fast-chat-tools-source.test.mjs",
+    "fast-chat-tools.test.mjs",
     "automations-host.test.mjs",
     "knowledge-originals.test.mjs",
     "knowledge-auto-organization.test.mjs",

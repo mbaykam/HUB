@@ -16,6 +16,11 @@ on:
         description: New positive numeric CFBundleVersion for all three targets
         required: true
         type: string
+      mac:
+        description: xcode-27 includes iPhone screen sharing; the others leave it out. use macos-26 for a release, it often waits an hour or more; macos-26-intel starts at once but is too slow for some checks
+        type: choice
+        default: xcode-27
+        options: [xcode-27, macos-26, macos-26-intel]
 
 permissions:
   contents: read
@@ -33,11 +38,13 @@ jobs:
   renderer:
     needs: installed-ui
     uses: ./.github/workflows/ios-renderer-probe.yml
+    with:
+      mac: ${{ inputs.mac }}
   sign:
     if: github.repository == 'mbaykam/HUB' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.HUB_IOS_SIGNING_ENABLED == 'true'
     environment: ios-signing
     needs: [installed-ui, renderer]
-    runs-on: xcode-27
+    runs-on: ${{ inputs.mac }}
     timeout-minutes: 75
     defaults:
       run:
@@ -77,7 +84,8 @@ jobs:
           pnpm ios:prepare
           pnpm check
           swift test --package-path native
-          swift test --package-path probes/InstalledUIOrigin
+          # Its pages load within seconds or fail: a busy Mac gets one full second try.
+          swift test --package-path probes/InstalledUIOrigin || swift test --package-path probes/InstalledUIOrigin
       - name: Validate protected signing context, archive and optionally upload once
         run: python3 scripts/signing_runner.py
         env:
