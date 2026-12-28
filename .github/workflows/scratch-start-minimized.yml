@@ -5,11 +5,22 @@ on:
 permissions:
   contents: read
 jobs:
-  windows:
+  capture:
     runs-on: windows-2025
-    timeout-minutes: 90
-    env:
-      CI: "true"
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          mkdir D:\e | Out-Null; Push-Location D:\e; npm init -y | Out-Null; npm install electron@43.4.0 --no-audit --no-fund; npx install-electron --no; Pop-Location
+          $e = Get-ChildItem D:\e\node_modules\electron\dist\electron.exe
+          foreach ($how in 'open','hidden','taskbar','shown-first','guest-first') { foreach ($awake in 'no','yes') {
+            $p = Start-Process $e.FullName -ArgumentList 'scratch/capture.cjs',"--how=$how","--awake=$awake" -NoNewWindow -PassThru; $p.WaitForExit(40000) | Out-Null } }
+  related:
+    runs-on: windows-2025
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -19,28 +30,6 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "24"
-          cache: pnpm
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            vendor/deepseek-harness/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm harness:stage
-      - run: pnpm typecheck
-      - name: Related tests
-        if: always()
-        run: node --experimental-transform-types --import ./scripts/register-path-aliases.mts --test tests/main-window-start.test.mjs tests/minke-config.test.mjs tests/assertion-policy.test.mjs tests/development-restart.test.mjs tests/module-boundaries.test.mjs tests/macos-window-css.test.mjs tests/main-window-devtools.test.mjs tests/embedded-node-permissions.test.mjs tests/hub-keepalive.test.mjs
-      - name: Small windows
-        if: always()
-        shell: pwsh
-        run: ./scratch/small.ps1
-      - name: Package
-        if: always()
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path 'D:\t' | Out-Null
-          $env:TEMP='D:\t'; $env:TMP='D:\t'
-          pnpm forge:package
-      - name: Real HUB
-        if: always()
-        shell: pwsh
-        run: ./scratch/real.ps1
+      - run: pnpm exec install-electron --no
+      - run: node --experimental-transform-types --import ./scripts/register-path-aliases.mts --test tests/main-window-start.test.mjs tests/minke-config.test.mjs tests/development-restart.test.mjs tests/module-boundaries.test.mjs
