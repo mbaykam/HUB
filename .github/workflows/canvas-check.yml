@@ -1,0 +1,34 @@
+name: Scratch canvas recipe
+on:
+  push:
+    branches: [claude/hub-canvas-check]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Run the lines of the skill as they stand
+        shell: powershell
+        working-directory: scratch
+        run: |
+          $text = Get-Content ..\packages\harness-overlay\src\host\builtin-skills\canvas-design.ts -Encoding UTF8
+          $lines = $text | Where-Object { $_ -match '^    \S' } | ForEach-Object { $_.Trim() }
+          $lines = $lines -replace '--window-size=1080,1350','--window-size=1123,1587'
+          $lines
+          Invoke-Expression ($lines -join "`n")
+          Get-Item design.png
+          $pdf = Join-Path (Get-Location) 'design.pdf'
+          $toPdf = $lines -replace '"--screenshot=""\$png"""','"--no-pdf-header-footer","--print-to-pdf=""$pdf"""'
+          $toPdf[-1]
+          Invoke-Expression ($toPdf -join "`n")
+          Get-Item design.pdf
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: canvas
+          path: scratch/design.p*
