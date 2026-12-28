@@ -40,6 +40,7 @@ import {
 import { bindMainWindowDevToolsShortcut } from "./main-window-devtools";
 import {
   bindMainWindowStart,
+  drawBrowserTabsWhileMinimized,
   startsInTaskbar,
   type MainWindowStart,
 } from "./main-window-start";
@@ -181,6 +182,9 @@ export class MainWindowRuntime {
     );
     this.#window = window;
     this.#start = bindMainWindowStart(window, minimized, restoreMode);
+    if (startsInTaskbar()) {
+      drawBrowserTabsWhileMinimized(window.webContents);
+    }
     this.#options.refreshMenu();
     this.#protectNavigation(window);
 

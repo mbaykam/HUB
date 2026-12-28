@@ -53,3 +53,35 @@ export function bindMainWindowStart(
     },
   };
 }
+
+interface EmbeddedPage {
+  once(event: "destroyed", listener: () => void): unknown;
+}
+
+interface EmbeddingPage {
+  isDestroyed(): boolean;
+  on(
+    event: "did-attach-webview",
+    listener: (event: unknown, page: EmbeddedPage) => void,
+  ): unknown;
+  setBackgroundThrottling(allowed: boolean): void;
+}
+
+/**
+ * Windows stops drawing the pages inside a minimized window, so a browser tab
+ * opened from the phone would never give a picture. HUB's page stays awake
+ * while such a tab is open, and rests again after the last one closes.
+ */
+export function drawBrowserTabsWhileMinimized(page: EmbeddingPage): void {
+  let open = 0;
+  page.on("did-attach-webview", (_event, tab) => {
+    open += 1;
+    if (open === 1) page.setBackgroundThrottling(false);
+    tab.once("destroyed", () => {
+      open -= 1;
+      if (open === 0 && !page.isDestroyed()) {
+        page.setBackgroundThrottling(true);
+      }
+    });
+  });
+}

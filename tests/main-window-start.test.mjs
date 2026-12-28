@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   bindMainWindowStart,
+  drawBrowserTabsWhileMinimized,
   startsInTaskbar,
 } from "@minke/desktop/main/main-window-start.ts";
 import {
@@ -175,4 +176,24 @@ test("the size chosen after opening is the one that is remembered", () => {
   hub.window.minimize();
   hub.window.restore();
   assert.equal(hub.window.isMaximized(), false);
+});
+
+test("HUB's page stays awake only while a browser tab is open", () => {
+  const page = new EventEmitter();
+  let awake = false;
+  page.isDestroyed = () => false;
+  page.setBackgroundThrottling = (allowed) => {
+    awake = !allowed;
+  };
+  drawBrowserTabsWhileMinimized(page);
+  const first = new EventEmitter();
+  const second = new EventEmitter();
+  assert.equal(awake, false);
+  page.emit("did-attach-webview", {}, first);
+  page.emit("did-attach-webview", {}, second);
+  assert.equal(awake, true);
+  first.emit("destroyed");
+  assert.equal(awake, true);
+  second.emit("destroyed");
+  assert.equal(awake, false);
 });
