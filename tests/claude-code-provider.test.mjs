@@ -110,6 +110,22 @@ test('a tool call goes to HUB, and its result goes back to the waiting CLI',asyn
  }finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
 });
 
+test('project rules that arrive with a tool result reach the waiting CLI beside it',async()=>{
+ const {adapter,dir}=await fake();
+ try{
+  const tools=[{name:'hub_phone_context',description:'Phone',parameters:{type:'object'}}];
+  const ask=[user('please use the tool')];
+  const first=await collect(adapter.stream({model:'haiku',sessionId:'s-rules',messages:ask,tools}));
+  const call=first.find(c=>c.type==='block-end'&&c.block.type==='tool-call').block;
+  const result={type:'tool-result',toolCallId:call.id,content:[{type:'text',text:'Moda'}]};
+  const history=[...ask,{role:'assistant',source:{kind:'model'},content:[{type:'tool-call',...call}]},{role:'user',source:{kind:'tool',callId:call.id},content:[result]},
+   {role:'user',source:{kind:'plugin',plugin:'hub-project-rules',form:'instructions'},content:[{type:'text',text:'Use tabs.'}]}];
+  const second=await collect(adapter.stream({model:'haiku',sessionId:'s-rules',messages:history,tools}));
+  assert.equal(text(second),'Got: Moda + <hub-note>\nUse tabs.\n</hub-note>');assert.equal(second.at(-1).reason.kind,'stop');
+  assert.equal(result.content.length,1,'the saved result itself is not changed');
+ }finally{adapter.dispose();await rm(dir,{recursive:true,force:true});}
+});
+
 // Stands in for HUB's attachment service: returns the attachment id as image bytes.
 const reader={async readImageRequest(ref,policy){assert.ok(policy.maxPixels>0&&policy.maxBytes>0);if(ref.attachmentId==='broken')throw new Error('gone');return {data:Buffer.from(ref.attachmentId),mediaType:'image/png'};}};
 const b64=s=>Buffer.from(s).toString('base64');
