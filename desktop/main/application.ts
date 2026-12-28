@@ -196,7 +196,6 @@ class DesktopApplication {
       refreshMenu: () =>
         this.#shortcutMenuBinding?.refreshBaseMenu(),
     });
-    this.#windows = windows;
     windows.installPermissionPolicy();
 
     const minkeConfig = new MinkeConfigStore(
@@ -256,7 +255,10 @@ class DesktopApplication {
       );
     }
 
-    await windows.create();
+    this.#windows = windows;
+    await windows.create({
+      atStartup: !this.#revealWindowWhenReady,
+    });
     if (this.#revealWindowWhenReady) windows.show();
 
     const pluginInstallation = new PluginInstallationRuntime({
