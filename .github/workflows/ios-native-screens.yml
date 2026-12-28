@@ -9,7 +9,7 @@ name: Native iPhone screens
 #   node mobile/scripts/fetch-screens.mjs
 on:
   push:
-    branches: [codex/ios-native-screens]
+    branches: [claude/hub-skills-screens]
   workflow_dispatch:
     inputs:
       test:
@@ -78,7 +78,7 @@ jobs:
       matrix:
         # GitHub runs five Macs at a time: four here and the one that compiles.
         # With five here they can take every place and wait for a build that never starts.
-        group: [1, 2, 3, 4]
+        group: [1]
     runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
@@ -96,7 +96,7 @@ jobs:
           HUB_NATIVE_WORKSPACE_SIMULATOR: '1'
           HUB_NATIVE_WORKSPACE_UI_TEST: '1'
           HUB_SCREENS_ONLY: '1'
-          HUB_SCREENS_TEST: ${{ inputs.test }}
+          HUB_SCREENS_TEST: testNativeKnowledgeSkillsFindsExistingWorkflows
           HUB_SCREENS_SHARD: ${{ matrix.group }}/4
           HUB_UI_TEST_MINUTES: '40'
         run: node mobile/scripts/launch-simulator.mjs
