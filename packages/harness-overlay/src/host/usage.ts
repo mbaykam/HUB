@@ -12,7 +12,7 @@ import {
   type OpenRouterUsage,
 } from "../usage-contract.ts";
 import { readSonioxUsage, readUnlidUsage } from "./provider-usage.ts";
-import { readClaudeCodeUsage } from "./claude-code-provider.ts";
+import { readFreshClaudeCodeUsage } from "./claude-code-limits.ts";
 
 const CODEX_STATUS_PATH = "/plugins/dsh-openai-codex/auth/status";
 const OPENROUTER_KEY_URL = "https://openrouter.ai/api/v1/key";
@@ -47,6 +47,7 @@ export interface UsageHost {
   readonly webServer: UsageWebServer;
   readonly credentials: UsageCredentials;
   readonly fetch?: typeof globalThis.fetch;
+  readonly claudeCodeUsage?: () => Promise<unknown>;
 }
 
 function object(value: unknown, label: string): Record<string, unknown> {
@@ -307,7 +308,7 @@ export async function readMinkeUsage(
     readOpenRouterUsage(host),
     readUnlidUsage(host),
     readSonioxUsage(host),
-    readClaudeCodeUsage().catch(() => ({ state: "error" as const, message: "Claude Code limits are unavailable" })),
+    (host.claudeCodeUsage ?? readFreshClaudeCodeUsage)().catch(() => ({ state: "error" as const, message: "Claude Code limits are unavailable" })),
   ]);
   return parseMinkeUsageSnapshot({
     updatedAt: new Date().toISOString(),

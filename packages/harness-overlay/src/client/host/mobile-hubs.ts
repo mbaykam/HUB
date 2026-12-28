@@ -107,7 +107,7 @@ export function installMobileHubs(ctx: HarnessClientContext, root: Document = do
   let attentionMode="active",wakePhrases=["Vera"];
   let receivingAudio: boolean | undefined;
   let audioConnection: string | undefined;
-  let external: { callId: string; sessionId: string; profile?: { name: string } } | undefined, externalTranscriptKey = "", statusFlight = false,lastStatusAt=0;
+  let statusFlight = false,lastStatusAt=0;
   let frame: number | undefined;
   const composerResize=typeof view.ResizeObserver==="function"?new view.ResizeObserver(()=>schedule()):undefined;
   let observedCard:HTMLElement|undefined,observedStack:HTMLElement|undefined;
@@ -128,7 +128,7 @@ export function installMobileHubs(ctx: HarnessClientContext, root: Document = do
       return () => { off?.(); pendingSource = undefined; };
     }, "hub: observed task interactions");
   });
-  const active = () => !!external || loading || !["idle", "error"].includes(state);
+  const active = () => loading || !["idle", "error"].includes(state);
   const isHome = () => ctx.sessions.list.getSnapshot().current === undefined || conversation?.getAttribute("data-phase") === "hero";
   let artifactSession:string|undefined;
   function render() {
@@ -153,7 +153,6 @@ export function installMobileHubs(ctx: HarnessClientContext, root: Document = do
     conversation?.toggleAttribute("data-hub-home", inHome);
     hub.setAttribute("data-voice-state", loading ? "starting" : state);
     hub.toggleAttribute("data-voice-background",attentionMode==="background");
-    hub.toggleAttribute("data-external-call", !!external);
     hub.toggleAttribute("data-home", inHome);
     hub.toggleAttribute("data-idle-bar", !busy);
     const composerStack=conversation?.querySelector<HTMLElement>('[data-hub-composer-stack]');
@@ -177,16 +176,16 @@ export function installMobileHubs(ctx: HarnessClientContext, root: Document = do
     start.hidden = busy || !!nativeEntry; start.disabled = !enabled || loading;
     if(nativeEntry){nativeEntry.hidden=false;nativeEntry.setAttribute("aria-disabled",String(!enabled||loading));const label=nativeEntry.querySelector('strong');if(label)label.textContent=busy?'Open voice':'Speak';}
     controls.hidden = !busy;
-    liveVoice.hidden=!busy;liveLabel.textContent=loading||["microphone","starting","connecting"].includes(state)?"Preparing voice…":state==="ending"?"Ending voice…":audioConnection==="connecting"?"Connecting audio…":muted&&!external?"Microphone muted":attentionMode==="background"?`Waiting for “${wakePhrases[0]}”`:audioStage==="echo-tail"||inputPaused&&state==="listening"?"Resuming listening…":state==="speaking"?"Speaking":state==="thinking"?"Preparing a reply…":audioStage==="transcribing"?"Understanding your words…":receivingAudio===false?"Audio hasn’t reached HUB yet":"Listening to you";
+    liveVoice.hidden=!busy;liveLabel.textContent=loading||["microphone","starting","connecting"].includes(state)?"Preparing voice…":state==="ending"?"Ending voice…":audioConnection==="connecting"?"Connecting audio…":muted?"Microphone muted":attentionMode==="background"?`Waiting for “${wakePhrases[0]}”`:audioStage==="echo-tail"||inputPaused&&state==="listening"?"Resuming listening…":state==="speaking"?"Speaking":state==="thinking"?"Preparing a reply…":audioStage==="transcribing"?"Understanding your words…":receivingAudio===false?"Audio hasn’t reached HUB yet":"Listening to you";
     attentionButton.textContent=attentionMode==="background"?"Resume":"Background";attentionButton.setAttribute("aria-pressed",String(attentionMode==="background"));attentionButton.title=attentionMode==="background"?"Resume conversation without reconnecting":"Only respond after hearing the wake phrase";
     attentionButton.disabled=loading||["microphone","starting","connecting","ending"].includes(state)||!cameraCall;
     liveWords.hidden=attentionMode==="background";
     liveVoice.toggleAttribute("data-background",attentionMode==="background");
-    characterPicker.button.hidden=!voiceSession;mute.hidden = !!external; openCall.hidden = !voiceSession || viewingCall;
+    characterPicker.button.hidden=!voiceSession;openCall.hidden = !voiceSession || viewingCall;
     interrupt.hidden = !busy || audioStage === "echo-tail" || !(state === "speaking" || state === "thinking");
     transcript.panel.hidden = !busy || !inHome;
     conversation?.removeAttribute("data-hub-shared-input");
-    status.textContent = external ? `Telegram · ${external.profile?.name ?? "Voice assistant"}` : hub.getAttribute("data-active-character") ?? "Voice assistant";
+    status.textContent = hub.getAttribute("data-active-character") ?? "Voice assistant";
     status.hidden=inHome;
     mute.disabled = loading || ["microphone", "starting", "connecting", "ending"].includes(state);
     mute.textContent = muted ? "Unmute" : "Mute"; mute.setAttribute("aria-pressed", String(muted));
@@ -285,13 +284,7 @@ export function installMobileHubs(ctx: HarnessClientContext, root: Document = do
   });
   end.addEventListener("click", () => {
     cancelledLoad = true;
-    if (external) {
-      end.disabled = true;
-      void view.fetch("/api/hub/voice/close", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ callId: external.callId }), signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)]) })
-        .then(response => { if (!response.ok) throw new Error(); })
-        .catch(() => { error.textContent = "Couldn’t confirm the hangup. You can end the call in Telegram."; })
-        .finally(() => { end.disabled = false; void checkStatus(); });
-    } else void voice?.stop();
+    void voice?.stop();
   });
   mute.addEventListener("click", () => { muted = !muted; voice?.mute(muted); render(); });
   attentionButton.addEventListener("click",async()=>{
@@ -305,10 +298,7 @@ export function installMobileHubs(ctx: HarnessClientContext, root: Document = do
   interrupt.addEventListener("click", async () => {
     interrupt.disabled = true;
     try {
-      if (external) {
-        const response = await view!.fetch("/api/hub/voice/interrupt", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ callId: external.callId }), signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(10000)]) });
-        if (!response.ok) throw new Error();
-      } else await voice?.interrupt();
+      await voice?.interrupt();
     } catch { error.textContent = "Couldn’t interrupt the reply. Your call is still connected."; }
     finally { interrupt.disabled = false; void checkStatus(); }
   });
@@ -326,18 +316,6 @@ export function installMobileHubs(ctx: HarnessClientContext, root: Document = do
       if(voiceSession&&speaker?.sessionId===voiceSession&&speaker.callId===cameraCall&&typeof speaker.profile?.name==="string"){
         hub.setAttribute("data-active-character",speaker.profile.name);transcript.setAssistant(speaker.profile.name);
       }
-      const call = value.externalCall;
-      if (call?.transport === "telegram" && typeof call.callId === "string" && typeof call.sessionId === "string") {
-        if (!external || external.callId !== call.callId) { transcript.reset(); externalTranscriptKey = ""; }
-        external = call; voiceSession = call.sessionId; state = "listening";
-        transcript.setAssistant(call.profile?.name ?? "Voice assistant");
-        presentation.setCall(call.callId); hub.setAttribute("data-active-character", call.profile?.name ?? "Voice assistant");
-        const lines = Array.isArray(call.transcript) ? call.transcript.filter((line: any) => ["user", "assistant"].includes(line?.role) && typeof line.text === "string" && typeof line.final === "boolean").slice(-60) : [];
-        const next = JSON.stringify(lines); if (next !== externalTranscriptKey) { externalTranscriptKey = next; transcript.snapshot(lines); const spoken = lines.findLast((line: any) => line.role === "user"); if(spoken){liveWords.textContent=spoken.text;liveWords.removeAttribute("data-interim");} }
-      } else if (external) {
-        external = undefined; externalTranscriptKey = ""; voiceSession = undefined; state = "idle";
-        transcript.reset(); presentation.setCall(undefined); hub.removeAttribute("data-active-character"); root.dispatchEvent(new CustomEvent("hub:voice-history-changed"));
-      }
       start.title = enabled ? "" : "Voice isn’t enabled on this host yet"; schedule();
       if (active() && !loading && !["microphone", "starting", "ending"].includes(state)) {
         const response = await view!.fetch("/api/hub/voice/diagnostics", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(10000)]) });
@@ -351,7 +329,7 @@ export function installMobileHubs(ctx: HarnessClientContext, root: Document = do
             inputPaused=audioState.inputPaused===true;
             audioStage=audioState.stage;
             if(audioState.attention&&["active","background"].includes(audioState.attention.mode)){attentionMode=audioState.attention.mode;wakePhrases=audioState.attention.wakePhrases;}
-            if((external || ["listening","thinking","speaking"].includes(state)) && ["listening","thinking","speaking"].includes(audioStage))state=audioStage as VoiceState;
+            if(["listening","thinking","speaking"].includes(state) && ["listening","thinking","speaking"].includes(audioStage))state=audioStage as VoiceState;
             if(attentionMode!=="background"&&!inputPaused&&typeof audioState.partialText==="string"&&audioState.partialText.trim()){transcript.update("user",audioState.partialText,false);liveWords.textContent=audioState.partialText;liveWords.setAttribute("data-interim","");}
             schedule();
           }

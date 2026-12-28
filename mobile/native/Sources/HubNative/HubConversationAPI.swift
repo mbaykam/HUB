@@ -1796,7 +1796,6 @@ public struct HubGoalEditorData {
     public let draft: Draft
     public let characters: [Character]
     public let isResearch: Bool
-    public let canNotifyTelegram: Bool
     fileprivate let original: [String: Any]
     fileprivate let id: String?
     fileprivate let revision: Int
@@ -2937,8 +2936,6 @@ public final class HubConversationAPI {
                                                        from: JSONSerialization.data(withJSONObject: schedule))
         }
         draft.notification = definition["notification"] as? String
-        let telegram = (definition["sourceSessionId"] as? String)?.range(of: "^minke-im-telegram-[a-f0-9]{32}$",
-                                                                        options: .regularExpression) != nil
         draft.recovery = definition["recovery"] as? String
         draft.helpers = definition["helpers"] as? [String]
         draft.fallbacks = definition["fallbacks"] as? [String]
@@ -2958,7 +2955,6 @@ public final class HubConversationAPI {
             "instructions", "helpers", "verifierId", "fallbacks", "resources", "limits", "schedule", "recovery",
             "humanApproval", "notification", "sourceSessionId"]
         return HubGoalEditorData(draft: draft, characters: characters, isResearch: definition["research"] is [String: Any],
-            canNotifyTelegram: telegram,
             original: definition.filter { fields.contains($0.key) }, id: id, revision: revision)
     }
 
@@ -3016,9 +3012,7 @@ public final class HubConversationAPI {
             else { value.removeValue(forKey: "verifierId") }
         }
         if let notification = draft.notification, notification != loaded.draft.notification {
-            guard notification == "pwa" || (notification == "telegram" && loaded.canNotifyTelegram) else {
-                throw HubAttachmentError.invalidResponse
-            }
+            guard notification == "pwa" else { throw HubAttachmentError.invalidResponse }
             value["notification"] = notification
         }
         value["resources"] = resources

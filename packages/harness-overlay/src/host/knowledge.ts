@@ -29,7 +29,7 @@ import {boundKnowledgePayload,terms} from "./knowledge-retrieval.ts";
 import {photoModel,readFilesWhenQuiet} from "./knowledge-file-reading.ts";
 import {pictureDescriber} from "./picture-descriptions.ts";
 import {KnowledgeBackups} from "./knowledge-backups.ts";
-import {ProfileMerger,alreadyInProfile,relatedFacts,type ProfileEntry} from "./knowledge-profile.ts";
+import {ProfileMerger,placeInProfile,relatedFacts,type ProfileEntry} from "./knowledge-profile.ts";
 import {ProfileCore} from "./profile-core.ts";
 import {installKnowledgeSkills} from "./knowledge-skill-tools.ts";
 import {installMediaInspection} from "./media-inspection.ts";
@@ -161,7 +161,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
     const since=Date.now();await atomicJson(path,{since});return since;
   };
   void ready.then(autoProfileSince).catch(()=>{});
-  const closeFacts=embeddings?async(text:string,entries:ProfileEntry[])=>(await embeddings.rank(text,entries.map((e,i)=>({id:"profile-fact-"+i,hash:digest(e.text),title:"",body:e.text})),8)).map(h=>({index:Number(h.id.slice(13)),score:h.score})):undefined;
+  const closeFacts=embeddings?async(text:string,entries:ProfileEntry[])=>(await embeddings.rank(text,entries.map((e,i)=>({id:"profile-fact-"+i,hash:digest(e.text),title:"",body:e.text})),24)).map(h=>({index:Number(h.id.slice(13)),score:h.score})):undefined;
   // Learned facts that not every chat needs come along when a message touches them.
   const profileCore=new ProfileCore(store.root,(prompt,maxTokens)=>curator.ask(prompt,maxTokens)),hubCharacters=()=>ctx.hubCharacters??ctx.get?.("hubCharacters");
   const profileText=()=>String(hubCharacters()?.instructions?.text?.("USER.md")??"");
@@ -187,7 +187,10 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
       const current=characters.instructions?.text?.("USER.md")??"";
       if(Buffer.byteLength(current)+Buffer.byteLength(s.text)+200>USER_PROFILE_LIMIT){curator.status="profile-full";break;}
       // When it cannot be told whether the fact is there already, it waits for the next pass.
-      try{await store.organization.decideProfile(s.id,await alreadyInProfile(current,s.text,(prompt,maxTokens)=>curator.ask(prompt,maxTokens),closeFacts)?"reject":"approve",profilePorts(characters));}catch{}
+      try{
+        const place=await placeInProfile(current,s.text,new Date(s.at).toISOString().slice(0,10),(prompt,maxTokens)=>curator.ask(prompt,maxTokens),closeFacts);
+        await store.organization.decideProfile(s.id,place.known?"reject":"approve",profilePorts(characters),place.replaces.map(e=>e.block));
+      }catch{}
     }
     await chooseFacts().catch(()=>{});
   };
@@ -251,7 +254,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
     // Reopening a chat replays its old ends against today's request header.
     // Those are archive evidence, not fresh provider availability failures.
     if(!replay&&event.time>=bootAt&&event.type==="turn/end"){const failure=operationFailure(event.data?.reason),provider=session.requestHeader?.()?.config?.provider;if(failure?.quota&&typeof provider==="string")track(gate.block(provider,redactKnowledgeSecrets(failure.message)));}
-    const characters=ctx.hubCharacters??ctx.get?.("hubCharacters"),activeAgent=ctx.agents.list?.().find((a:any)=>a.id===session.header.id),captureCharacter=activeAgent?effectiveKnowledgeCharacter(ctx,activeAgent):characters?.effectiveCharacter?.(session.header.id),channel=session.header.origin==="subagent"?"hub-worker-result":session.header.id.startsWith("minke-im-telegram-")?"telegram":characters?.voiceCalls?.has(session.header.id)?"voice":"pwa";
+    const characters=ctx.hubCharacters??ctx.get?.("hubCharacters"),activeAgent=ctx.agents.list?.().find((a:any)=>a.id===session.header.id),captureCharacter=activeAgent?effectiveKnowledgeCharacter(ctx,activeAgent):characters?.effectiveCharacter?.(session.header.id),channel=session.header.origin==="subagent"?"hub-worker-result":characters?.voiceCalls?.has(session.header.id)?"voice":"pwa";
     if(["user/message","assistant/message","turn/end"].includes(event.type))track(ready.then(async()=>{const archived=await archiveConversation(session.header,session.snapshotEvents(),channel,session.inheritedEventCount??0),record=archived?.record,endKey=session.header.id+":"+event.seq;if(record&&event.type==="turn/end"&&event.time>=bootAt&&!publishedEnds.has(endKey)){publishedEnds.add(endKey);if(publishedEnds.size>2000)publishedEnds.delete(publishedEnds.values().next().value!);ctx.emit("hub/knowledge-archived",{id:record.id,channel:record.channel,sessionId:record.sessionId});}
       if(record&&event.type==="turn/end"&&event.time>=config.captureSince&&event.data?.reason?.kind!=="completed")for(const source of conversationSources({...record,messages:record.messages.filter(m=>m.role!=="status").slice(-4)}))await curator.enqueue({...source,characterId:captureCharacter?.id});
     }));
@@ -399,7 +402,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
     const signal=AbortSignal.any([curator.lifetime.signal,AbortSignal.timeout(300000)]);let archived=0;
     for(const {header}of await ctx.sessionQuery.listSessions(signal)){
       signal.throwIfAborted();if(header.id.startsWith("hub-goal-")||header.parentSession?.startsWith("hub-goal-")||isKnowledgeEvaluation(header.id)||header.parentSession&&isKnowledgeEvaluation(header.parentSession))continue;
-      const observation=await ctx.sessionQuery.observeSession(header.id,{signal,projectionMode:"none"});try{const record=nativeConversation(header,[...observation.events],header.id.startsWith("minke-im-telegram-")?"telegram":header.origin==="subagent"?"hub-worker-result":"pwa",observation.inheritedEventCount??0,await store.cutoff());if(record&&await store.archive.put(record))archived++;}finally{observation[Symbol.dispose]();}
+      const observation=await ctx.sessionQuery.observeSession(header.id,{signal,projectionMode:"none"});try{const record=nativeConversation(header,[...observation.events],header.origin==="subagent"?"hub-worker-result":"pwa",observation.inheritedEventCount??0,await store.cutoff());if(record&&await store.archive.put(record))archived++;}finally{observation[Symbol.dispose]();}
     }
     await atomicJson(join(store.root,"original-archive-v1.json"),{version:1,at:Date.now(),archived});
   }));
@@ -512,7 +515,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
           try{
             const events=[...observation.events];
             const forgetBefore=await store.cutoff();
-            const original=nativeConversation(header,events,header.id.startsWith("minke-im-telegram-")?"telegram":header.origin==="subagent"?"hub-worker-result":"pwa",observation.inheritedEventCount??0,forgetBefore);if(original)await putOriginal(header,original,true);
+            const original=nativeConversation(header,events,header.origin==="subagent"?"hub-worker-result":"pwa",observation.inheritedEventCount??0,forgetBefore);if(original)await putOriginal(header,original,true);
             for(const event of events){if(event.type!=="turn/end"||!event.time)continue;let sources;try{sources=knowledgeTurnSources(header,events,event,observation.inheritedEventCount??0,forgetBefore);}catch{skipped++;continue;}
               for(const source of sources){if(await curator.enqueue({...await enrich(source,events,event,header.id),id:"organize-v1-"+source.id,conversationId:original?archiveIdAt(header.id,event.time):undefined,channel:source.channel==="hub"?"hub-history":source.channel}))queued++;else duplicates++;}
             }

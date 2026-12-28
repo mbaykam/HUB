@@ -190,7 +190,7 @@ struct HubUsageView: View {
             }
             if let warning = claude.warning { Text(warning).font(.footnote).foregroundStyle(HubTint.warm) }
             if let observed = claude.observedAt.flatMap(readingDate) {
-                Text("From the last reply, \(observed.formatted(.relative(presentation: .named))).")
+                Text("Checked \(observed.formatted(.relative(presentation: .named))).")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

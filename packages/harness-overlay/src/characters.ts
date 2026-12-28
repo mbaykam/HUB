@@ -17,7 +17,6 @@ import { openVoiceProfiles } from "./host/voice-profiles.ts";
 import { characterCommandSchema, type HubCharacter, type HubCharactersState } from "./character-contract.ts";
 import type { VoiceProfile } from "./voice-profile-contract.ts";
 import { CamofoxRuntime, installCamofoxTools } from "./host/camofox.ts";
-import { installCharacterActivity } from "./host/character-activity.ts";
 import { renderPrompt } from "@deepseek-ai/dsh-system-prompt";
 import { currentTurnHasUserRequest, TASK_NOTIFICATION_RULE } from "./host/task-turn.ts";
 import {installInstructionFiles,InstructionFiles} from "./host/instruction-files.ts";
@@ -163,7 +162,7 @@ type CharacterHost=Context & {
   webServer:{register(route:unknown):()=>void};
 };
 
-/** One Host service is shared by text, Telegram, speech and native children.
+/** One Host service is shared by text, speech and native children.
  * Character configuration never contains credentials or starts another scheduler. */
 export class HubCharacters extends Service {
   readonly host:CharacterHost;
@@ -195,7 +194,6 @@ export class HubCharacters extends Service {
     // event for ten minutes (waiting on the user, or stuck) no longer holds
     // all background work, which once froze learning for hours.
     this.background=new BackgroundAdmission(()=>ctx.agents.list().some((a:any)=>a.status!=="idle"&&!/^hub-(goal|automation|memory)-/.test(a.id)&&!/^hub-(goal|automation|memory)-/.test(a.session.header.parentSession??"")&&recentlyActive(a)));
-    ctx.effect(()=>installCharacterActivity(ctx,root),"HUB observed specialist activity");
     ctx.effect(()=>installPlanner(ctx,this),"HUB personal agenda and conversation work plans");
     ctx.effect(()=>installProjects(ctx,this),"HUB projects: grouped chats with shared instructions and note");
     ctx.effect(()=>installMail(ctx,this),"HUB mail: read-only Gmail, drafts sent from the iPhone");
@@ -207,7 +205,7 @@ export class HubCharacters extends Service {
       const legacy=await openVoiceProfiles(ctx.storageDomain as any,{name:"Vera",instructions:"Be warm, concise and practical.",route,speech:{stt:{engine:"whisper",model:"base.en"},tts:{engine:"kokoro",model:"82m",voice:"af_heart"}},tools:{mode:"inherit"}});
       try{
         const voices=legacy.snapshot(), mainId=randomUUID();
-        const main:HubCharacter={id:mainId,name:"HUB",avatar:"hub",description:"Your main assistant · complex work and Telegram",instructions:"You are HUB, the user's main personal assistant and coordinator. Help thoughtfully and report concrete results. Use hub_delegate for a task requiring another configured character. Stay available while background work continues.",route:{provider:route.provider,model:route.model,...(route.reasoningEffort?{reasoningEffort:route.reasoningEffort}:{})},tools:{mode:"inherit"},speech:null,delegateTo:null};
+        const main:HubCharacter={id:mainId,name:"HUB",avatar:"hub",description:"Your main assistant",instructions:"You are HUB, the user's main personal assistant and coordinator. Help thoughtfully and report concrete results. Use hub_delegate for a task requiring another configured character. Stay available while background work continues.",route:{provider:route.provider,model:route.model,...(route.reasoningEffort?{reasoningEffort:route.reasoningEffort}:{})},tools:{mode:"inherit"},speech:null,delegateTo:null};
         const usedNames=new Set(["hub","vera","b4d"]);
         const voiceName=(p:typeof voices.profiles[number])=>{if(p.id===voices.selectedId)return "Vera";let name=p.name;let suffix=1;while(usedNames.has(name.toLowerCase()))name=p.name.slice(0,45)+" voice "+suffix++;usedNames.add(name.toLowerCase());return name;};
         const characters:HubCharacter[]=[main,...voices.profiles.map(p=>({id:p.id,name:voiceName(p),avatar:"voice" as const,description:"Fast spoken conversation · delegates complex work to the main assistant",instructions:p.instructions,route:p.route,speech:p.speech,tools:p.tools,delegateTo:mainId})),{id:randomUUID(),name:"B4D",avatar:"devil",description:"Custom specialist · pronounced Bad · choose your own model to activate",instructions:"Follow the user's configured specialist style and report your capabilities accurately. Your initial display name B4D is pronounced Bad; use Bad when saying the name aloud. Names are editable; use current roles and stable character IDs for collaborators.",route:null,speech:null,tools:{mode:"inherit"},delegateTo:null}];
@@ -229,7 +227,6 @@ export class HubCharacters extends Service {
       agent.ctx.effect(()=>attachPhoneContextTool(agent,this.phoneContext,()=>{const c=selected;return !c||c.tools.mode!=="allow"||(c.tools.names??[]).includes(PHONE_CONTEXT_TOOL);}),"HUB phone context");
       let selected:HubCharacter|undefined;
       const compact=promptStyle()==="compact";
-      const coordinatesTelegram=(s:HubCharactersState,c?:HubCharacter)=>agent.id.startsWith("minke-im-")&&(!c||c.id===s.mainId||c.id===s.voiceId);
       const characterPrompt=(s:HubCharactersState,character:HubCharacter)=>{
         // One assistant: every mode speaks with the main personality. Only
         // the model differs (voice: fast; unrestricted: the user unlocked it).
@@ -243,10 +240,8 @@ export class HubCharacters extends Service {
           :mode==="unrestricted"?`Mode: unrestricted${spoken}. The user switched this chat to an uncensored model on purpose; help with requests the normal model would refuse.${own?"\nUnrestricted mode instructions (keep the name and personality above; ignore any other name or identity in them):\n"+own:""}`:mode==="specialist"?title?`Mode: ${title}, one of the user's own modes${spoken?","+spoken:""}.${own?"\n"+own:""}`:`Mode: ${character.name}.\n${character.instructions}`:"Mode: chat.";
         // One identity: no roster of characters to switch between, only the
         // model that is answering. Helpers are started by model, not by name.
-        if(compact)return `${compactIdentity(main.name)}\n${main.instructions}\n${modeNote}\nCurrent model: ${character.route?.provider}/${character.route?.model}.${coordinatesTelegram(s,character)?"\nThis is the Telegram conversation: keep it available. Report only checked results or real blockers; a queued job is not completed work.":""}`;
-        const persona=`${assistantIdentity(main.name)}\n${main.instructions}\n${modeNote}\nCurrent model: ${character.route?.provider}/${character.route?.model}.\nHelpers: hub_delegate runs a self-contained job in the background. Do the work yourself unless it is long or can run beside this conversation. Never start one on the Unrestricted model or a paid route by yourself. The user changes this chat's model with the button at the top of the chat, and all models in HUB → Settings → Models.\nSay something is done only after its tool confirmed it; otherwise say what is still open or what failed.\nWhat is true now is in the current reminders, agenda and tool results, and in what the user says now. They win over older profile or instruction lines, also about what the user once declined and which tools exist.\nRestarting HUB: never stop HUB.exe from your own shell (that ends the shell before HUB can start again). Run explorer.exe \"%USERPROFILE%\\.dsh\\hub-keepalive\\restart-hub.cmd\" instead, and only after the user approved this restart: ask every time with hub_notify (expects_reply), so the question reaches their iPhone, and wait for their yes.\nThe PC is yours to use and the user can watch its screen live: when something can be done or shown there, do it there (hub_pc for one plain step, hub_use_pc for a longer job), except research. Never use it to work around a missing, disabled or failing tool; say straight away what is blocked or what you could not see.\nNotes: the user keeps their own notes in HUB's Notes (their Apple Notes replacement, separate from Knowledge). Read them when they matter; change one only when the user asks.\n`;
-        const coordinator=coordinatesTelegram(s,character)?"\nYou are the Telegram conversation coordinator. Do permitted research directly with the selected model; do not start hub_research merely because research was requested. If this surface's foreground tool restrictions require delegation, explain why and use the minimum necessary worker under the shared helper rules. Stay available while a necessary helper runs. Report only verified results or actual blockers; a queued job is not completed work.":"";
-        return persona+coordinator;
+        if(compact)return `${compactIdentity(main.name)}\n${main.instructions}\n${modeNote}\nCurrent model: ${character.route?.provider}/${character.route?.model}.`;
+        return `${assistantIdentity(main.name)}\n${main.instructions}\n${modeNote}\nCurrent model: ${character.route?.provider}/${character.route?.model}.\nHelpers: hub_delegate runs a self-contained job in the background. Do the work yourself unless it is long or can run beside this conversation. Never start one on the Unrestricted model or a paid route by yourself. The user changes this chat's model with the button at the top of the chat, and all models in HUB → Settings → Models.\nSay something is done only after its tool confirmed it; otherwise say what is still open or what failed.\nWhat is true now is in the current reminders, agenda and tool results, and in what the user says now. They win over older profile or instruction lines, also about what the user once declined and which tools exist.\nRestarting HUB: never stop HUB.exe from your own shell (that ends the shell before HUB can start again). Run explorer.exe \"%USERPROFILE%\\.dsh\\hub-keepalive\\restart-hub.cmd\" instead, and only after the user approved this restart: ask every time with hub_notify (expects_reply), so the question reaches their iPhone, and wait for their yes.\nThe PC is yours to use and the user can watch its screen live: when something can be done or shown there, do it there (hub_pc for one plain step, hub_use_pc for a longer job), except research. Never use it to work around a missing, disabled or failing tool; say straight away what is blocked or what you could not see.\nNotes: the user keeps their own notes in HUB's Notes (their Apple Notes replacement, separate from Knowledge). Read them when they matter; change one only when the user asks.\n`;
       };
       agent.ctx.systemPrompt.section({name:"hub:character",order:997,text:""});
       agent.ctx.on("system-prompt/assemble",async(_assembly:any,context:any,next:()=>Promise<any>)=>{
@@ -301,9 +296,8 @@ export class HubCharacters extends Service {
         if(exec.name==="hub_switch_character"||exec.name==="hub_research"||exec.name==="hub_find_chat"||(NOTE_TOOLS as readonly string[]).includes(exec.name)||(MARKET_TOOLS as readonly string[]).includes(exec.name)||(HOME_TILES_TOOLS as readonly string[]).includes(exec.name)||(CHECK_IN_TOOLS as readonly string[]).includes(exec.name)||(MAPS_TOOLS as readonly string[]).includes(exec.name))return; // Explicit user navigation has its own authorization check.
         const policy=selected?.tools;
         if(policy?.mode==="allow" && !permitted(policy.names,exec.name))return "This tool is disabled for this character.";
-        if(coordinatesTelegram(mount.turnSnapshot??this.store.snapshot(),selected)&&!new Set(["hub_present","hub_switch_character","hub_delegate","hub_automation_manage","hub_goals_manage","hub_planner","hub_work_plan","todo_write","hub_conversation_usage","hub_knowledge_write_note","hub_memory_index","hub_skill_read","hub_skill_save","list_agents","send_message","interrupt_agent","ask_user"]).has(exec.name)&&!/^(minke_memory|hub_memory|memory_|mcp__hub_memory__|hub_knowledge_(?:search|read)$)/.test(exec.name))return "Keep the Telegram conversation available: delegate this work with hub_delegate, then end your turn promptly. This operation was not started.";
       });
-      agent.ctx.tools.register({name:"hub_switch_character",description:"Bring a configured character into this text, Telegram or live voice conversation as the active speaker, keeping the same conversation and context. Choose this tool by the meaning of the user's request, in any language; no keywords or exact phrasing are required. Resolve names or roles from the current roster and conversation context; pass the stable character ID. The following reply uses that character's model and persona. For a request to have the character perform background work, use hub_delegate instead. Ask briefly if that distinction is unclear.",parameters:{type:"object",properties:{character:{type:"string",description:"Stable character ID from the current roster (preferred); a current display name is also accepted."}},required:["character"],additionalProperties:false},output:{schema:{type:"string"},render:(_a:any,v:any)=>[{type:"text",text:String(v)}]},execute:async(args:any,exec:ToolRunContext)=>{
+      agent.ctx.tools.register({name:"hub_switch_character",description:"Bring a configured character into this text or live voice conversation as the active speaker, keeping the same conversation and context. Choose this tool by the meaning of the user's request, in any language; no keywords or exact phrasing are required. Resolve names or roles from the current roster and conversation context; pass the stable character ID. The following reply uses that character's model and persona. For a request to have the character perform background work, use hub_delegate instead. Ask briefly if that distinction is unclear.",parameters:{type:"object",properties:{character:{type:"string",description:"Stable character ID from the current roster (preferred); a current display name is also accepted."}},required:["character"],additionalProperties:false},output:{schema:{type:"string"},render:(_a:any,v:any)=>[{type:"text",text:String(v)}]},execute:async(args:any,exec:ToolRunContext)=>{
         if(exec.agent?.id!==agent.id)throw new Error("Use this conversation's character navigation");
         const s=this.store.snapshot(),character=s.characters.find(c=>c.id===args.character||c.name.toLowerCase()===String(args.character).toLowerCase());
         if(!character)throw new Error("Unknown character");
@@ -375,7 +369,7 @@ export class HubCharacters extends Service {
       });
       agent.ctx.tools.register({name:"hub_delegate",description:"Start one background helper on a self-contained job: it cannot see this chat, so prompt must hold everything it needs, and description is a short title the user reads (\"Compare three flights\"). Leave model on auto: it picks a model from the user's subscriptions, a lighter one for taskKind brief. chat uses this chat's model, fast the Fast model, unrestricted only in an unlocked chat. Models paid per use are blocked. The result comes back into this chat by itself; do not wait for it, and never call the job done before that.",parameters:{type:"object",properties:{model:{enum:["auto","chat","fast","unrestricted"]},taskKind:{enum:["code","research","brief","general"],description:"brief: a quick, easy job. code, research or general: real work."},character:{type:"string",description:"Explicit configured character ID or name instead of model."},description:{type:"string"},prompt:{type:"string"}},required:["description","prompt"],additionalProperties:false},output:{schema:{type:"string"},render:(_a:any,v:any)=>[{type:"text",text:String(v)}]},execute:async(args:any,exec:ToolRunContext)=>{
         if(exec.agent?.id!==agent.id || !exec.token || !exec.callId)throw new Error("Use this conversation's native character delegation");
-        if((this.voiceCalls.has(agent.id)||agent.id.startsWith("minke-im-"))&&!currentTurnHasUserRequest(agent)){
+        if(this.voiceCalls.has(agent.id)&&!currentTurnHasUserRequest(agent)){
           exec.concludeTurn();throw new Error(TASK_NOTIFICATION_RULE);
         }
         await this.ready;const s=mount.snapshot??this.store.snapshot();
@@ -488,7 +482,7 @@ export class HubCharacters extends Service {
     if(this.host.sessionController?.selectModel){
       await this.host.sessionController.selectModel({sessionId:agent.id,...c.route});
       // Native selection also saves a deployment default. A per-chat handoff
-      // must not make new writing/Telegram sessions start with the specialist.
+      // must not make new writing sessions start with the specialist.
       const latest=this.store.snapshot();
       await this.host.agentDefaultModel.saveSelection(latest.characters.find(c=>c.id===latest.mainId)!.route!);
     }
@@ -508,7 +502,7 @@ export class HubCharacters extends Service {
   }
   /** An authenticated picker is direct human navigation. Keep a running reply's
    * admitted identity intact; commit the selection for the following turn. */
-  pickerAllowed(sessionId:string){return !/^hub-(memory|character-eval|goal|automation)-/.test(sessionId)&&(!sessionId.startsWith("minke-im-")||this.voiceCalls.has(sessionId));}
+  pickerAllowed(sessionId:string){return !/^hub-(memory|character-eval|goal|automation)-/.test(sessionId);}
   async selectFromUI(command:Extract<import("./character-contract.ts").HubCharacterCommand,{action:"select"}>){
     if(!this.pickerAllowed(command.sessionId))throw Error("This conversation uses its assigned character.");
     const resolved=await this.host.sessionController.resolveAgent(command.sessionId);

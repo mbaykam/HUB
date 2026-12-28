@@ -1,10 +1,8 @@
 import {
   app,
-  clipboard,
   dialog,
   ipcMain,
   Menu,
-  safeStorage,
   session,
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
@@ -104,26 +102,6 @@ import {
   type RemoteSettingsBinding,
 } from "./remote-settings";
 import {
-  createCredentialStorage,
-  createMacOSCredentialStorageHelper,
-} from "./credential-storage";
-import {
-  bindRemoteHubIpc,
-  createDiscordNetworkWebSocketPort,
-  DiscordNetworkRuntime,
-  type RemoteHubBinding,
-  RemoteHubCapabilityRuntime,
-  RemoteHubCredentialVault,
-  TelegramNetworkRuntime,
-} from "./remote-hub";
-import {
-  REMOTE_HUB_CHANGED_CHANNEL,
-} from "@minke/harness-overlay/remote-hub-contract.ts";
-import {
-  externalizeAgentTurnPreviews,
-  hubConversationUrl,
-} from "./remote-hub/agent-preview";
-import {
   bindShortcutMenu,
   type ShortcutMenuBinding,
 } from "./shortcut-menu";
@@ -168,8 +146,6 @@ class DesktopApplication {
     | ModelRuntimeSettingsBinding
     | undefined;
   #remoteSettingsBinding: RemoteSettingsBinding | undefined;
-  #remoteHubBinding: RemoteHubBinding | undefined;
-  #remoteHub: RemoteHubCapabilityRuntime | undefined;
   #pluginInstallBinding: PluginInstallBinding | undefined;
   #dataHomeSettingsBinding: DataHomeSettingsBinding | undefined;
   #requestedExitCode: number | undefined;
@@ -520,15 +496,6 @@ class DesktopApplication {
       pluginManagement,
       webSearch: webSearchSettings,
       agentBrowser,
-      telegramControl: async (command) => {
-        const remote = this.#remoteHub;
-        if (!remote) throw new Error("Telegram is initializing");
-        if (command.action === "connect") await remote.dispatch({ kind: "telegram/connect", token: command.token });
-        else if (command.action === "reconnect") await remote.dispatch({ kind: "telegram/reconnect" });
-        else if (command.action === "approve") await remote.dispatch({ kind: "bot/pairing/approve", provider: "telegram", requestId: command.requestId });
-        return remote.getSnapshot().channels.telegram;
-      },
-      agentActivity: async (activity) => { await this.#remoteHub?.notifyAgentActivity(activity); },
       onUnexpectedExit: (exit) => {
         void this.#handleUnexpectedExit(exit);
       },
@@ -580,115 +547,6 @@ class DesktopApplication {
           candidate as IpcMainInvokeEvent,
         ),
     );
-    const telegramNetworkSession = session.fromPartition(
-      "minke:telegram-bot-api",
-      { cache: false },
-    );
-    const telegramNetwork = new TelegramNetworkRuntime({
-      store: minkeConfig.telegramNetwork,
-      session: {
-        fetch: (input, init) =>
-          telegramNetworkSession.fetch(
-            input instanceof URL ? input.href : input,
-            {
-              ...init,
-              bypassCustomProtocolHandlers: true,
-            },
-          ),
-        setProxy: (config) =>
-          telegramNetworkSession.setProxy(config),
-        closeAllConnections: () =>
-          telegramNetworkSession.closeAllConnections(),
-      },
-    });
-    const discordNetworkSession = session.fromPartition(
-      "minke:discord-bot-api",
-      { cache: false },
-    );
-    const discordNetwork = new DiscordNetworkRuntime({
-      fallbackProxyUrl: () =>
-        telegramNetwork.getSnapshot().httpProxyUrl,
-      store: minkeConfig.discordNetwork,
-      webSocket: createDiscordNetworkWebSocketPort(),
-      session: {
-        fetch: (input, init) =>
-          discordNetworkSession.fetch(
-            input instanceof URL ? input.href : input,
-            {
-              ...init,
-              bypassCustomProtocolHandlers: true,
-            },
-          ),
-        setProxy: (config) =>
-          discordNetworkSession.setProxy(config),
-        closeAllConnections: () =>
-          discordNetworkSession.closeAllConnections(),
-        resolveProxy: (url) =>
-          discordNetworkSession.resolveProxy(url),
-      },
-    });
-    const remoteHub = new RemoteHubCapabilityRuntime({
-      dataHome: activeDshHome,
-      credentialAccessMode:
-        process.platform === "win32"
-          ? "automatic"
-          : "explicit",
-      vault: new RemoteHubCredentialVault(
-        app.getPath("userData"),
-        createCredentialStorage(() => safeStorage, {
-          macOSHelper:
-            process.platform === "darwin"
-              ? createMacOSCredentialStorageHelper({
-                  appPath: app.getAppPath(),
-                  defaultApp:
-                    process.defaultApp === true,
-                  executablePath: process.execPath,
-                })
-              : undefined,
-        }),
-      ),
-      credentialClipboard: {
-        writeText: (value) => clipboard.writeText(value),
-      },
-      telegramFetch: telegramNetwork.fetch,
-      telegramNetwork,
-      discordFetch: discordNetwork.fetch,
-      discordNetwork,
-      discordWebSocketFactory:
-        discordNetwork.webSocketFactory,
-      agentRoute: {
-        conversationUrl: (sessionId, panel) => hubConversationUrl(sessionId, remoteAccess.read(), panel),
-        runAgentTurn: async (input, options) =>
-          externalizeAgentTurnPreviews(
-            await runtime.runAgentTurn(input, options),
-            remoteAccess.read(),
-          ),
-      },
-    });
-    this.#remoteHub = remoteHub;
-    this.#remoteHubBinding = bindRemoteHubIpc(
-      ipcMain,
-      remoteHub,
-      (snapshot) => {
-        const window = windows.current;
-        if (
-          window === undefined ||
-          window.isDestroyed() ||
-          window.webContents.isDestroyed()
-        ) {
-          return;
-        }
-        window.webContents.send(
-          REMOTE_HUB_CHANGED_CHANNEL,
-          snapshot,
-        );
-      },
-      (candidate) =>
-        windows.authorize(
-          candidate as IpcMainInvokeEvent,
-        ),
-    );
-    void remoteHub.initialize();
     this.#harnessLifecycle = new HarnessLifecycle({
       runtime,
       remote: remoteAccess,
@@ -730,8 +588,7 @@ class DesktopApplication {
     if (this.#shutdownStarted) return;
     if (
       this.#runtime === undefined &&
-      this.#remoteAccess === undefined &&
-      this.#remoteHub === undefined
+      this.#remoteAccess === undefined
     ) {
       this.#agentBrowser?.dispose();
       this.#agentBrowser = undefined;
@@ -745,21 +602,15 @@ class DesktopApplication {
     this.#shutdownStarted = true;
     const activeRuntime = this.#runtime;
     const activeRemote = this.#remoteAccess;
-    const activeRemoteHub = this.#remoteHub;
-    this.#remoteHub = undefined;
     void (async () => {
       try {
-        await activeRemoteHub?.dispose();
+        await activeRemote?.stop();
       } finally {
         try {
-          await activeRemote?.stop();
+          await activeRuntime?.stop();
         } finally {
-          try {
-            await activeRuntime?.stop();
-          } finally {
-            this.#agentBrowser?.dispose();
-            this.#agentBrowser = undefined;
-          }
+          this.#agentBrowser?.dispose();
+          this.#agentBrowser = undefined;
         }
       }
     })().finally(() => {
@@ -927,8 +778,6 @@ class DesktopApplication {
     this.#modelRuntimeSettingsBinding = undefined;
     this.#remoteSettingsBinding?.dispose();
     this.#remoteSettingsBinding = undefined;
-    this.#remoteHubBinding?.dispose();
-    this.#remoteHubBinding = undefined;
     this.#pluginInstallBinding?.dispose();
     this.#pluginInstallBinding = undefined;
     this.#dataHomeSettingsBinding?.dispose();

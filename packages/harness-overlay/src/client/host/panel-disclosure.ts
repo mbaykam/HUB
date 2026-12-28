@@ -6,7 +6,7 @@ const installStyles=defineOverlayStyle("hub-panel-disclosure",styles);
  * retain keyboard support. Folder trees and chat disclosures stay unchanged. */
 export function installPanelDisclosure(root:Document=document){
   const view=root.defaultView!;const offStyle=installStyles(root),owned=new Map<HTMLDetailsElement,HTMLButtonElement>();
-  const selector='[data-hub-graph-dialog] details,[data-hub-settings-controls] details,[data-hub-instructions] details,[data-hub-characters] details,[data-hub-work] details,[data-hub-goals] details,[data-hub-automations] details,[data-hub-models] details,[data-hub-speech-settings] details,[data-hub-tools] details,[data-knowledge-menu] details,dialog[aria-label="Telegram connection"] details,[data-slot="sidebar.settings"] details';
+  const selector='[data-hub-graph-dialog] details,[data-hub-settings-controls] details,[data-hub-instructions] details,[data-hub-characters] details,[data-hub-work] details,[data-hub-goals] details,[data-hub-automations] details,[data-hub-models] details,[data-hub-speech-settings] details,[data-hub-tools] details,[data-knowledge-menu] details,[data-slot="sidebar.settings"] details';
   function scan(){for(const details of root.querySelectorAll<HTMLDetailsElement>(selector)){
     if(details.hasAttribute("data-hub-action-menu")||details.hasAttribute("data-hub-compact-disclosure")||details.closest('[data-knowledge-tree]')||details.querySelector(':scope > [data-hub-collapse]'))continue;
     const summary=details.querySelector<HTMLElement>(":scope > summary");if(!summary)continue;

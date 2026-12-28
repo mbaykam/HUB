@@ -8,7 +8,7 @@ import { KnowledgeCurator } from "../packages/harness-overlay/src/host/knowledge
 import { knowledgeActivity } from "../packages/harness-overlay/src/host/knowledge-activity.ts";
 import { nativeConversation, conversationSources } from "../packages/harness-overlay/src/host/knowledge-archive.ts";
 
-const quote="I use Telegram for my daily conversations and prefer a concise explanation.";
+const quote="I use Mastodon for my daily conversations and prefer a concise explanation.";
 async function fixture(t,generate){
   const root=await mkdtemp(join(tmpdir(),"hub-activity-"));t.after(()=>rm(root,{recursive:true,force:true}));
   const store=new KnowledgeStore(join(root,"vault"),join(root,"private"));await store.initialize();

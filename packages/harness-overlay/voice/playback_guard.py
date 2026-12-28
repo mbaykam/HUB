@@ -1,6 +1,6 @@
 """Per-call speakerphone protection through synthesis, playback and its tail.
 
-Browser/Telegram echo cancellation is best effort. Verify foreground microphone
+Browser echo cancellation is best effort. Verify foreground microphone
 candidates against a bounded RAM-only reference of sent audio before admitting
 an interruption. Capture stays open; discarded candidates become silence in the
 downstream STT/VAD clock. No audio is written or sent to a separate model.

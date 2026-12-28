@@ -12,7 +12,6 @@ need additional configuration. Some guides still describe the older web app.
 | Find memory, share skills, inspect tools and understand compaction | [Memory, skills and context](MEMORY_SKILLS_AND_CONTEXT.md) |
 | Manage scheduled, repeated or conditional tasks | [Automations](automations.md) |
 | Run background outcomes with characters, checkpoints and evidenced results | [Goals](goals.md) |
-| Pair a text bot or understand incoming user-account calls | [Telegram](telegram.md) |
 | Configure optional browser capabilities and visual results | [Browsing](browsing.md) |
 | Understand project/component credits | [Sources](sources.md) |
 | Apply a compatible PWA interface update | [UI updates](../HUB_UI_UPDATES.md) |

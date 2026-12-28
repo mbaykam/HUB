@@ -1,6 +1,6 @@
 # Voice conversations
 
-[Documentation](README.md) · [Setup](setup.md) · [Telegram](telegram.md)
+[Documentation](README.md) · [Setup](setup.md)
 
 HUB connects speech recognition and local voice synthesis around the configured voice character. Set shared
 engines and languages in **Settings → HUB → Speech**; choose each character’s
@@ -115,8 +115,7 @@ the active voice interface focused on the conversation.
 With the optional voice runtime enabled, HUB prepares the selected local speech
 models after startup. PWA calls retain prepared model weights between calls;
 each call still gets fresh recognition, transcript buffers, controls and native
-authorization. The optional Telegram listener also prepares its selected speech
-models before reporting ready. Preparation never opens the microphone or sends
+authorization. Preparation never opens the microphone or sends
 a model request. Changing the speech configuration may require fresh preparation
 for the next call.
 
@@ -148,7 +147,7 @@ runtime errors remain visible.
 
 ## Delegation and live views
 
-In a text, Telegram or live voice conversation, ask naturally for the character you want
+In a text or live voice conversation, ask naturally for the character you want
 to speak with. For example, **I'd like to chat with Vera for a bit** or
 **Biraz Vera’yla sohbet etmek istiyorum** switches the active speaker to Vera.
 No command or fixed phrase is required. Your following messages use her model
@@ -171,10 +170,6 @@ Ask Conversation to research something; it hands the task to HUB's configured
 model/tool policy. Work appears in the native conversation/work list and the
 completed reply can be spoken automatically when the caller is quiet. Open chat
 opens the current native conversation; Home does not end the call.
-
-The same PWA view can observe an incoming Telegram call and show its transcript
-without opening another microphone session. Telegram call provisioning is
-separate from pairing the text bot; see [Telegram](telegram.md).
 
 ## Verification
 

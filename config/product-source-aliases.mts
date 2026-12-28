@@ -14,30 +14,6 @@ export interface ProductSourceEntry {
 export const PRODUCT_SOURCE_ENTRIES:
   readonly ProductSourceEntry[] = Object.freeze([
     {
-      specifier: "@lencx/minke-im-discord",
-      target: "packages/im-discord/src/index.ts",
-    },
-    {
-      specifier: "@lencx/minke-im-gateway",
-      target: "packages/im-gateway/src/index.ts",
-    },
-    {
-      specifier: "@lencx/minke-im-gateway/sqlite",
-      target: "packages/im-gateway/src/sqlite.ts",
-    },
-    {
-      specifier: "@lencx/minke-im-gateway/weixin",
-      target: "packages/im-gateway/src/weixin.ts",
-    },
-    {
-      specifier: "@lencx/minke-im-telegram",
-      target: "packages/im-telegram/src/index.ts",
-    },
-    {
-      specifier: "@lencx/minke-im-weixin",
-      target: "packages/im-weixin/src/index.ts",
-    },
-    {
       specifier: "@lencx/minke-model-runtime",
       target: "packages/model-runtime/src/core.ts",
     },

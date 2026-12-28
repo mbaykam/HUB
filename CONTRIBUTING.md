@@ -53,7 +53,7 @@ workflow; do not advertise unverified platform downloads.
 
 Starting with v1.0.0, releases focus on complete, polished features. Finish the
 user workflow, including useful feedback and failure recovery, before calling a
-feature done. Verify affected PWA and Telegram paths, preserve existing data and
+feature done. Verify affected iPhone and PWA paths, preserve existing data and
 settings, and ship matching tested runtime/PWA builds. Keep unfinished work out
 of published feature claims. Follow the [release standard](RELEASING.md).
 

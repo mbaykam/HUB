@@ -59,7 +59,7 @@ export function installMobileSettings(root: Document = document): () => void {
     let selected: HTMLButtonElement | undefined;
     const descriptions: Record<string, string> = {
       General: "Appearance, language & conversations",
-      HUB: "Characters, Knowledge AI, Telegram & workspace", Minke: "Characters, Knowledge AI, Telegram & workspace",
+      HUB: "Characters, Knowledge AI & workspace", Minke: "Characters, Knowledge AI & workspace",
       Models: "Models, providers & connections",
       Plugins: "Extensions & integrations",
       "Agent presets": "Instructions & assistant behavior",

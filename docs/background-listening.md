@@ -9,7 +9,7 @@ It waits for speech recognition and ongoing replies to finish before doing so.
 
 Settings → Speech → **Background listening** controls the idle interval, up to
 three wake phrases and recent background context. These settings are shared by
-PWA and Telegram calls; character voices and model choices stay unchanged.
+all calls; character voices and model choices stay unchanged.
 
 All surrounding speech can enter the recent context; HUB does not try to identify
 the speaker. Before waking, the excerpt stays only in RAM on the host PC. The

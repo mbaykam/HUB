@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.10.74
+
+- HUB no longer contains Telegram, Discord or WeChat: the bots, Telegram calls, their settings pages and the saved-login helper are gone. Settings and jobs saved by an older version still open. The iPhone app is the way to reach HUB.
+
+## 1.10.73
+
+- Memory: a fact about you that changed takes the place of the old one, with Undo, and repeats stay out of your profile. A chat with many facts worth keeping no longer loses all but four.
+
+## 1.10.72
+
+- Usage: opening or reloading the page asks Claude Code for its current limits, instead of showing the numbers from the last reply. This uses none of the limit.
+
 ## 1.10.71
 
 - Chats: the assistant notices what you say in passing, such as an appointment, something that ran out, or a plan that clashes with an earlier decision, and offers one useful thing. It stays quiet when nothing needs doing.

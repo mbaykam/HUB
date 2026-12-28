@@ -29,6 +29,8 @@ export class GoalsStore {
   private record(g:HubGoal,kind:string,message:string){g.updatedAt=this.ports.now();g.history.push({at:g.updatedAt,kind,message:message.slice(0,2500),revision:g.revision});if(g.history.length>2000)g.history.shift();}
   async initialize(){
     try{this.state=JSON.parse(await readFile(join(this.root,"goals.json"),"utf8"));}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
+    // An older HUB could save a notification destination that no longer exists.
+    for(const job of this.state.goals)job.notification="pwa";
     let changed=false;for(const g of this.state.goals){validateGoal(g);for(const r of g.rounds)if(r.status==="running"){
       r.status="interrupted";r.finishedAt=this.ports.now();r.error="Host stopped during this round; partial work remains in its session.";
       const uncertain=g.approvals.some(a=>a.status==="consumed"&&!a.result)||g.resources.writeFolders.length>0;
@@ -224,7 +226,7 @@ export function validateGoal(v:any):GoalInput {
   if(l.workingHours){const h=l.workingHours;if(!Number.isInteger(h.start)||!Number.isInteger(h.end)||h.start<0||h.start>1439||h.end<0||h.end>1439||h.start===h.end||!Array.isArray(h.days)||!h.days.length||h.days.some((d:any)=>!Number.isInteger(d)||d<0||d>6))throw Error("Invalid working hours");new Intl.DateTimeFormat("en",{timeZone:h.timezone}).format(0);}
   if(!["continue","fresh"].includes(s.repeat)||!['skip','catch-up'].includes(s.missed))throw Error("Invalid recurrence policy");
   if(s.trigger?.kind!=="manual")validateAutomation({...defaultAutomation,title:v.title,prompt:v.objective,characterId:v.characterId,trigger:s.trigger});
-  if(!["read-only","ask"].includes(v.recovery)||typeof v.humanApproval!=="boolean"||!['pwa','telegram'].includes(v.notification)||v.notification==="telegram"&&!/^minke-im-telegram-[a-f0-9]{32}$/.test(v.sourceSessionId??""))throw Error("Choose recovery, verification and a paired notification destination.");
+  if(!["read-only","ask"].includes(v.recovery)||typeof v.humanApproval!=="boolean"||v.notification!=="pwa")throw Error("Choose recovery and verification; notification is pwa.");
   if(research){const cap=RESEARCH_LIMITS[research.depth];if(!r.browser||r.knowledge!== (research.sources==="web+knowledge")||r.knowledgeOutput||r.folders.length||r.files.length||r.writeFolders.length||r.tools.length||v.helpers.length||v.fallbacks?.length||v.verifierId||s.trigger?.kind!=="manual"||s.repeat!=="continue"||l.maxRounds>cap.rounds||l.maxSteps>cap.steps||l.maxOutputTokens>cap.output||l.activeMinutes>cap.minutes)throw Error("Research uses bounded, read-only resources and one configured researcher.");}
   return structuredClone({...(research?{research}:{}),title:v.title.trim(),objective:v.objective,criteria:v.criteria.map((c:string)=>c.trim()),characterId:v.characterId,approach:v.approach,instructions:v.instructions,helpers:[...new Set(v.helpers)] as string[],fallbacks:[...new Set(v.fallbacks??[])] as string[],verifierId:v.verifierId||undefined,resources:r,limits:l,schedule:s,recovery:v.recovery,humanApproval:v.humanApproval,notification:v.notification,sourceSessionId:v.sourceSessionId});
 }

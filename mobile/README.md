@@ -130,7 +130,7 @@ chat; navigation checks the same original HUB and authenticated conversation lis
 Ending during admission waits for the owned receipt to finish and closes it;
 failed cleanup keeps an explicit retry instead of pretending the call ended.
 Reconnect uses the owned call, without resubmitting a user task or creating a
-second conversation. Existing web/Telegram calls block a second native call.
+second conversation. Existing web calls block a second native call.
 
 Background listening uses the server's existing local wake-word path and configured
 wake phrase; it does not add a hosted model or keep Soniox recognition running in

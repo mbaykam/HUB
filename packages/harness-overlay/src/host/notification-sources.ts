@@ -8,8 +8,8 @@ import {siriSessions} from "./siri.ts";
 import {checkInSessions} from "./check-in.ts";
 
 /** Sessions that never notify on their own: background workers, Knowledge, goals,
- * automations, Telegram (which notifies itself) and live voice calls. */
-const QUIET=/^(hub-(goal|memory|automation|voice|knowledge)-|minke-im-telegram-|hub-eval)/;
+ * automations and live voice calls. */
+const QUIET=/^(hub-(goal|memory|automation|voice|knowledge)-|hub-eval)/;
 
 const textOf=(content:unknown):string=>typeof content==="string"?content:Array.isArray(content)?content.map(part=>typeof part==="string"?part:part?.type==="text"&&typeof part.text==="string"?part.text:"").join(" "):"";
 /** The last thing the assistant said, as one plain short line. */

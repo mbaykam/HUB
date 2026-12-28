@@ -41,15 +41,6 @@ import {
   parseWebSearchSettings,
   type WebSearchSettings,
 } from "@minke/harness-overlay/web-search-settings-contract.ts";
-import {
-  DEFAULT_DISCORD_NETWORK_SETTINGS,
-  DEFAULT_TELEGRAM_NETWORK_SETTINGS,
-  parseDiscordNetworkSettings,
-  parseTelegramNetworkSettings,
-  type DiscordNetworkSettings,
-  type TelegramNetworkSettings,
-} from "@minke/harness-overlay/remote-hub-contract.ts";
-
 /** Current schema version of the unified HUB desktop configuration. */
 export const MINKE_CONFIG_VERSION = 5;
 const LEGACY_MINKE_CONFIG_VERSIONS = new Set([1, 2, 3, 4]);
@@ -63,8 +54,6 @@ export interface MinkeConfigDocument {
   remote: RemoteSettings;
   plugins: PluginManagementSettings;
   webSearch: WebSearchSettings;
-  telegramNetwork: TelegramNetworkSettings;
-  discordNetwork: DiscordNetworkSettings;
   appUpdate: AppUpdateSettings;
   browser: BrowserSettings;
   dshHome?: string;
@@ -78,8 +67,6 @@ const CONFIG_KEYS = new Set([
   "remote",
   "plugins",
   "webSearch",
-  "telegramNetwork",
-  "discordNetwork",
   "appUpdate",
   "browser",
   "dshHome",
@@ -109,12 +96,6 @@ export function createDefaultMinkeConfigDocument():
     webSearch: {
       ...DEFAULT_WEB_SEARCH_SETTINGS,
     },
-    telegramNetwork: {
-      ...DEFAULT_TELEGRAM_NETWORK_SETTINGS,
-    },
-    discordNetwork: {
-      ...DEFAULT_DISCORD_NETWORK_SETTINGS,
-    },
     appUpdate: {
       ...DEFAULT_APP_UPDATE_SETTINGS,
     },
@@ -139,6 +120,9 @@ function parseStoredRemoteSettings(
 }
 
 /** Validate and copy one unified HUB desktop configuration document. */
+/** Sections an older HUB saved. They are accepted, ignored and not written back. */
+const RETIRED_CONFIG_KEYS = new Set(["telegramNetwork", "discordNetwork"]);
+
 export function parseMinkeConfigDocument(
   value: unknown,
 ): MinkeConfigDocument {
@@ -152,7 +136,9 @@ export function parseMinkeConfigDocument(
   const record = value as Record<string, unknown>;
   const keys = Object.keys(record);
   if (
-    keys.some((key) => !CONFIG_KEYS.has(key)) ||
+    keys.some((key) =>
+      !CONFIG_KEYS.has(key) && !RETIRED_CONFIG_KEYS.has(key)
+    ) ||
     !Object.hasOwn(record, "version") ||
     !Object.hasOwn(record, "shortcuts") ||
     !Object.hasOwn(record, "terminal") ||
@@ -198,18 +184,6 @@ export function parseMinkeConfigDocument(
       record.webSearch === undefined
         ? { ...DEFAULT_WEB_SEARCH_SETTINGS }
         : parseWebSearchSettings(record.webSearch),
-    telegramNetwork:
-      record.telegramNetwork === undefined
-        ? { ...DEFAULT_TELEGRAM_NETWORK_SETTINGS }
-        : parseTelegramNetworkSettings(
-            record.telegramNetwork,
-          ),
-    discordNetwork:
-      record.discordNetwork === undefined
-        ? { ...DEFAULT_DISCORD_NETWORK_SETTINGS }
-        : parseDiscordNetworkSettings(
-            record.discordNetwork,
-          ),
     appUpdate:
       record.appUpdate === undefined
         ? { ...DEFAULT_APP_UPDATE_SETTINGS }

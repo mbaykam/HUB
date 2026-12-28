@@ -9,7 +9,7 @@ export interface GoalInput {
   resources:{knowledge:boolean;browser:boolean;folders:string[];files:string[];writeFolders:string[];tools:string[];knowledgeOutput:boolean};
   limits:{maxRounds:number;activeMinutes:number;maxSteps:number;maxOutputTokens:number;dailyRounds:number;dailyBudget:number;totalBudget:number;inputPrice:number;outputPrice:number;deadline?:number;workingHours?:{start:number;end:number;timezone:string;days:number[]}};
   schedule:{trigger:GoalTrigger;repeat:"continue"|"fresh";missed:"skip"|"catch-up"};
-  recovery:"read-only"|"ask";humanApproval:boolean;notification:"pwa"|"telegram";sourceSessionId?:string;
+  recovery:"read-only"|"ask";humanApproval:boolean;notification:"pwa";sourceSessionId?:string;
 }
 export type GoalStatus="draft"|"scheduled"|"planning"|"working"|"verifying"|"waiting-hours"|"waiting-foreground"|"waiting-credit"|"waiting-budget"|"needs-input"|"needs-approval"|"paused"|"completed"|"stopped"|"archived";
 export interface GoalMilestone {id:string;title:string;dependsOn:string[];status:"pending"|"working"|"done";evidence:string[]}

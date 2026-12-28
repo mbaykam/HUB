@@ -1,6 +1,5 @@
 import { defineOverlayStyle } from "../shared/style-runtime.ts";
 import { installMobileMemory } from "./mobile-memory.ts";
-import { installMobileTelegram } from "./mobile-telegram.ts";
 import { installMobileUsageMeter } from "./mobile-usage-meter.ts";
 import { installMobileVoiceHistory, type VoiceHistorySessions } from "./mobile-voice-history.ts";
 import type { VoiceHistoryClient } from "./voice-history.ts";
@@ -44,7 +43,6 @@ export function installHubSettingsControls(
   const usage = root.createElement("div");
   const voiceHistory = root.createElement("div");
   container.append(heading, intro, connections, knowledge, usage, voiceHistory);
-  const removeTelegram = installMobileTelegram(connections, root);
   const removeKnowledge = installMobileMemory(knowledge, root, {launcherOnly:true});
   const removeUsage = installMobileUsageMeter(usage, root);
   const removeVoiceHistory = installMobileVoiceHistory(voiceHistory, root, sessions, () => {
@@ -56,7 +54,7 @@ export function installHubSettingsControls(
     root.querySelector<HTMLButtonElement>("[data-minke-mobile-right-drawer-close]")?.click();
   }, history);
   return () => {
-    removeVoiceHistory(); removeUsage(); removeKnowledge(); removeTelegram();removeSpeech();removeModels();
+    removeVoiceHistory(); removeUsage(); removeKnowledge(); removeSpeech();removeModels();
     container.replaceChildren();
     container.removeAttribute("data-hub-settings-controls");
     removeStyles();

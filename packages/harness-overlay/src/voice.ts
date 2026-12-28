@@ -2,10 +2,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
 import { createVoiceBridgeServer } from "./host/voice-bridge-server.ts";
 import { openNativeVoiceSession, validateVoiceModel, type VoiceModelCatalog, type NativeVoiceContext } from "./host/voice-session.ts";
-import { startVoiceSidecar, VoiceSidecarCleanupError, type VoiceSubprocess, type VoiceSidecar } from "./host/voice-sidecar.ts";
+import { VoiceSidecarCleanupError, type VoiceSubprocess } from "./host/voice-sidecar.ts";
 import { createVoiceWeb } from "./host/voice-web.ts";
 import { openConversationHistory, type ConversationStorage } from "./host/conversation-history.ts";
 import { parseVoiceIceServers, type VoiceIceServer } from "./voice-ice-contract.ts";
@@ -32,7 +31,7 @@ import { cropScreenFrame } from "./host/voice-screen.ts";
 
 export const name = "hub-voice";
 export const inject = ["hubCharacters", "llm", "agents", "agentPresets", "tools", "sessionController", "storageDomain", "connection", "webServer", "subprocess", "credentials", "attachments"];
-export interface Config { python: string; provider: string; model: string; reasoningEffort?: string; iceServers?: VoiceIceServer[]; taskModel?: VoiceModelRoute; telegramCallAccount?: string }
+export interface Config { python: string; provider: string; model: string; reasoningEffort?: string; iceServers?: VoiceIceServer[]; taskModel?: VoiceModelRoute }
 interface Context extends NativeVoiceContext {
   hubCharacters: HubCharacters;
   credentials?: SpeechCredentials;
@@ -68,9 +67,7 @@ export function apply(ctx: Context, config: Config): void {
   let profiles: Awaited<ReturnType<typeof openVoiceProfiles>> | undefined;
   let profileHandler: ReturnType<typeof createVoiceProfilesHandler> | undefined;
   let cleanupUncertain = false;
-  let telegramListener: VoiceSidecar | undefined;
   let preparedRuntime: ReturnType<typeof createPreparedVoiceRuntime> | undefined;
-  let telegramState: "disabled" | "starting" | "ready" | "unavailable" = config.telegramCallAccount ? "starting" : "disabled";
   const taskPolicies = createVoiceTaskPolicies(ctx, ctx.storageDomain);
   const presentations = ctx.hubCharacters.presentations;
   let renderer: Promise<string> | undefined;
@@ -132,12 +129,7 @@ export function apply(ctx: Context, config: Config): void {
           return release;
         } catch (error) { offScreen?.();lease.release(); throw error; }
       },
-    }); }, { async incoming() {
-      if (!web || !telegramListener || lifetime.signal.aborted) throw new Error("Telegram call admission is unavailable");
-      const call = await web.openTelegram();
-      const sonioxKey=call.speech?.stt.engine==="soniox"?(await ctx.credentials?.resolve("SONIOX_API_KEY"))?.value:undefined;
-      return { callId: call.callId, speech: call.speech, ...(sonioxKey?{sonioxKey}:{}) };
-    } });
+    }); });
     bridge = localBridge;
     if (lifetime.signal.aborted) { await localBridge.dispose(); return; }
     preparedRuntime = createPreparedVoiceRuntime(ctx.subprocess, { python: config.python,
@@ -166,15 +158,8 @@ export function apply(ctx: Context, config: Config): void {
         const text=await prepareVoiceShare(ctx,call.sessionId,uploads,instruction);
         await localBridge.share(call.callId,requestId,text);
       },
-      async open(signal, sessionId, transport) {
+      async open(signal, sessionId) {
         if (cleanupUncertain) throw new Error("Voice cleanup requires host recovery");
-        // Telegram always keeps its main orchestrator. A spoken companion gets
-        // its own native voice conversation while retaining shared HUB memory.
-        if (sessionId?.startsWith("minke-im-")) {
-          const source = await ctx.sessionController.resolveAgent(sessionId);
-          if ("error" in source) throw new Error("Could not resume the selected conversation");
-          sessionId = undefined;
-        }
         // Capture ONCE before async validation. A concurrent saved-profile edit
         // changes the next call, never this admission or the active native turn.
         const began = Date.now(), lap = (step: string) => noteHostStep("voice", step, `${Date.now() - began} ms`);
@@ -196,17 +181,6 @@ export function apply(ctx: Context, config: Config): void {
         const call = await localBridge.open(sessionId, profile);
         lap("host-conversation");
         try {
-          if (transport === "telegram") {
-            if (!telegramListener) throw new Error("Telegram call listener is unavailable");
-            const listener = telegramListener;
-            const sidecar: VoiceSidecar = { done: listener.done, request: (...args) => listener.request(...args),
-              async stop() {
-                const response = await listener.request("/offer", "POST", { action: "hangup", callId: call.callId });
-                if (response.status !== 200) throw new Error("Telegram call shutdown could not be confirmed");
-              } };
-            return { ...call, sidecar, speech: profile.speech, transport,
-              profile: { id: profile.id, name: profile.name, revision: state.revision, speech: profile.speech } };
-          }
           const sidecar = await preparedRuntime!.open(call.callId, profile.speech, iceServers, signal);
           lap("host-admitted");
           return { ...call, sidecar, profile: { id: profile.id, name: profile.name, revision: state.revision, speech: profile.speech }, ...(iceServers.length ? { iceServers } : {}) };
@@ -246,21 +220,6 @@ export function apply(ctx: Context, config: Config): void {
         return { providers, tools, speech: await speechCatalog() };
       },
     });
-    if (config.telegramCallAccount) {
-      if (!isAbsolute(config.telegramCallAccount)) throw new Error("Telegram call account path must be absolute");
-      try {
-        telegramListener = await startVoiceSidecar(ctx.subprocess, { python: config.python,
-          script: fileURLToPath(new URL("../voice/telegram_calls.py", import.meta.url)),
-          bridgeUrl: localBridge.url, bridgeToken: localBridge.token, callId: randomUUID(),
-          telegramAccount: config.telegramCallAccount,
-          speech: selectedSpeech(),
-        }, lifetime.signal, { startupMs: 60000 });
-        const warmed = await telegramListener.request("/prepare", "POST", { speech: selectedSpeech() });
-        if (warmed.status !== 200 || warmed.body.ok !== true) throw new Error("Telegram speech models could not prepare");
-        telegramState = "ready";
-        void telegramListener.done.finally(() => { telegramState = "unavailable"; }).catch(() => {});
-      } catch { telegramState = "unavailable"; }
-    }
   })();
   // Keep startup rejection handled even if no browser ever opens voice.
   void startup.catch(() => {});
@@ -311,11 +270,6 @@ export function apply(ctx: Context, config: Config): void {
   void startup.then(prepareSamples).catch(() => {});
   const sampleTimer = setInterval(prepareSamples, 60000); sampleTimer.unref();
   off.push(() => clearInterval(sampleTimer));
-  off.push(ctx.webServer.register({ kind: "exact", path: "/api/hub/voice/telegram-calls", async handler(request, response) {
-    const rejected = ctx.connection.requestRejection(request);
-    response.writeHead(rejected ?? (request.headers["sec-fetch-site"] === "cross-site" ? 403 : request.method === "GET" ? 200 : 405), { "content-type": "application/json", "cache-control": "no-store" });
-    response.end(JSON.stringify(rejected || request.headers["sec-fetch-site"] === "cross-site" ? { error: "unauthorized" } : { state: telegramState, incomingOnly: true }));
-  } }));
   off.push(ctx.webServer.register({ kind: "exact", path: "/api/hub/voice/client.js", async handler(request, response) {
     const rejection = ctx.connection.requestRejection(request);
     if (rejection || request.headers["sec-fetch-site"] === "cross-site") { response.writeHead(rejection ?? 403); response.end(); return; }
@@ -332,6 +286,6 @@ export function apply(ctx: Context, config: Config): void {
     off.forEach(remove => remove()); offTitles?.(); screenTools?.dispose(); lifetime.abort();
     await startup.catch(() => {});
     try { await web?.dispose(); }
-    finally { try { await preparedRuntime?.close(); } finally { try { await telegramListener?.stop(); } finally { try { await bridge?.dispose(); } finally { await downloads.close(); await speechFlight?.catch(() => {}); try { await taskPolicies.close(); } finally { await profiles?.close(); await history?.close(); } } } } }
+    finally { try { await preparedRuntime?.close(); } finally { try { await bridge?.dispose(); } finally { await downloads.close(); await speechFlight?.catch(() => {}); try { await taskPolicies.close(); } finally { await profiles?.close(); await history?.close(); } } } }
   }, "hub-voice lifetime");
 }

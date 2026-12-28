@@ -52,10 +52,6 @@ import {
   installTrustedHostControl,
 } from "./host/trusted-host-control.ts";
 import {
-  calibrateMinkeImIdentity,
-  isMinkeImSessionId,
-} from "./host/im-identity.ts";
-import {
   parseFileManagerDiffRequest,
   parseFileManagerListRequest,
   parseFileManagerPreviewRequest,
@@ -355,14 +351,10 @@ export function apply(
     () => () => previews.dispose(),
     "minke-host: Remote HTML previews",
   );
-  ctx.on("agent/created", ({ agent }) => {
-    calibrateMinkeImIdentity(agent);
-  });
   installAgentTurnControl(ctx, undefined, {
     async prepareMedia(input,signal){const service=(ctx as any).get("hubKnowledgeAssets");if(!service?.assets)throw Error("Knowledge attachments are unavailable");return prepareKnowledgeMedia(input,service.assets,(ctx as any).attachments,signal);},
     previewPublisher: {
       async publish(input) {
-        if (!isMinkeImSessionId(input.sessionId)) return [];
         const agent = ctx.agents.get(input.sessionId);
         return await previews.publish({
           cwd: agent?.session.header?.cwd ?? rootPath,

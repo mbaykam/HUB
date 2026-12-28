@@ -355,12 +355,6 @@ test("desktop settings share one versioned HUB config", async () => {
       await store.webSearch.read(),
       DEFAULT_WEB_SEARCH_SETTINGS,
     );
-    assert.deepEqual(await store.telegramNetwork.read(), {
-      httpProxyUrl: "",
-    });
-    assert.deepEqual(await store.discordNetwork.read(), {
-      httpProxyUrl: "",
-    });
     assert.deepEqual(await store.appUpdate.read(), {
       autoDownload: true,
     });
@@ -394,12 +388,6 @@ test("desktop settings share one versioned HUB config", async () => {
       store.webSearch.write({
         fallbackEnabled: false,
       }),
-      store.telegramNetwork.write({
-        httpProxyUrl: "http://127.0.0.1:7897",
-      }),
-      store.discordNetwork.write({
-        httpProxyUrl: "http://127.0.0.1:7898",
-      }),
       store.browser.write({
         webUserAgent: "Ordinary/1",
         agentUserAgent: "Agent/2",
@@ -432,12 +420,6 @@ test("desktop settings share one versioned HUB config", async () => {
       webSearch: {
         fallbackEnabled: false,
       },
-      telegramNetwork: {
-        httpProxyUrl: "http://127.0.0.1:7897",
-      },
-      discordNetwork: {
-        httpProxyUrl: "http://127.0.0.1:7898",
-      },
       appUpdate: {
         autoDownload: true,
       },
@@ -453,6 +435,24 @@ test("desktop settings share one versioned HUB config", async () => {
     if (process.platform !== "win32") {
       assert.equal((await stat(store.path)).mode & 0o077, 0);
     }
+  });
+});
+
+test("settings saved with the retired messenger sections still open and drop them", async () => {
+  await withStore(async ({ root, store }) => {
+    await mkdir(join(root, "desktop"), { recursive: true });
+    await writeFile(store.path, JSON.stringify({
+      version: MINKE_CONFIG_VERSION,
+      shortcuts: { "session.new": "Mod+N" },
+      terminal: DEFAULT_TERMINAL_SETTINGS,
+      telegramNetwork: { httpProxyUrl: "" },
+      discordNetwork: { httpProxyUrl: "" },
+    }));
+    assert.deepEqual(await store.shortcuts.read(), { "session.new": "Mod+N" });
+    await store.webSearch.write({ fallbackEnabled: false });
+    const saved = JSON.parse(await readFile(store.path, "utf8"));
+    assert.deepEqual(saved.shortcuts, { "session.new": "Mod+N" });
+    assert.equal("telegramNetwork" in saved || "discordNetwork" in saved, false);
   });
 });
 

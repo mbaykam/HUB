@@ -1,7 +1,7 @@
 # Speech recognition and reply language
 
 Open **Settings → Speech** to choose recognition and spoken-language settings.
-These settings are shared by PWA and Telegram calls; a character chooses a voice.
+These settings are shared by all calls; a character chooses a voice.
 
 **English + Türkçe only** verifies every completed utterance against those two
 languages, including long utterances. Local streaming recognition still supplies

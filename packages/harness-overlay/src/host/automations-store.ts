@@ -31,6 +31,8 @@ export class AutomationsStore {
   private async save(){this.state.revision++;const next=structuredClone(this.state);await atomicJson(join(this.root,"automations.json"),next);this.committed=next;}
   async initialize(){
     try{this.state=JSON.parse(await readFile(join(this.root,"automations.json"),"utf8"));}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
+    // An older HUB could save a notification destination that no longer exists.
+    for(const job of this.state.automations)job.notification="pwa";
     let changed=false;for(const job of this.state.automations){validateAutomation(job);if(["checking","running"].includes(job.status)&&!job.runs.some(r=>r.status==="running")){job.status="scheduled";changed=true;}for(const run of job.runs)if(run.status==="running"){run.status="interrupted";run.error="Host stopped during execution. Inspect the recorded task before retrying; external effects may already have happened.";run.finishedAt=this.ports.now();changed=true;
       // A reminder is sent again under the same receipt, so the phone shows it
       // once; a repeating check only reads, so it simply runs at its next time.
@@ -234,7 +236,7 @@ export function validateAutomation(value:any):AutomationInput {
   if(!value.allowWrites&&value.tools.some((n:string)=>!readOnly.has(n)))throw Error("Additional tools require explicit external-action permission");
   for(const [key,min,max]of [["maxOutputTokens",256,8192],["maxSteps",1,6],["dailyMaxRuns",1,48]] as const)if(!Number.isInteger(value[key])||value[key]<min||value[key]>max)throw Error("Invalid task limit: "+key);
   for(const key of ["dailyBudget","inputPrice","outputPrice"])if(!Number.isFinite(value[key])||value[key]<=0||value[key]>100)throw Error("Invalid usage estimate");
-  if(!["pwa","telegram"].includes(value.notification)||value.notification==="telegram"&&!/^minke-im-telegram-[a-f0-9]{32}$/.test(value.sourceSessionId??""))throw Error("Telegram notifications require the originating authorized Telegram chat");
+  if(value.notification!=="pwa")throw Error("Results are saved in HUB; set notification to pwa");
   if(value.goalId!==undefined&&(typeof value.goalId!=="string"||!/^[-a-f0-9]{36}$/.test(value.goalId)))throw Error("Invalid linked goal ID");
   const t=value.trigger;if(!t||!["once","interval","calendar","date","watch","event"].includes(t.kind))throw Error("Set trigger.kind to one of: once {at: epoch milliseconds}, interval {seconds >= 300}, calendar {hour, minute, days 0-6, timezone}, date {day, month 1-12 or none for every month, hour, minute, timezone}, watch {url, rule, seconds}, event {event}.");
   if(t.kind==="once"&&(!Number.isSafeInteger(t.at)||t.at<=0))throw Error("trigger.at must be a time in epoch milliseconds (for example "+(Date.now()+3*86400000)+" is three days from now).");

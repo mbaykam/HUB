@@ -2,7 +2,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import { ModelCatalogStore } from "./host/model-catalog.ts";
-import { installTelegramWeb } from "./host/telegram-web.ts";
 import type { HubCatalogModel, HubModelCatalog } from "./model-catalog-contract.ts";
 import {catalogOutputLimit,catalogOutputDefault} from "./model-catalog-contract.ts";
 import {openRouterEffortProfile,prepareOpenRouterRequest} from "./host/openrouter-capabilities.ts";
@@ -41,7 +40,6 @@ export function apply(ctx: Context, config: { root?: string; fetch?: typeof glob
   const store = new ModelCatalogStore(root, config.fetch ?? globalThis.fetch);
   const unlid = new UnlidCatalogStore(root, ctx.credentials, config.fetch ?? globalThis.fetch);
   const hasUnlid = () => ctx.llm.listProviders().some(p=>p.id==="unlid");
-  const removeTelegram = installTelegramWeb(ctx);
   const ready = Promise.all([store.load(),unlid.load()]);
   const removeCapabilities = ctx.on?.("llm/stream", async function* (options,next) {
     // The native waterfall is synchronous: callers immediately iterate its
@@ -158,5 +156,5 @@ export function apply(ctx: Context, config: { root?: string; fetch?: typeof glob
   const revalidate=()=>{store.revalidate();if(hasUnlid())unlid.revalidate();};
   const timer = setInterval(() => { void ready.then(revalidate); }, 60_000); timer.unref();
   void ready.then(revalidate);
-  ctx.effect(() => () => { clearInterval(timer); store.dispose(); unlid.dispose(); removeCapabilities?.();removeRequestDefaults?.(); remove(); removeTelegram(); }, "hub: shared live model catalogue");
+  ctx.effect(() => () => { clearInterval(timer); store.dispose(); unlid.dispose(); removeCapabilities?.();removeRequestDefaults?.(); remove(); }, "hub: shared live model catalogue");
 }

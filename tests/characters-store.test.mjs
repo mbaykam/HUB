@@ -27,20 +27,20 @@ test('character edits are durable, preserve the unconfigured character and fence
  await assert.rejects(store.change({action:'delete',revision:1,id:state.mainId},async()=>{}),/Choose another/);assert.equal(store.snapshot().characters.length,3);
  }finally{assert.equal(dirname(root),tmpdir());assert.ok(basename(root).startsWith('hub-character-store-'));await rm(root,{recursive:true,force:true});}
 });
-test('text conversation character does not change the Telegram main assistant',async()=>{
- const root=await mkdtemp(join(tmpdir(),'hub-character-store-'));try{const store=new CharacterStore(root);await store.load(async()=>seed());const s=store.snapshot();await store.change({action:'select',revision:0,id:s.voiceId,sessionId:'text-chat'},async()=>{});assert.equal(store.selected('text-chat').id,s.voiceId);assert.equal(store.selected('minke-im-telegram-'+ 'a'.repeat(32)).id,s.mainId);assert.equal(store.selected().id,s.mainId);assert.equal(store.selected('constructor').id,s.mainId);
+test('text conversation character does not change the main assistant elsewhere',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'hub-character-store-'));try{const store=new CharacterStore(root);await store.load(async()=>seed());const s=store.snapshot();await store.change({action:'select',revision:0,id:s.voiceId,sessionId:'text-chat'},async()=>{});assert.equal(store.selected('text-chat').id,s.voiceId);assert.equal(store.selected('another-chat').id,s.mainId);assert.equal(store.selected().id,s.mainId);assert.equal(store.selected('constructor').id,s.mainId);
  }finally{assert.equal(dirname(root),tmpdir());assert.ok(basename(root).startsWith('hub-character-store-'));await rm(root,{recursive:true,force:true});}
 });
 
 test("OpenRouter aliases can be assigned to characters without interpreting them as paths",()=>{const c=seed().characters[0];assert.equal(characterSchema.parse({...c,route:{provider:"openrouter",model:"vendor/model:free"}}).route.model,"vendor/model:free");assert.throws(()=>characterSchema.parse({...c,route:{provider:"openrouter",model:"model with spaces"}}));});
 
-test('an explicit Telegram handoff is durable and isolated to that conversation',async()=>{
+test('an explicit handoff is durable and isolated to that conversation',async()=>{
  const root=await mkdtemp(join(tmpdir(),'hub-character-store-'));
  try{const store=new CharacterStore(root);await store.load(async()=>seed());const s=store.snapshot();
- await store.change({action:'select',revision:s.revision,id:s.voiceId,sessionId:'minke-im-telegram-one'},async()=>{});
+ await store.change({action:'select',revision:s.revision,id:s.voiceId,sessionId:'chat-one'},async()=>{});
  const copy=new CharacterStore(root);await copy.load(async()=>{throw Error('Must load saved binding')});
- assert.equal(copy.selected('minke-im-telegram-one').id,s.voiceId);
- assert.equal(copy.selected('minke-im-telegram-two').id,s.mainId);
+ assert.equal(copy.selected('chat-one').id,s.voiceId);
+ assert.equal(copy.selected('chat-two').id,s.mainId);
  assert.equal(copy.selected('new-text-chat').id,s.mainId);
  }finally{assert.equal(dirname(root),tmpdir());assert.ok(basename(root).startsWith('hub-character-store-'));await rm(root,{recursive:true,force:true});}
 });

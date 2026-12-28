@@ -4,7 +4,6 @@ import type { openConversationHistory } from "./conversation-history.ts";
 import type { PresentationSummary } from "../presentation-contract.ts";
 import { parseVoiceIceServers, type VoiceIceServer } from "../voice-ice-contract.ts";
 import type { ActiveVoiceProfile } from "./voice-profiles-web.ts";
-import { randomUUID } from "node:crypto";
 import type { LocalSpeechConfig } from "../voice-profile-contract.ts";
 import type { VoiceTranscriptLine } from "./voice-transcript.ts";
 import {uploadId,UPLOAD_MAX_FILES} from "../upload-contract.ts";
@@ -12,10 +11,10 @@ import {UploadError} from "./uploads.ts";
 import { VoiceScreenFrames, handleVoiceScreen } from "./voice-screen.ts";
 import { noteHostStep } from "./phone-diagnostics.ts";
 
-interface Call { callId: string; sessionId: string; sidecar: VoiceSidecar; iceServers?: VoiceIceServer[]; profile?: ActiveVoiceProfile; transport?: "telegram"; speech?: LocalSpeechConfig }
+interface Call { callId: string; sessionId: string; sidecar: VoiceSidecar; iceServers?: VoiceIceServer[]; profile?: ActiveVoiceProfile; speech?: LocalSpeechConfig }
 export interface VoiceWebPorts {
   reject(request: IncomingMessage): 401 | 403 | undefined;
-  open(signal: AbortSignal, sessionId?: string, transport?: "telegram"): Promise<Call>;
+  open(signal: AbortSignal, sessionId?: string): Promise<Call>;
   close(call: Call): Promise<void>;
   history?: Awaited<ReturnType<typeof openConversationHistory>>;
   presentations?: { summary(sessionId: string): PresentationSummary | null; document(sessionId: string, id: string): Promise<string> };
@@ -81,7 +80,7 @@ export function createVoiceWeb(ports: VoiceWebPorts, options: { now?: () => numb
     })();
     return closing;
   }
-  async function admit(input: Record<string, unknown>, transport?: "telegram") {
+  async function admit(input: Record<string, unknown>) {
     if (disposed) throw new RequestError(503, "voice-unavailable");
     if (typeof input.requestId !== "string" || !uuid.test(input.requestId) || !Number.isSafeInteger(input.requestedAt)) throw new RequestError(400, "invalid-admission");
     if (input.sessionId !== undefined && (typeof input.sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(input.sessionId))) throw new RequestError(400, "invalid-session");
@@ -99,7 +98,7 @@ export function createVoiceWeb(ports: VoiceWebPorts, options: { now?: () => numb
     for (const [key, receipt] of receipts) if (now() - receipt.at > 120_000) receipts.delete(key);
     if (receipts.size >= 64) throw new RequestError(429, "too-many-admissions");
     const result = Promise.resolve().then(async () => {
-      const call = await ports.open(lifetime.signal, sessionId, transport);
+      const call = await ports.open(lifetime.signal, sessionId);
       current = call;
       void call.sidecar.done.then(() => close(call), () => close(call)).catch(() => {});
       if (disposed) { await close(call); throw new RequestError(503, "voice-unavailable"); }
@@ -129,7 +128,6 @@ export function createVoiceWeb(ports: VoiceWebPorts, options: { now?: () => numb
   timer.unref();
   return {
     isBusy() { return Boolean(current || opening || closing); },
-    openTelegram() { return admit({ requestId: randomUUID(), requestedAt: now() }, "telegram"); },
     activeProfile(): ActiveVoiceProfile | null { return current?callProfile(current)??null:null; },
     screenIdentity(sessionId: string) { return current?.sessionId === sessionId && !closing ? { callId: current.callId, sessionId } : undefined; },
     screenFrame(sessionId: string) { return current?.sessionId === sessionId && !closing ? screens.frame(sessionId) : undefined; },
@@ -191,8 +189,7 @@ export function createVoiceWeb(ports: VoiceWebPorts, options: { now?: () => numb
       if (path === "/api/hub/voice/status" && request.method === "GET") {
         send(response, 200, { enabled: true, busy: Boolean(current || opening || closing), serverTime: now(),
           ...(ports.runtimeStatus ? { runtime: ports.runtimeStatus() } : {}),
-          ...(current&&!closing?{activeCall:{callId:current.callId,sessionId:current.sessionId,profile:callProfile(current)}}:{}),
-          ...(current?.transport === "telegram" && !closing ? { externalCall: { ...publicCall(current), transport: "telegram", transcript: ports.transcript?.(current.sessionId) ?? [] } } : {}) }); return;
+          ...(current&&!closing?{activeCall:{callId:current.callId,sessionId:current.sessionId,profile:callProfile(current)}}:{}) }); return;
       }
       if (path === "/api/hub/voice/diagnostics" && request.method === "GET") {
         const call = current;
@@ -218,7 +215,6 @@ export function createVoiceWeb(ports: VoiceWebPorts, options: { now?: () => numb
         const callId = headerId ?? body.callId;
         if (!call || callId !== call.callId) throw new RequestError(410, "voice-call-unavailable");
         if (path === "/api/hub/voice/close") { await close(call); send(response, 200, { ok: true }); return; }
-        if (call.transport === "telegram" && path === "/api/hub/voice/offer") throw new RequestError(409, "external-call-has-no-browser-audio");
         if (closing) throw new RequestError(410, "voice-call-ending");
         if(path==="/api/hub/voice/attention"){
           if(Object.keys(body).length!==2||!["active","background"].includes(body.mode as string))throw new RequestError(400,"invalid-listening-mode");

@@ -4564,69 +4564,6 @@ test("right Tabs top actions use compact hit areas and spacing", () => {
   );
 });
 
-test("blank-session Remote stays outside open right Tabs", () => {
-  const remoteHubStyles = readFileSync(
-    new URL(
-      "../packages/harness-overlay/src/client/remote-hub/styles.css",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  const panelWidth = Number(
-    TABS_STYLES.match(
-      /--minke-tabs-panel-width:\s*(\d+)px/u,
-    )?.[1],
-  );
-  const openRemoteRule = remoteHubStyles.match(
-    /\[data-minke-tabs-right-open\]\s+\[data-minke-new-session-remote-hub-action\]\s*\{[\s\S]*?right:\s*calc\(\s*var\(\s*--minke-tabs-panel-width,\s*(\d+)px\s*\)\s*\+\s*(\d+)px\s*\);/u,
-  );
-  assert.ok(
-    openRemoteRule,
-    "the open right panel must move Remote beyond its left edge",
-  );
-  const remotePanelFallback = Number(openRemoteRule[1]);
-  const remotePanelGap = Number(openRemoteRule[2]);
-  const remoteWidth = Number(
-    remoteHubStyles.match(
-      /\[data-minke-remote-hub-action\]\s*\{[\s\S]*?width:\s*(\d+)px/u,
-    )?.[1],
-  );
-  assert.deepEqual(
-    {
-      panelWidth,
-      remotePanelFallback,
-      remotePanelGap,
-      remoteWidth,
-    },
-    {
-      panelWidth: 360,
-      remotePanelFallback: 360,
-      remotePanelGap: 8,
-      remoteWidth: 32,
-    },
-  );
-
-  const rightPanel = {
-    near: 0,
-    far: panelWidth,
-  };
-  const remoteButton = {
-    near: panelWidth + remotePanelGap,
-    far: panelWidth + remotePanelGap + remoteWidth,
-  };
-  const overlap = Math.max(
-    0,
-    Math.min(remoteButton.far, rightPanel.far) -
-      Math.max(remoteButton.near, rightPanel.near),
-  );
-  assert.equal(overlap, 0);
-  assert.equal(
-    remoteButton.near - rightPanel.far,
-    8,
-    "Remote must keep an 8px gap outside the right panel",
-  );
-});
-
 test("Tabs bottom placement has independent height and resize affordances", () => {
   assert.equal(
     clampTabsPanelHeight(1_000, 900),

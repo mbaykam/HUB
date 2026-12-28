@@ -40,8 +40,7 @@ file paths. Extracted document text is marked as untrusted source data.
 
 ## Show HUB something while talking
 
-1. Start a voice conversation with your voice assistant, or open the PWA while your Telegram
-   voice call is active.
+1. Start a voice conversation with your assistant.
 2. Tap **Camera** and allow camera access. The rear camera opens first; use
    **Switch camera** if needed.
 3. Optionally describe what HUB should do, such as reading a label or explaining
@@ -67,4 +66,4 @@ camera explains when a vision model is needed instead of pretending to analyze.
 
 Automated acceptance covers real binary upload storage, native model-request
 image delivery and browser camera/microphone simulations. Physical phone camera,
-speaker echo and simultaneous Telegram/PWA behavior require device acceptance.
+and speaker echo require device acceptance.
