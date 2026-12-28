@@ -1051,6 +1051,15 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 10), "The note is in the list")
         XCTAssertTrue(waitUntilHittable(app.buttons["hub.tab.home"], timeout: 5))
         sleep(1)
+        // One long sentence and nothing else: the card shows it, not an empty page.
+        new.tap()
+        XCTAssertTrue(text.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        text.typeText("What if everything around us is only stored data, and moving a mind to a machine is just copying a file from one place to another, with nobody who can tell the difference afterwards")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "What if everything")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.tab.home"], timeout: 5))
+        sleep(1)
         capture("Notes")
         let search = app.textFields["hub.notes.search"]
         search.tap()

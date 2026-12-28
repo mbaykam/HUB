@@ -570,6 +570,9 @@ struct HubNotePreviewCard: View, Equatable {
         return image.preparingThumbnail(of: CGSize(width: image.size.width * scale, height: image.size.height * scale)) ?? image
     }
 
+    /// A note of a few long lines fills its card instead of ending after two rows.
+    private var room: Int { lines.count > 6 ? 2 : lines.count > 3 || cover != nil ? 4 : 14 }
+
     @ViewBuilder private func preview(_ line: HubNoteLine) -> some View {
         let text = HubNoteInline.plain(line.text)
         let pad = CGFloat(line.indent) * 8
@@ -592,7 +595,7 @@ struct HubNotePreviewCard: View, Equatable {
             if line.object?.hasPrefix("|") == true {
                 Label("Table", systemImage: "tablecells").font(.system(size: 9)).foregroundStyle(.secondary)
             } else if line.object == nil {
-                Text(text.isEmpty ? " " : text).font(.system(size: 9)).foregroundStyle(Color.primary.opacity(0.85)).lineLimit(2)
+                Text(text.isEmpty ? " " : text).font(.system(size: 9)).foregroundStyle(Color.primary.opacity(0.85)).lineLimit(room)
             }
         }
     }
