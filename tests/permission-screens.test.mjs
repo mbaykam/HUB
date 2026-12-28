@@ -102,8 +102,8 @@ test("the phone's side comes to the same values as in the iPhone app's own test"
 });
 
 // The real program, run by a normal user: it can then see no protected screen,
-// so nothing on this PC is shown or pressed. scripts/permission-screens/README.md
-// has the check with a real Windows prompt.
+// so nothing on this PC is shown or pressed. What was tried with real prompts
+// is in docs/permission-screens.md.
 test("the real program connects only the phone whose code was typed, and listens to nobody else", {skip: windows, timeout: 120_000}, async t => {
   const folder = await mkdtemp(join(tmpdir(), "hub-permission-")), exe = join(folder, "hub-permission.exe"), phoneFile = join(folder, "phone.txt"), offer = join(folder, "offer.txt"), settings = join(folder, "private", "settings.json");
   const source = fileURLToPath(new URL("../scripts/permission-screens/hub-permission.cs", import.meta.url));
