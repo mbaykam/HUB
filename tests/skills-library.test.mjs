@@ -106,7 +106,7 @@ test('a skill that comes with HUB can be changed, and the original brought back'
   assert.equal(mine.original,false);assert.equal(mine.group,'default');assert.equal(mine.summary,learn.summary);assert.equal(mine.icon,learn.icon);
   assert.equal((await call('hub_skill_read',{name:'learn'})).content,own.content+'\n');assert.equal((await web()).skills.filter(s=>s.name==='learn').length,1);
   const back=byName((await web({action:'reset',name:'learn'})).skills,'learn');assert.equal(back.hash,learn.hash);assert.equal(back.original,true);
-  assert.match(await readFile(join(store.root,'skills-history',mine.id,mine.hash+'.md'),'utf8'),/motorcycles/,'The own version is kept');
+  assert.equal((await readFile(join(store.root,'skills-history',mine.id,mine.hash+'.md'),'utf8')).includes('motorcycles'),true,'The own version is kept');
   assert.ok(!(await store.organization.domains()).memberships.some(m=>m.nodeId===mine.id));
   assert.equal((await web({action:'reset',name:'learn'})).code,200,'Nothing to bring back is fine');assert.equal((await web({action:'reset',name:'trip-plan'})).code,409);
   await web({...own,expectedHash:learn.hash});assert.match((await call('hub_skill_save',{name:'learn',undo:true})).now,/earlier version/);assert.equal((await web(undefined,'?name=learn')).skill.hash,learn.hash);
