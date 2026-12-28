@@ -214,6 +214,7 @@ const taskFiles = Object.freeze({
     "memory-reflection.test.mjs",
     "memory-host.test.mjs",
     "knowledge-skills-memory.test.mjs",
+    "skills-library.test.mjs",
     "chat-activity-groups.test.mjs",
     "tools-skills-ui.test.mjs",
     "panel-navigation.test.mjs",
