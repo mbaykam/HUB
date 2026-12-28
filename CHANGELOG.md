@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.73
+
+- Memory: a fact about you that changed takes the place of the old one, with Undo, and repeats stay out of your profile. A chat with many facts worth keeping no longer loses all but four.
+
 ## 1.10.72
 
 - Usage: opening or reloading the page asks Claude Code for its current limits, instead of showing the numbers from the last reply. This uses none of the limit.
