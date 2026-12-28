@@ -39,7 +39,25 @@ if ($LASTEXITCODE) { exit 1 }
 # HUB runs as a normal program of the same user, not as administrator
 $go = "/c cd /d $PWD && C:\probe\HUB\app-1\HUB.exe --experimental-transform-types --import ./scripts/register-path-aliases.mts scripts/scratch/real.mjs $part > C:\probe\out.txt 2>&1 & echo ended > C:\probe\ended"
 Set-Content "$w\hub.cmd" ('@' + $go.Substring(3)) -Encoding ascii
-runas /trustlevel:0x20000 "cmd /c $w\hub.cmd"
+Add-Type -TypeDefinition @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class Low {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct S { public int cb; public string a, b, c; public int d, e, f, g, h, i, j, k; public short l, m; public IntPtr n, o, p, q; }
+  [StructLayout(LayoutKind.Sequential)] struct P { public IntPtr a, b; public int c, d; }
+  [StructLayout(LayoutKind.Sequential)] struct L { public IntPtr Sid; public int Attributes; }
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr t, uint f, int a, IntPtr b, int c, IntPtr d, int e, IntPtr g, out IntPtr r);
+  [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSid(string s, out IntPtr sid);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int c, ref L l, int n);
+  [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessAsUser(IntPtr t, string a, StringBuilder c, IntPtr p, IntPtr q, bool i, uint f, IntPtr e, string d, ref S s, out P r);
+  static void Must(bool ok) { if (!ok) throw new System.ComponentModel.Win32Exception(); }
+  public static void Start(string line) { IntPtr t, r; Must(OpenProcessToken(GetCurrentProcess(), 0xF01FF, out t)); Must(CreateRestrictedToken(t, 4, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out r));
+    var l = new L { Attributes = 0x20 }; Must(ConvertStringSidToSid("S-1-16-8192", out l.Sid)); Must(SetTokenInformation(r, 25, ref l, Marshal.SizeOf(typeof(L)))); var s = new S(); s.cb = Marshal.SizeOf(typeof(S)); P p; Must(CreateProcessAsUser(r, null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, false, 0x10, IntPtr.Zero, null, ref s, out p)); }
+}
+'@
+icacls $PWD /grant "$($env:USERNAME):(OI)(CI)RX" /T /Q | Out-Null
+[Low]::Start("cmd.exe /c $w\hub.cmd")
 for ($i = 0; $i -lt 480 -and -not (Test-Path "$w\ended"); $i++) {
   if (Test-Path "$w\sas.go") { Remove-Item "$w\sas.go"; Start-ScheduledTask sas }
   if (Test-Path "$w\admin.go") { Remove-Item "$w\admin.go"; Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File $w\admin.ps1" }

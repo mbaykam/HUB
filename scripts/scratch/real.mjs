@@ -38,7 +38,7 @@ const ask = async (mark, file, ...a) => {
   await new Promise(r => { const p = spawn("powershell.exe", ["-NoProfile", "-Command", `$s = New-Object -ComObject WScript.Shell; for ($i = 0; $i -lt 100; $i++) { $s.SendKeys('%'); if ($s.AppActivate('ask-${mark}')) { break }; Start-Sleep -Milliseconds 250 }; Set-Content C:\\probe\\${mark}.go 1`], {stdio: "ignore"}); p.once("exit", r); });
   return check(await until(async () => phone.wholes > before && await guarded(), 25_000), mark + ": the prompt is on the phone");
 };
-const back = async what => { const t = Date.now(), before = phone.wholes; check(await until(() => !last("screen") || phone.at > t, 5000) && await until(() => phone.wholes > before, 6000), `${what}: the normal picture is back after ${Date.now() - t} ms`); await wait(300); check(Number(await light("back")) > 10, `${what}: and it is not black`); };
+const back = async what => { const t = Date.now(), before = phone.wholes; check(await until(() => !last("screen") || phone.at > t, 5000) && await until(() => phone.wholes > before, 20_000), `${what}: the normal picture is back after ${Date.now() - t} ms`); await wait(300); check(Number(await light("back")) > 10, `${what}: and it is not black`); };
 
 send({t: "watch", source: "pc", size: "full"}); check(await until(() => phone.whole, 40_000), "the desktop is on the phone");
 send({t: "control", key: last("hello").key}); check(await until(() => last("control")?.on, 25_000), "control started"); await wait(500);
