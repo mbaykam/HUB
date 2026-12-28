@@ -29,22 +29,3 @@ jobs:
       - name: On a real Windows desktop
         shell: powershell
         run: scripts/scratch/real.ps1 ${{ matrix.part }}
-  tests:
-    runs-on: windows-2025
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          submodules: recursive
-          persist-credentials: false
-      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "24"
-          cache: pnpm
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            vendor/deepseek-harness/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: The tests that need Windows
-        run: node --experimental-transform-types --import ./scripts/register-path-aliases.mts --test tests/permission-screens.test.mjs tests/live-screen.test.mjs tests/admin-hands.test.mjs

@@ -34,8 +34,8 @@ scripts\admin-hands\install.ps1 -HubFolder "$w\HUB" | Out-Host
 if ($LASTEXITCODE) { exit 1 }
 # HUB runs as a normal program of the same user, not as administrator
 $go = "/c cd /d $PWD && C:\probe\HUB\app-1\HUB.exe --experimental-transform-types --import ./scripts/register-path-aliases.mts scripts/scratch/real.mjs $part > C:\probe\out.txt 2>&1 & echo ended > C:\probe\ended"
-Register-ScheduledTask -TaskName hub -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument $go) -Principal (New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited) | Out-Null
-Start-ScheduledTask hub
+Register-ScheduledTask -TaskName probe-hub -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument $go) -Principal (New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited) | Out-Null
+Start-ScheduledTask probe-hub
 for ($i = 0; $i -lt 480 -and -not (Test-Path "$w\ended"); $i++) {
   if (Test-Path "$w\sas.go") { Remove-Item "$w\sas.go"; Start-ScheduledTask sas }
   if (Test-Path "$w\admin.go") { Remove-Item "$w\admin.go"; Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File $w\admin.ps1" }
