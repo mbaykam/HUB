@@ -34,7 +34,7 @@ test('the user’s own texts stay complete, lose only record ids, and come after
  const user='Operator USER.md instructions (current version):\n# User\nPrices also in lira.\n\n### Reviewed user fact · 2026-12-01\nRobin plays the cello.\nSource: conversation-0007c2b6\n\n\n### Reviewed user fact · 2026-12-02\nNo yellow.\nSource: conversation-0007c2b7\n';
  const r=compactPrompt({tools:many,searchable:true,sections:[section('hub:project','Project rule.'),section('hub:instructions:USER.md',user),section('hub:character','You are Nova.')]});
  assert.match(all(r),/Prices also in lira\.[\s\S]*- Robin plays the cello\. \(2026-12-01\)\n- No yellow\. \(2026-12-02\)/);assert.doesNotMatch(all(r),/Source:/);
- assert.deepEqual(r.sections.map(s=>s.name),['hub:compact-core','hub:character','hub:instructions:USER.md','hub:project']);
+ assert.deepEqual(r.sections.map(s=>s.name),['hub:compact-core','hub:character','hub:instructions:USER.md','hub:project','hub:compact-notice']);
  assert.equal(factLines('Plain text.\n\nSource: my own list'),'Plain text.\n\nSource: my own list');
 });
 
@@ -151,4 +151,10 @@ test('only older and unrestricted models get the rules step by step, about tools
 test('a chat starts with the short profile, a background helper with all of it',()=>{
  const input={tools:many,sections:[section('hub:instructions:USER.md','All of it')],profile:()=>'The core'};
  assert.match(all(compactPrompt(input)),/The core/);assert.match(all(compactPrompt({...input,worker:true})),/All of it/);
+});
+
+test('the rule to notice what is said in passing is in every chat, and not in calls or background jobs',()=>{
+  const names=more=>compactPrompt({tools:many,sections:[section('hub:character','You are Nova.')],...more}).sections.map(s=>s.name);
+  assert.equal(names({}).at(-1),'hub:compact-notice');assert.ok(names({detailed:true}).includes('hub:compact-notice'));
+  assert.ok(!names({voice:true}).includes('hub:compact-notice'));assert.ok(!names({worker:true}).includes('hub:compact-notice'));
 });

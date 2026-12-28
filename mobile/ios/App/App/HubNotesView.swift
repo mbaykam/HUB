@@ -570,11 +570,14 @@ struct HubNotePreviewCard: View, Equatable {
         return image.preparingThumbnail(of: CGSize(width: image.size.width * scale, height: image.size.height * scale)) ?? image
     }
 
+    /// A note of a few long lines fills its card instead of ending after two rows.
+    private var room: Int { lines.count > 6 ? 2 : lines.count > 3 || cover != nil ? 4 : 14 }
+
     @ViewBuilder private func preview(_ line: HubNoteLine) -> some View {
         let text = HubNoteInline.plain(line.text)
         let pad = CGFloat(line.indent) * 8
         switch line.kind {
-        case .title: Text(text).font(.system(size: 12, weight: .bold)).lineLimit(1)
+        case .title: Text(text).font(.system(size: 12, weight: .bold)).lineLimit(2)
         case .heading: Text(text).font(.system(size: 10.5, weight: .bold)).lineLimit(1)
         case .subheading: Text(text).font(.system(size: 9.5, weight: .semibold)).lineLimit(1)
         case .checklist:
@@ -592,7 +595,7 @@ struct HubNotePreviewCard: View, Equatable {
             if line.object?.hasPrefix("|") == true {
                 Label("Table", systemImage: "tablecells").font(.system(size: 9)).foregroundStyle(.secondary)
             } else if line.object == nil {
-                Text(text.isEmpty ? " " : text).font(.system(size: 9)).foregroundStyle(Color.primary.opacity(0.85)).lineLimit(2)
+                Text(text.isEmpty ? " " : text).font(.system(size: 9)).foregroundStyle(Color.primary.opacity(0.85)).lineLimit(room)
             }
         }
     }
@@ -600,7 +603,6 @@ struct HubNotePreviewCard: View, Equatable {
     private func load() async {
         let body = await library?.cachedNote(summary.id)?.body ?? summary.snippet
         let parsed = HubNoteMarkdown.parse(body)
-        // The title stands under the card; the card shows what comes after it.
         lines = HubNoteMarkdown.preview(parsed)
         if let picture = parsed.compactMap({ $0.object.flatMap(HubNoteMarkdown.image) }).first,
            let data = await library?.attachment(picture.path, api: api()),

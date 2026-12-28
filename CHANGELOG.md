@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.71
+
+- Chats: the assistant notices what you say in passing, such as an appointment, something that ran out, or a plan that clashes with an earlier decision, and offers one useful thing. It stays quiet when nothing needs doing.
+
 ## 1.10.70
 
 - Chats: the mode can be changed right after HUB restarts, also in a chat that was not used since.
