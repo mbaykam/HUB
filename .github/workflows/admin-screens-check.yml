@@ -47,4 +47,4 @@ jobs:
             vendor/deepseek-harness/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: The tests that need Windows
-        run: node --experimental-transform-types --import ./scripts/register-path-aliases.mts --test tests/permission-screens.test.mjs tests/live-screen.test.mjs tests/admin-hands.test.mjs
+        run: node --experimental-transform-types --import ./scripts/register-path-aliases.mts --test tests/permission-screens.test.mjs tests/live-screen.test.mjs tests/admin-hands.test.mjs tests/project-rules.test.mjs tests/claude-code-provider.test.mjs
