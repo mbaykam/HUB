@@ -46,6 +46,27 @@ the names of the skills that are off are in `skills-off.json` beside the private
 Knowledge state. Skills saved before this page existed load as they are; the
 header lines `summary` and `example` are optional.
 
+### Descriptions
+
+A description says when a skill is used, and it can have 2,000 characters. Every
+chat gets the list of skills that are on, each with its whole description, so
+the assistant can tell them apart. The list has room for 12,000 bytes, about
+3,000 tokens. When that is not enough, the longest descriptions are shortened
+until the list fits; short ones stay whole, and no skill is left out for the
+length of another one.
+
+iPhone builds up to 61 allow 500 characters when you save. They show, switch and
+use a skill with a longer description, but Save stays off in its editor until
+the text is shorter. The next build needs the same limit as the host
+(`isValid` of `HubKnowledgeSkillDraft`) and should say why Save is off.
+
+### Skills written as text
+
+`scripts/skills/save-skills.mts` saves skills from text files on the PC while
+HUB is closed. It uses HUB's own code, so limits, history and **Bring back
+HUB's version** work as on the Skills page. The format is described at the top
+of the script. `--check` reads what is there and changes nothing.
+
 When the assistant loads a skill, the result carries `{kind: "hub-skill", name,
 title}`. The chat shows it as a mark above the reply. Skills that a background
 helper uses are listed in that helper's steps, not in the chat.

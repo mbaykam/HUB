@@ -42,7 +42,7 @@ Fields of hub_skill_save:
 - title: two or three plain words, as the user would call it.
 - summary: one sentence for the user, about what they get. No tool names.
 - example: one sentence they could send to start it.
-- description: for the assistant that has to choose. It starts with "Use when" and names the situations and the words the user would say. The first 170 characters must be enough to decide, because the list shows only those. After that, say what it is not for.
+- description: for the assistant that has to choose. It starts with "Use when" and names the situations and the words the user would say. Then it says what the skill is not for. Every chat shows the whole description, so name every situation that matters, up to 2,000 characters, and leave out what does not help to decide. Put the most important first: when there are very many skills, the longest descriptions are shortened.
 - requiredTools: only tools it cannot work without, with their exact names.
 - requested: true when the user asked for this skill, so it appears under theirs.
 - content: the page.

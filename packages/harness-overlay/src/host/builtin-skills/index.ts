@@ -15,7 +15,7 @@ export interface BuiltinSkill {
   summary:string;
   /** Something the user could send to start it. */
   example:string;
-  /** When the assistant uses it. The list in its instructions shows only the first 180 characters. */
+  /** When the assistant uses it. Its instructions show it whole in every chat. */
   description:string;
   requiredTools:string[];
   content:string;

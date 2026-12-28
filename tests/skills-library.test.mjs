@@ -7,8 +7,9 @@ import {Readable} from 'node:stream';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {KnowledgeStore} from '../packages/harness-overlay/src/host/knowledge-store.ts';
-import {KnowledgeSkills,skillOfNote} from '../packages/harness-overlay/src/host/knowledge-skills.ts';
+import {KnowledgeSkills,skillOfNote,SKILL_DESCRIPTION_MAX} from '../packages/harness-overlay/src/host/knowledge-skills.ts';
 import {BUILTIN_SKILLS} from '../packages/harness-overlay/src/host/builtin-skills/index.ts';
+import {skillLines,SKILL_LIST_BYTES} from '../packages/harness-overlay/src/host/knowledge-memory-index.ts';
 import {installKnowledgeSkills,usedSkill} from '../packages/harness-overlay/src/host/knowledge-skill-tools.ts';
 import {InstructionFiles} from '../packages/harness-overlay/src/host/instruction-files.ts';
 import {compactEvent} from '../packages/harness-overlay/src/host/chat-history.ts';
@@ -41,7 +42,7 @@ test('every skill that comes with HUB is complete, fits the same limits as a sav
   const tools=new Set([...CORE_TOOLS,...CALL_TOOLS]);
   assert.deepEqual(BUILTIN_SKILLS.map(s=>s.name),['learn','deep-research','canvas-design','skill-creator']);
   for(const skill of BUILTIN_SKILLS){
-    assert.match(skill.description,/^Use when /,skill.name);assert.ok(skill.description.length>200&&skill.description.length<=500,skill.name);
+    assert.match(skill.description,/^Use when /,skill.name);assert.ok(skill.description.length>200&&skill.description.length<=SKILL_DESCRIPTION_MAX,skill.name);
     assert.ok(skill.summary.length>30&&skill.summary.length<=200&&skill.example.length<=200&&skill.title.length<=30&&skill.icon,skill.name);
     assert.doesNotMatch(skill.summary+skill.example,/hub_|—/,'What the user reads names no tools');
     assert.ok(Buffer.byteLength(skill.content)>4000&&Buffer.byteLength(skill.content)<30000,skill.name);
@@ -125,4 +126,43 @@ test('loading a skill leaves a mark for the chat, looking through the list does 
   assert.equal(tool.output.render(args,value)[0].text,value,'The assistant reads the whole skill');
   const event=compactEvent({type:'tool/result',seq:3,data:{turn:1,name:'hub_skill_read',meta,message:{content:[{type:'tool-result',toolCallId:'c',isError:false,content:[{type:'text',text:value}]}]}}});
   assert.deepEqual(event.data.meta,meta);
+});
+
+/** As long as the descriptions people copy from elsewhere: line breaks, quotes and lists. */
+const long='Use when the user wants to understand something.\n\nTrigger for:\n- "teach me", "çalışalım"\n- a \\ in a path\n'+'- one more situation that matters\n'.repeat(40)+'Not for a quick fact.';
+const shown=text=>JSON.stringify(text.replace(/\s+/g,' ').trim());
+
+test('a long description is saved whole, with its line breaks, and the assistant sees all of it',async t=>{
+  const {store,web,call,files}=await host(t);assert.ok(long.length>1300&&long.length<SKILL_DESCRIPTION_MAX);
+  const added=await web({...input,description:long});assert.equal(added.code,200,added.detail);
+  assert.equal(byName(added.skills,'trip-plan').description,long,'The phone gets it as it was written');assert.equal((await web(undefined,'?name=trip-plan')).skill.description,long);
+  assert.equal((await new KnowledgeSkills(new KnowledgeStore(store.vault,store.root)).read('trip-plan')).description,long,'Also after a restart');
+  const prompt=compactPrompt({tools:[{name:'hub_skill_read',description:''}],sections:[{name:'hub:instructions:memory.md',text:files.text('memory.md')}]}).sections.map(s=>s.text).join('\n');
+  assert.ok(prompt.includes('- trip-plan: "Trip plan" — '+shown(long)+'\n'),'On one line of the list in the instructions');
+  assert.equal((await call('hub_skill_read',{name:'trip-plan'})).description,long);
+  // What the app from before does with it: a switch, and an edit that leaves the description alone.
+  assert.equal(byName((await web({action:'set',name:'trip-plan',enabled:false})).skills,'trip-plan').enabled,false);await web({action:'set',name:'trip-plan',enabled:true});
+  const most=await web({...input,description:'x'.repeat(SKILL_DESCRIPTION_MAX),expectedHash:byName(added.skills,'trip-plan').hash});assert.equal(most.code,200);
+  const over=await web({...input,description:'x'.repeat(SKILL_DESCRIPTION_MAX+1),expectedHash:byName(most.skills,'trip-plan').hash});assert.equal(over.code,409);assert.match(over.detail,/has 2001 characters/);
+  assert.equal((await web({...input,name:'odd',description:'Use when\u0000'})).code,409);
+});
+
+test('the largest skill that can be saved can also be read back',async t=>{
+  const {skills}=await fixture(t),most={...input,description:'界'.repeat(SKILL_DESCRIPTION_MAX),content:'界'.repeat(10000),summary:'界'.repeat(200),example:'界'.repeat(200)};
+  const saved=await skills.save(most);assert.equal(saved.description,most.description);
+  await assert.rejects(skills.save({...most,name:'too-much',requiredTools:Array.from({length:32},(_,i)=>'t'.repeat(200)+i)}),/40 KB/);
+  assert.equal(await skills.read('too-much'),undefined);assert.deepEqual((await skills.library()).issues,[]);
+});
+
+test('when the list is full the longest descriptions get shorter and no skill is left out',()=>{
+  const size=lines=>Buffer.byteLength(lines.join('\n')+'\n'),skill=(name,description)=>({name,title:name,description});
+  const few=[skill('short','Use when it rains.'),...Array.from({length:9},(_,i)=>skill('long-'+i,('word'+i+' ').repeat(150)))];
+  assert.deepEqual(skillLines(few).filter(l=>l.includes('…')),[],'Ten long ones fit whole');assert.ok(size(skillLines(few))<=SKILL_LIST_BYTES);
+  const many=[skill('short','Use when it rains.'),...Array.from({length:60},(_,i)=>skill('long-'+i,i%2?'👩‍🌾çş'.repeat(200):('word'+i+' ').repeat(250)))],lines=skillLines(many);
+  assert.ok(size(lines)<=SKILL_LIST_BYTES);for(const s of many)assert.ok(lines.some(l=>l.startsWith('- '+s.name+': ')),s.name);
+  assert.ok(lines.includes('- short: "short" — "Use when it rains."'),'A short one stays whole');assert.match(lines.at(-1),/are shortened/);assert.ok(size(lines)>SKILL_LIST_BYTES*.9,'The room is used');
+  assert.ok(!lines.join('').includes('\\ud83d'),'No half characters');
+  const crowd=skillLines(Array.from({length:250},(_,i)=>skill('a-skill-with-a-name-'+i,'x'.repeat(2000))));assert.ok(size(crowd)<=SKILL_LIST_BYTES);assert.equal(crowd.length,250,'Names alone when there is no room for more');
+  const names=skillLines(Array.from({length:2000},(_,i)=>skill('a-skill-'+i,'')));assert.ok(size(names)<=SKILL_LIST_BYTES);assert.match(names.at(-1),/more skills: search with hub_skill_read/);
+  assert.deepEqual(skillLines([]),[]);
 });

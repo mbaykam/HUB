@@ -44,7 +44,7 @@ test('memory.md regenerates on domain/skill changes and stays read-only and boun
   await files.refresh();assert.match(files.text('memory.md'),/Reusable skills/);assert.equal(files.text('SOUL.md'),'Keep my own instructions.');
   await assert.rejects(files.save('memory.md',empty.hash,'Manual overwrite'),/Invalid/);
   const many={...registry,domains:Array.from({length:1000},(_,i)=>({...registry.domains[0],id:String(i),title:'Long domain '+i+' '.repeat(40)+'x'.repeat(200)}))};
-  assert.ok(Buffer.byteLength(knowledgeMemoryIndex(many,Array.from({length:100},(_,i)=>({name:'skill-'+i,title:'x'.repeat(100)})) ))<16000);
+  const crowded=knowledgeMemoryIndex(many,Array.from({length:100},(_,i)=>({name:'skill-'+i,title:'x'.repeat(100)})));assert.ok(Buffer.byteLength(crowded)<28000);assert.match(crowded,/- skill-99: /,'Domains never take the room of the skills');
   assert.ok(Buffer.byteLength(knowledgeMemoryIndex({...many,domains:many.domains.map(d=>({...d,title:'界'.repeat(100)}))},[]))<16000);
 });
 
