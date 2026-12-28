@@ -31,6 +31,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
+using Microsoft.Win32.SafeHandles;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
 /** The keys and the sealed line; the same as HubSealedLine in the iPhone app. */
@@ -148,9 +149,13 @@ public static class HubPermission {
       } finally { File.Delete(offer); }
     }
   }
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint how, uint flags, IntPtr template);
+  [DllImport("kernel32.dll")] static extern int GetFileType(SafeFileHandle file);
   static byte[] PhoneKey(string file) {
-    try { using (var from = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { var text = new byte[200]; int size = from.Read(text, 0, 200); var key = Convert.FromBase64String(Encoding.ASCII.GetString(text, 0, size).Trim()); return Seal.IsKey(key) ? key : null; } }
-    catch (IOException) { return null; } catch (FormatException) { return null; } catch (UnauthorizedAccessException) { return null; }
+    // The file is in the user's folder, so it may be anything: no link is followed, and whatever answers learns nothing about this administrator.
+    var opened = CreateFile(file, 0x80000000, 7, IntPtr.Zero, 3, 0x00300000, IntPtr.Zero);
+    try { using (opened) { if (opened.IsInvalid || GetFileType(opened) != 1) return null; using (var from = new FileStream(opened, FileAccess.Read)) { var text = new byte[200]; int size = from.Read(text, 0, 200); var key = Convert.FromBase64String(Encoding.ASCII.GetString(text, 0, size).Trim()); return Seal.IsKey(key) ? key : null; } } }
+    catch (IOException) { return null; } catch (FormatException) { return null; } catch (UnauthorizedAccessException) { return null; } catch (ArgumentException) { return null; }
   }
 
   // ---- From the background into the owner's Windows session -----------------

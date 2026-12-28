@@ -45,6 +45,8 @@ try {
   $rights.SetSecurityDescriptorSddlForm('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
   [IO.Directory]::CreateDirectory($private, $rights) | Out-Null
   [IO.Directory]::SetAccessControl($private, $rights)
+  # Made where no other program can change it on the way.
+  $env:TEMP = $private; $env:TMP = $private
   $made = Join-Path $folder ('hub-permission-' + $PID + '.exe')
   Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'hub-permission.cs'))) -ReferencedAssemblies System.Core, System.Drawing, System.Numerics, System.Web.Extensions -OutputType ConsoleApplication -OutputAssembly $made
   Move-Item $made $exe -Force
