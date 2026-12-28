@@ -34,9 +34,11 @@ const tap = (...e) => send({t: "in", id: last("control")?.id, n: ++phone.n, at: 
 const light = async name => { writeFileSync(W + name + ".jpg", phone.whole); return ps("-Command", `Add-Type -AssemblyName System.Drawing; $b = New-Object Drawing.Bitmap '${W}${name}.jpg'; $n = 0; $s = 0; for ($x = 0; $x -lt $b.Width; $x += 16) { for ($y = 0; $y -lt $b.Height; $y += 16) { $s += $b.GetPixel($x, $y).GetBrightness(); $n++ } }; [int](100 * $s / $n)`); };
 const guarded = async () => /hub-permission/.test(await run("tasklist.exe", ["/fi", "imagename eq hub-permission.exe"]));
 const ask = async (mark, file, ...a) => {
-  spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", W + file, ...a], {stdio: "ignore", detached: true, windowsHide: false}); const before = phone.wholes;
-  await new Promise(r => { const p = spawn("powershell.exe", ["-NoProfile", "-Command", `$s = New-Object -ComObject WScript.Shell; for ($i = 0; $i -lt 100; $i++) { $s.SendKeys('%'); if ($s.AppActivate('ask-${mark}')) { break }; Start-Sleep -Milliseconds 250 }; Set-Content C:\\probe\\${mark}.go 1`], {stdio: "ignore"}); p.once("exit", r); });
-  return check(await until(async () => phone.wholes > before && await guarded(), 25_000), mark + ": the prompt is on the phone");
+  spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", W + file, ...a], {stdio: "ignore"}); const before = phone.wholes;
+  await new Promise(r => { const p = spawn("powershell.exe", ["-NoProfile", "-Command", `$s = New-Object -ComObject WScript.Shell; for ($i = 0; $i -lt 100; $i++) { $s.SendKeys('%'); if ($s.AppActivate('ask-${mark}')) { Set-Content C:\\probe\\front 1; break }; Start-Sleep -Milliseconds 250 }; Set-Content C:\\probe\\${mark}.go 1`], {stdio: "ignore"}); p.once("exit", r); });
+  const came = check(await until(async () => phone.wholes > before && await guarded(), 25_000), mark + ": the prompt is on the phone");
+  if (!came) console.log("    front", existsSync(W + "front"), "files", await ps("-Command", "(Get-ChildItem C:\\probe).Name -join ' '; Get-Process consent, powershell -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + ' ' + $_.MainWindowTitle }; Get-Content C:\\probe\\*.no"), last("control"), phone.pictures);
+  return came;
 };
 const back = async what => { const t = Date.now(), before = phone.wholes; check(await until(() => !last("screen") || phone.at > t, 5000) && await until(() => phone.wholes > before, 20_000), `${what}: the normal picture is back after ${Date.now() - t} ms`); await wait(300); check(Number(await light("back")) > 10, `${what}: and it is not black`); };
 
