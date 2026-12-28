@@ -26,7 +26,7 @@ const send = v => socket.send(JSON.stringify(v)), last = t => phone.said.filter(
 socket.on("message", (data, binary) => {
   if (!binary) { const said = JSON.parse(String(data)); phone.said.push(said); if (said.t === "screen" || said.t === "notice" && said.text) console.log("    words:", said.text); return; }
   phone.pictures++; phone.at = Date.now(); phone.size = [data.readUInt16LE(6), data.readUInt16LE(8)]; phone.pointer = [data.readInt16LE(14), data.readInt16LE(16)];
-  if (data[5] === 1 && data[19]) { phone.whole = Buffer.from(data.subarray(32, 32 + data.readUInt32LE(28))); phone.wholes = (phone.wholes ?? 0) + 1; }
+  if (data[5] === 1 && data[19]) { phone.whole = Buffer.from(data.subarray(32, 32 + data.readUInt32LE(28))); phone.wholes = (phone.wholes ?? 0) + 1; console.log("    phone", new Date().toISOString().slice(17, 23), "whole", phone.wholes); }
   send({t: "ack", n: data.readUInt32LE(1)});
 });
 await until(() => last("hello"), 5000); setInterval(() => send({t: "beat", at: at()}), 2000); send({t: "beat", at: at()});
@@ -48,7 +48,7 @@ const usual = Number(await light("usual")); console.log("    light of the deskto
 
 if (part === "prompt") {
   if (await ask("no", "as.ps1", "owner2", "no")) { await wait(400); console.log("    light", await light("no")); check(!last("screen"), "no: no words, just the prompt"); tap(["m", 300, 200]); check(await until(() => phone.pointer[0] === 300 && phone.pointer[1] === 200, 3000), "no: the pointer follows the finger"); tap(["k", "esc"]); await back("no"); check(await until(() => existsSync(W + "no.no"), 5000) && !existsSync(W + "no.yes"), "no: answered no, nothing ran"); }
-  if (await ask("yes", "as.ps1", "owner2", "yes")) { await wait(400); const [w, h] = phone.size; const before = phone.wholes; for (let y = Math.round(h * 0.86); y > h * 0.5 && phone.wholes === before; y -= 12) { tap(["m", Math.round(w * 0.4), y], ["d", "l"], ["u", "l"]); phone.y = y; await wait(200); } check(await until(() => existsSync(W + "yes.yes"), 8000), "yes: a tap on Yes let it run, at height " + phone.y); check(phone.wholes > before || await until(() => phone.wholes > before, 5000), "yes: the normal picture is back"); await wait(300); check(Number(await light("back2")) > 10, "yes: and it is not black"); }
+  if (await ask("yes", "as.ps1", "owner2", "yes")) { await wait(400); const [w, h] = phone.size; const before = phone.wholes; for (let y = Math.round(h * 0.86); y > h * 0.5 && phone.wholes === before; y -= 12) { tap(["m", Math.round(w * 0.4), y], ["d", "l"], ["u", "l"]); phone.y = y; await wait(200); if (existsSync(W + "yes.yes") && !phone.told) { phone.told = 1; console.log("    ran", new Date().toISOString().slice(17, 23), "after a tap at", y); } } check(await until(() => existsSync(W + "yes.yes"), 8000), "yes: a tap on Yes let it run, at height " + phone.y); check(phone.wholes > before || await until(() => phone.wholes > before, 5000), "yes: the normal picture is back"); await wait(300); check(Number(await light("back2")) > 10, "yes: and it is not black"); }
 }
 if (part === "password") {
   if (await ask("password", "as.ps1", "plain3", "password")) { await wait(400); tap(["t", "Aa1!probe-Zz9"]); await wait(500); tap(["k", "enter"]); await back("password"); check(await until(() => existsSync(W + "password.yes"), 8000), "password: the typed password let it run"); }
