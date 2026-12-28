@@ -145,9 +145,18 @@ test("the installer exposes only one HUB section in DSH Settings", () => {
   for (const cleanup of cleanups.reverse()) cleanup();
 });
 
-test("remote access is configured only through Connections", () => {
+test("remote access has one page of its own in the settings of the PC window", () => {
   const originalWindow = globalThis.window;
   const effectLabels = [];
+  const pages = [];
+  const slots = {
+    inject(_name, register) {
+      register();
+    },
+    register(options, component) {
+      pages.push({ options, component });
+    },
+  };
   globalThis.window = {
     minkeDesktop: {
       remote: {
@@ -174,7 +183,29 @@ test("remote access is configured only through Connections", () => {
           return (key) => key;
         },
       },
+      slots,
     });
+    assert.deepEqual(
+      pages.map(({ options }) => [options.name, options.id]),
+      [["settings.section", "minke-remote-access"]],
+    );
+    const html = renderToStaticMarkup(
+      createElement(pages[0].component, {
+        ...pages[0].options.inject(),
+        t: (key) => key,
+      }),
+    );
+    assert.match(html, /minke-remote--connections/u);
+
+    // A browser on another device cannot change how this PC is reached.
+    pages.length = 0;
+    globalThis.window = {};
+    installRemote({
+      effect() {},
+      locale: { register() {}, bind: () => (key) => key },
+      slots,
+    });
+    assert.deepEqual(pages, []);
   } finally {
     if (originalWindow === undefined) {
       delete globalThis.window;

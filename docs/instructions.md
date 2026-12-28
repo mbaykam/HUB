@@ -31,6 +31,10 @@ read-only workspace rules and, when available, the last actual chat prompt.
 - **AGENTS.md** shows the existing native global instruction file. DeepSeek Harness
   can also load workspace/project instruction files. This source is read-only in
   this screen; manage those files through your existing file editor.
+- **Project rules**: when a chat works on files of a project anywhere on the PC, HUB
+  adds the `AGENTS.md` and `CLAUDE.md` of that project to the chat, once, from its
+  top folder down to the file. They only describe how to work in that project. What
+  you ask for and HUB's own rules come first.
 
 SOUL.md and USER.md start empty. They add no behavior until you write something.
 Their real paths appear under Advanced; changes made in an external editor are
