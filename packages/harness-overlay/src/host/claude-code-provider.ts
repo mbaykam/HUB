@@ -8,6 +8,7 @@ import {join,delimiter} from "node:path";
 import {createInterface} from "node:readline";
 
 import {promptStyle,toolsOnDemand} from "./compact-prompt.ts";
+import {isRulesMessage} from "./project-rules.ts";
 
 /** Claude Code as a HUB model provider: the user's own Claude subscription,
  * through the installed `claude` CLI, with HUB's tools.
@@ -175,6 +176,17 @@ export function trailingToolResults(messages:any[]){
   return results;
 }
 
+/** Project rules HUB added after those results. The CLI is waiting for the
+ * results only, so rules that came with them would never reach Claude. */
+export function trailingRules(messages:any[]){
+  const rules:string[]=[];
+  for(let i=messages.length-1;i>=0;i--){
+    const message=messages[i];if(message.role!=="user"||(message.content??[]).some((b:any)=>b.type==="tool-result"))break;
+    if(isRulesMessage(message)){const text=textOf(message.content);if(text.trim())rules.unshift(text);}
+  }
+  return rules;
+}
+
 class Queue<T>{
   #items:T[]=[];#waiters:((v:T)=>void)[]=[];
   push(item:T){const waiter=this.#waiters.shift();if(waiter)waiter(item);else this.#items.push(item);}
@@ -291,6 +303,8 @@ export class ClaudeCodeAdapter {
     const results=trailingToolResults(options.messages);
     if(run&&!run.done&&run.pending.size&&results.length&&results.every(r=>run!.pending.has(r.toolCallId))){
       // The answer to the tool calls Claude is waiting on.
+      const rules=trailingRules(options.messages),last=results.at(-1);
+      if(rules.length)results[results.length-1]={...last,content:[...(last.content??[]),...rules.map(text=>({type:"text",text:`<hub-note>\n${text}\n</hub-note>`}))]};
       for(const result of results){const respond=run.pending.get(result.toolCallId)!;run.pending.delete(result.toolCallId);respond(result);}
     }else{
       if(run)this.#finish(run);

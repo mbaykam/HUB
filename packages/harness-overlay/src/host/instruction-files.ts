@@ -8,6 +8,7 @@ import type {HubCharactersState} from "../character-contract.ts";
 import {digest} from "./knowledge-store.ts";
 import {redactKnowledgeSecrets} from "./knowledge-curator.ts";
 import {CANVAS_GUIDE} from "./canvas-guide.ts";
+import {isRulesMessage} from "./project-rules.ts";
 
 /** What each shared text is for, as the Instructions page says it. */
 const SHARED_USE:Record<string,string>={
@@ -103,7 +104,7 @@ export function installInstructionFiles(ctx:any,characters:HubCharacters,files=n
       let nativeText="";try{const info=await lstat(nativePath);if(!info.isSymbolicLink()&&info.size<=32000)nativeText=await readFile(nativePath,"utf8");}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
       const sessionId=new URL(req.url??"/", "http://hub.invalid").searchParams.get("sessionId");
       let lastRequest:any;
-      if(sessionId&&sessionId.length<=200){const found=await ctx.sessionController.resolveAgent(sessionId);if(found.agent){const agent=found.agent,header=agent.session.requestHeader?.();const workspace=agent.session.snapshotEvents().filter((e:any)=>e.type==="user/message"&&e.data?.source?.kind==="agent-instructions").slice(-8).map((e:any)=>e.data.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n"));lastRequest={sessionId,model:header?.config?.model,provider:header?.config?.provider,system:redactKnowledgeSecrets(header?.system??"").slice(0,100000),workspace:workspace.map((s:string)=>redactKnowledgeSecrets(s).slice(0,32000))};}}
+      if(sessionId&&sessionId.length<=200){const found=await ctx.sessionController.resolveAgent(sessionId);if(found.agent){const agent=found.agent,header=agent.session.requestHeader?.();const workspace=agent.session.snapshotEvents().filter((e:any)=>e.type==="user/message"&&isRulesMessage(e.data)).slice(-8).map((e:any)=>e.data.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n"));lastRequest={sessionId,model:header?.config?.model,provider:header?.config?.provider,system:redactKnowledgeSecrets(header?.system??"").slice(0,100000),workspace:workspace.map((s:string)=>redactKnowledgeSecrets(s).slice(0,32000))};}}
       send(res,200,{shared:[...files.files(),{id:"native-agents",name:"AGENTS.md",path:nativePath,content:nativeText,editable:false,scope:"Extra rules for work with files on the PC."+(saysSomething(nativeText)?"":" Empty now.")}],characters:state.characters.map(c=>({id:c.id,name:c.name,role:modeTitle(state,c.id)??"Specialist",route:c.route,instructions:{id:"character:"+c.id,name:modeTitle(state,c.id)??c.name,path:join(characters.store.root,"characters.json")+" → instructions",content:c.instructions,hash:digest(c.instructions),editable:true,scope:modeTextUse(state,c.id)}})),lastRequest});
     }catch(error){send(res,409,{error:"instructions-operation-failed",detail:redactKnowledgeSecrets((error as Error).message).slice(0,600)});}
   }});
