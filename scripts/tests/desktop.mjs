@@ -112,7 +112,7 @@ const taskFiles = Object.freeze({
     "home-knowledge-ui.test.mjs",
     "knowledge-preview-2d.test.mjs",
     "planner.test.mjs",
-    "claude-code-provider.test.mjs",
+    "claude-code-provider.test.mjs", "claude-code-limits.test.mjs",
     "compact-prompt.test.mjs",
     "planner-ui.test.mjs",
     "maps.test.mjs",

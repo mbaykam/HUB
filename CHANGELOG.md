@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.72
+
+- Usage: opening or reloading the page asks Claude Code for its current limits, instead of showing the numbers from the last reply. This uses none of the limit.
+
 ## 1.10.71
 
 - Chats: the assistant notices what you say in passing, such as an appointment, something that ran out, or a plan that clashes with an earlier decision, and offers one useful thing. It stays quiet when nothing needs doing.

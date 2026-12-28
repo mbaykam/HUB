@@ -170,6 +170,7 @@ test("usage route rejects cross-site requests and returns a valid snapshot", asy
       );
     },
   };
+  host.claudeCodeUsage = async () => ({ state: "waiting" });
   installMinkeUsageHost(host, request => request.headers["x-test-signed-in"] === "1" ? undefined : 401);
   assert.equal(route.path, MINKE_USAGE_ROUTE);
 
