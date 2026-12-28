@@ -20,6 +20,7 @@ import { CamofoxRuntime, installCamofoxTools } from "./host/camofox.ts";
 import { renderPrompt } from "@deepseek-ai/dsh-system-prompt";
 import { currentTurnHasUserRequest, TASK_NOTIFICATION_RULE } from "./host/task-turn.ts";
 import {installInstructionFiles,InstructionFiles} from "./host/instruction-files.ts";
+import {installProjectRules} from "./host/project-rules.ts";
 import {installToolCatalog} from "./host/tool-catalog.ts";
 import {installAutomations} from "./host/automations.ts";
 import {providerGate,type ProviderGate} from "./host/provider-gate.ts";
@@ -442,6 +443,7 @@ export class HubCharacters extends Service {
       return ()=>off.forEach(remove=>remove());
     },"HUB conversation visuals");
     ctx.effect(()=>installInstructionFiles(ctx,this,this.instructions),"HUB editable instruction files");
+    ctx.effect(()=>installProjectRules(ctx),"HUB rules of projects outside the chat folder");
     ctx.effect(()=>installToolCatalog(ctx,this,()=>camofox.status()),"HUB read-only tool inventory");
     ctx.effect(()=>installNativePush(ctx,this),"HUB opt-in native notifications");
     ctx.effect(()=>installArchiveWeb(ctx),"HUB archived conversations");

@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import type {
   HarnessClientContext,
 } from "../core/context.ts";
@@ -14,6 +15,9 @@ import {
 import {
   RemoteSettingsRuntime,
 } from "./runtime.ts";
+import {
+  RemoteSettingsSection,
+} from "./RemoteSettingsSection.tsx";
 import {
   installRemoteStyles,
 } from "./styles.ts";
@@ -58,11 +62,28 @@ export function installRemote(
     () => installRemoteStyles(),
     "minke-overlay: remote settings styles",
   );
+  const openExternal = (url: string): void => {
+    tabsPort.openExternal(url);
+  };
+  // Only the PC window can change how this PC is reached.
+  if (store.available) {
+    ctx.slots.inject("settings.section", () =>
+      ctx.slots.register(
+        {
+          name: "settings.section",
+          id: "minke-remote-access",
+          order: 5,
+          label: () => remoteT("title"),
+          locale: REMOTE_NAMESPACE,
+          inject: () => ({ openExternal, runtime }),
+        },
+        RemoteSettingsSection as ComponentType<never>,
+      ),
+    );
+  }
   return Object.freeze({
     runtime,
     t: remoteT,
-    openExternal(url: string): void {
-      tabsPort.openExternal(url);
-    },
+    openExternal,
   });
 }
