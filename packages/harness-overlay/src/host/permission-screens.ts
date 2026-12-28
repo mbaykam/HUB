@@ -72,8 +72,10 @@ export class PermissionScreens implements PermissionScreensPort {
   #connect(): Promise<Socket | undefined> {
     return new Promise(resolve => {
       const socket = connect(`\\\\.\\pipe\\${this.#ports.pipe}`);
-      socket.once("connect", () => resolve(socket));
-      socket.on("error", () => { socket.destroy(); resolve(undefined); });
+      // While another program holds the line, the system would wait for half a minute.
+      const timer = setTimeout(() => { socket.destroy(); resolve(undefined); }, 1_500);
+      socket.once("connect", () => { clearTimeout(timer); resolve(socket); });
+      socket.on("error", () => { clearTimeout(timer); socket.destroy(); resolve(undefined); });
     });
   }
   #line(socket: Socket, heard: (data: Buffer) => void, ended: () => void): PermissionLine {
