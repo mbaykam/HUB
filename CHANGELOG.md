@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.77
+
+- Chats: the assistant reads the rules of a project (`AGENTS.md` and `CLAUDE.md`) when it works on that project's files, wherever they are on the PC. Before, it read them only in the folder of the chat itself, so chats from the phone missed them.
+- PC: the Remote access settings are back in the Settings of the PC window. They went missing in 1.10.74.
+
 ## 1.10.76
 
 - PC control: works on Windows' own screens too. Permission prompts, the lock screen and the Ctrl+Alt+Del screen no longer go black on the iPhone, and they take your taps and typing. This needs the small extra programs for administrator windows, installed once on the PC; without them HUB says in words what Windows is showing.
