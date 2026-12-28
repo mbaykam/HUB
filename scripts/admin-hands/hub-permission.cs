@@ -175,7 +175,9 @@ public static class Screens {
         int w = GetSystemMetrics(0), h = GetSystemMetrics(1); whole = whole || sent == null || w != width || h != height;
         var read = new int[w * h];
         using (var picture = new Bitmap(w, h, PixelFormat.Format32bppRgb)) {
-          using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(0, 0, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+          // Fails when Windows changes the desktop in that very moment; then look again where we are.
+          try { using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(0, 0, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy); }
+          catch (Exception) { if (gone() || clock.ElapsedMilliseconds > until + 2000) return new byte[0]; Thread.Sleep(20); continue; }
           var data = picture.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
           try { Marshal.Copy(data.Scan0, read, 0, read.Length); } finally { picture.UnlockBits(data); }
           var area = whole ? new Rectangle(0, 0, w, h) : Changed(sent, read, w, h);
