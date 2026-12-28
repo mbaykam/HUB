@@ -235,7 +235,7 @@ class Phone {
           if (permission) {
             try { body = await permission.look({quality: this.#pace.quality, waitMs: 800, whole: first}); } catch { /* Gone: the ordinary picture says what is there. */ }
             if (!going()) return;
-            if (!body) { console.log("    hub", new Date().toISOString().slice(17, 23), "protected screen over"); this.#leavePermission(); first = true; continue; }
+            if (!body) { this.#leavePermission(); first = true; continue; }
             if (first) { this.#permissionFrom = this.#sequence + 1; this.#notice(); }
           } else body = await this.#ports.picture.next(this.#id, {width: what.small ? 640 : 0, quality: what.small ? Math.min(62, this.#pace.quality) : this.#pace.quality, waitMs: 1_000, whole: first});
           this.#screen = {width: body.readUInt16LE(1), height: body.readUInt16LE(3)};
@@ -252,11 +252,11 @@ class Phone {
         }
       } catch (error) {
         if (!going()) return;
-        this.#guarded = error instanceof PictureGuarded; console.log("    hub", new Date().toISOString().slice(17, 23), "picture:", (error as Error).message.slice(0, 60));
+        this.#guarded = error instanceof PictureGuarded;
         if (this.#guarded && !what.small) {
           const permission = await this.#openPermission();
           if (!going()) { permission?.close(); return; }
-          console.log("    hub", new Date().toISOString().slice(17, 23), "opened", !!permission); if (permission) { this.#permission = permission; this.#permissionFrom = Infinity; first = true; continue; }
+          if (permission) { this.#permission = permission; this.#permissionFrom = Infinity; first = true; continue; }
         }
         const text = this.#guarded && await this.#ports.permission?.installed() ? "Windows is showing a permission or sign-in screen that could not be opened. Trying again." : error instanceof PictureTrouble ? error.message : what.source === "browser" ? "The assistant's browser has no page to show right now." : "The PC screen cannot be shown right now.";
         if (text !== this.#trouble) { this.#trouble = text; this.#say({t: "screen", text}); }
