@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.75
 
 - Skills: a page of its own behind the plus in a chat, in three groups: what comes with HUB, yours, and what HUB learned. Every skill has a line that says what it does, something to try, and a switch. A skill that is off is not used, in no chat and not through Knowledge, and nothing of it is deleted. Commands and abilities are on a page of their own.
 - Skills: four come with HUB: Learn, Deep research, Canvas design and Skill creator. Each can be changed, and the original brought back.
