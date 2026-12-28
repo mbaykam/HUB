@@ -2,7 +2,7 @@
 // each switched on or off, and what a chat shows when one was used.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,readFile,readdir,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {Readable} from 'node:stream';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -12,7 +12,7 @@ import {BUILTIN_SKILLS} from '../packages/harness-overlay/src/host/builtin-skill
 import {installKnowledgeSkills,usedSkill} from '../packages/harness-overlay/src/host/knowledge-skill-tools.ts';
 import {InstructionFiles} from '../packages/harness-overlay/src/host/instruction-files.ts';
 import {compactEvent} from '../packages/harness-overlay/src/host/chat-history.ts';
-import {compactPrompt} from '../packages/harness-overlay/src/host/compact-prompt.ts';
+import {compactPrompt,CORE_TOOLS,CALL_TOOLS} from '../packages/harness-overlay/src/host/compact-prompt.ts';
 
 const input={name:'trip-plan',title:'Trip plan',description:'Use when the user plans a trip',content:'At most three things a day.',expectedHash:null};
 async function fixture(t){
@@ -38,7 +38,7 @@ async function host(t){
 const byName=(list,name)=>list.find(s=>s.name===name);
 
 test('every skill that comes with HUB is complete, fits the same limits as a saved one and names real tools',async()=>{
-  const source=(await Promise.all((await readdir(new URL('../packages/harness-overlay/src/host/',import.meta.url),{withFileTypes:true})).filter(f=>f.isFile()).map(f=>readFile(join(f.parentPath,f.name),'utf8')))).join('\n');
+  const tools=new Set([...CORE_TOOLS,...CALL_TOOLS]);
   assert.deepEqual(BUILTIN_SKILLS.map(s=>s.name),['learn','deep-research','canvas-design','skill-creator']);
   for(const skill of BUILTIN_SKILLS){
     assert.match(skill.description,/^Use when /,skill.name);assert.ok(skill.description.length>200&&skill.description.length<=500,skill.name);
@@ -46,7 +46,7 @@ test('every skill that comes with HUB is complete, fits the same limits as a sav
     assert.doesNotMatch(skill.summary+skill.example,/hub_|—/,'What the user reads names no tools');
     assert.ok(Buffer.byteLength(skill.content)>4000&&Buffer.byteLength(skill.content)<30000,skill.name);
     for(const part of [/^# /,/^## Example/m,/goes wrong/])assert.match(skill.content,part,skill.name);
-    for(const tool of new Set([...skill.requiredTools,...skill.content.match(/hub_[a-z_]+/g)??[]]))assert.ok(source.includes(tool)||tool==='hub_delegate',skill.name+' names '+tool);
+    for(const tool of new Set([...skill.requiredTools,...skill.content.match(/hub_[a-z_]+/g)??[]]))assert.ok(tools.has(tool),skill.name+' names '+tool);
   }
 });
 
@@ -106,7 +106,7 @@ test('a skill that comes with HUB can be changed, and the original brought back'
   assert.equal(mine.original,false);assert.equal(mine.group,'default');assert.equal(mine.summary,learn.summary);assert.equal(mine.icon,learn.icon);
   assert.equal((await call('hub_skill_read',{name:'learn'})).content,own.content+'\n');assert.equal((await web()).skills.filter(s=>s.name==='learn').length,1);
   const back=byName((await web({action:'reset',name:'learn'})).skills,'learn');assert.equal(back.hash,learn.hash);assert.equal(back.original,true);
-  assert.match(await readFile(join(store.root,'skills-history',mine.id,mine.hash+'.md'),'utf8'),/motorcycles/,'The own version is kept');
+  assert.equal((await readFile(join(store.root,'skills-history',mine.id,mine.hash+'.md'),'utf8')).includes('motorcycles'),true,'The own version is kept');
   assert.ok(!(await store.organization.domains()).memberships.some(m=>m.nodeId===mine.id));
   assert.equal((await web({action:'reset',name:'learn'})).code,200,'Nothing to bring back is fine');assert.equal((await web({action:'reset',name:'trip-plan'})).code,409);
   await web({...own,expectedHash:learn.hash});assert.match((await call('hub_skill_save',{name:'learn',undo:true})).now,/earlier version/);assert.equal((await web(undefined,'?name=learn')).skill.hash,learn.hash);

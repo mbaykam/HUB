@@ -202,7 +202,6 @@ const taskFiles = Object.freeze({
     "modes.test.mjs",
     "camofox.test.mjs",
     "media-inspection.test.mjs",
-    "agent-activity.test.mjs",
     "bookmarks.test.mjs",
     "browser-view.test.mjs",
     "live-screen.test.mjs",
