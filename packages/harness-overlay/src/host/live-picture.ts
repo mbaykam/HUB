@@ -44,7 +44,7 @@ public static class HubLivePicture {
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
   [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO info);
   [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr instance, int name);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+  [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
   [DllImport("user32.dll")] static extern bool SetThreadDesktop(IntPtr desktop);
   [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
   [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
@@ -54,7 +54,7 @@ public static class HubLivePicture {
 
   // ---- The newest picture of the screen, shared by every viewer ----------
   static readonly object gate = new object();
-  static int[] pixels; static int width, height; static long version = 0; static string trouble = "";
+  static int[] pixels; static int width, height; static long version = 0; static string trouble = ""; static bool guarded = false;
   static int pointerX, pointerY, pointerKind;
   static readonly Stopwatch clock = Stopwatch.StartNew();
   static long wantedAt = -100000;
@@ -94,13 +94,16 @@ public static class HubLivePicture {
       try {
         var read = new int[t.Width * t.Height];
         for (int y = 0; y < t.Height; y++) Marshal.Copy(IntPtr.Add(mapped.Data, y * mapped.Pitch), read, y * t.Width, t.Width);
+        if (Guarded()) throw new Exception("lost");
         Publish(read, t.Width, t.Height);
       } finally { Slot<UnmapIt>(context, 15)(context, staging, 0); }
       return true;
     } finally { Drop(ref texture); Drop(ref resource); Slot<Plain>(copy, 14)(copy); }
   }
-  static void Publish(int[] read, int w, int h) { lock (gate) { pixels = read; width = w; height = h; version++; trouble = ""; Monitor.PulseAll(gate); } }
-  static void Trouble(string text) { lock (gate) { if (trouble != text) { trouble = text; Monitor.PulseAll(gate); } } }
+  static void Publish(int[] read, int w, int h) { lock (gate) { pixels = read; width = w; height = h; version++; trouble = ""; guarded = false; Monitor.PulseAll(gate); } }
+  static void Trouble(string text, bool behind) { lock (gate) { if (trouble != text) { trouble = text; guarded = behind; Monitor.PulseAll(gate); } } }
+  /** Windows shows its permission prompt or lock screen, on a desktop that HUB may not open. A copy of the screen is black then. */
+  static bool Guarded() { var shown = OpenInputDesktop(0, false, 0x1); if (shown == IntPtr.Zero) return true; CloseDesktop(shown); return false; }
   static void CopyScreen() {
     int w = GetSystemMetrics(0), h = GetSystemMetrics(1); if (w < 1 || h < 1) throw new Exception("Windows has no display to draw on right now.");
     using (var picture = new Bitmap(w, h, PixelFormat.Format32bppRgb)) {
@@ -108,6 +111,7 @@ public static class HubLivePicture {
       var data = picture.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb); var read = new int[w * h];
       try { Marshal.Copy(data.Scan0, read, 0, read.Length); } finally { picture.UnlockBits(data); }
       bool same; lock (gate) same = pixels != null && pixels.Length == read.Length && width == w && trouble == "" && Same(pixels, read);
+      if (Guarded()) throw new Exception("guarded");
       if (!same) Publish(read, w, h);
     }
   }
@@ -130,6 +134,10 @@ public static class HubLivePicture {
       }
       // Keeps the screen saver away while the screen is watched.
       SetThreadExecutionState(0x80000000 | 0x1 | 0x2);
+      if (Guarded()) {
+        if (open) { Close(); open = false; } openAfter = 0;
+        Trouble("Windows is showing a permission or sign-in screen. HUB can only show it with its small extra program for administrator windows, installed once on the PC.", true); Thread.Sleep(100); continue;
+      }
       try {
         if (!open && clock.ElapsedMilliseconds >= openAfter) {
           // The visible desktop is another one while the screen saver or the lock screen shows.
@@ -142,7 +150,7 @@ public static class HubLivePicture {
       } catch (Exception e) {
         bool lost = open; Close(); open = false;
         if (lost) openAfter = clock.ElapsedMilliseconds + (e.Message == "shape" ? 3000 : 100);
-        else { Trouble("The PC screen cannot be captured right now. Windows may be showing its lock or permission screen."); Thread.Sleep(400); }
+        else if (!Guarded()) { Trouble("The PC screen cannot be captured right now.", false); Thread.Sleep(400); }
       }
     }
   }
@@ -188,7 +196,7 @@ public static class HubLivePicture {
   }
   static byte[] Answer(int id, int limit, int quality, int waitMs, bool whole) {
     Viewer v; lock (viewers) { if (!viewers.TryGetValue(id, out v)) viewers[id] = v = new Viewer(); }
-    int[] now; int w, h; long seen; string problem; long until = clock.ElapsedMilliseconds + waitMs; if (v.Limit != limit) whole = true;
+    int[] now; int w, h; long seen; string problem; bool behind; long until = clock.ElapsedMilliseconds + waitMs; if (v.Limit != limit) whole = true;
     lock (gate) {
       while (true) {
         bool fine = pixels != null && trouble == ""; bool fresh = fine && version != v.Seen;
@@ -198,9 +206,9 @@ public static class HubLivePicture {
         long left = until - clock.ElapsedMilliseconds; if (left <= 0) break;
         Monitor.Wait(gate, (int)Math.Min(left, v.Rough != null ? 100 : left)); Interlocked.Exchange(ref wantedAt, clock.ElapsedMilliseconds);
       }
-      now = pixels; w = width; h = height; seen = version; problem = pixels == null && trouble == "" ? "The PC screen is starting." : trouble; v.X = pointerX; v.Y = pointerY; v.Kind = pointerKind; v.Trouble = trouble;
+      now = pixels; w = width; h = height; seen = version; problem = pixels == null && trouble == "" ? "The PC screen is starting." : trouble; behind = guarded; v.X = pointerX; v.Y = pointerY; v.Kind = pointerKind; v.Trouble = trouble;
     }
-    if (problem != "") { v.Sent = null; v.Seen = -1; var text = Encoding.UTF8.GetBytes(problem); var said = new byte[text.Length + 1]; said[0] = 0x80; text.CopyTo(said, 1); return said; }
+    if (problem != "") { v.Sent = null; v.Seen = -1; var text = Encoding.UTF8.GetBytes(problem); var said = new byte[text.Length + 1]; said[0] = (byte)(behind ? 0x81 : 0x80); text.CopyTo(said, 1); return said; }
     v.Limit = limit; whole = whole || v.Sent == null || v.Width != w || v.Height != h;
     double scale = limit > 0 && limit < w ? (double)limit / w : 1; int outWidth = Math.Max(1, (int)(w * scale)), outHeight = Math.Max(1, (int)(h * scale));
     var areas = new List<Rectangle>(); var all = new Rectangle(0, 0, w, h); int used = quality;
@@ -271,6 +279,8 @@ export interface PicturePort {
 
 /** The screen cannot be shown right now; the message is for the owner. */
 export class PictureTrouble extends Error {}
+/** Windows shows a screen of its own (a permission prompt, the lock screen), which HUB cannot see. */
+export class PictureGuarded extends PictureTrouble {}
 
 const REFERENCES = "System.Drawing, System.Core";
 const launcher = (name: string) => `$ErrorActionPreference = 'Stop'
@@ -332,7 +342,7 @@ export class WindowsPicture implements PicturePort {
           const waiter = this.#waiting.get(request);
           if (!waiter) continue;
           this.#waiting.delete(request); clearTimeout(waiter.timer);
-          if (body[0]! & 0x80) waiter.reject(new PictureTrouble(body.subarray(1).toString("utf8")));
+          if (body[0]! & 0x80) waiter.reject(new (body[0] === 0x81 ? PictureGuarded : PictureTrouble)(body.subarray(1).toString("utf8")));
           else waiter.resolve(body);
         }
       });
