@@ -92,6 +92,7 @@ extension HubLiveChatView {
                                     // Screenshots stay where they were taken: before the turn's
                                     // first message, or after the message sent just before them.
                                     if let turn = message.turn, layout.first[turn] == message.id {
+                                        skillMarks(activity[turn], running: turn == currentTurn)
                                         ForEach(layout.screenshotsBefore[turn] ?? []) { screenshotImage($0) }
                                     }
                                     let ended = message.turn.map { layout.last[$0] == message.id && $0 != currentTurn } ?? false
@@ -197,6 +198,10 @@ extension HubLiveChatView {
                                     if let asked { return entry.sequence > asked }
                                     return liveTurn != nil || (currentTurn != nil && entry.turn == currentTurn)
                                 })
+                                // Until the reply has a first message, its skills stand here.
+                                if let liveTurn, layout.first[liveTurn] == nil {
+                                    skillMarks(snapshot.activity.filter { $0.turn == liveTurn }, running: true)
+                                }
                                 let thinking = snapshot.partial.isEmpty ? (snapshot.thinking ?? "") : ""
                                 if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking) { composerFocused = false; watchedResearch = $0 } }
                                 if snapshot.partial.isEmpty && steps.isEmpty && thinking.isEmpty { HubThinkingIndicator() }
@@ -238,6 +243,7 @@ extension HubLiveChatView {
                     }
                 }
                 .coordinateSpace(name: "chatViewport")
+                .hubPage(item: $openedSkill) { skill, pushed in skillPage(skill, pushed: pushed) }
                 .sheet(item: $watchedResearch) { HubResearchWatchView(api: api, sessionID: chat.sessionId, start: $0) }
                 .onPreferenceChange(ChatReadingRows.self) { rows in
                     if let pending = pendingReadingPosition, let frame = rows[pending.id], let nativeScroll = scrollAccess.view {

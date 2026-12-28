@@ -6,110 +6,67 @@ import PhotosUI
 import AVFoundation
 import ImageIO
 
+/// The slash commands of a chat, and what the assistant can do by itself.
 @MainActor
 struct HubChatCommandsView: View {
     let api: HubConversationAPI
     let sessionID: String
-    let useSkill: (String) -> Void
     let select: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
     @State private var commands: [HubChatCommand]?
     @State private var skills: [HubChatSkill]?
-    @State private var hubSkills: [HubKnowledgeSkillCatalog.Skill]?
     @State private var tools: [HubCharacterSettings.Tool]?
     @State private var query = ""
     @State private var loading = true
     @State private var attempt = 0
 
     var body: some View {
-        NavigationView {
-            HubList {
-                if loading { ProgressView().accessibilityLabel("Loading commands and skills") }
-                if let commands {
-                    Section("Commands") {
-                        let matching = commands.filter { matches($0.name, description: $0.description) }
-                        if matching.isEmpty { Text("No matching commands").foregroundStyle(.secondary) }
-                        ForEach(matching) { command in
-                            option(command.name, description: command.description, hint: command.input?.hint)
+        HubList {
+            if loading { ProgressView().accessibilityLabel("Loading commands") }
+            if let commands {
+                Section("Commands") {
+                    let names = Set(commands.map(\.name))
+                    let more = (skills ?? []).filter { !names.contains($0.name) && matches($0.name, description: $0.description) }
+                    let matching = commands.filter { matches($0.name, description: $0.description) }
+                    if matching.isEmpty && more.isEmpty { Text("No matching commands").foregroundStyle(.secondary) }
+                    ForEach(matching) { command in
+                        option(command.name, description: command.description, hint: command.input?.hint)
+                    }
+                    ForEach(more) { option($0.name, description: $0.description, hint: nil) }
+                }
+            } else if !loading {
+                Text("Commands could not be loaded.").foregroundStyle(.secondary)
+            }
+            if let tools, !tools.isEmpty {
+                Section {
+                    let matching = tools.filter { matches($0.name, description: $0.description) }
+                    if matching.isEmpty { Text("No matching abilities").foregroundStyle(.secondary) }
+                    ForEach(matching) { tool in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(HubLiveSteps.describe(tool: tool.name)).font(.body)
+                            Text(tool.description).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                         }
+                        .accessibilityIdentifier("hub.chat.commands.ability")
                     }
-                } else if !loading {
-                    Text("Commands could not be loaded.").foregroundStyle(.secondary)
-                }
-                if let skills {
-                    let names = Set(commands?.map(\.name) ?? [])
-                    Section("Skills") {
-                        let matching = skills.filter { !names.contains($0.name) && matches($0.name, description: $0.description) }
-                        if matching.isEmpty { Text(skills.isEmpty ? "No slash skills" : "No matching skills").foregroundStyle(.secondary) }
-                        ForEach(matching) { skill in option(skill.name, description: skill.description, hint: nil) }
-                    }
-                } else if !loading {
-                    Text("Skills could not be loaded.").foregroundStyle(.secondary)
-                }
-                if let hubSkills {
-                    Section {
-                        let matching = hubSkills.filter { matches($0.name + " " + $0.title, description: $0.description) }
-                        if matching.isEmpty { Text(hubSkills.isEmpty ? "No saved skills yet" : "No matching skills").foregroundStyle(.secondary) }
-                        ForEach(matching) { skill in
-                            Button {
-                                useSkill(skill.title.isEmpty ? skill.name : skill.title)
-                                dismiss()
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(skill.title.isEmpty ? skill.name : skill.title).font(.body)
-                                    Text(skill.description).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            .accessibilityIdentifier("hub.chat.commands.hubSkill")
-                        }
-                    } header: {
-                        Text("HUB skills")
-                    } footer: {
-                        Text("Skills HUB saved or learned. Tap one to ask \(HubAssistantName.current) to use it.").foregroundStyle(.secondary)
-                    }
-                } else if !loading {
-                    Text("HUB skills could not be loaded.").foregroundStyle(.secondary)
-                }
-                if let tools, !tools.isEmpty {
-                    Section {
-                        let matching = tools.filter { matches($0.name, description: $0.description) }
-                        if matching.isEmpty { Text("No matching abilities").foregroundStyle(.secondary) }
-                        ForEach(matching) { tool in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(HubLiveSteps.describe(tool: tool.name)).font(.body)
-                                Text(tool.description).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                            }
-                            .accessibilityIdentifier("hub.chat.commands.ability")
-                        }
-                    } header: {
-                        Text("What HUB can do")
-                    } footer: {
-                        Text("\(HubAssistantName.current) uses these by itself when a task needs them.").foregroundStyle(.secondary)
-                    }
-                }
-                if !loading && (commands == nil || skills == nil || hubSkills == nil) {
-                    HubActionButton("Retry") { attempt += 1 }
+                } header: {
+                    Text("What HUB can do")
+                } footer: {
+                    Text("\(HubAssistantName.current) uses these by itself when a task needs them.").foregroundStyle(.secondary)
                 }
             }
-            .hubSearchBar("Find a command or skill", text: $query)
-            .navigationTitle("Skills")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-            }
+            if !loading && (commands == nil || skills == nil) { HubActionButton("Retry") { attempt += 1 } }
         }
-        .navigationViewStyle(.stack)
+        .hubSearchBar("Find a command", text: $query)
+        .navigationTitle("Commands and abilities")
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: attempt) {
             loading = true
             async let commandCatalog = try? api.chatCommands(sessionID: sessionID)
             async let skillCatalog = try? api.chatSkills(sessionID: sessionID)
-            async let hubCatalog = try? api.knowledgeSkills()
             async let settingsCatalog = try? api.characterSettings()
-            let (commands, skills, hubSkills, settings) = await (commandCatalog, skillCatalog, hubCatalog, settingsCatalog)
+            let (commands, skills, settings) = await (commandCatalog, skillCatalog, settingsCatalog)
             guard !Task.isCancelled else { return }
             self.commands = commands
             self.skills = skills
-            self.hubSkills = hubSkills?.skills.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
             self.tools = settings?.tools?.sorted {
                 HubLiveSteps.describe(tool: $0.name).localizedCaseInsensitiveCompare(HubLiveSteps.describe(tool: $1.name)) == .orderedAscending
             }
@@ -126,7 +83,6 @@ struct HubChatCommandsView: View {
     private func option(_ name: String, description: String, hint: String?) -> some View {
         Button {
             select(name)
-            dismiss()
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text("/" + name).font(.body.monospaced())

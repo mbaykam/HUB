@@ -38,6 +38,12 @@ import {
   macOSWindowOptions,
 } from "./macos-window";
 import { bindMainWindowDevToolsShortcut } from "./main-window-devtools";
+import {
+  bindMainWindowStart,
+  drawBrowserTabsWhileMinimized,
+  startsInTaskbar,
+  type MainWindowStart,
+} from "./main-window-start";
 import { createStatefulMainWindow } from "./main-window-state";
 import {
   minkeConfigFilePath,
@@ -86,6 +92,7 @@ export class MainWindowRuntime {
   readonly #options: MainWindowRuntimeOptions;
   readonly #surfaceSession: Session;
   #window: BrowserWindow | undefined;
+  #start: MainWindowStart | undefined;
   #sessionLogExportBinding: SessionLogExportBinding | undefined;
   #tabsBinding: TabsBinding | undefined;
   #tabsWebSession: Session | undefined;
@@ -126,13 +133,15 @@ export class MainWindowRuntime {
       void this.create();
       return;
     }
-    if (window.isMinimized()) window.restore();
-    window.show();
-    window.focus();
+    this.#start?.open();
   }
 
-  async create(): Promise<BrowserWindow> {
-    const window = createStatefulMainWindow(
+  /** `atStartup` is HUB starting or restarting, with nobody asking for it. */
+  async create(
+    { atStartup = false }: { atStartup?: boolean } = {},
+  ): Promise<BrowserWindow> {
+    const minimized = atStartup && startsInTaskbar();
+    const { window, restoreMode } = createStatefulMainWindow(
       minkeConfigFilePath(app.getPath("userData")),
       (bounds) => new BrowserWindow({
         title: PRODUCT_NAME,
@@ -154,6 +163,8 @@ export class MainWindowRuntime {
           transparent: process.platform === "darwin",
         },
       }),
+      undefined,
+      minimized,
     );
     const windowButtonSpacing = process.platform === "darwin"
       ? bindMacOSWindowButtonSpacing(
@@ -170,6 +181,10 @@ export class MainWindowRuntime {
         this.authorize(candidate as IpcMainEvent, window),
     );
     this.#window = window;
+    this.#start = bindMainWindowStart(window, minimized, restoreMode);
+    if (startsInTaskbar()) {
+      drawBrowserTabsWhileMinimized(window.webContents);
+    }
     this.#options.refreshMenu();
     this.#protectNavigation(window);
 
@@ -236,7 +251,6 @@ export class MainWindowRuntime {
     );
     this.#sessionLogExportBinding = sessionLogExportBinding;
 
-    window.once("ready-to-show", () => window.show());
     window.once("closed", () => {
       windowButtonSpacing?.dispose();
       sessionLogExportBinding.dispose();
@@ -249,7 +263,10 @@ export class MainWindowRuntime {
       if (this.#tabsBinding === tabsBinding) {
         this.#tabsBinding = undefined;
       }
-      if (this.#window === window) this.#window = undefined;
+      if (this.#window === window) {
+        this.#window = undefined;
+        this.#start = undefined;
+      }
     });
 
     await this.#loadBootstrap(window);
@@ -292,9 +309,7 @@ export class MainWindowRuntime {
       await window.loadURL(harnessUrl);
     }
     if (!this.#isHarnessUrl(window.webContents.getURL())) return;
-    if (window.isMinimized()) window.restore();
-    window.show();
-    window.focus();
+    this.show();
     window.webContents.send(SHORTCUT_INVOKE_CHANNEL, id);
   }
 

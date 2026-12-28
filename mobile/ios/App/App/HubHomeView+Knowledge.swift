@@ -102,7 +102,7 @@ extension HubHomeView {
             if let api = chatAPI() { HubKnowledgeArchivesView(api: api, pushed: pushed, changed: refreshKnowledgeGraph) }
         }
         .hubPage(isPresented: $knowledgeSkillsOpen) { pushed in
-            if let api = chatAPI() { HubKnowledgeSkillsView(api: api, pushed: pushed, changed: refreshKnowledgeGraph) }
+            if let api = chatAPI() { HubSkillsView(api: api, pushed: pushed, changed: refreshKnowledgeGraph) }
         }
         .hubPage(isPresented: $knowledgeAssetsOpen) { pushed in
             if let api = chatAPI() {

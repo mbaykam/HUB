@@ -24,7 +24,7 @@ struct HubAddMenu: View {
                 }
                 VStack(spacing: 0) {
                     row(.paste, "Paste", "doc.on.clipboard", id: "hub.chat.paste").disabled(!canAttach)
-                    row(.commands, "Skills", "terminal").disabled(!connected)
+                    row(.commands, "Skills", "wand.and.stars").disabled(!connected)
                     row(.research, "New research", "magnifyingglass").disabled(!canResearch)
                     row(.researchTasks, "Your research", "list.bullet.rectangle")
                     row(.instructions, "Instructions", "text.alignleft")

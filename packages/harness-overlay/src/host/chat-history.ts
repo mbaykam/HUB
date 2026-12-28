@@ -20,9 +20,9 @@ function pictures(content: unknown) {
     .map(({ attachment }: any) => ({ type: "image", attachment: Object.fromEntries(Object.entries(attachment).filter(([, value]) => typeof value === "number" || typeof value === "string" && value.length <= 300)) })) : [];
   return shown.length ? { content: shown } : {};
 }
-/** Sources and result cards stay under their reply in older messages too. */
+/** Sources, result cards and the skills that were used stay with their reply in older messages too. */
 function shownMeta(meta: any) {
-  if (meta.kind === "hub-research" || meta.kind === "hub-results" || meta.kind === "hub-thread") return JSON.stringify(meta).length <= 24_000 ? meta : { kind: meta.kind };
+  if (meta.kind === "hub-research" || meta.kind === "hub-results" || meta.kind === "hub-thread" || meta.kind === "hub-skill") return JSON.stringify(meta).length <= 24_000 ? meta : { kind: meta.kind };
   return { kind: meta.kind, name: meta.name, bytes: meta.bytes, sha256: meta.sha256 };
 }
 function messageContent(content: unknown) {

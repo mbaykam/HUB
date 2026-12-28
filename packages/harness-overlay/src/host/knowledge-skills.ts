@@ -4,10 +4,23 @@ import {randomUUID} from "node:crypto";
 import {atomicJson,digest,type KnowledgeStore} from "./knowledge-store.ts";
 import {changeKnowledgeDomains} from "./knowledge-domains.ts";
 import type {DomainOperation} from "../knowledge-domain-contract.ts";
+import {BUILTIN_SKILLS,type BuiltinSkill} from "./builtin-skills/index.ts";
 
-export interface SkillOrigin {kind:"user"|"character";sessionId?:string;characterId?:string}
-export interface KnowledgeSkill {id:string;name:string;title:string;description:string;requiredTools:string[];content:string;hash:string;path:string;updatedAt:number;domainId?:string;source?:SkillOrigin;updatedBy?:SkillOrigin}
+/** requested: the assistant wrote it, but because the user asked for this skill. */
+export interface SkillOrigin {kind:"user"|"character";sessionId?:string;characterId?:string;requested?:boolean}
+export interface KnowledgeSkill {id:string;name:string;title:string;description:string;requiredTools:string[];content:string;hash:string;path:string;updatedAt:number;summary?:string;example?:string;domainId?:string;source?:SkillOrigin;updatedBy?:SkillOrigin}
+/** default: comes with HUB. yours: the user wrote it or asked for it. learned: HUB saved it by itself. */
+export type SkillGroup="default"|"yours"|"learned";
+/** A skill as the Skills page and the assistant see it. original is there for
+ * one that comes with HUB: whether it is still as HUB made it. */
+export interface LibrarySkill extends KnowledgeSkill {group:SkillGroup;enabled:boolean;icon?:string;original?:boolean}
 const validName=(name:unknown):name is string=>typeof name==="string"&&name.length<=80&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
+
+const builtins=new Map(BUILTIN_SKILLS.map(s=>[s.name,s]));
+const builtinSkill=({icon:_icon,...s}:BuiltinSkill):KnowledgeSkill=>({...s,id:"builtin-"+s.name,hash:digest(JSON.stringify([s.title,s.summary,s.example,s.description,s.requiredTools,s.content])),path:"",updatedAt:0});
+/** The skill a Knowledge note belongs to, if it is one. */
+export const skillOfNote=(permalink:string)=>/^Skills\/([^/]+)\/SKILL$/.exec(permalink)?.[1];
+const line=(value:unknown,limit:number)=>value===undefined||typeof value==="string"&&value.length<=limit&&!/[\u0000-\u001f]/.test(value);
 
 /** Portable SKILL.md bundles live in the same vault and ordinary domain graph.
  * Their contents are loaded explicitly, never granted executable authority. */
@@ -70,13 +83,46 @@ export class KnowledgeSkills {
     const id=field("hub_id"),title=field("title"),description=field("description"),requiredTools=field("required_tools")??[];
     if(typeof id!=="string"||typeof title!=="string"||typeof description!=="string"||!Array.isArray(requiredTools)||!requiredTools.every(t=>typeof t==="string"))throw Error("Skill metadata is invalid");
     if((await this.store.admission.blocked()).has(id))return undefined;
-    return {id,name,title,description,requiredTools,content:raw.slice(front.length),hash:digest(raw),path,updatedAt:info.mtimeMs,domainId:field("hub_skill_domain"),source:field("hub_skill_source"),updatedBy:field("hub_skill_updated_by")};
+    const text=(key:string)=>{const value=field(key);return typeof value==="string"&&value.trim()?{[key]:value.trim()}:{};};
+    return {id,name,title,description,...text("summary"),...text("example"),requiredTools,content:raw.slice(front.length),hash:digest(raw),path,updatedAt:info.mtimeMs,domainId:field("hub_skill_domain"),source:field("hub_skill_source"),updatedBy:field("hub_skill_updated_by")};
   }
-  async save(input:{name:string;title:string;description:string;content:string;requiredTools?:string[];expectedHash:string|null},origin:SkillOrigin={kind:"user"}){
-    if(!validName(input.name)||typeof input.title!=="string"||!input.title.trim()||input.title.length>100||/[\u0000-\u001f]/.test(input.title)||typeof input.description!=="string"||!input.description.trim()||input.description.length>500||typeof input.content!=="string"||!input.content.trim()||Buffer.byteLength(input.content)>30000||!Array.isArray(input.requiredTools??[])||(input.requiredTools??[]).length>32||(input.requiredTools??[]).some(t=>typeof t!=="string"||!/^[-\w.]+$/.test(t)))throw Error("Provide a title, short description, reusable instructions and valid required tool names");
+  private get offFile(){return join(this.store.root,"skills-off.json");}
+  /** The names the user switched off. Kept beside the skills, never in them, so
+   * a file stays exactly as it was. */
+  async switchedOff():Promise<Set<string>>{
+    try{const value=JSON.parse(await readFile(this.offFile,"utf8"));return new Set(Array.isArray(value?.off)?value.off.filter(validName):[]);}catch{return new Set();}
+  }
+  private see(skill:KnowledgeSkill,off:ReadonlySet<string>):LibrarySkill{
+    const builtin=builtins.get(skill.name),{source}=skill;
+    return {...skill,enabled:!off.has(skill.name),group:builtin?"default":source?.kind==="character"&&source.requested!==true?"learned":"yours",...(builtin?{icon:builtin.icon,original:skill.id.startsWith("builtin-")}:{})};
+  }
+  /** Everything there is: saved skills first, then those that come with HUB and
+   * that the user has no version of their own of. */
+  async library():Promise<{skills:LibrarySkill[];issues:{name:string;reason:string}[]}>{
+    const {skills,issues}=await this.catalog(),off=await this.switchedOff(),taken=new Set([...skills,...issues].map(s=>s.name));
+    return {skills:[...skills,...BUILTIN_SKILLS.filter(s=>!taken.has(s.name)).map(builtinSkill)].map(s=>this.see(s,off)),issues};
+  }
+  /** One skill with its text, also when it is switched off. */
+  async find(name:string):Promise<LibrarySkill|undefined>{
+    const saved=await this.read(name),builtin=builtins.get(name),skill=saved??(builtin&&builtinSkill(builtin));
+    return skill&&this.see(skill,await this.switchedOff());
+  }
+  /** Off hides a skill from the assistant and changes nothing else. */
+  async setEnabled(name:string,enabled:boolean){
+    if(typeof enabled!=="boolean")throw Error("Choose on or off");
+    if(!await this.find(name))throw Error("This skill no longer exists; refresh the list");
+    await this.store.exclusive(async()=>{
+      const off=await this.switchedOff();if(off.has(name)===!enabled)return;
+      if(enabled)off.delete(name);else off.add(name);
+      await atomicJson(this.offFile,{version:1,off:[...off].sort()});
+    });
+  }
+  async save(input:{name:string;title:string;description:string;content:string;summary?:string;example?:string;requiredTools?:string[];expectedHash:string|null},origin:SkillOrigin={kind:"user"}){
+    if(!validName(input.name)||typeof input.title!=="string"||!input.title.trim()||input.title.length>100||/[\u0000-\u001f]/.test(input.title)||typeof input.description!=="string"||!input.description.trim()||input.description.length>500||typeof input.content!=="string"||!input.content.trim()||Buffer.byteLength(input.content)>30000||!Array.isArray(input.requiredTools??[])||(input.requiredTools??[]).length>32||(input.requiredTools??[]).some(t=>typeof t!=="string"||!/^[-\w.]+$/.test(t))||!line(input.summary,200)||!line(input.example,200))throw Error("Provide a title, short description, reusable instructions and valid required tool names");
     return this.store.exclusive(async()=>{
       await this.recoverPending();
-      const before=await this.read(input.name);if((before?.hash??null)!==input.expectedHash)throw Error("Skill changed; read its current version before saving");
+      // Changing a skill that comes with HUB saves the user's own version of it.
+      const before=await this.read(input.name),builtin=builtins.get(input.name),base=before??(builtin&&builtinSkill(builtin));if((base?.hash??null)!==input.expectedHash)throw Error("Skill changed; read its current version before saving");
       const path=await this.store.skillPath(input.name),id=before?.id??randomUUID(),state=await this.store.organization.state();
       if(!before&&await lstat(path).then(()=>true,e=>{if(e.code!=="ENOENT")throw e;return false;}))throw Error("An unavailable skill already occupies this name; choose another name");
       let domain=before?.domainId?state.domainState.domains.find(d=>d.id===before.domainId):undefined;
@@ -88,12 +134,16 @@ export class KnowledgeSkills {
       operations.push({type:"assign",nodeId:id,domainId:domain?.id??"new-skills"});
       const registry=changeKnowledgeDomains(state.domainState,operations,{expectedRevision:state.domainState.revision,actor:"user",knownNodeIds:[...(await this.store.scan()).filter(n=>n.kind!=="conversation").map(n=>n.id),id],revisionId:randomUUID()});
       const domainId=domain?.id??registry.memberships.find(m=>m.nodeId===id)!.domainId;
-      const raw=`---\nhub_id: ${JSON.stringify(id)}\ntitle: ${JSON.stringify(input.title.trim())}\nname: ${JSON.stringify(input.name)}\ndescription: ${JSON.stringify(input.description.trim())}\nrequired_tools: ${JSON.stringify([...new Set(input.requiredTools??[])])}\nhub_skill_domain: ${JSON.stringify(domainId)}\nhub_skill_source: ${JSON.stringify(before?.source??origin)}\nhub_skill_updated_by: ${JSON.stringify(origin)}\ntype: hub_skill\n---\n${input.content.trim()}\n`;
+      // An older app does not know these two lines, so what it leaves out stays.
+      const plain=(key:"summary"|"example")=>{const value=(input[key]??base?.[key])?.trim();return value?`\n${key}: ${JSON.stringify(value)}`:"";};
+      const raw=`---\nhub_id: ${JSON.stringify(id)}\ntitle: ${JSON.stringify(input.title.trim())}\nname: ${JSON.stringify(input.name)}\ndescription: ${JSON.stringify(input.description.trim())}${plain("summary")}${plain("example")}\nrequired_tools: ${JSON.stringify([...new Set(input.requiredTools??[])])}\nhub_skill_domain: ${JSON.stringify(domainId)}\nhub_skill_source: ${JSON.stringify(before?.source??origin)}\nhub_skill_updated_by: ${JSON.stringify(origin)}\ntype: hub_skill\n---\n${input.content.trim()}\n`;
       await mkdir(join(this.store.vault,"Skills",input.name),{recursive:true});await this.store.skillPath(input.name);
       const previous=before?await readFile(path,"utf8"):null;
       if(before){const history=join(this.store.root,"skills-history",id);await mkdir(history,{recursive:true});await writeFile(join(history,before.hash+".md"),previous!,{mode:0o600});}
       await atomicJson(join(this.store.root,"skills-pending.json"),{version:1,name:input.name,before:previous,after:raw,registryBefore:state,registryAfter:{...state,domainState:registry}});
       await this.recoverPending();
+      // A new skill starts switched on, also under a name that was off before.
+      if(!base){const off=await this.switchedOff();if(off.delete(input.name))await atomicJson(this.offFile,{version:1,off:[...off].sort()});}
       const saved=(await this.read(input.name))!,undo=await this.undoable();
       undo[input.name]={id,hash:saved.hash,before:before?.hash??null};await atomicJson(this.undoFile,undo);
       return saved;
@@ -115,14 +165,33 @@ export class KnowledgeSkills {
       const earlier=last.before===null?null:await readFile(join(history,last.before+".md"),"utf8");
       if(earlier!==null&&digest(earlier)!==last.before)throw Error("The earlier version of this skill was changed; it was not restored");
       await mkdir(history,{recursive:true});await writeFile(join(history,current.hash+".md"),await readFile(path,"utf8"),{mode:0o600});
-      if(earlier===null){await unlink(path);await rmdir(join(this.store.vault,"Skills",name)).catch(()=>{});}
+      if(earlier===null)await this.leave(name,path);
       else{const temp=path+`.${randomUUID()}.tmp`;await writeFile(temp,earlier,{flag:"wx",mode:0o600});await rename(temp,path);}
       delete undo[name];await atomicJson(this.undoFile,undo);
       return last;
     });
     if(last.before!==null)return {restored:true};
-    const {domainState}=await this.store.organization.state(),operations:DomainOperation[]=domainState.memberships.filter(m=>m.nodeId===last.id).map(m=>({type:"unassign",nodeId:m.nodeId,domainId:m.domainId}));
+    await this.forget(last.id);
+    return {restored:builtins.has(name)};
+  }
+  /** Bring back a skill as it comes with HUB. The user's version of it stays in
+   * skills-history. */
+  async reset(name:string){
+    if(!validName(name)||!builtins.has(name))throw Error("Only a skill that comes with HUB has an original to bring back");
+    const id=await this.store.exclusive(async()=>{
+      await this.recoverPending();
+      const current=await this.read(name);if(!current)return undefined;
+      const path=await this.store.skillPath(name),history=join(this.store.root,"skills-history",current.id),undo=await this.undoable();
+      await mkdir(history,{recursive:true});await writeFile(join(history,current.hash+".md"),await readFile(path,"utf8"),{mode:0o600});
+      await this.leave(name,path);delete undo[name];await atomicJson(this.undoFile,undo);
+      return current.id;
+    });
+    if(id)await this.forget(id);
+  }
+  private async leave(name:string,path:string){await unlink(path);await rmdir(join(this.store.vault,"Skills",name)).catch(()=>{});}
+  /** Take a skill that is gone out of its domain. */
+  private async forget(id:string){
+    const {domainState}=await this.store.organization.state(),operations:DomainOperation[]=domainState.memberships.filter(m=>m.nodeId===id).map(m=>({type:"unassign",nodeId:m.nodeId,domainId:m.domainId}));
     if(operations.length)await this.store.organization.changeDomains(domainState.revision,operations);
-    return {restored:false};
   }
 }

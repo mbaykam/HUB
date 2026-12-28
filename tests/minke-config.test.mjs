@@ -132,7 +132,7 @@ test("main window state is restored and tracked beside minke.config.json", () =>
     },
   );
 
-  assert.equal(result, window);
+  assert.equal(result.window, window);
   assert.deepEqual(stateOptions, {
     defaultWidth: 1280,
     defaultHeight: 820,
