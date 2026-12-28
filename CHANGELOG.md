@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.76
+
+- PC control: works on Windows' own screens too. Permission prompts, the lock screen and the Ctrl+Alt+Del screen no longer go black on the iPhone, and they take your taps and typing. This needs the small extra programs for administrator windows, installed once on the PC; without them HUB says in words what Windows is showing.
+
 ## 1.10.75
 
 - Skills: a page of its own behind the plus in a chat, in three groups: what comes with HUB, yours, and what HUB learned. Every skill has a line that says what it does, something to try, and a switch. A skill that is off is not used, in no chat and not through Knowledge, and nothing of it is deleted. Commands and abilities are on a page of their own.
