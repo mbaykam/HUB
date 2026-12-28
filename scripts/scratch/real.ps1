@@ -40,7 +40,7 @@ if ($LASTEXITCODE) { exit 1 }
 $go = "/c cd /d $PWD && C:\probe\HUB\app-1\HUB.exe --experimental-transform-types --import ./scripts/register-path-aliases.mts scripts/scratch/real.mjs $part > C:\probe\out.txt 2>&1 & echo ended > C:\probe\ended"
 Set-Content "$w\hub.cmd" ('@' + $go.Substring(3)) -Encoding ascii
 Add-Type -TypeDefinition @'
-using System; using System.Text; using System.Runtime.InteropServices;
+using System; using System.Text; using System.Runtime.InteropServices; using System.Security.AccessControl; using System.Security.Principal;
 public static class Low {
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct S { public int cb; public string a, b, c; public int d, e, f, g, h, i, j, k; public short l, m; public IntPtr n, o, p, q; }
   [StructLayout(LayoutKind.Sequential)] struct P { public IntPtr a, b; public int c, d; }
@@ -51,18 +51,22 @@ public static class Low {
   [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSid(string s, out IntPtr sid);
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int c, ref L l, int n);
   [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessAsUser(IntPtr t, string a, StringBuilder c, IntPtr p, IntPtr q, bool i, uint f, IntPtr e, string d, ref S s, out P r);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int c, ref IntPtr l, int n);
+  static IntPtr Kept(byte[] b) { var m = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, m, b.Length); return m; }
   static void Must(bool ok) { if (!ok) throw new System.ComponentModel.Win32Exception(); }
   public static void Start(string line) { IntPtr t, r; Must(OpenProcessToken(GetCurrentProcess(), 0xF01FF, out t)); Must(CreateRestrictedToken(t, 4, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out r));
-    var l = new L { Attributes = 0x20 }; Must(ConvertStringSidToSid("S-1-16-8192", out l.Sid)); Must(SetTokenInformation(r, 25, ref l, Marshal.SizeOf(typeof(L)))); var s = new S(); s.cb = Marshal.SizeOf(typeof(S)); P p; Must(CreateProcessAsUser(r, null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, false, 0x10, IntPtr.Zero, null, ref s, out p)); }
+    var l = new L { Attributes = 0x20 }; Must(ConvertStringSidToSid("S-1-16-8192", out l.Sid)); Must(SetTokenInformation(r, 25, ref l, Marshal.SizeOf(typeof(L)))); var me = WindowsIdentity.GetCurrent().User; var sid = new byte[me.BinaryLength]; me.GetBinaryForm(sid, 0); var owner = Kept(sid); Must(SetTokenInformation(r, 4, ref owner, IntPtr.Size));
+    var acl = new RawAcl(2, 2); acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x10000000, me, false, null)); acl.InsertAce(1, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x10000000, new SecurityIdentifier("S-1-5-18"), false, null)); var raw = new byte[acl.BinaryLength]; acl.GetBinaryForm(raw, 0); var dacl = Kept(raw); Must(SetTokenInformation(r, 6, ref dacl, IntPtr.Size));
+    var s = new S(); s.cb = Marshal.SizeOf(typeof(S)); P p; Must(CreateProcessAsUser(r, null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, false, 0x10, IntPtr.Zero, null, ref s, out p)); }
 }
 '@
-icacls $PWD /grant "$($env:USERNAME):(OI)(CI)RX" /T /Q | Out-Null
 [Low]::Start("cmd.exe /c $w\hub.cmd")
-for ($i = 0; $i -lt 480 -and -not (Test-Path "$w\ended"); $i++) {
+for ($i = 0; $i -lt 450 -and -not (Test-Path "$w\ended"); $i++) {
   if (Test-Path "$w\sas.go") { Remove-Item "$w\sas.go"; Start-ScheduledTask sas }
   if (Test-Path "$w\admin.go") { Remove-Item "$w\admin.go"; Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File $w\admin.ps1" }
   Start-Sleep -Milliseconds 300
 }
+if (-not (Test-Path "$w\out.txt")) { Get-ChildItem $w | Select-Object -ExpandProperty Name; Get-WinEvent -LogName Application -MaxEvents 5 | Format-List Message }
 $out = Get-Content "$w\out.txt" -Encoding UTF8; $out
 scripts\admin-hands\install.ps1 -Remove | Out-Host
 $left = (Test-Path 'C:\Program Files\HUB') -or (Get-ScheduledTask -TaskPath '\HUB\' -ErrorAction SilentlyContinue)
