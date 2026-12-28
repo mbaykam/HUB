@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {execFile, spawn} from "node:child_process";
 import {randomBytes} from "node:crypto";
-import {mkdir, mkdtemp, readFile, rm, stat, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, rm, stat, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {connect as connectPipe} from "node:net";
 import {tmpdir} from "node:os";
@@ -115,7 +115,7 @@ test("the real program connects only the phone whose code was typed, and listens
 
   // Another program swaps the phone's key for its own: the code from the phone no longer fits.
   const phone = makeKey(), thief = makeKey();
-  const setup = run("setup", user, phoneFile), pcKey = await until(async () => { const text = await readFile(offer, "utf8").catch(() => ""); return text && Buffer.from(text, "base64"); }, "offer", 15_000);
+  const setup = run("setup", user, phoneFile), waiting = new PermissionScreens(folder, {offer}), pcKey = Buffer.from(await until(() => waiting.offer(), "offer", 15_000), "base64");
   await writeFile(phoneFile, key64(thief)); setup.stdin.write(phoneCode(pcKey, phone.getPublicKey()) + "\n"); await until(() => setup.said.includes("not the code"), "swapped key refused", 10_000);
   await assert.rejects(stat(settings)); await writeFile(phoneFile, key64(phone));
   setup.stdin.write(phoneCode(pcKey, phone.getPublicKey()).toLowerCase().replace(/(.{4})/g, "$1 ").replaceAll("0", "o") + "\n"); assert.equal(await setup.code, 0, setup.said); await assert.rejects(stat(offer), "The offer is gone");
