@@ -6,6 +6,7 @@
 - Skills: four come with HUB: Learn, Deep research, Canvas design and Skill creator. Each can be changed, and the original brought back.
 - Skills: add one by hand, or describe it in the chat and HUB writes the whole page. What HUB learned by itself is still saved the same way, now as a complete page.
 - Chats: a reply made with a skill says which one above it. A tap opens the skill.
+- PC: HUB now starts minimized in the taskbar, also after an update or restart. Opening it brings the window up as you left it, and HUB's browser keeps showing pages while the window is minimized.
 
 ## 1.10.74
 
