@@ -77,7 +77,7 @@ public final class HubSealedLine {
             salt.withUnsafeBytes { salt in
                 CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), word.bindMemory(to: CChar.self).baseAddress, word.count,
                                      salt.bindMemory(to: UInt8.self).baseAddress, salt.count,
-                                     CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), 300_000, &raw, raw.count)
+                                     CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), 300_000, &raw, 10)
             }
         }
         guard status == kCCSuccess else { return "" }
