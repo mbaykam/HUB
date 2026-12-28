@@ -819,6 +819,15 @@ public struct HubKnowledgeSkillCatalog: Decodable {
         public let requiredTools: [String]
         public let hash: String
         public let content: String?
+        /// Newer HUB only: a line for the user, something to try, where the
+        /// skill comes from, whether it is on, its symbol, and for one that
+        /// comes with HUB whether it is still the original.
+        public let summary: String?
+        public let example: String?
+        public let group: String?
+        public let enabled: Bool?
+        public let icon: String?
+        public let original: Bool?
     }
     public struct Issue: Decodable {
         public let name: String
@@ -834,6 +843,8 @@ public struct HubKnowledgeSkillDraft: Encodable, Equatable {
     public var description: String
     public var content: String
     public var requiredTools: [String]
+    public var summary: String
+    public var example: String
     public let expectedHash: String?
 
     public init(skill: HubKnowledgeSkillCatalog.Skill? = nil) {
@@ -842,6 +853,8 @@ public struct HubKnowledgeSkillDraft: Encodable, Equatable {
         description = skill?.description ?? ""
         content = skill?.content ?? ""
         requiredTools = skill?.requiredTools ?? []
+        summary = skill?.summary ?? ""
+        example = skill?.example ?? ""
         expectedHash = skill?.hash
     }
 
@@ -853,6 +866,7 @@ public struct HubKnowledgeSkillDraft: Encodable, Equatable {
         Self.validName(name) && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && title.utf16.count <= 100 &&
             !title.unicodeScalars.contains { $0.value < 32 } &&
             !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && description.utf16.count <= 500 &&
+            [summary, example].allSatisfy { $0.utf16.count <= 200 && !$0.unicodeScalars.contains { $0.value < 32 } } &&
             !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && content.utf8.count <= 30_000 &&
             requiredTools.count <= 32 && requiredTools.allSatisfy {
                 $0.range(of: #"\A[-A-Za-z0-9_.]+\z"#, options: .regularExpression) != nil
@@ -860,11 +874,13 @@ public struct HubKnowledgeSkillDraft: Encodable, Equatable {
     }
 
     public func encode(to encoder: Encoder) throws {
-        enum Key: String, CodingKey { case name, title, description, content, requiredTools, expectedHash }
+        enum Key: String, CodingKey { case name, title, description, summary, example, content, requiredTools, expectedHash }
         var fields = encoder.container(keyedBy: Key.self)
         try fields.encode(name, forKey: .name)
         try fields.encode(title, forKey: .title)
         try fields.encode(description, forKey: .description)
+        try fields.encode(summary, forKey: .summary)
+        try fields.encode(example, forKey: .example)
         try fields.encode(content, forKey: .content)
         try fields.encode(requiredTools, forKey: .requiredTools)
         if let expectedHash { try fields.encode(expectedHash, forKey: .expectedHash) }
@@ -1187,6 +1203,8 @@ public struct HubChatActivity: Identifiable, Codable {
     public var results: [HubResultCard]? = nil
     /// A thread this step started for a piece of work.
     public var started: HubStartedThread? = nil
+    /// The skill this step loaded.
+    public var skill: HubUsedSkill? = nil
     /// Joins a tool's result to its call when several run at once.
     public var callID: String? = nil
     /// The picture the model got back, for example the PC screen after a step.
@@ -1910,6 +1928,7 @@ struct HubChatStreamFrame: Decodable {
                     let research: HubWebSources?
                     let results: [HubResultCard]?
                     let started: HubStartedThread?
+                    let skill: HubUsedSkill?
                     private enum Keys: String, CodingKey { case kind, name, bytes, sha256 }
                     init(from decoder: Decoder) throws {
                         let container = try decoder.container(keyedBy: Keys.self)
@@ -1919,6 +1938,7 @@ struct HubChatStreamFrame: Decodable {
                         sha256 = try? container.decodeIfPresent(String.self, forKey: .sha256)
                         research = kind == "hub-research" ? (try? HubWebSources(from: decoder))?.validated : nil
                         started = kind == "hub-thread" ? (try? HubStartedThread(from: decoder))?.valid : nil
+                        skill = kind == "hub-skill" ? (try? HubUsedSkill(from: decoder))?.valid : nil
                         results = kind == "hub-results" ? (try? HubResultCard.List(from: decoder))?.cards : nil
                     }
                 }
@@ -2087,6 +2107,7 @@ struct HubChatStreamFrame: Decodable {
                                                web: type == "tool/result" && payload?.error == nil ? payload?.meta?.research : nil,
                                                results: type == "tool/result" && payload?.error == nil ? payload?.meta?.results : nil,
                                                started: type == "tool/result" && payload?.error == nil ? payload?.meta?.started : nil,
+                                               skill: type == "tool/result" && payload?.error == nil ? payload?.meta?.skill : nil,
                                                callID: type == "tool/call" ? payload?.callId : type == "tool/result" ? payload?.message?.content?.first?.toolCallId : nil,
                                                photo: returned?.photo,
                                                controls: payload?.meta?.kind == "hub-desktop" ? returned?.text.flatMap(HubComputerWords.controls) : nil)
@@ -3245,6 +3266,24 @@ public final class HubConversationAPI {
         guard body.count <= 45_000 else { throw HubAttachmentError.tooLarge }
         let catalog = try await knowledgeSkillCatalog(body: body)
         guard catalog.skills.contains(where: { $0.name == draft.name }) else { throw HubAttachmentError.invalidResponse }
+        return catalog
+    }
+
+    /// Off hides a skill from the assistant. Nothing of it is changed or deleted.
+    public func setKnowledgeSkill(_ name: String, on: Bool) async throws -> HubKnowledgeSkillCatalog {
+        struct Command: Encodable { let action = "set"; let name: String; let enabled: Bool }
+        guard HubKnowledgeSkillDraft.validName(name) else { throw HubAttachmentError.invalidFile }
+        let catalog = try await knowledgeSkillCatalog(body: JSONEncoder().encode(Command(name: name, enabled: on)))
+        guard catalog.skills.first(where: { $0.name == name })?.enabled == on else { throw HubAttachmentError.invalidResponse }
+        return catalog
+    }
+
+    /// Brings back a skill as it comes with HUB, in place of the user's version.
+    public func resetKnowledgeSkill(_ name: String) async throws -> HubKnowledgeSkillCatalog {
+        struct Command: Encodable { let action = "reset"; let name: String }
+        guard HubKnowledgeSkillDraft.validName(name) else { throw HubAttachmentError.invalidFile }
+        let catalog = try await knowledgeSkillCatalog(body: JSONEncoder().encode(Command(name: name)))
+        guard catalog.skills.first(where: { $0.name == name })?.original == true else { throw HubAttachmentError.invalidResponse }
         return catalog
     }
 
