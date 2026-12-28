@@ -229,7 +229,7 @@ public static class Screens {
         if (!waiting.AsyncWaitHandle.WaitOne(WaitMs)) Environment.Exit(0);
         greeted = false; Interlocked.Exchange(ref heard, clock.ElapsedMilliseconds);
         try { pipe.EndWaitForConnection(waiting); Talk(pipe, key, phone); } catch (IOException) { } catch (CryptographicException) { } catch (ObjectDisposedException) { }
-        lock (hands) LetGo();
+        OnHands(() => { lock (hands) { if (buttons.Count + held.Count > 0) { if (!fingers.Here()) fingers.Follow(); LetGo(); } } });
         try { pipe.Disconnect(); } catch (InvalidOperationException) { } catch (IOException) { }
       }
     }

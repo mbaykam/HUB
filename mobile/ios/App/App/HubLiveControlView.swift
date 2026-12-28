@@ -12,6 +12,8 @@ struct HubLiveControlView: View {
 
     @ObservedObject private var link = HubLiveScreenLink.shared
     @ObservedObject private var live = HubLiveCall.shared
+    @ObservedObject private var permission = HubLiveScreenLink.shared.permission
+    @State private var connecting = false
     @AppStorage("hub.live.trackpad") private var trackpad = false
     @State private var browser: Bool
     @State private var bars = true
@@ -55,6 +57,7 @@ struct HubLiveControlView: View {
                     topBar.overlay { if sideways, browserSession == nil, let step { HubLiveStepLine(work: step) } }.modifier(HubLiveAway(away: strip))
                     notes
                     if link.behind, !strip { behindButton }
+                    if permission.offer != nil, !browser, !strip { connectButton }
                     if let step, !sideways || browserSession != nil { HubLiveStepLine(work: step) }
                     Spacer(minLength: 0)
                     if !link.controlling { HubLiveCallWords() }
@@ -73,6 +76,7 @@ struct HubLiveControlView: View {
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .tint(HubWorkspacePalette.accent)
+        .sheet(isPresented: $connecting) { HubPermissionConnectView(screens: permission) }
         .onAppear { live.trouble = nil; watch() }
         .onChange(of: live.trouble) { if let text = $0 { say(text); live.trouble = nil } }
         .onDisappear {
@@ -222,7 +226,7 @@ struct HubLiveControlView: View {
         }
         .buttonStyle(.hub)
         .hubGlass(Capsule(), tint: HubWorkspacePalette.accent)
-        .disabled(link.control == .starting || !link.connected || link.trouble != nil)
+        .disabled(link.control == .starting || !link.connected || link.trouble != nil && !permission.canShow)
         .accessibilityLabel(link.control == .starting ? "Getting the PC ready" : "Take control")
         .accessibilityHint("The assistant waits while you have control")
         .accessibilityIdentifier("hub.live.control")
@@ -286,6 +290,14 @@ struct HubLiveControlView: View {
             }
         }
         .allowsHitTesting(false)
+    }
+    /// Only while the installer on the PC is waiting for it.
+    private var connectButton: some View {
+        Button { connecting = true } label: { Text("Connect this iPhone").font(.headline).padding(.horizontal, 18).frame(minHeight: 44) }
+            .buttonStyle(.hub)
+            .hubGlass(Capsule())
+            .accessibilityHint("For Windows permission and sign-in screens")
+            .accessibilityIdentifier("hub.live.connect")
     }
     private var behindButton: some View {
         Button { link.showDesktop() } label: { Text("Show the desktop").font(.headline).padding(.horizontal, 18).frame(minHeight: 44) }

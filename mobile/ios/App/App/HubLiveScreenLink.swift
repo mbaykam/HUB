@@ -73,13 +73,21 @@ final class HubLiveScreenLink: ObservableObject {
     @Published private(set) var available = true
     /// Why there is no picture.
     @Published private(set) var trouble: String?
-    @Published private(set) var control = Control.off { didSet { if !controlling, behind { behind = false } } }
+    @Published private(set) var control = Control.off {
+        didSet {
+            if !controlling, behind { behind = false }
+            guard control != oldValue else { return }
+            if case .on(let id) = control { permission.controls(id) } else { permission.controls(nil) }
+        }
+    }
     /// Why control ended or did not start, or what stands in its way.
     @Published private(set) var controlNote: String?
     /// An administrator window is in front, so the PC ignores every tap.
     @Published private(set) var behind = false
     @Published private(set) var showing: Want?
     let store = HubLivePictureStore()
+    /// Windows' permission prompt and lock screen, which HUB cannot see.
+    let permission = HubPermissionScreens()
 
     var controlling: Bool { if case .on = control { return true } else { return false } }
 
@@ -100,6 +108,19 @@ final class HubLiveScreenLink: ObservableObject {
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
     private init() {
+        permission.say = { [weak self] in self?.say($0) }
+        permission.show = { [weak self] in await self?.showSealed($0) }
+        permission.tell = { [weak self] text in if self?.trouble != text { self?.trouble = text } }
+        permission.over = { [weak self] in
+            guard let self else { return }
+            self.outbox.drop()
+            // What was typed there stays out of sight once control is over.
+            if !self.controlling { self.store.clear() }
+            // Its first ordinary picture may have come while this one still showed.
+            guard self.connected, let now = self.showing else { return }
+            self.needsWhole = true
+            self.say(.watch(now.source, full: now.full))
+        }
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
@@ -180,6 +201,7 @@ final class HubLiveScreenLink: ObservableObject {
                 if case .hello = message { greeted = true }
                 hear(message)
             case .data(let data):
+                if data.first == 2 { await permission.heard(Data(data.dropFirst())); continue }
                 guard let picture = HubLivePicture(data) else { continue }
                 await show(picture)
             @unknown default: continue
@@ -200,7 +222,9 @@ final class HubLiveScreenLink: ObservableObject {
         case .work(let work, _):
             floating.update(work, at: Self.now)
             sayGoodbyeLater()
-        case .trouble(let text): trouble = text.isEmpty ? nil : text
+        case .trouble(let text): if !permission.showing, !permission.canShow { trouble = text.isEmpty ? nil : text }
+        case .guarded(let shown, let ready, let offer): permission.guarded(shown: shown, ready: ready, offer: offer)
+        case .sealedEnded: permission.ended()
         case .control(let id):
             // Already closed again while the PC was getting ready.
             guard control == .starting else { say(.release); return }
@@ -224,13 +248,22 @@ final class HubLiveScreenLink: ObservableObject {
         if needsWhole, !picture.whole { say(.drawn(picture.sequence)); return }
         needsWhole = false
         let image = await painter.paint(picture)
-        guard showing != nil else { return }
+        guard showing != nil, !permission.showing else { say(.drawn(picture.sequence)); return }
         if trouble != nil { trouble = nil }
         store.show(picture, image: image)
         say(.drawn(picture.sequence))
     }
+    /// One of Windows' own screens, in place of the ordinary picture.
+    private func showSealed(_ picture: HubLivePicture) async {
+        // The next ordinary picture has to be a whole one again, and HUB sends one.
+        needsWhole = true
+        let image = await painter.paint(picture)
+        guard showing?.source == .pc, showing?.full == true else { return }
+        store.show(picture, image: image)
+    }
 
     private func dropped() {
+        permission.lost()
         connected = false; key = nil; showing = nil; trouble = nil
         if control != .off { control = .off; controlNote = HubLiveMessage.words(forEnd: "lost", text: nil) }
         // A short gap changes nothing on the screen; after a while the work is no longer known.
@@ -315,6 +348,7 @@ final class HubLiveScreenLink: ObservableObject {
     private func flush() {
         guard case .on(let id) = control, !outbox.isEmpty else { return }
         sentAt = Self.now
+        if permission.showing { permission.send(outbox.takeAll()); return }
         for message in outbox.take(control: id, at: sentAt * 1_000) { socket?.send(.string(message)) { _ in } }
     }
     private func say(_ request: HubLiveRequest) { socket?.send(.string(request.text)) { _ in } }
@@ -332,6 +366,7 @@ final class HubLiveScreenLink: ObservableObject {
             behind = true
             controlNote = "The window in front runs as administrator, so Windows ignores your taps. Show the desktop to use the rest of the PC."
         }
+        if ProcessInfo.processInfo.arguments.contains("--hub-native-permission-fixture") { permission.startSample() }
     }
     func showSample(_ image: CGImage) {
         var bytes = Data([1, 1, 0, 0, 0, 1])

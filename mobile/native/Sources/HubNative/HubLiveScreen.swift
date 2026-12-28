@@ -107,6 +107,11 @@ public enum HubLiveMessage: Equatable {
     /// Something about control the owner should know; empty when it is over.
     /// `behind`: a window of an administrator is in front, and showing the desktop helps.
     case notice(String, behind: Bool)
+    /// Windows shows a screen of its own (a permission prompt, the lock screen), which HUB cannot see.
+    /// `ready`: the PC has the program that can. `offer`: its installer is waiting for an iPhone, with this key.
+    case guarded(shown: Bool, ready: Bool, offer: Data?)
+    /// The sealed line to that program is over.
+    case sealedEnded
     /// Said by a newer HUB.
     case unknown
 
@@ -124,6 +129,9 @@ public enum HubLiveMessage: Equatable {
         let id: String?
         let why: String?
         let behind: Bool?
+        let shown: Bool?
+        let ready: Bool?
+        let offer: String?
     }
 
     public init?(_ text: String) {
@@ -139,6 +147,8 @@ public enum HubLiveMessage: Equatable {
             if wire.on == true, let id = wire.id { self = .control(id: id) }
             else { self = .controlEnded(why: wire.why ?? "", text: wire.text) }
         case "dropped": self = .inputDropped(late: wire.why == "late")
+        case "guard": self = .guarded(shown: wire.shown ?? false, ready: wire.ready ?? false, offer: wire.offer.flatMap { Data(base64Encoded: $0) })
+        case "sealed": self = .sealedEnded
         case "notice": self = .notice(wire.text ?? "", behind: wire.behind ?? false)
         default: self = .unknown
         }
@@ -210,6 +220,12 @@ public struct HubLiveOutbox {
     /// Forgets what was not sent yet, except letting go of a button.
     public mutating func drop() { waiting.removeAll { if case .up = $0 { return false } else { return true } } }
 
+    /// Everything waiting, for a line that numbers its messages itself.
+    public mutating func takeAll() -> [[HubLiveInput]] {
+        defer { waiting = [] }
+        return stride(from: 0, to: waiting.count, by: 8).map { Array(waiting[$0..<min($0 + 8, waiting.count)]) }
+    }
+
     /// The messages to send now, in order.
     public mutating func take(control id: String, at milliseconds: Double) -> [String] {
         var messages: [String] = []
@@ -253,6 +269,12 @@ public enum HubLiveRequest: Equatable {
     case release
     /// Shows the desktop when an administrator window is in the way.
     case aside
+    /// For the program that shows Windows' own screens: a new conversation, then what is said in it.
+    case sealOpen(control: String, Data)
+    case seal(control: String, Data, hands: Bool)
+    case unseal
+    /// This iPhone's key, for the installer that waits for it.
+    case pair(Data)
 
     public var text: String {
         var body: [String: Any]
@@ -271,6 +293,10 @@ public enum HubLiveRequest: Equatable {
         case .control(let key): body = ["t": "control", "key": key]
         case .release: body = ["t": "release"]
         case .aside: body = ["t": "aside"]
+        case .sealOpen(let control, let key): body = ["t": "seal", "id": control, "open": key.base64EncodedString()]
+        case .seal(let control, let data, let hands): body = ["t": "seal", "id": control, "d": data.base64EncodedString(), "hands": hands]
+        case .unseal: body = ["t": "unseal"]
+        case .pair(let key): body = ["t": "pair", "key": key.base64EncodedString()]
         }
         let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)

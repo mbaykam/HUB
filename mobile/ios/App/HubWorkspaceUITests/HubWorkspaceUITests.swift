@@ -148,6 +148,27 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Made tile options")
     }
 
+    /// The installer on the PC waits: this iPhone shows the code to type there.
+    @MainActor
+    func testConnectingForWindowsOwnScreens() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-live-fixture", "control", "--hub-native-permission-fixture"])
+        let float = app.descendants(matching: .any)["hub.live.float"].firstMatch
+        XCTAssertTrue(float.waitForExistence(timeout: 30))
+        float.tap()
+        let connect = app.buttons["hub.live.connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 15))
+        capture("The PC waits for this iPhone")
+        connect.tap()
+        let code = app.staticTexts["hub.permission.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 15))
+        XCTAssertEqual(code.label.filter { $0 != " " }.count, 16)
+        capture("Code for the PC")
+        app.buttons["hub.permission.confirm"].tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: connect)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed, "Connected, so nothing is asked any more")
+        XCTAssertTrue(app.buttons["hub.live.done"].isHittable, "Back at the PC")
+    }
+
     /// The small window over the app, and the PC on the whole phone.
     @MainActor
     func testLiveScreenFloatsAndOpens() {
