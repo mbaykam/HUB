@@ -4,7 +4,7 @@ import {mkdtemp, readFile, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {InstructionFiles} from "../packages/harness-overlay/src/host/instruction-files.ts";
-import {ProfileMerger, alreadyInProfile, profileEntries, restates} from "../packages/harness-overlay/src/host/knowledge-profile.ts";
+import {ProfileMerger, placeInProfile, profileEntries, restates} from "../packages/harness-overlay/src/host/knowledge-profile.ts";
 import {digest} from "../packages/harness-overlay/src/host/knowledge-store.ts";
 
 const fact = (date, text) => `\n\n### Reviewed user fact · ${date}\n${text}\nSource: chat-${date}\n`;
@@ -73,15 +73,29 @@ test("a profile edited after the preview, or an unusable answer, is left alone",
 });
 
 test("a fact that is already there is recognised; a changed or opposite one is not", async () => {
-  const never = async () => assert.fail("no question needed");
-  assert.equal(await alreadyInProfile(PROFILE, "Drinks the tea without sugar", never), true);
-  assert.equal(await alreadyInProfile(PROFILE, "Rent is 35,000 lira.", never), false, "another amount is news");
-  assert.equal(await alreadyInProfile(PROFILE, "Works from home on Fridays.", never), false);
+  const never = async () => assert.fail("no question needed"), day = "2026-09-01";
+  assert.equal((await placeInProfile(PROFILE, "Drinks the tea without sugar", day, never)).known, true);
+  assert.equal((await placeInProfile(OWN, "Works from home on Fridays.", day, never)).known, false, "nothing learned yet");
   assert.equal(restates("Does not like olives", "Does like olives"), false);
-  const asked = [], says = known => async prompt => { asked.push(prompt); return JSON.stringify({known}); };
+  const asked = [], says = answer => async prompt => { asked.push(prompt); return JSON.stringify(answer); };
   const byMeaning = async (_text, entries) => entries.map((e, index) => ({index, score: /tea|Çay/.test(e.text) ? .8 : .1}));
-  assert.equal(await alreadyInProfile(PROFILE, "Never puts sweetener in hot drinks.", says(true), byMeaning), true);
-  assert.equal(await alreadyInProfile(PROFILE, "Never puts sweetener in hot drinks.", says(false), byMeaning), false);
-  assert.ok(asked[0].includes("Çayı şekersiz içer.") && !asked[0].includes("Pamuk"), "only the close ones are sent");
-  await assert.rejects(alreadyInProfile(PROFILE, "Never puts sweetener in hot drinks.", async () => "{}", byMeaning));
+  assert.equal((await placeInProfile(PROFILE, "Never puts sweetener in hot drinks.", day, says({known: true}), byMeaning)).known, true);
+  assert.deepEqual(await placeInProfile(PROFILE, "Never puts sweetener in hot drinks.", day, says({known: false}), byMeaning), {known: false, replaces: []});
+  assert.ok(asked[0].includes("Çayı şekersiz içer.") && asked[0].includes("Pamuk"), "a fact that seems unrelated is shown too");
+  const long = OWN + Array.from({length: 40}, (_, i) => fact("2026-01-02", `Saved fact number ${i}.`)).join("");
+  await placeInProfile(long, "Plays chess.", day, says({known: false}));
+  assert.equal(JSON.parse(asked.at(-1).match(/SAVED: (.*)/)[1]).length, 24, "a long profile sends only the nearest");
+  await assert.rejects(placeInProfile(PROFILE, "Never puts sweetener in hot drinks.", day, async () => "{}", byMeaning));
+});
+
+test("a changed fact takes the place of the old one, but an old chat never overrules a newer one", async () => {
+  const rent = async (_text, entries) => entries.map((e, index) => ({index, score: /Rent/.test(e.text) ? .9 : .1}));
+  const number = (prompt, words) => JSON.parse(prompt.match(/SAVED: (.*)/)[1]).find(e => e.text.includes(words)).n;
+  const place = (text, day, answer) => placeInProfile(PROFILE, text, day, async prompt => JSON.stringify(answer(prompt)), rent);
+  const changed = await place("Rent is 35,000 lira.", "2026-09-01", p => ({known: true, outdated: [number(p, "24,500"), number(p, "31,000"), 77]}));
+  assert.equal(changed.known, false, "another amount is news, whatever the model says");
+  assert.deepEqual(changed.replaces.map(e => e.text).sort(), ["Rent is 24,500 lira.", "Rent is 31,000 lira."]);
+  assert.equal((await place("Rent is 20,000 lira.", "2026-01-01", p => ({known: false, outdated: [number(p, "31,000")]}))).known, true);
+  const covered = await place("Pays rent every month.", "2026-09-01", p => ({known: false, covered: [number(p, "31,000")]}));
+  assert.deepEqual(covered.replaces, [], "an amount the new fact does not have is kept");
 });

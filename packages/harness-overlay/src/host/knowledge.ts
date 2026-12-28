@@ -29,7 +29,7 @@ import {boundKnowledgePayload,terms} from "./knowledge-retrieval.ts";
 import {photoModel,readFilesWhenQuiet} from "./knowledge-file-reading.ts";
 import {pictureDescriber} from "./picture-descriptions.ts";
 import {KnowledgeBackups} from "./knowledge-backups.ts";
-import {ProfileMerger,alreadyInProfile,relatedFacts,type ProfileEntry} from "./knowledge-profile.ts";
+import {ProfileMerger,placeInProfile,relatedFacts,type ProfileEntry} from "./knowledge-profile.ts";
 import {ProfileCore} from "./profile-core.ts";
 import {installKnowledgeSkills} from "./knowledge-skill-tools.ts";
 import {installMediaInspection} from "./media-inspection.ts";
@@ -161,7 +161,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
     const since=Date.now();await atomicJson(path,{since});return since;
   };
   void ready.then(autoProfileSince).catch(()=>{});
-  const closeFacts=embeddings?async(text:string,entries:ProfileEntry[])=>(await embeddings.rank(text,entries.map((e,i)=>({id:"profile-fact-"+i,hash:digest(e.text),title:"",body:e.text})),8)).map(h=>({index:Number(h.id.slice(13)),score:h.score})):undefined;
+  const closeFacts=embeddings?async(text:string,entries:ProfileEntry[])=>(await embeddings.rank(text,entries.map((e,i)=>({id:"profile-fact-"+i,hash:digest(e.text),title:"",body:e.text})),24)).map(h=>({index:Number(h.id.slice(13)),score:h.score})):undefined;
   // Learned facts that not every chat needs come along when a message touches them.
   const profileCore=new ProfileCore(store.root,(prompt,maxTokens)=>curator.ask(prompt,maxTokens)),hubCharacters=()=>ctx.hubCharacters??ctx.get?.("hubCharacters");
   const profileText=()=>String(hubCharacters()?.instructions?.text?.("USER.md")??"");
@@ -187,7 +187,10 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
       const current=characters.instructions?.text?.("USER.md")??"";
       if(Buffer.byteLength(current)+Buffer.byteLength(s.text)+200>USER_PROFILE_LIMIT){curator.status="profile-full";break;}
       // When it cannot be told whether the fact is there already, it waits for the next pass.
-      try{await store.organization.decideProfile(s.id,await alreadyInProfile(current,s.text,(prompt,maxTokens)=>curator.ask(prompt,maxTokens),closeFacts)?"reject":"approve",profilePorts(characters));}catch{}
+      try{
+        const place=await placeInProfile(current,s.text,new Date(s.at).toISOString().slice(0,10),(prompt,maxTokens)=>curator.ask(prompt,maxTokens),closeFacts);
+        await store.organization.decideProfile(s.id,place.known?"reject":"approve",profilePorts(characters),place.replaces.map(e=>e.block));
+      }catch{}
     }
     await chooseFacts().catch(()=>{});
   };

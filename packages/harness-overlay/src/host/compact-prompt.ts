@@ -179,7 +179,7 @@ function topicLine(list:string){
 /** The user's facts, each on one line: without the heading and the id of the
  * chat it came from, which the assistant can find with a search. */
 export function factLines(text:string){
-  return text.replace(/^### Reviewed user fact · (\S+)\n((?:(?!### )[^\n]*\n)+?)Source: [^\n]*$/gm,(_,day,fact)=>"- "+fact.trim().replace(/\s*\n\s*/g," ")+" ("+day+")").replace(/\n{3,}(?=- )/g,"\n").replace(/(^- .*)\n\n(?=- )/gm,"$1\n");
+  return text.replace(/^### (?:Reviewed|Learned) user fact · (\S+)\n((?:(?!### )[^\n]*\n)+?)Source: [^\n]*$/gm,(_,day,fact)=>"- "+fact.trim().replace(/\s*\n\s*/g," ")+" ("+day+")").replace(/\n{3,}(?=- )/g,"\n").replace(/(^- .*)\n\n(?=- )/gm,"$1\n");
 }
 
 /** Who the assistant is; how it works is said once, in the core. */

@@ -10,10 +10,12 @@ function userEvidence(source:KnowledgeSource):string[]{
   if(at>=0)try{return JSON.parse(source.content.slice(at+KNOWLEDGE_MESSAGE_LABEL.length)).filter((m:any)=>m.role==="user"&&typeof m.text==="string").map((m:any)=>genuineUserText(m.text));}catch{return [];}
   return source.authorRole==="user"?[genuineUserText(source.content)]:[];
 }
+/** A guard against a runaway answer, not a target: the librarian is not told this number. */
+export const MOST_MEMORIES=20;
 export function validateMemories(value:unknown,source:KnowledgeSource){
   if(value===undefined)return;
   const quotes=userEvidence(source);
-  if(!Array.isArray(value)||value.length>4)throw Error("At most four sourced memory excerpts per pass");
+  if(!Array.isArray(value)||value.length>MOST_MEMORIES)throw Error("Too many memory excerpts in one pass");
   for(const m of value){
     const fromAsset=m?.assetId!==undefined;
     const validAsset=fromAsset&&typeof m.assetId==="string"&&source.assets?.some(a=>a.id===m.assetId)&&source.assetExcerpts?.some(e=>e.assetId===m.assetId&&e.text.includes(m.evidence))&&["learning","projects"].includes(m.category);
