@@ -9,8 +9,9 @@ import {BrowserViewClient} from "./browser-view.ts";
 import {markScreenWatched} from "./camofox.ts";
 import {AdminHands, ownerHands} from "./admin-hands.ts";
 import {desktopLock, parseKeyCombo, sharedDesktopInput, type DesktopHand} from "./desktop-control.ts";
-import {DesktopBehind} from "./desktop-helper.ts";
-import {PictureTrouble, WindowsPicture, type PicturePort} from "./live-picture.ts";
+import {DesktopBehind, DesktopUnavailable} from "./desktop-helper.ts";
+import {PictureGuarded, PictureTrouble, WindowsPicture, type PicturePort} from "./live-picture.ts";
+import {permissionKey, PermissionScreens, type PermissionLine, type PermissionScreensPort} from "./permission-screens.ts";
 import {WorkFeed} from "./live-work.ts";
 
 /**
@@ -46,6 +47,8 @@ export interface LiveScreenPorts {
   hands: Hands;
   lock: Lock;
   work: Pick<WorkFeed, "list" | "listen">;
+  /** Windows' own screens, sealed between the phone and a program of their own. */
+  permission?: PermissionScreensPort;
   browser?: BrowserPort;
   /** Closes the screen saver, when that is why there is no picture. */
   wake?(signal: AbortSignal): Promise<unknown>;
@@ -110,6 +113,12 @@ export class LinkPace {
 
 type Watching = {source: "pc"; small: boolean} | {source: "browser"; small: boolean; sessionId?: string};
 
+/** For phones that cannot show Windows' own screens; the others know better words. */
+const GUARDED = {
+  shown: "Windows is showing a permission or sign-in screen. HUB can't show it on this iPhone yet.",
+  behind: "Windows is showing a permission or sign-in screen, so your taps do nothing right now.",
+};
+
 interface Control {id: string; last: number; usedAt: number; held: Set<Button>; letGo: boolean; checkedAt: number}
 
 class Phone {
@@ -135,6 +144,10 @@ class Phone {
   #offset = Infinity;
   #control?: Control;
   #starting = false;
+  /** Windows shows a screen of its own; and what the phone was last told about that. */
+  #guarded = false;
+  #toldGuard = "";
+  #line?: {ready: Promise<PermissionLine | undefined>; ended: AbortController};
 
   constructor(socket: WebSocket, request: IncomingMessage, ports: LiveScreenPorts, limits: Limits, id: number, others: () => Iterable<Phone>) {
     this.#socket = socket; this.#ports = ports; this.#limits = limits; this.#id = id; this.#others = others;
@@ -153,6 +166,7 @@ class Phone {
       }
       if (now - this.#heard > limits.silentMs) { socket.terminate(); return; }
       this.#checkControl(now);
+      if (this.#watching?.source === "pc" && !this.#watching.small) void this.#tellGuard();
     }, Math.min(1_000, limits.letGoMs / 2));
     check.unref?.();
     this.#cleanup.push(() => clearInterval(check));
@@ -187,6 +201,9 @@ class Phone {
       case "release": this.end("released"); return;
       case "aside": void this.#aside(); return;
       case "in": this.#input(message, now); return;
+      case "seal": this.#sealed(message, now); return;
+      case "unseal": this.#endLine(); return;
+      case "pair": { const key = permissionKey(message.key); if (key && this.#watching?.source === "pc") void this.#ports.permission?.pair(key).catch(() => {}); return; }
       default: return; // A newer app may say more than this HUB knows.
     }
   }
@@ -200,7 +217,7 @@ class Phone {
       : {source: "pc", small};
     if (next.source !== "pc" || small) this.end("closed");
     this.#stopWatching();
-    this.#watching = next; this.#trouble = "";
+    this.#watching = next; this.#trouble = ""; this.#guarded = false; this.#toldGuard = "";
     void this.#stream(next, this.#loop);
   }
   async #stream(what: Watching, loop: number) {
@@ -229,13 +246,14 @@ class Phone {
           if (frame) { const changed = frame.data !== last; last = frame.data; body = browserPicture(frame, changed || first); }
         }
         if (!going()) return;
-        if (body) { this.#trouble = ""; first = false; this.#picture(body); }
+        if (body) { this.#trouble = ""; first = false; this.#guard(false); this.#picture(body); }
       } catch (error) {
         if (!going()) return;
-        const text = error instanceof PictureTrouble ? error.message : what.source === "browser" ? "The assistant's browser has no page to show right now." : "The PC screen cannot be shown right now.";
+        if (what.source === "pc") this.#guard(error instanceof PictureGuarded);
+        const text = error instanceof PictureGuarded ? GUARDED.shown : error instanceof PictureTrouble ? error.message : what.source === "browser" ? "The assistant's browser has no page to show right now." : "The PC screen cannot be shown right now.";
         if (text !== this.#trouble) { this.#trouble = text; this.#say({t: "screen", text}); }
         if (what.source === "pc" && this.#ports.wake && this.#now() - wokenAt > 8_000) { wokenAt = this.#now(); await this.#ports.wake(AbortSignal.any([this.#gone.signal, AbortSignal.timeout(15_000)])).catch(() => {}); }
-        first = true; rest = 800;
+        first = true; rest = error instanceof PictureGuarded ? 100 : 800;
       }
       const pause = rest - (this.#now() - began);
       if (pause > 0) await new Promise(resolve => setTimeout(resolve, pause));
@@ -256,6 +274,41 @@ class Phone {
     return await browser.query({type: "frame", ownerSessionId: tab.ownerSessionId, sessionId: tab.sessionId}, this.#gone.signal) as BrowserViewFrame;
   }
 
+  // ---- Windows' own screens ----------------------------------------------
+  // The phone and the program behind `permission` talk sealed: HUB hands their
+  // bytes on, for the phone in control only, and can neither read nor make them.
+  #guard(on: boolean) {
+    if (this.#guarded === on) return;
+    this.#guarded = on;
+    void this.#tellGuard();
+    if (!on && this.#control) this.#notice();
+  }
+  async #tellGuard() {
+    const permission = this.#ports.permission, loop = this.#loop;
+    const [ready, offer] = permission ? await Promise.all([permission.installed(), permission.offer()]) : [false, undefined];
+    const told = {t: "guard", shown: this.#guarded, ready, ...(offer ? {offer} : {})}, text = JSON.stringify(told);
+    if (this.#loop !== loop || text === this.#toldGuard) return;
+    // A HUB without the program has nothing to say until such a screen comes up.
+    if (this.#toldGuard || this.#guarded || ready || offer) { this.#toldGuard = text; this.#say(told); }
+  }
+  #sealed(message: any, now: number) {
+    const control = this.#control, permission = this.#ports.permission;
+    if (!control || !permission || message.id !== control.id) { this.#say({t: "sealed", on: false}); return; }
+    if (message.hands === true) { control.usedAt = now; this.#ports.lock.take(); }
+    const opening = permissionKey(message.open);
+    if (opening) {
+      this.#endLine();
+      const ended = new AbortController(), gone = () => { if (this.#line === line) { this.#line = undefined; this.#say({t: "sealed", on: false}); } };
+      const heard = (data: Buffer) => { if (this.#line === line && this.#socket.readyState === 1) this.#socket.send(Buffer.concat([SEALED, data]), {binary: true}); };
+      const line = {ended, ready: permission.open(heard, gone, AbortSignal.any([this.#gone.signal, ended.signal])).catch(() => undefined)};
+      this.#line = line;
+      void line.ready.then(open => { if (!open) gone(); else if (this.#line === line) open.send(Buffer.from(opening, "base64")); else open.close(); });
+      return;
+    }
+    if (typeof message.d === "string") void this.#line?.ready.then(open => open?.send(Buffer.from(message.d, "base64")));
+  }
+  #endLine() { const line = this.#line; this.#line = undefined; line?.ended.abort(); void line?.ready.then(open => open?.close()); }
+
   // ---- The owner's hands -------------------------------------------------
   async #startControl(key: unknown) {
     if (key !== this.key) { this.#say({t: "control", on: false, why: "refused", text: "Control could not be started. Open the screen again."}); return; }
@@ -265,11 +318,13 @@ class Phone {
     // The newest phone wins, so a connection that died does not lock the owner out.
     for (const other of this.#others()) if (other !== this) other.end("moved");
     this.#ports.lock.take();
-    let behind: DesktopBehind | undefined;
+    let behind: DesktopUnavailable | undefined;
     try { await this.#ports.hands.handReady(AbortSignal.any([this.#gone.signal, AbortSignal.timeout(20_000)])); }
     catch (error) {
       // Only the window in front is out of reach. Refusing here would lock the owner out of the whole PC.
       if (error instanceof DesktopBehind) behind = error;
+      // The phone may be able to answer Windows' own screen, and has to be in control for that.
+      else if (error instanceof DesktopUnavailable && this.#guarded && await this.#ports.permission?.installed()) behind = error;
       else {
         this.#starting = false; this.#ports.hands.done?.(); this.#ports.lock.giveBack();
         this.#say({t: "control", on: false, why: "unavailable", text: (error as Error)?.name === "TimeoutError" ? "The PC did not answer." : String((error as Error)?.message ?? "The PC cannot be controlled right now.").slice(0, 300)});
@@ -332,7 +387,8 @@ class Phone {
       error => { if (this.#control === control) this.#notice(error); });
   }
   #notice(error?: unknown) {
-    if (error instanceof DesktopBehind) this.#say({t: "notice", behind: true, text: "The window in front runs as administrator, so Windows ignores your taps. Show the desktop to use the rest of the PC."});
+    if (error && this.#guarded) this.#say({t: "notice", text: this.#line ? "" : GUARDED.behind});
+    else if (error instanceof DesktopBehind) this.#say({t: "notice", behind: true, text: "The window in front runs as administrator, so Windows ignores your taps. Show the desktop to use the rest of the PC."});
     else this.#say({t: "notice", text: error ? String((error as Error)?.message ?? "").slice(0, 300) : ""});
   }
   /** Gets past an administrator window, for the owner in control only. */
@@ -349,6 +405,7 @@ class Phone {
     const control = this.#control;
     if (!control) return;
     this.#control = undefined;
+    this.#endLine();
     this.#letGo(control);
     this.#ports.hands.done?.();
     this.#ports.lock.giveBack();
@@ -361,6 +418,9 @@ class Phone {
     for (const clean of this.#cleanup) clean();
   }
 }
+
+/** The first byte of a sealed picture; an ordinary one starts with 1. */
+const SEALED = Buffer.from([2]);
 
 /** A browser picture in the same form as one of the screen. */
 export function browserPicture(frame: BrowserViewFrame, changed: boolean): Buffer {
@@ -423,7 +483,7 @@ export function installLiveScreen(ctx: any): () => void {
     // Asked for on use: the helper only starts when the owner takes control.
     hands: {...ownerHands({handReady: signal => sharedDesktopInput(root).handReady(signal), hand: event => sharedDesktopInput(root).hand(event)}, new AdminHands()), aside: signal => sharedDesktopInput(root).aside(signal)},
     wake: signal => sharedDesktopInput(root).wake(signal),
-    lock: desktopLock, work, browser, watched: markScreenWatched,
+    lock: desktopLock, work, browser, permission: new PermissionScreens(root), watched: markScreenWatched,
   });
   const offEvents = ctx.on?.("session/event", work.event, {global: true});
   const offRoute = ctx.webServer.registerUpgrade({path: LIVE_SCREEN_ROUTE, handler: live.upgrade});
