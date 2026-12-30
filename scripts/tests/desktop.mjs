@@ -152,6 +152,7 @@ const taskFiles = Object.freeze({
     "fast-chat-tools.test.mjs",
     "automations-host.test.mjs",
     "watch-runs.test.mjs",
+    "parallel-web.test.mjs",
     "knowledge-originals.test.mjs",
     "knowledge-auto-organization.test.mjs",
     "knowledge-archive-scope.test.mjs",
