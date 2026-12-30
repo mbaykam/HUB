@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.80
+
+- Web: when the assistant starts several searches, picture searches or browser pages in one step, they now run side by side instead of one after another; up to four searches and five opening pages at a time, so that search sites and the browser are not flooded. The iPhone shows searches of one answer together. Steps that change a page, such as clicking and typing, still go one by one.
+- Web: the browser service on the PC no longer freezes after a few hundred requests. HUB did not read its log output, which blocked the service until HUB noticed and restarted it; searches took far longer or failed meanwhile. A search also stops waiting for result links that never open once four others work.
+
 ## 1.10.79
 
 - Schedule: a task that reads several pages now finishes. It has 20 rounds of tool calls and 10 minutes instead of 4 and two and a half, and at the limit it answers with what it found instead of failing. Tasks saved with the old limit are raised once; a copy of the old list is kept.

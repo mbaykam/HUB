@@ -7,6 +7,7 @@ import { encyclopediaSearch, googleAddress, GOOGLE_RESULTS_SCRIPT, isGoogleRedir
 import { currentResearchRun, startResearchRun, type ResearchRun } from "./research-live.ts";
 import { checkClaims, claimReport, PageMemory, untilAborted, webResearch } from "./web-research.ts";
 import type { MeaningRanker } from "./research-rank.ts";
+import { lanes } from "./lanes.ts";
 
 interface Browser { request(path: string, method: string, body: unknown, signal: AbortSignal): Promise<any> }
 // Reading never takes every tab: a page that hangs would keep the next search waiting until it timed out.
@@ -161,10 +162,10 @@ export function createResearchTools(runtime: Browser, fetcher: typeof fetch, all
   };
   // Research calls of one answer run side by side and show as one on the phone;
   // the last one to finish says that the answer is being written.
-  const together = new Map<ResearchRun, { going: number; found: boolean }>();
-  const join = (chat: string, start: () => ResearchRun) => {
+  const together = new Map<ResearchRun, { going: number; found: boolean; searches: boolean }>(), oneOfFour = lanes(4);
+  const join = (chat: string, start: () => ResearchRun, searches = false) => {
     const known = chat ? currentResearchRun(chat) : undefined, run = known && together.get(known)?.going ? known : start();
-    const group = together.get(run) ?? { going: 0, found: false }; group.going++; together.set(run, group);
+    const group = together.get(run) ?? { going: 0, found: false, searches }; group.going++; together.set(run, group);
     const leave = (ok: boolean) => { group.found ||= ok; if (--group.going) return; together.delete(run); run.phase(group.found ? "writing" : "stopped"); };
     const shown: Pick<ResearchRun, "phase" | "search" | "page"> = {
       phase: phase => { if (phase !== "writing" && (group.going < 2 || phase === "reading")) run.phase(phase); },
@@ -176,21 +177,26 @@ export function createResearchTools(runtime: Browser, fetcher: typeof fetch, all
     /** One search with direct links, about two or three seconds when the browser is open. */
     async search(query: string, freshness: Freshness, signal: AbortSignal, exec?: { agent?: any; callId?: string }) {
       const chat = String(exec?.agent?.id ?? ""), header = exec?.agent?.session?.header, parent = header?.origin === "subagent" && typeof header.parentSession === "string" ? header.parentSession : undefined;
-      // Research already going on keeps its place on the phone.
-      const busy = chat && ["searching", "reading", "checking"].includes(currentResearchRun(parent ?? chat)?.view.phase ?? "");
-      const run = chat && !busy ? startResearchRun({ id: exec?.callId ?? "search-" + Date.now(), sessionId: parent ?? chat, also: [chat], kind: "quick", question: query }) : undefined;
+      // Research already going on keeps its place on the phone; searches of one answer share one view.
+      const known = chat ? currentResearchRun(parent ?? chat) : undefined, busy = !!known && ["searching", "reading", "checking"].includes(known.view.phase) && !together.get(known)?.searches;
+      const joined = chat && !busy ? join(parent ?? chat, () => startResearchRun({ id: exec?.callId ?? "search-" + Date.now(), sessionId: parent ?? chat, also: [chat], kind: "quick", question: query }), true) : undefined, run = joined?.shown;
       run?.search(query, "searching");
       try {
-        const answer = await this.links(query, freshness, signal);
+        // Four at a time, so that search sites are not flooded; waiting does not use up the time a search has.
+        const answer = await oneOfFour(signal, () => this.links(query, freshness, signal));
         for (const r of answer.results.slice().reverse()) run?.page(r.url, "searching", { title: r.title });
-        run?.search(query, "done", answer.results.length); run?.phase("writing");
+        run?.search(query, "done", answer.results.length); joined?.leave(true);
         return answer;
-      } catch (error) { run?.phase("stopped"); throw error; }
+      } catch (error) { run?.search(query, "failed"); joined?.leave(false); throw error; }
     },
     async links(query: string, freshness: Freshness, signal: AbortSignal) {
       const limit = AbortSignal.any([signal, AbortSignal.timeout(20_000)]), found = await untilAborted(search(query, freshness, limit), limit);
-      const links = await Promise.all(found.results.slice(0, 7).map(r => browser.address(r.url, limit).catch(() => undefined)));
-      const results = found.results.slice(0, 7).flatMap((r, i) => links[i] ? [{ title: r.title, url: links[i]!, snippet: r.snippet, ...(r.published ? { published: r.published } : {}) }] : []);
+      // Some result links never open. Once four work (or most of a short list), the others get one more second.
+      const wanted = found.results.slice(0, 7), need = Math.min(4, Math.ceil(wanted.length * 0.6)), late = new AbortController(), each = AbortSignal.any([limit, late.signal]);
+      let opened = 0, soon: ReturnType<typeof setTimeout> | undefined;
+      const links = await Promise.all(wanted.map(r => untilAborted(browser.address(r.url, each), each).then(url => { if (++opened >= need) soon ??= setTimeout(() => late.abort(Error("enough links")), 1000); return url; }).catch(() => undefined)));
+      clearTimeout(soon);
+      const results = wanted.flatMap((r, i) => links[i] ? [{ title: r.title, url: links[i]!, snippet: r.snippet, ...(r.published ? { published: r.published } : {}) }] : []);
       if (!results.length) throw Error("The result links could not be opened");
       return { engine: found.engine, results };
     },

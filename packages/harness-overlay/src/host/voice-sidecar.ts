@@ -14,7 +14,7 @@ export interface VoiceSubprocess {
   resolveExecutable(command: string, options: Record<string, never>, signal: AbortSignal): Promise<string>;
   spawn(spec: {
     argv: readonly string[]; cwd: string;
-    stdio: { stdin: "ignore"; stdout: "pipe"; stderr: { maxBytes: number } };
+    stdio: { stdin: "ignore"; stdout: "pipe" | { maxBytes: number }; stderr: { maxBytes: number } };
     graceMs: number; signal: AbortSignal; env: Record<string, string | undefined>;
   }): ProcessHandle;
 }
