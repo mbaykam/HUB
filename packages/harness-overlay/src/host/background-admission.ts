@@ -3,8 +3,9 @@
 export class BackgroundAdmission {
   private holder?:string;
   constructor(readonly foregroundBusy:()=>boolean){}
-  acquire(owner:string):(()=>void)|undefined {
-    if(this.holder||this.foregroundBusy())return;
+  /** `asked`: the user asked for it now, in a chat that is busy because of it. */
+  acquire(owner:string,asked=false):(()=>void)|undefined {
+    if(this.holder||!asked&&this.foregroundBusy())return;
     this.holder=owner;let released=false;
     return ()=>{if(!released){released=true;if(this.holder===owner)this.holder=undefined;}};
   }

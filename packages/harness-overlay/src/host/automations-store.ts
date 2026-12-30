@@ -3,7 +3,9 @@ import {join} from "node:path";
 import {randomUUID} from "node:crypto";
 import {atomicJson,digest} from "./knowledge-store.ts";
 import {isQuotaFailure} from "./operation-failure.ts";
-import type {AutomationInput,AutomationTrigger,HubAutomation,AutomationRun} from "../automation-contract.ts";
+import {AUTOMATION_MODELS,MAX_TASK_STEPS,TASK_STEPS} from "../automation-contract.ts";
+import type {AutomationInput,AutomationModel,AutomationTrigger,HubAutomation,AutomationRun} from "../automation-contract.ts";
+import {billingBasis} from "./helper-routing.ts";
 import type {ProviderGate} from "./provider-gate.ts";
 interface State {revision:number;automations:HubAutomation[];blocked:Record<string,string>;
   /** When a blocked model may be tried again. */
@@ -12,13 +14,22 @@ const MINUTE=60000,HOUR=60*MINUTE;
 /** How long a used-up model rests when its provider names no reset time. */
 export const QUOTA_REST_MS=HOUR;
 const REMINDER_RETRY_MS=5*MINUTE,REMINDER_GIVE_UP_MS=24*HOUR,KEPT_RUNS=60;
+/** A run that takes longer than this is stuck. */
+export const RUN_LIMIT_MS=10*MINUTE;
+const MANUAL="Manual test requested by the user";
+const isManual=(job:HubAutomation)=>!!job.pendingEvent?.startsWith(MANUAL);
 const BIRTHDAY=/birth\s?day|anniversar|do[ğg]um\s?g[üu]n|y[ıi]l\s?d[öo]n[üu]m/iu;
 /** A date people mean to hear about again next year. */
 export const looksYearly=(text:string)=>BIRTHDAY.test(text)&&!/\b20\d\d\b/.test(text);
 const limited=(error:any)=>isQuotaFailure(error)||String(error?.code??"")==="subscription-limit"||/\bhit your .{0,24}limit\b/i.test(String(error?.message??""));
-export interface AutomationPorts {now():number;route(characterId:string):Promise<string>;read(url:string,signal:AbortSignal):Promise<string>;run(job:HubAutomation,run:AutomationRun,signal:AbortSignal):Promise<string>;admit?():undefined|(()=>void);
-  /** A task stopped working and will not fix itself: tell the user once. */
-  failed?(job:HubAutomation,message:string,paused:boolean):void}
+export interface AutomationPorts {now():number;route(characterId:string,model?:AutomationModel):Promise<string>;read(url:string,signal:AbortSignal):Promise<string>;run(job:HubAutomation,run:AutomationRun,signal:AbortSignal):Promise<string>;
+  /** Room for one background run; `asked` when the user wants it now. */
+  admit?(asked?:boolean):undefined|(()=>void);
+  /** A task stopped working and will not fix itself: tell the user once. False
+   * when the message could not go out, so the next failure tries again. */
+  failed?(job:HubAutomation,message:string,paused:boolean):void|Promise<boolean|void>;
+  /** Tests shorten the time one run may take. */
+  runLimitMs?:number}
 /** HUB-owned durable service, independent of whether any chat is open. Every
  * dispatch has a receipt before native execution. Uncertain runs never replay. */
 export class AutomationsStore {
@@ -49,7 +60,7 @@ export class AutomationsStore {
     if(!creating&&command.revision!==this.state.revision)throw Error(`Automations changed since you last read them; the current revision is ${this.state.revision}. Call list, review the task, and retry with revision ${this.state.revision}.`);
     const now=this.ports.now(),job=this.state.automations.find(j=>j.id===command.id);
     if(command.action==="save"){
-      const input=validateAutomation(command.automation);await this.ports.route(input.characterId);
+      const input=validateAutomation(command.automation);await this.ports.route(input.characterId,input.model);
       if(job?.status==="running"||job?.status==="checking")throw Error("Pause this task before changing it");
       if(!job&&this.state.automations.filter(j=>j.state==="active"||j.state==="paused").length>=300)throw Error("Automation limit reached; cancel and reuse a task");
       // Saving configuration must not undo a user's pause or interruption review.
@@ -57,14 +68,14 @@ export class AutomationsStore {
       const next:HubAutomation={...input,id:job?.id??randomUUID(),revision:(job?.revision??0)+1,state:paused?"paused":"active",status:paused?"paused":"scheduled",createdAt:job?.createdAt??now,updatedAt:now,nextAt:paused?undefined:nextOccurrence(input.trigger,now),runs:job?.runs??[],lastError:paused?job.lastError:undefined};
       if(job)this.state.automations[this.state.automations.indexOf(job)]=next;else this.state.automations.push(next);
     }else if(command.action==="resume-credit"){
-      if(!job)throw Error("Task missing");const route=await this.ports.route(job.characterId);this.unblock(route);
+      if(!job)throw Error("Task missing");const route=await this.ports.route(job.characterId,job.model);this.unblock(route);
       await this.gate?.clear(route.split("/")[0]!);
-      for(const j of this.state.automations)if(j.state==="active"&&j.status==="waiting-credit"&&await this.ports.route(j.characterId)===route){j.status="scheduled";j.lastError=undefined;}
+      for(const j of this.state.automations)if(j.state==="active"&&j.status==="waiting-credit"&&await this.ports.route(j.characterId,j.model)===route){j.status="scheduled";j.lastError=undefined;}
     }else{
       if(!job)throw Error("Task missing");
       if(command.action==="pause"||command.action==="cancel"){if(this.active?.id===job.id)this.active.abort.abort();job.state=command.action==="pause"?"paused":"cancelled";job.status=job.state;}
-      else if(command.action==="resume"){if(job.state==="cancelled")throw Error("Edit a cancelled task to reactivate it");job.state="active";job.status="scheduled";job.failures=undefined;job.nextAt=nextOccurrence(job.trigger,now);}
-      else if(command.action==="run-once"){if(job.status==="running"||job.status==="checking")throw Error("Already running");if(job.state==="cancelled")throw Error("Cancelled task");job.state="active";job.status="scheduled";job.pendingEvent="Manual test requested by the user";job.nextAt=now;}
+      else if(command.action==="resume"){if(job.state==="cancelled")throw Error("Edit a cancelled task to reactivate it");job.state="active";job.status="scheduled";job.failures=undefined;job.alertedAt=undefined;job.nextAt=nextOccurrence(job.trigger,now);}
+      else if(command.action==="run-once"){if(job.status==="running"||job.status==="checking")throw Error("Already running");if(job.state==="cancelled")throw Error("Cancelled task");job.state="active";job.status="scheduled";job.pendingEvent=MANUAL;job.nextAt=now;}
       else if(command.action==="delete"){if(this.active?.id===job.id)this.active.abort.abort();this.state.automations.splice(this.state.automations.indexOf(job),1);await this.save();return this.snapshot();}
       else throw Error("Unknown automation command");job.revision++;job.updatedAt=now;
     }
@@ -80,7 +91,12 @@ export class AutomationsStore {
   tick(){
     if(this.lifetime.signal.aborted)return this.working;
     this.reminding??=this.sendReminders().finally(()=>{this.reminding=undefined;});
-    if(!this.working){const release=this.ports.admit?.();if(!this.ports.admit||release)this.working=this.runDue().finally(()=>{release?.();this.working=undefined;});}
+    if(!this.working){
+      let release=this.ports.admit?.(),asked=false;
+      // A test the user asked for does not wait until their chat is idle.
+      if(this.ports.admit&&!release&&this.state.automations.some(j=>j.kind!=="reminder"&&j.state==="active"&&isManual(j)&&j.status!=="waiting-credit")){asked=true;release=this.ports.admit(true);}
+      if(!this.ports.admit||release)this.working=this.runDue(asked).finally(()=>{release?.();this.working=undefined;});
+    }
     return Promise.all([this.reminding,this.working]).then(()=>{});
   }
   private unblock(route:string){delete this.state.blocked[route];delete this.state.blockedUntil?.[route];}
@@ -128,7 +144,7 @@ export class AutomationsStore {
   /** After a run: the next time, or the end of a one-time job. Trying a job by
    * hand before its time does not use it up. */
   private finish(job:HubAutomation,now:number){
-    job.failures=undefined;
+    job.failures=undefined;job.alertedAt=undefined;
     if(job.runs.length>KEPT_RUNS)job.runs=job.runs.slice(-KEPT_RUNS);
     for(const old of job.runs.slice(0,-5))if(old.result&&old.result.length>1000)old.result=old.result.slice(0,1000)+" …";
     if(job.state!=="active")return;
@@ -155,14 +171,23 @@ export class AutomationsStore {
     }
     (this.state.migrations??=[]).push("yearly-birthdays");await this.save();return once.length;
   });}
-  private async runDue(){
+  /** Tasks saved by an older HUB had four steps, too few to read some pages and
+   * answer, and always used the main model. Runs once. */
+  async raiseTaskLimits(){return this.exclusive(async()=>{
+    if(this.state.migrations?.includes("task-steps"))return 0;
+    const old=this.state.automations.filter(j=>j.kind!=="reminder"&&!j.goalId&&(j.maxSteps===3||j.maxSteps===4));
+    if(old.length)await copyFile(join(this.root,"automations.json"),join(this.root,"automations.before-steps.json"));
+    for(const job of old){job.maxSteps=TASK_STEPS;if(!job.model&&!job.allowWrites&&repeats(job))job.model="light";job.revision++;}
+    (this.state.migrations??=[]).push("task-steps");await this.save();return old.length;
+  });}
+  private async runDue(askedOnly=false){
     let selected:HubAutomation|undefined,run:AutomationRun|undefined;
     const now=this.ports.now();
     await this.exclusive(async()=>{
-      const candidates=this.state.automations.filter(j=>j.kind!=="reminder"&&j.state==="active"&&j.nextAt!==undefined&&j.nextAt<=now&&!['running','checking'].includes(j.status)).sort((a,b)=>a.nextAt!-b.nextAt!);
+      const candidates=this.state.automations.filter(j=>j.kind!=="reminder"&&j.state==="active"&&j.nextAt!==undefined&&j.nextAt<=now&&!['running','checking'].includes(j.status)&&(!askedOnly||isManual(j))).sort((a,b)=>a.nextAt!-b.nextAt!);
       let due:HubAutomation|undefined,changed=false;
       for(const candidate of candidates){
-        let route:string;try{route=await this.ports.route(candidate.characterId);}catch(e){candidate.status="failed";candidate.state="paused";candidate.lastError=String((e as Error).message);changed=true;continue;}
+        let route:string;try{route=await this.ports.route(candidate.characterId,candidate.model);}catch(e){candidate.status="failed";candidate.state="paused";candidate.lastError=String((e as Error).message);changed=true;continue;}
         const blocked=await this.blockedReason(route,now);if(blocked){if(candidate.status!=="waiting-credit"){candidate.status="waiting-credit";candidate.lastError=blocked;changed=true;}continue;}
         due=candidate;break;
       }
@@ -171,7 +196,8 @@ export class AutomationsStore {
       due.status=due.trigger.kind==="watch"&&!due.pendingEvent?"checking":"running";selected=structuredClone(due);await this.save();
     });
     if(!selected)return;
-    const job=selected,abort=new AbortController();this.active={id:job.id,abort};const signal=AbortSignal.any([this.lifetime.signal,abort.signal,AbortSignal.timeout(150000)]);
+    const limitMs=this.ports.runLimitMs??RUN_LIMIT_MS,late=AbortSignal.timeout(limitMs);
+    const job=selected,abort=new AbortController();this.active={id:job.id,abort};const signal=AbortSignal.any([this.lifetime.signal,abort.signal,late]);
     try{
       let watchValue:string|undefined,watchMatch:boolean|undefined,fire=true;
       if(job.trigger.kind==="watch"&&!job.pendingEvent){
@@ -186,22 +212,27 @@ export class AutomationsStore {
         if(!fire){current.nextAt=nextOccurrence(job.trigger,now);current.status="scheduled";await this.save();return;}
         // Outside its active hours a recurring check is skipped without a model
         // call or a receipt; a one-time job waits for the next active minute.
-        if(job.activeHours&&!job.pendingEvent?.startsWith("Manual test")&&!withinActiveHours(job.activeHours,now)){
+        if(job.activeHours&&!isManual(job)&&!withinActiveHours(job.activeHours,now)){
           let next=job.trigger.kind==="once"?now+60000:nextOccurrence(job.trigger,now);
           for(let guard=0;next!==undefined&&guard<2880&&!withinActiveHours(job.activeHours,next);guard++)next=job.trigger.kind==="once"?next+60000:nextOccurrence(job.trigger,next);
           current.nextAt=next;current.status="scheduled";await this.save();return;
         }
-        const estimate=job.goalId?0:job.maxSteps*((Buffer.byteLength(job.prompt+(job.pendingEvent??""))+32000)*job.inputPrice+job.maxOutputTokens*job.outputPrice)/1e6;
+        // A plan the user already pays for has no cost per run; the daily number
+        // of runs still limits those.
+        const route=await this.ports.route(current.characterId,current.model);
+        const estimate=job.goalId||billingBasis({provider:route.split("/")[0]})==="subscription"?0:job.maxSteps*((Buffer.byteLength(job.prompt+(job.pendingEvent??""))+32000)*job.inputPrice+job.maxOutputTokens*job.outputPrice)/1e6;
         // The day is the one on this PC's clock, which sits with the user.
         const midnight=new Date(now);midnight.setHours(0,0,0,0);const runs=current.runs.filter(r=>r.at>=midnight.getTime());
         if(runs.length>=job.dailyMaxRuns||runs.reduce((s,r)=>s+r.estimatedCost,0)+estimate>job.dailyBudget){current.status="budget-paused";current.lastError="Daily task budget/run limit reached; original task retained.";midnight.setDate(midnight.getDate()+1);current.nextAt=midnight.getTime();await this.save();return;}
-        const id=randomUUID();run={id,at:now,dueAt:current.nextAt??now,sessionId:`hub-automation-${current.id}-${id}`,route:await this.ports.route(current.characterId),status:"running",estimatedCost:estimate};current.runs.push(run);current.status="running";current.pendingEvent=undefined;await this.save();
+        const id=randomUUID();run={id,at:now,dueAt:current.nextAt??now,sessionId:`hub-automation-${current.id}-${id}`,route,status:"running",estimatedCost:estimate};current.runs.push(run);current.status="running";current.pendingEvent=undefined;await this.save();
       });
       if(!run)return;
-      let result:string|undefined,error:any;try{result=await this.ports.run(job,run,signal);}catch(e){error=e;}
+      let result:string|undefined,error:any;try{result=await this.ports.run(job,run,signal);}catch(e){error=late.aborted&&!abort.signal.aborted&&!this.lifetime.signal.aborted?Error(`Stopped: it was not finished after ${Math.round(limitMs/MINUTE)} minutes.`):e;}
       await this.exclusive(async()=>{
         const current=this.state.automations.find(j=>j.id===job.id)!,requestedState=current.state,receipt=current.runs.find(r=>r.id===run!.id)!;
         receipt.finishedAt=this.ports.now();
+        // The reservation was for every step it may take; keep what it used.
+        if(run!.steps){receipt.steps=run!.steps;receipt.estimatedCost*=Math.min(1,run!.steps/job.maxSteps);}
         if(error){receipt.code=String(error.code??"AUTOMATION_FAILED").slice(0,80);receipt.error=String(error.message??"Task failed").slice(0,1500);receipt.status=limited(error)?"waiting-credit":"failed";current.lastError=receipt.error;
           if(receipt.status==="waiting-credit"){this.state.blocked[receipt.route!]=receipt.error;(this.state.blockedUntil??={})[receipt.route!]=retryAt(error,this.ports.now());await this.gate?.block(receipt.route!.split("/")[0]!,receipt.error);current.status="waiting-credit";current.pendingEvent=job.pendingEvent;if(current.allowWrites){current.state="paused";current.lastError+=" Inspect prior external actions before manually resuming.";}}
           else{if(current.trigger.kind==="watch")current.pendingEvent??=job.pendingEvent;this.failRun(current,receipt.error);}
@@ -218,10 +249,18 @@ export class AutomationsStore {
   private failRun(job:HubAutomation,message:string){
     job.status="failed";if(job.state!=="active")return;
     job.failures=(job.failures??0)+1;
-    if(!repeats(job)||job.allowWrites||job.goalId||job.failures>=6){job.state="paused";this.ports.failed?.(structuredClone(job),message,true);return;}
+    if(!repeats(job)||job.allowWrites||job.goalId||job.failures>=6){job.state="paused";this.alert(job,message,true);return;}
     const now=this.ports.now(),next=nextOccurrence(job.trigger,now)!;
     job.nextAt=job.failures<3?Math.min(next,now+job.failures*10*MINUTE):next;
-    if(job.failures===3)this.ports.failed?.(structuredClone(job),message,false);
+    if(job.failures>=3&&!job.alertedAt)this.alert(job,message,false);
+  }
+  /** Tells the user, and remembers it only when the message really went out. */
+  private alert(job:HubAutomation,message:string,paused:boolean){
+    if(!this.ports.failed)return;
+    const id=job.id;job.alertedAt=this.ports.now();
+    void Promise.resolve(this.ports.failed(structuredClone(job),message,paused)).catch(()=>false).then(sent=>sent===false?this.exclusive(async()=>{
+      const current=this.state.automations.find(j=>j.id===id);if(current?.alertedAt){current.alertedAt=undefined;await this.save();}
+    }):undefined).catch(()=>{});
   }
   async dispose(){this.lifetime.abort();await this.reminding?.catch(()=>{});await this.working;await this.writes;}
 }
@@ -234,7 +273,7 @@ export function validateAutomation(value:any):AutomationInput {
   // hub_home_tiles lets a job refresh a tile's content, nothing else.
   const readOnly=new Set(["hub_web_search","hub_web_research","web_search","web_fetch","camofox_search","camofox_open","camofox_snapshot","camofox_close","hub_knowledge_search","hub_knowledge_read","hub_home_tiles"]);
   if(!value.allowWrites&&value.tools.some((n:string)=>!readOnly.has(n)))throw Error("Additional tools require explicit external-action permission");
-  for(const [key,min,max]of [["maxOutputTokens",256,8192],["maxSteps",1,6],["dailyMaxRuns",1,48]] as const)if(!Number.isInteger(value[key])||value[key]<min||value[key]>max)throw Error("Invalid task limit: "+key);
+  for(const [key,min,max]of [["maxOutputTokens",256,8192],["maxSteps",1,MAX_TASK_STEPS],["dailyMaxRuns",1,48]] as const)if(!Number.isInteger(value[key])||value[key]<min||value[key]>max)throw Error("Invalid task limit: "+key);
   for(const key of ["dailyBudget","inputPrice","outputPrice"])if(!Number.isFinite(value[key])||value[key]<=0||value[key]>100)throw Error("Invalid usage estimate");
   if(value.notification!=="pwa")throw Error("Results are saved in HUB; set notification to pwa");
   if(value.goalId!==undefined&&(typeof value.goalId!=="string"||!/^[-a-f0-9]{36}$/.test(value.goalId)))throw Error("Invalid linked goal ID");
@@ -255,10 +294,11 @@ export function validateAutomation(value:any):AutomationInput {
   if(t.jsonPath||t.path)if(typeof (t.jsonPath??t.path)!=="string"||!/^[a-zA-Z0-9_.-]{1,100}$/.test(t.jsonPath??t.path))throw Error("Use a simple JSON field path");
   if(value.kind!==undefined&&!["task","reminder","heartbeat"].includes(value.kind))throw Error("kind is task, reminder or heartbeat");
   if(value.kind==="heartbeat"&&t.kind!=="interval")throw Error("A heartbeat repeats on an interval");
+  if(value.model!==undefined&&!AUTOMATION_MODELS.includes(value.model))throw Error("model is light or main");
   const hours=value.activeHours;
   if(hours!==undefined){if(!hours||![hours.start,hours.end].every(m=>Number.isInteger(m)&&m>=0&&m<1440)||hours.start===hours.end||typeof hours.timezone!=="string")throw Error("Active hours need start and end minutes and a timezone");new Intl.DateTimeFormat("en",{timeZone:hours.timezone}).format(0);}
   return structuredClone({title:value.title.trim(),prompt:value.prompt,characterId:value.characterId,trigger:t,missed:value.missed,tools:[...new Set(value.tools)] as string[],allowWrites:value.allowWrites,maxOutputTokens:value.maxOutputTokens,maxSteps:value.maxSteps,dailyMaxRuns:value.dailyMaxRuns,dailyBudget:value.dailyBudget,inputPrice:value.inputPrice,outputPrice:value.outputPrice,notification:value.notification,sourceSessionId:value.sourceSessionId,goalId:value.goalId,
-    ...(value.kind&&value.kind!=="task"?{kind:value.kind}:{}),...(hours?{activeHours:{start:hours.start,end:hours.end,timezone:hours.timezone}}:{})});
+    ...(value.kind&&value.kind!=="task"?{kind:value.kind}:{}),...(value.model?{model:value.model}:{}),...(hours?{activeHours:{start:hours.start,end:hours.end,timezone:hours.timezone}}:{})});
 }
 /** Whether `at` falls inside the active hours, in their own timezone. */
 export function withinActiveHours(hours:{start:number;end:number;timezone:string},at:number){

@@ -1,4 +1,4 @@
-import {defaultAutomation,type AutomationTrigger,type HubAutomation} from "../automation-contract.ts";
+import {AUTOMATION_MODELS,TASK_STEPS,defaultAutomation,type AutomationModel,type AutomationTrigger,type HubAutomation} from "../automation-contract.ts";
 
 /** The simple face of HUB's automation engine, modelled on OpenClaw: a few
  * scheduled jobs (a reminder sent at a time, or a task HUB runs) and one
@@ -15,12 +15,14 @@ export type ScheduleWhen=
 export interface ScheduleRun {at:number;status:string;text?:string}
 export interface ScheduleJob {id:string;name:string;kind:"task"|"reminder";text:string;when:ScheduleWhen;enabled:boolean;state:string;status:string;nextAt?:number;last?:ScheduleRun;error?:string;sessionId?:string;
   /** For a reminder: the chat it was set in, so the phone can open it from the reminder. */
-  sourceSessionId?:string}
-export interface ScheduleHeartbeat {enabled:boolean;everyMinutes:number;start:string;end:string;timezone:string;checklist:string;nextAt?:number;last?:ScheduleRun;error?:string}
+  sourceSessionId?:string;
+  /** For a task: the user's choice, and the model it runs on now. */
+  model?:AutomationModel;runsOn?:string}
+export interface ScheduleHeartbeat {model?:AutomationModel;runsOn?:string;enabled:boolean;everyMinutes:number;start:string;end:string;timezone:string;checklist:string;nextAt?:number;last?:ScheduleRun;error?:string}
 export interface ScheduleView {revision:number;heartbeat:ScheduleHeartbeat;jobs:ScheduleJob[]}
 interface Store {snapshot():{revision:number;automations:HubAutomation[]};change(command:any):Promise<{revision:number;automations:HubAutomation[]}>}
 
-const MANAGED=["id","revision","state","status","createdAt","updatedAt","nextAt","lastCheckAt","lastValue","lastMatch","pendingEvent","lastError","runs"];
+const MANAGED=["id","revision","state","status","createdAt","updatedAt","nextAt","lastCheckAt","lastValue","lastMatch","pendingEvent","lastError","runs","failures","alertedAt"];
 const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
 const hhmm=(m:number)=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 function minutes(text:string){
@@ -82,19 +84,26 @@ function last(job:HubAutomation):ScheduleRun|undefined{
   return run?{at:run.finishedAt??run.at,status:run.status,text:(run.result??run.error)?.slice(0,600)}:undefined;
 }
 function strip(value:any){const copy={...value};for(const key of MANAGED)delete copy[key];return copy;}
+function modelChoice(value:unknown,saved:HubAutomation|undefined):{model?:AutomationModel}{
+  if(value===undefined||value===null)return saved?{}:{model:"light"};
+  if(!AUTOMATION_MODELS.includes(value as AutomationModel))throw Error("model is light (watches and simple checks) or main (work that needs real judgement)");
+  return {model:value as AutomationModel};
+}
 const heartbeatOf=(automations:HubAutomation[])=>automations.find(j=>j.kind==="heartbeat"&&j.state!=="cancelled");
 
-export function scheduleView(snapshot:{revision:number;automations:HubAutomation[]},timezone:string,now=Date.now()):ScheduleView{
+export function scheduleView(snapshot:{revision:number;automations:HubAutomation[]},timezone:string,now=Date.now(),modelOf?:(characterId:string,model?:AutomationModel)=>string|undefined):ScheduleView{
+  const model=(j:HubAutomation)=>{const runsOn=modelOf?.(j.characterId,j.model);return {model:j.model??"main" as const,...(runsOn?{runsOn}:{})};};
   const beat=heartbeatOf(snapshot.automations);
   const heartbeat:ScheduleHeartbeat=beat
     ?{enabled:beat.state==="active",everyMinutes:Math.round((beat.trigger as {seconds:number}).seconds/60),start:hhmm(beat.activeHours?.start??480),end:hhmm(beat.activeHours?.end??1380),
-      timezone:beat.activeHours?.timezone??timezone,checklist:beat.prompt,nextAt:beat.state==="active"?beat.nextAt:undefined,last:last(beat),error:beat.lastError}
+      timezone:beat.activeHours?.timezone??timezone,checklist:beat.prompt,nextAt:beat.state==="active"?beat.nextAt:undefined,last:last(beat),error:beat.lastError,...model(beat)}
     :{enabled:false,everyMinutes:30,start:"08:00",end:"23:00",timezone,checklist:""};
   const jobs=snapshot.automations
     .filter(j=>j.kind!=="heartbeat"&&j.state!=="cancelled"&&!j.goalId&&!(j.state==="completed"&&now-j.updatedAt>3*86400000))
     .map(j=>({id:j.id,name:j.title,kind:j.kind==="reminder"?"reminder" as const:"task" as const,text:j.prompt,when:whenOf(j.trigger),
       enabled:j.state==="active",state:j.state,status:j.status,nextAt:j.state==="active"?j.nextAt:undefined,last:last(j),error:j.lastError,
       sessionId:j.kind==="reminder"?undefined:j.runs.at(-1)?.sessionId,
+      ...(j.kind==="reminder"?{}:model(j)),
       ...(j.kind==="reminder"&&j.sourceSessionId?{sourceSessionId:j.sourceSessionId}:{})}))
     .sort((a,b)=>(a.nextAt??Number.MAX_SAFE_INTEGER)-(b.nextAt??Number.MAX_SAFE_INTEGER));
   return {revision:snapshot.revision,heartbeat,jobs};
@@ -123,9 +132,10 @@ export async function changeSchedule(store:Store,mainId:string,command:any,optio
     const existing=input.id?find(input.id):undefined;
     if(input.id&&!existing)throw Error("That job no longer exists; list the jobs first");
     if(existing&&(existing.status==="running"||existing.status==="checking"))throw Error("This job is running now; try again when it finishes");
-    const base=existing??{...defaultAutomation,dailyMaxRuns:24,dailyBudget:.5,maxSteps:4};
+    const base=existing??{...defaultAutomation,dailyMaxRuns:24,dailyBudget:.5};
     const automation={...strip(base),title:name.slice(0,160),prompt:text.slice(0,12000),characterId:existing?.characterId??mainId,
-      trigger:triggerOf(input.when,options.timezone),kind,tools:kind==="reminder"?base.tools:[...new Set([...base.tools,"hub_home_tiles"])],maxSteps:kind==="reminder"?1:Math.max(base.maxSteps,4),
+      trigger:triggerOf(input.when,options.timezone),kind,tools:kind==="reminder"?base.tools:[...new Set([...base.tools,"hub_home_tiles"])],maxSteps:kind==="reminder"?1:existing?.kind==="reminder"?TASK_STEPS:base.maxSteps,
+      ...(kind==="reminder"?{model:undefined}:modelChoice(input.model,existing?.kind==="reminder"?undefined:existing)),
       notification:"pwa",sourceSessionId:existing?.sourceSessionId??options.sourceSessionId};
     return store.change({action:"save",id:existing?.id,revision,automation});
   }
@@ -148,9 +158,9 @@ export async function changeSchedule(store:Store,mainId:string,command:any,optio
     }
     const hours={start:minutes(String(h.start??hhmm(beat?.activeHours?.start??480))),end:minutes(String(h.end??hhmm(beat?.activeHours?.end??1380))),
       timezone:String(h.timezone??beat?.activeHours?.timezone??options.timezone)};
-    const base=beat??{...defaultAutomation,dailyMaxRuns:48,dailyBudget:1,maxSteps:4,missed:"skip" as const};
+    const base=beat??{...defaultAutomation,dailyMaxRuns:48,dailyBudget:1,missed:"skip" as const};
     const automation={...strip(base),title:"Heartbeat",prompt:checklist,characterId:beat?.characterId??mainId,trigger:{kind:"interval",seconds:every*60},
-      kind:"heartbeat",activeHours:hours,missed:"skip",notification:"pwa"};
+      ...modelChoice(h.model,beat),kind:"heartbeat",activeHours:hours,missed:"skip",notification:"pwa"};
     if(beat&&(beat.status==="running"||beat.status==="checking"))throw Error("The heartbeat is checking right now; try again in a moment");
     let snap=await store.change({action:"save",id:beat?.id,revision,automation});
     const saved=heartbeatOf(snap.automations);
@@ -166,6 +176,8 @@ export const SCHEDULE_TOOL_DESCRIPTION="Scheduled jobs and the heartbeat (like c
   "kind task: at the time HUB runs the text as an instruction in a fresh background session with read-only web and Knowledge tools, and notifies the user only if something needs them. "+
   "when: {kind:\"once\",at:\"2026-11-21T09:00:00+03:00\"} (always include the user's UTC offset), {kind:\"every\",minutes:120}, {kind:\"daily\",time:\"08:30\",days:[1,2,3,4,5]} (0 is Sunday; omit days for every day), {kind:\"monthly\",day:1,time:\"09:00\"} {kind:\"yearly\",month:3,day:4,time:\"09:00\"} or, for a task, {kind:\"watch\",url:\"https://…\",rule:\"changed\",minutes:60} to act when a public page changes (rule contains, not-contains, above or below needs value). "+
   "Use yearly for birthdays and other dates that return each year, never once; daysBefore:[5,1,0] makes the reminders 5 days before, the day before and on the day in one save. "+
+  "A task or the heartbeat runs on model light, a quick cheaper model, unless you set model main: keep light for watches, price or news checks and everything that only looks something up, and use main only when the job needs real judgement or good writing. The list shows the model in runsOn. "+
+  "Write the task so that a model without this chat can do it: the pages to read, what counts as new, what is already known. Do not put a step limit in it. After you save a new task, try it once with run, which waits for the result, and only then say that it is set up; if it failed, fix it and try again. "+
   "The heartbeat is one periodic check, every 30 or more minutes within active hours, of a short checklist; it stays silent unless something needs the user. Change it only when the user asks. "+
-  "Actions: list; save (job: name, kind, text, when; include id to edit); pause, resume, delete or run (now) with id; heartbeat (heartbeat: enabled, everyMinutes, start, end as HH:MM, checklist). "+
+  "Actions: list; save (job: name, kind, text, when, model; include id to edit); pause, resume, delete or run (now) with id; heartbeat (heartbeat: enabled, everyMinutes, start, end as HH:MM, checklist, model). "+
   "Personal to-dos and calendar entries belong in hub_planner instead; a planner entry does not notify by itself, so add a reminder job when the user wants to be told at a time.";

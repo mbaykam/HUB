@@ -12,11 +12,22 @@ export type AutomationTrigger =
 export type AutomationKind="task"|"reminder"|"heartbeat";
 /** Minutes after local midnight; end may be before start (overnight). */
 export interface ActiveHours {start:number;end:number;timezone:string}
-export interface AutomationInput {title:string;prompt:string;characterId:string;trigger:AutomationTrigger;missed:"skip"|"catch-up";tools:string[];allowWrites:boolean;maxOutputTokens:number;maxSteps:number;dailyMaxRuns:number;dailyBudget:number;inputPrice:number;outputPrice:number;notification:"pwa";sourceSessionId?:string;goalId?:string;kind?:AutomationKind;activeHours?:ActiveHours}
+/** light: a quick, cheaper model of a plan the user already has, for watches and
+ * simple checks. main, or nothing: the character's own model. */
+export type AutomationModel="light"|"main";
+export const AUTOMATION_MODELS:readonly AutomationModel[]=["light","main"];
+/** Rounds of tool calls in one run. A guard against a run that never ends, not
+ * a budget: a check of a few pages needs five to ten. */
+export const TASK_STEPS=20,MAX_TASK_STEPS=30;
+export interface AutomationInput {title:string;prompt:string;characterId:string;trigger:AutomationTrigger;missed:"skip"|"catch-up";tools:string[];allowWrites:boolean;maxOutputTokens:number;maxSteps:number;dailyMaxRuns:number;dailyBudget:number;inputPrice:number;outputPrice:number;notification:"pwa";sourceSessionId?:string;goalId?:string;kind?:AutomationKind;activeHours?:ActiveHours;model?:AutomationModel}
 export type AutomationStatus="scheduled"|"checking"|"running"|"waiting-credit"|"budget-paused"|"delayed"|"failed"|"completed"|"paused"|"cancelled";
-export interface AutomationRun {id:string;at:number;dueAt:number;sessionId:string;route?:string;status:"running"|"completed"|"failed"|"waiting-credit"|"interrupted";result?:string;error?:string;code?:string;estimatedCost:number;finishedAt?:number}
+export interface AutomationRun {id:string;at:number;dueAt:number;sessionId:string;route?:string;status:"running"|"completed"|"failed"|"waiting-credit"|"interrupted";result?:string;error?:string;code?:string;estimatedCost:number;finishedAt?:number;
+  /** Model calls this run made. */
+  steps?:number}
 export interface HubAutomation extends AutomationInput {id:string;revision:number;state:"active"|"paused"|"cancelled"|"completed";status:AutomationStatus;createdAt:number;updatedAt:number;nextAt?:number;lastCheckAt?:number;lastValue?:string;lastMatch?:boolean;pendingEvent?:string;lastError?:string;runs:AutomationRun[];
   /** Failed runs in a row. */
-  failures?:number}
+  failures?:number;
+  /** When the user was told that it keeps failing; empty again once it works. */
+  alertedAt?:number}
 export interface AutomationsSnapshot {revision:number;automations:HubAutomation[];hostRunsOnlyWhileOnline:true;blockedRoutes:{route:string;message:string}[];characters:{id:string;name:string;route:{provider:string;model:string;reasoningEffort?:string}|null}[]}
-export const defaultAutomation:Omit<AutomationInput,"characterId"|"title"|"prompt"|"trigger">={missed:"catch-up",tools:["hub_web_search","web_search","web_fetch","camofox_search","camofox_open","camofox_snapshot","camofox_close","hub_knowledge_search","hub_knowledge_read","hub_home_tiles"],allowWrites:false,maxOutputTokens:2048,maxSteps:3,dailyMaxRuns:6,dailyBudget:.2,inputPrice:.1,outputPrice:.5,notification:"pwa"};
+export const defaultAutomation:Omit<AutomationInput,"characterId"|"title"|"prompt"|"trigger">={missed:"catch-up",tools:["hub_web_search","web_search","web_fetch","camofox_search","camofox_open","camofox_snapshot","camofox_close","hub_knowledge_search","hub_knowledge_read","hub_home_tiles"],allowWrites:false,maxOutputTokens:2048,maxSteps:TASK_STEPS,dailyMaxRuns:6,dailyBudget:.2,inputPrice:.1,outputPrice:.5,notification:"pwa"};
