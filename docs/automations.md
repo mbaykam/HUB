@@ -27,6 +27,12 @@ character and allowance, without an additional automation model request. It
 does not start a draft or override a human pause; its successful trigger receipt
 does not mean the goal has finished.
 
+A task has 20 rounds of tool calls (up to 30) and 10 minutes. After the last round its tools are refused and it is asked to answer with what it found. This is a guard against a run that never ends, not a budget.
+
+Tasks and the heartbeat made in a chat or on the iPhone use the light model: the voice character's model, or another small one, when a subscription covers it. HUB never picks a model that is paid per use for this; without a light model the task uses the main one. Set `model` to `main` for work that needs judgement. Runs on a subscription are limited by the number of runs a day, not by the estimated cost.
+
+A test the user asks for starts even while their chat is busy. After three failures in a row the iPhone is told, and again when six pause the task; a message that could not go out is tried after the next failure.
+
 Default tools are read-only search/knowledge tools intersected with character permissions. Additional tools require explicit permission in the saved task. Results are retained in the PWA.
 
 Every execution gets a durable receipt before dispatch. Only an observed successful native turn with a final result counts as completed. Quota failures retain the job and block the provider across background queues. Use explicit provider recovery after restoring capacity. A quota failure after possible external actions pauses the task for review instead of replaying it. Power loss during execution leaves an interrupted receipt and requires review.

@@ -83,7 +83,7 @@ struct HubRoutineEditorView: View {
                 Text("Skip").tag("skip")
             }
             Stepper("Daily run limit · \(current.dailyMaxRuns)", value: field(\.dailyMaxRuns, current), in: 1...48)
-            Stepper("Steps per run · \(current.maxSteps)", value: field(\.maxSteps, current), in: 1...6)
+            Stepper("Steps per run · \(current.maxSteps)", value: field(\.maxSteps, current), in: 1...30)
             TextField("Output token limit", value: field(\.maxOutputTokens, current), format: .number.grouping(.never)).keyboardType(.numberPad)
             TextField("Daily estimated cost limit ($)", value: field(\.dailyBudget, current), format: .number).keyboardType(.decimalPad)
             TextField("Input estimate per million tokens ($)", value: field(\.inputPrice, current), format: .number).keyboardType(.decimalPad)

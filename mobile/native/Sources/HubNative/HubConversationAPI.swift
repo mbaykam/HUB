@@ -4591,6 +4591,8 @@ public struct HubSchedule: Decodable, Equatable {
         public let sessionId: String?
         /// For a reminder: the chat it was set in (HUB 1.10.41 and later).
         public let sourceSessionId: String?
+        /// For a task: the model it runs on (HUB 1.10.79 and later).
+        public let runsOn: String?
         public var isReminder: Bool { kind == "reminder" }
     }
     public struct Heartbeat: Decodable, Equatable {

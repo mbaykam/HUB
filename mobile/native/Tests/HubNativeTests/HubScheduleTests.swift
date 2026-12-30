@@ -9,7 +9,7 @@ final class HubScheduleTests: XCTestCase {
       {"id":"r1","name":"Test sharing","kind":"reminder","text":"Share your screen.","when":{"kind":"once","at":1763449200000},
        "enabled":true,"state":"active","status":"scheduled","nextAt":1763449200000},
       {"id":"t1","name":"News","kind":"task","text":"Three headlines.","when":{"kind":"daily","hour":8,"minute":30,"days":[1,2,3,4,5],"timezone":"Europe/Istanbul"},
-       "enabled":false,"state":"paused","status":"paused"},
+       "enabled":false,"state":"paused","status":"paused","model":"light","runsOn":"haiku"},
       {"id":"w1","name":"Watch","kind":"task","text":"Price.","when":{"kind":"other","summary":"When https://example.com changes"},
        "enabled":true,"state":"active","status":"scheduled"}]}
     """#
@@ -21,6 +21,8 @@ final class HubScheduleTests: XCTestCase {
         XCTAssertEqual(schedule.jobs.map(\.id), ["r1", "t1", "w1"])
         XCTAssertTrue(schedule.jobs[0].isReminder)
         XCTAssertEqual(schedule.jobs[1].when.days, [1, 2, 3, 4, 5])
+        XCTAssertEqual(schedule.jobs[1].runsOn, "haiku")
+        XCTAssertNil(schedule.jobs[2].runsOn, "an older HUB does not say")
         XCTAssertEqual(schedule.jobs[2].when.summary, "When https://example.com changes")
     }
 

@@ -29,6 +29,14 @@ export function withinHelperScope(candidate: HubCharacter, current: HubCharacter
   return current.tools.mode === "inherit" || candidate.tools.mode === "allow" && candidate.tools.names.every(name => current.tools.mode === "allow" && current.tools.names.includes(name));
 }
 
+const LIGHT = /haiku|mini|flash|luna|spark/i;
+/** The quick model for watches and simple checks: only one that a subscription
+ * already covers, never a model that is paid per use. */
+export function lightRoute(state: HubCharactersState) {
+  const candidates = state.characters.filter(c => c.route && !isUnrestricted(state, c.id) && !isMade(state, c.id) && billingBasis(c.route) === "subscription" && LIGHT.test(c.route.model));
+  return (candidates.find(c => c.id === state.voiceId) ?? candidates[0])?.route ?? undefined;
+}
+
 export function selectHelperRoute(state: HubCharactersState, args: HelperRouteArgs, current: HubCharacter): {character: HubCharacter; routing: HelperRouting} {
   const taskKind: HelperTaskKind = ["code", "research", "brief", "general"].includes(String(args.taskKind)) ? args.taskKind as HelperTaskKind : "general";
   let character: HubCharacter | undefined, reason: string;
@@ -54,7 +62,7 @@ export function selectHelperRoute(state: HubCharactersState, args: HelperRouteAr
     const candidates = configured.filter(c => c.route && !isUnrestricted(state, c.id) && (c.id === current.id || !isMade(state, c.id)) && withinHelperScope(c, current) && billingBasis(c.route) === "subscription");
     const preferred = taskKind === "code" ? "openai-codex" : "claude-code";
     // A quick, easy job does not need the strongest model.
-    const light = taskKind === "brief" ? candidates.find(c => c.id === state.voiceId) ?? candidates.find(c => /haiku|mini|flash|luna|spark/i.test(c.route!.model)) : undefined;
+    const light = taskKind === "brief" ? candidates.find(c => c.id === state.voiceId) ?? candidates.find(c => LIGHT.test(c.route!.model)) : undefined;
     character = light ?? candidates.find(c => c.route?.provider === preferred) ?? candidates.find(c => c.id === current.id) ?? candidates[0];
     if (!character) throw Error("No subscription helper with compatible tool permissions is configured. Choose a configured route explicitly; API or unknown billing needs approval for this exact task. No helper started.");
     reason = `Subscription-first ${taskKind} task: existing ${character.route!.provider} slot with compatible tool permissions. No paid fallback or automatic escalation.`;

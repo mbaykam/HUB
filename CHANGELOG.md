@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.79
+
+- Schedule: a task that reads several pages now finishes. It has 20 rounds of tool calls and 10 minutes instead of 4 and two and a half, and at the limit it answers with what it found instead of failing. Tasks saved with the old limit are raised once; a copy of the old list is kept.
+- Schedule: watches and simple checks run on a quick, cheaper model of a plan you already have (Haiku, for example), never on one that is paid per use. The assistant can choose the main model for a task that needs real judgement. The list says which model a task runs on; the iPhone app shows it from its next update.
+- Schedule: trying a task runs it at once, also while you chat, and the assistant gets the result. It tries a new watch before it says that it is set up.
+- Schedule: when a task keeps failing and the message to the iPhone cannot go out, HUB sends it again after the next failure. The daily cost limit no longer counts runs on a subscription.
+
 ## 1.10.78
 
 - Skills: the description, when to use a skill, can have 2,000 characters instead of 500, with line breaks. The assistant now sees all of it in every chat; before, it saw only the first 180 characters. With very many skills the longest descriptions are shortened, and no skill leaves the list. The iPhone app shows and uses such skills, but until its next update it cannot save changes to one whose description is over 500 characters.

@@ -193,7 +193,8 @@ struct HubScheduleView: View {
                 .frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(job.name).font(.body.weight(.semibold))
-                Text(Self.when(job)).font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: [Self.when(job), job.runsOn?.capitalized].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
                 if !job.isReminder, let last = job.last {
                     Text("Last run \(Self.ago(last.at)): \(last.text ?? last.status)")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
