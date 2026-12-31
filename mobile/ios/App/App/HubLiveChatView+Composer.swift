@@ -282,6 +282,19 @@ extension HubLiveChatView {
         return (arguments["kind"] as? String == "camera", (arguments["reason"] as? String) ?? "")
     }
 
+    /// HUB works on an answer. A question it asked, or a chat that is being
+    /// stopped, waits for something else.
+    var atWork: Bool {
+        guard !connectionLost, stopRequest == nil, snapshot?.running == true || awaitingAfter != nil else { return false }
+        return pendingChoice == nil
+    }
+
+    /// The queue, without the message that already stands below as just sent.
+    var shownQueue: [HubQueuedChatMessage] {
+        let queue = queuedMessages ?? []
+        return echo?.rest(of: queue) ?? queue
+    }
+
     /// A sent message HUB has not taken in yet: drawn like the user's other
     /// messages, a little faded, with what it is waiting for underneath.
     func pendingBubble(_ text: String, caption: String, item: HubQueuedChatMessage?) -> some View {
@@ -328,6 +341,8 @@ extension HubLiveChatView {
         guard !queueBusy, !connectionLost, queuedMessages?.contains(item) == true else { return }
         queueBusy = true
         error = nil
+        // Changed or taken out, it no longer is what was sent.
+        if case .steer = action {} else if echo?.isIn(item) == true { echo = nil }
         Task {
             defer { queueBusy = false }
             do {

@@ -40,6 +40,8 @@ for these first.
 
 - **Calm.** No glow, pulsing, gradients behind text, or decoration that carries no
   information. One accent colour per screen. The knowledge graph stays quiet.
+  Two things do move, at the owner's wish: the typing bubble, and the light at the
+  bottom while HUB works in the open chat. Both stand still with Reduce Motion.
 - **One primary action.** It is obvious what to do next; secondary actions are smaller
   or in a menu. No two controls do the same thing.
 - **No duplicate or filler text.** No status shown twice, no labels that repeat the

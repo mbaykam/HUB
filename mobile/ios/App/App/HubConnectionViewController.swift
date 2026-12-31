@@ -1545,6 +1545,15 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respond(with: rpcResult(id, value: ["sessionId": session]))
             return
         }
+        if request.url?.path == "/api/session/prompt", ProcessInfo.processInfo.arguments.contains("--hub-native-chat-fixture"),
+           let envelope = rpcEnvelope("session/prompt"), let id = envelope["rpcId"] as? String,
+           let args = (envelope["payload"] as? [String: Any])?["args"] as? [String: Any], let prompt = args["request"] as? [String: Any],
+           let session = prompt["sessionId"] as? String, session.hasPrefix("session-"),
+           let words = (prompt["content"] as? [[String: Any]])?.first?["text"] as? String {
+            respond(with: rpcResult(id, value: ["accepted": true]))
+            Task { await HubWorkspaceChatFixture.shared.answer(words, in: session) }
+            return
+        }
         if request.url?.path == "/api/hub/artifacts", request.httpMethod == "GET",
            request.value(forHTTPHeaderField: "x-hub-session") == "fixture-work",
            request.value(forHTTPHeaderField: "x-hub-daily-use") == "1",
@@ -1941,6 +1950,43 @@ private actor HubWorkspaceChatFixture {
     }
 
     private func remove(_ id: UUID) { observers.removeValue(forKey: id) }
+
+    /// A first message in a new chat, the way HUB takes it in: it waits in the
+    /// queue, is taken out, and is written into the chat only seconds later.
+    /// Then the answer arrives in pieces that end in the middle of a mark.
+    func answer(_ words: String, in session: String) async {
+        func send(_ value: [String: Any]) {
+            guard let data = try? JSONSerialization.data(withJSONObject: value) else { return }
+            for observer in observers.values { observer.yield(data) }
+        }
+        func queue(_ items: [[String: Any]]) {
+            send(["type": "item", "value": ["type": "queue", "sessionId": session, "items": items] as [String: Any]])
+        }
+        func event(_ type: String, _ seq: Int, _ data: [String: Any]) {
+            send(["type": "event", "event": ["type": type, "seq": seq, "time": Int(Date().timeIntervalSince1970 * 1_000), "data": data] as [String: Any]])
+        }
+        func write(_ seq: Int, _ text: String) {
+            event("assistant/chunk", seq, ["turn": 1, "chunk": ["type": "text-delta", "index": 0, "text": text] as [String: Any]])
+        }
+        func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+        let content: [[String: Any]] = [["type": "text", "text": words]]
+        queue([["id": "queued-1", "placement": "queued", "message": ["content": content]]])
+        await pause(0.3)
+        event("turn/start", 1, ["turn": 1])
+        queue([])
+        await pause(8)
+        event("user/message", 2, ["source": ["kind": "user"], "content": content])
+        await pause(6)
+        let parts = ["## Yes, it is\n\nOat milk works in **both", "** of them:\n\n- pancakes\n- **bread", "**, with a little less sugar\n\n| Milk | Per cup |\n|---|---|\n| Oat | 120 ml |\n| Cow",
+                     "'s | 100 ml |\n\nIt browns [a little"]
+        for (index, part) in parts.enumerated() {
+            write(3 + index, part)
+            await pause(index == parts.count - 1 ? 12 : 0.6)
+        }
+        let whole = parts.joined() + " faster](https://example.com/oats), so look early."
+        event("assistant/message", 20, ["turn": 1, "message": ["content": [["type": "text", "text": whole]]]])
+        event("turn/end", 21, ["turn": 1, "reason": ["kind": "completed"]])
+    }
 
     func stop() {
         guard !stopped else { return }

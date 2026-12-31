@@ -9,7 +9,8 @@ import ImageIO
 // The transcript: messages, actions and scroll tracking.
 extension HubLiveChatView {
     var transcript: some View {
-        GeometryReader { viewport in
+        let writing = HubStreamingMarkdown(snapshot?.partial ?? "")
+        return GeometryReader { viewport in
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
@@ -185,7 +186,7 @@ extension HubLiveChatView {
                                     openChat(HubConversationChoice(sessionId: earlier.id, title: earlier.title, updatedAt: 0))
                                 }
                             }
-                            if !snapshot.partial.isEmpty { HubLinkedText(snapshot.partial) }
+                            if !writing.isEmpty { HubStreamingReply(text: writing) }
                             if let failure = snapshot.failure { Text(failure).font(.footnote).foregroundStyle(HubTint.down) }
                             if snapshot.running && !connectionLost {
                                 let asked = messages.last(where: { $0.role == "user" }).flatMap { Int($0.id) }
@@ -204,25 +205,26 @@ extension HubLiveChatView {
                                 }
                                 let thinking = snapshot.partial.isEmpty ? (snapshot.thinking ?? "") : ""
                                 if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking) { composerFocused = false; watchedResearch = $0 } }
-                                if snapshot.partial.isEmpty && steps.isEmpty && thinking.isEmpty { HubThinkingIndicator() }
                             }
                             // Messages HUB has not taken in yet stay in the chat,
                             // marked as waiting, instead of disappearing.
-                            ForEach(queuedMessages ?? []) { item in
+                            ForEach(shownQueue) { item in
                                 pendingBubble(item.text.isEmpty ? "Attachment" : item.text,
                                               caption: item.placement == .steering ? "Steering the current turn" : "Waiting for HUB",
                                               item: item)
-                            }
-                            if let echo {
-                                pendingBubble(echo.text.isEmpty ? (echo.attachments == 1 ? "1 attachment" : "\(echo.attachments) attachments") : echo.text,
-                                              caption: sending ? "Sending…" : "Sent", item: nil)
-                                if !snapshot.running && awaitingAfter != nil && !connectionLost { HubThinkingIndicator() }
                             }
                         } else if let cachedMessages {
                             cachedTranscript(cachedMessages)
                         } else if !connectionLost, !HubNewChats.shared.isUnused(chat.sessionId) {
                             ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                         }
+                        // The message just sent and the typing bubble stand last,
+                        // whatever else of the chat is there already.
+                        if let echo, echo.stands(beside: queuedMessages ?? []) {
+                            pendingBubble(echo.text.isEmpty ? (echo.attachments == 1 ? "1 attachment" : "\(echo.attachments) attachments") : echo.text,
+                                          caption: sending ? "Sending…" : "Sent", item: nil)
+                        }
+                        if atWork && writing.isEmpty { HubTypingBubble() }
                         Color.clear.frame(height: 1).id("latest")
                             .background {
                                 GeometryReader { geometry in
@@ -266,7 +268,7 @@ extension HubLiveChatView {
                 .onPreferenceChange(LatestChatOffset.self) { offset in
                     latestVisible = offset.map { $0 <= viewport.size.height + 24 && $0 >= 0 } ?? false
                     // When content gets shorter (the "Sending…" bubble, the steps or
-                    // the thinking dots go away), the view can stay scrolled past
+                    // the typing bubble go away), the view can stay scrolled past
                     // its end and show an empty screen. Settle back on the last line.
                     if let offset, readingLatest, !dragging, contentHeight > viewport.size.height,
                        offset < viewport.size.height - 40 {
@@ -304,7 +306,7 @@ extension HubLiveChatView {
                 .onChange(of: screenshots.map(\.id)) { _ in
                     if readingLatest { scroll.scrollTo("latest", anchor: .bottom) }
                 }
-                .onChange(of: echo) { sent in
+                .onChange(of: echo?.id) { sent in
                     // Sending always brings the newest line into view, settled
                     // twice so estimated row heights cannot leave it off.
                     if sent != nil { readingLatest = true; settleAtLatest(scroll) }

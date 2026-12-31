@@ -90,3 +90,71 @@ public extension HubKnowledgeSkillDraft {
         return String(words.joined(separator: "-").prefix(80)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
     }
 }
+
+public extension HubKnowledgeSkillDraft {
+    /// The same limits as HUB on the PC (host/knowledge-skills.ts).
+    static let titleLimit = 100, whenLimit = 2_000, lineLimit = 200, contentLimit = 30_000
+
+    /// Why this skill cannot be saved the way it is; the first thing in the
+    /// order of the page.
+    enum Problem: Equatable {
+        case noTitle, longTitle(Int), shortName, longSummary(Int), noWhen, longWhen(Int), noContent, longContent(Int), longExample(Int), tools
+
+        /// What to do about it. The numbers say how much is too much.
+        public var words: String {
+            switch self {
+            case .noTitle: return "Give the skill a name first."
+            case .longTitle(let over): return "The name is \(Self.characters(over)) too long."
+            case .shortName: return "The short name can have small letters, numbers and hyphens, like trip-plan. You find it under Optional."
+            case .longSummary(let over): return "“What you get, in one line” is \(Self.characters(over)) too long."
+            case .noWhen: return "Write when to use the skill. Without it, it would never be used."
+            case .longWhen(let over): return "“When to use it” is \(Self.characters(over)) too long. It can have \(HubKnowledgeSkillDraft.whenLimit.formatted(.number.locale(Locale(identifier: "en_US"))))."
+            case .noContent: return "Write what to do. That is the skill itself."
+            case .longContent(let over): return "“What to do” is about \(Self.characters(over)) too long."
+            case .longExample(let over): return "“Something to try” is \(Self.characters(over)) too long."
+            case .tools: return "Tool names have no spaces or special characters, at most 32 of them. Leave the field empty if you are not sure."
+            }
+        }
+
+        private static func characters(_ count: Int) -> String {
+            count == 1 ? "1 character" : "\(count.formatted(.number.locale(Locale(identifier: "en_US")))) characters"
+        }
+    }
+
+    var problem: Problem? {
+        func isEmpty(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        func isOneLine(_ text: String) -> Bool { !text.unicodeScalars.contains { $0.value < 32 } }
+        if isEmpty(title) || !isOneLine(title) { return .noTitle }
+        if title.utf16.count > Self.titleLimit { return .longTitle(title.utf16.count - Self.titleLimit) }
+        if summary.utf16.count > Self.lineLimit || !isOneLine(summary) { return .longSummary(max(1, summary.utf16.count - Self.lineLimit)) }
+        if isEmpty(description) { return .noWhen }
+        if description.utf16.count > Self.whenLimit { return .longWhen(description.utf16.count - Self.whenLimit) }
+        if isEmpty(content) { return .noContent }
+        if content.utf8.count > Self.contentLimit { return .longContent(content.utf8.count - Self.contentLimit) }
+        if example.utf16.count > Self.lineLimit || !isOneLine(example) { return .longExample(max(1, example.utf16.count - Self.lineLimit)) }
+        if !Self.validName(name) { return .shortName }
+        if requiredTools.count > 32 || !requiredTools.allSatisfy({ $0.range(of: #"\A[-A-Za-z0-9_.]+\z"#, options: .regularExpression) != nil }) { return .tools }
+        return nil
+    }
+
+    var isValid: Bool { problem == nil }
+}
+
+/// HUB on the PC did not take a skill, and why, in words for the user.
+public struct HubSkillFailure: Error, Equatable {
+    public let reason: String
+
+    init(answer: Data) {
+        let value = (try? JSONSerialization.jsonObject(with: answer)) as? [String: Any]
+        let detail = (value?["detail"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if detail.hasPrefix("Skill changed") {
+            reason = "This skill was changed somewhere else in the meantime. Copy your text, go back and open the skill again."
+        } else if detail.contains("credentials") {
+            reason = "There seems to be a password or a key in this skill. Take it out, then save again."
+        } else if detail.isEmpty {
+            reason = "HUB on your PC did not take this skill. Your text is still here."
+        } else {
+            reason = "HUB on your PC did not take this skill: " + String(detail.prefix(300))
+        }
+    }
+}

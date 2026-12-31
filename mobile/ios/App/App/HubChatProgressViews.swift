@@ -181,8 +181,9 @@ enum HubLiveSteps {
     }
 }
 
-/// The running turn: one grey line with the step of the moment, and all of
-/// them under it once it is tapped.
+/// The running turn: one grey line with the step of the moment, or the last
+/// one, and all of them under it once it is tapped. That the assistant is at it
+/// is what the typing bubble below says.
 struct HubLiveStepsView: View {
     let steps: [HubLiveSteps.Step]
     /// What the model is thinking right now, when it shares it.
@@ -192,11 +193,9 @@ struct HubLiveStepsView: View {
     @State private var opened: Set<Int> = []
     @State private var thoughtOpen = false
 
-    /// The step of the moment. Between two steps the model is thinking.
-    private var now: String { steps.last { $0.isRunning }?.title ?? "Thinking" }
-
     var body: some View {
-        HubWorkLine(words: now, running: true, name: "hub.chat.liveSteps") { list }
+        let current = steps.last { $0.isRunning }
+        HubWorkLine(words: current?.title ?? steps.last?.words ?? String(localized: "Thoughts"), running: current != nil, name: "hub.chat.liveSteps") { list }
     }
 
     private var list: some View {
@@ -286,14 +285,6 @@ struct HubLiveStepsView: View {
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { thoughtOpen.toggle() } }
         .accessibilityIdentifier("hub.chat.liveThinking")
-    }
-}
-
-struct HubThinkingIndicator: View {
-    var body: some View {
-        HubWorkWords(words: "Thinking", running: true)
-            .accessibilityElement()
-            .accessibilityLabel("Working")
     }
 }
 

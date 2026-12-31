@@ -862,23 +862,14 @@ public struct HubKnowledgeSkillDraft: Encodable, Equatable {
         name.utf8.count <= 80 && name.range(of: #"\A[a-z0-9]+(?:-[a-z0-9]+)*\z"#, options: .regularExpression) != nil
     }
 
-    public var isValid: Bool {
-        Self.validName(name) && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && title.utf16.count <= 100 &&
-            !title.unicodeScalars.contains { $0.value < 32 } &&
-            !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && description.utf16.count <= 500 &&
-            [summary, example].allSatisfy { $0.utf16.count <= 200 && !$0.unicodeScalars.contains { $0.value < 32 } } &&
-            !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && content.utf8.count <= 30_000 &&
-            requiredTools.count <= 32 && requiredTools.allSatisfy {
-                $0.range(of: #"\A[-A-Za-z0-9_.]+\z"#, options: .regularExpression) != nil
-            }
-    }
-
     public func encode(to encoder: Encoder) throws {
         enum Key: String, CodingKey { case name, title, description, summary, example, content, requiredTools, expectedHash }
         var fields = encoder.container(keyedBy: Key.self)
         try fields.encode(name, forKey: .name)
         try fields.encode(title, forKey: .title)
-        try fields.encode(description, forKey: .description)
+        // Pasted text can carry invisible control characters, which HUB refuses.
+        let clean = description.unicodeScalars.filter { $0.value >= 32 || $0 == "\n" || $0 == "\r" || $0 == "\t" }
+        try fields.encode(String(String.UnicodeScalarView(clean)), forKey: .description)
         try fields.encode(summary, forKey: .summary)
         try fields.encode(example, forKey: .example)
         try fields.encode(content, forKey: .content)
@@ -2426,6 +2417,7 @@ public final class HubConversationAPI {
             throw HubConversationFileError.versionUnavailable
         case 404 where path == "api/hub/threads": throw HubThreadsMissing()
         case 409 where path == "api/hub/threads": throw HubThreadFailure(answer: data)
+        case 409 where path == "api/hub/skills" && body != nil: throw HubSkillFailure(answer: data)
         case 400...499 where path.hasPrefix("api/hub/pc"), 507 where path.hasPrefix("api/hub/pc"): throw HubPCFailure(answer: data)
         case 400...499 where path.hasPrefix("api/hub/files"), 507 where path.hasPrefix("api/hub/files"): throw HubPCFailure(answer: data)
         case let status where path == "api/hub/backup" && [400, 500, 507].contains(status): throw HubPCFailure(answer: data)
@@ -3263,7 +3255,7 @@ public final class HubConversationAPI {
     public func saveKnowledgeSkill(_ draft: HubKnowledgeSkillDraft) async throws -> HubKnowledgeSkillCatalog {
         guard draft.isValid, draft.expectedHash.map(Self.isScreenshotID) ?? true else { throw HubAttachmentError.invalidFile }
         let body = try JSONEncoder().encode(draft)
-        guard body.count <= 45_000 else { throw HubAttachmentError.tooLarge }
+        guard body.count <= 80_000 else { throw HubAttachmentError.tooLarge }
         let catalog = try await knowledgeSkillCatalog(body: body)
         guard catalog.skills.contains(where: { $0.name == draft.name }) else { throw HubAttachmentError.invalidResponse }
         return catalog
@@ -4320,6 +4312,7 @@ public final class HubConversationAPI {
             await queue?([])
             for try await data in simulatorChatFrames(sessionID) {
                 try Task.checkCancellation()
+                if let change = try? Self.chatQueueUpdate(data, sessionID: sessionID) { await queue?(change.items); continue }
                 let value = try JSONDecoder().decode(HubChatStreamFrame.Value.self, from: data)
                 if value.type == "snapshot" { timeline.start(value) }
                 else if value.type == "event", let event = value.event { timeline.apply(event) }

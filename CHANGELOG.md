@@ -1,5 +1,13 @@
 # Changelog
 
+## iPhone build 62
+
+- Chats: the first message of a new chat no longer disappears for a moment after sending. HUB takes a message out of its queue before it writes it into the chat, and the app showed it in neither place; now it stays until HUB's copy is there. The same goes for a message sent while HUB still works on another one.
+- Chats: a reply has its headings, lists, tables and bold words while it is being written, instead of jumping into shape at the end. Marks whose other half is not written yet, such as `**` or half a link, do not show.
+- Chats: three moving dots in a bubble show that the assistant is typing. They take the place of the word "Thinking"; the line that names the current step stays above them.
+- Theme: the light at the bottom runs faster, stands a little higher and breathes while HUB works in the open chat, and calms down when it is done. It still stands still with Reduce Motion, in Low Power Mode, and when its movement is switched off.
+- Skills: "When to use it" can have 2,000 characters in the app too, as on the PC since 1.10.78. When a skill cannot be saved, the app says why.
+
 ## 1.10.80
 
 - Web: when the assistant starts several searches, picture searches or browser pages in one step, they now run side by side instead of one after another; up to four searches and five opening pages at a time, so that search sites and the browser are not flooded. The iPhone shows searches of one answer together. Steps that change a page, such as clicking and typing, still go one by one.

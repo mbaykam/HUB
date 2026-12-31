@@ -110,6 +110,7 @@
 		A20000000000000005C10004 /* HubSkillPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000005C10005 /* HubSkillPage.swift */; };
 		A20000000000000005C10006 /* HubSkillEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000005C10007 /* HubSkillEditor.swift */; };
 		A20000000000000005C10008 /* HubSkillMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000005C10009 /* HubSkillMark.swift */; };
+		A20000000000000005F10001 /* HubTypingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000005F10002 /* HubTypingViews.swift */; };
 		A20000000000000005C1000A /* HubSkillsFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000005C1000B /* HubSkillsFixture.swift */; };
 		A20000000000000000000038 /* HubChatModeButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000039 /* HubChatModeButton.swift */; };
 		A20000000000000000000036 /* HubModeEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000037 /* HubModeEditor.swift */; };
@@ -287,6 +288,7 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A20000000000000005C10005 /* HubSkillPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSkillPage.swift; sourceTree = "<group>"; };
 		A20000000000000005C10007 /* HubSkillEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSkillEditor.swift; sourceTree = "<group>"; };
 		A20000000000000005C10009 /* HubSkillMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSkillMark.swift; sourceTree = "<group>"; };
+		A20000000000000005F10002 /* HubTypingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubTypingViews.swift; sourceTree = "<group>"; };
 		A20000000000000005C1000B /* HubSkillsFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSkillsFixture.swift; sourceTree = "<group>"; };
 		A20000000000000000000039 /* HubChatModeButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubChatModeButton.swift; sourceTree = "<group>"; };
 		A20000000000000000000037 /* HubModeEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubModeEditor.swift; sourceTree = "<group>"; };
@@ -509,6 +511,7 @@ A17000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A20000000000000005C10005 /* HubSkillPage.swift */,
 				A20000000000000005C10007 /* HubSkillEditor.swift */,
 				A20000000000000005C10009 /* HubSkillMark.swift */,
+				A20000000000000005F10002 /* HubTypingViews.swift */,
 				A20000000000000005C1000B /* HubSkillsFixture.swift */,
 				A20000000000000000000039 /* HubChatModeButton.swift */,
 				A20000000000000000000037 /* HubModeEditor.swift */,
@@ -812,6 +815,7 @@ A17000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 				A20000000000000005C10004 /* HubSkillPage.swift in Sources */,
 				A20000000000000005C10006 /* HubSkillEditor.swift in Sources */,
 				A20000000000000005C10008 /* HubSkillMark.swift in Sources */,
+				A20000000000000005F10001 /* HubTypingViews.swift in Sources */,
 				A20000000000000005C1000A /* HubSkillsFixture.swift in Sources */,
 				A20000000000000000000038 /* HubChatModeButton.swift in Sources */,
 				A20000000000000000000036 /* HubModeEditor.swift in Sources */,

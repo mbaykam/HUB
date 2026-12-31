@@ -140,19 +140,12 @@ struct HubLiveChatView: View {
     @State var queueBusy = false
     /// The message just sent, shown at once until HUB's copy of it arrives,
     /// so a sent message never seems to vanish while HUB gets ready.
-    @State var echo: SentEcho?
+    @State var echo: HubSentEcho?
     /// This chat as it was last time, shown at once until the live copy arrives.
     @State var cachedMessages: [HubChatMessage]?
     /// The live PC screen, shown above the chat while the user wants it.
     @State var screenOpen = false
     @ScaledMetric(relativeTo: .body) var transcriptScale: CGFloat = 1
-
-    struct SentEcho: Equatable {
-        let text: String
-        let attachments: Int
-        /// The newest user message before this one was sent.
-        let after: String
-    }
 
     struct LoadedVisual {
         let summary: HubChatPresentation
@@ -303,6 +296,7 @@ struct HubLiveChatView: View {
             }
             await loadFileDrafts()
         }
+        .modifier(HubWorkGlow(chat: chat.sessionId, working: atWork))
         .erased()
         .fileImporter(isPresented: $filePickerOpen, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             switch result {

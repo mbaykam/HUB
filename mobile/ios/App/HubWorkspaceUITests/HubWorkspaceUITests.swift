@@ -1019,6 +1019,51 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "Is oat milk fine for", "What was typed is still there")
     }
+
+    /// The first message of a new chat stays in sight while HUB takes it in.
+    /// Then the assistant types, and its answer has its form from the start.
+    @MainActor
+    func testFirstMessageStaysAndTheAnswerKeepsItsForm() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
+        openTab("assistant", app)
+        let draft = app.descendants(matching: .any)["hub.chat.draft"].firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        let words = "Is oat milk fine for pancakes"
+        draft.typeText(words)
+        let send = app.buttons["hub.chat.send"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: send)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        send.tap()
+        let message = app.staticTexts[words].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "Shown at once")
+        let typing = app.descendants(matching: .any)["hub.chat.typing"].firstMatch
+        XCTAssertTrue(typing.waitForExistence(timeout: 5), "The assistant is typing")
+        XCTAssertGreaterThan(typing.frame.minY, message.frame.minY, "Under the message")
+        XCTAssertFalse(app.staticTexts["Thinking"].exists)
+        capture("Typing bubble in a new chat")
+        let end = Date().addingTimeInterval(11)
+        while Date() < end { XCTAssertTrue(message.exists, "The message never leaves the chat") }
+
+        let writing = app.descendants(matching: .any)["hub.chat.writing"].firstMatch
+        XCTAssertTrue(writing.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Yes, it is"].waitForExistence(timeout: 5), "A heading without its marks")
+        XCTAssertTrue(app.staticTexts["120 ml"].waitForExistence(timeout: 8), "A table while it is written")
+        XCTAssertTrue(app.staticTexts["It browns a little"].waitForExistence(timeout: 5), "Half a link is only its words")
+        XCTAssertTrue(app.buttons["hub.chat.stop"].exists, "It is still being written")
+        XCTAssertFalse(typing.exists, "The words are there now")
+        let raw = NSPredicate(format: "label CONTAINS '**' OR label CONTAINS '##' OR label CONTAINS '|--' OR label CONTAINS ']('")
+        XCTAssertFalse(app.staticTexts.matching(raw).firstMatch.exists, "No marks in sight")
+        capture("Answer while it is written")
+        let title = app.staticTexts["Yes, it is"].frame
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: writing)
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed)
+        XCTAssertEqual(app.staticTexts["Yes, it is"].frame.height, title.height, accuracy: 1, "It looks the same when it is done")
+        XCTAssertFalse(typing.exists)
+        XCTAssertTrue(message.exists)
+        sleep(1)
+        capture("Answer when it is done")
+    }
     /// The Notes tab: write a note, come back to it, find it again.
     @MainActor
     func testNotesTab() {
@@ -1598,10 +1643,19 @@ final class HubWorkspaceUITests: XCTestCase {
         let when = app.textViews["hub.skill.when"]
         when.tap()
         when.typeText("When I bake bread")
-        content.tap()
-        content.typeText("Start the dough in the morning.")
+        // What is missing is said, instead of a button that does nothing.
         let save = app.buttons["hub.skill.save"]
         XCTAssertTrue(save.isEnabled)
+        save.tap()
+        let refusal = app.alerts["Not saved"]
+        XCTAssertTrue(refusal.waitForExistence(timeout: 5))
+        XCTAssertTrue(refusal.staticTexts["Write what to do. That is the skill itself."].exists)
+        sleep(1)
+        capture("Skill that cannot be saved yet")
+        refusal.buttons["OK"].tap()
+        sleep(1)
+        content.tap()
+        content.typeText("Start the dough in the morning.")
         save.tap()
         let bread = app.buttons["hub.skills.open.bread-day"]
         XCTAssertTrue(waitUntilHittable(bread, timeout: 8), "It stands with the user's own")
