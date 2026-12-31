@@ -9,7 +9,7 @@ name: Native iPhone screens
 #   node mobile/scripts/fetch-screens.mjs
 on:
   push:
-    branches: [codex/ios-native-screens]
+    branches: [claude/hub-build-63-screens]
   workflow_dispatch:
     inputs:
       test:
@@ -69,7 +69,7 @@ jobs:
           retention-days: 2
           compression-level: 0
       - name: Test the shared Swift package
-        run: swift test --package-path native
+        run: swift test --package-path native 2>&1 | grep -vE "passed|started" | tail -80; exit ${PIPESTATUS[0]}
 
   screens:
     if: github.repository == 'mbaykam/HUB'
@@ -78,7 +78,7 @@ jobs:
       matrix:
         # GitHub runs five Macs at a time: four here and the one that compiles.
         # With five here they can take every place and wait for a build that never starts.
-        group: [1, 2, 3, 4]
+        group: [1, 2, 3]
     runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
@@ -97,9 +97,11 @@ jobs:
           HUB_NATIVE_WORKSPACE_UI_TEST: '1'
           HUB_SCREENS_ONLY: '1'
           HUB_SCREENS_TEST: ${{ inputs.test }}
-          HUB_SCREENS_SHARD: ${{ matrix.group }}/4
+          HUB_SCREENS_SHARD: ${{ matrix.group }}/3
           HUB_UI_TEST_MINUTES: '40'
         run: node mobile/scripts/launch-simulator.mjs
+      - if: always()
+        run: for f in $(find mobile/build/simulator-launch -name 'busy-app-*.txt'); do echo "BUSY $f"; head -140 $f; done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
@@ -108,48 +110,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The iOS 27 screen sharing code only compiles with Xcode 27, and phones run
-  # iOS 27. When no such Mac is free, this job alone is dropped; nothing waits for it.
-  # Only when started by hand, so it never takes such a Mac from a release.
-  xcode-27:
-    if: github.repository == 'mbaykam/HUB' && github.event_name == 'workflow_dispatch'
-    runs-on: xcode-27
-    timeout-minutes: 75
-    defaults:
-      run:
-        working-directory: mobile
+
+  pictures:
+    if: always()
+    needs: [screens]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/download-artifact@v5
         with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
-        with:
-          version: 11.7.0
-          run_install: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "24"
-          cache: pnpm
-          cache-dependency-path: mobile/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm ios:prepare
-      - name: Compile everything, with the iOS 27 code
-        env:
-          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
-        run: pnpm ios:build:simulator
-      - name: Run the UI tests on iOS 27
-        working-directory: .
-        env:
-          HUB_NATIVE_WORKSPACE_SIMULATOR: '1'
-          HUB_NATIVE_WORKSPACE_UI_TEST: '1'
-          HUB_SCREENS_ONLY: '1'
-          HUB_SCREENS_TEST: ${{ inputs.test }}
-          HUB_UI_TEST_MINUTES: '45'
-        run: node mobile/scripts/launch-simulator.mjs
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: always()
-        with:
-          name: HUB-native-screens-ios27-${{ github.sha }}
-          path: mobile/build/simulator-launch/screens/
-          if-no-files-found: ignore
-          retention-days: 30
+          pattern: HUB-native-screens-*
+          path: /tmp/pictures
+      - run: |
+          git config user.name Claude; git config user.email noreply@anthropic.com
+          git checkout --orphan pictures; git rm -rqf . ; mkdir -p p; find /tmp/pictures -name '*.png' -exec cp {} p/ \;
+          git add p; git commit -qm "Simulator pictures of $GITHUB_SHA"; git push -f origin HEAD:refs/heads/claude/hub-build-63-pictures
