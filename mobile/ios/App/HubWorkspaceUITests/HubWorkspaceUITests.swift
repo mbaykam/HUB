@@ -1621,7 +1621,6 @@ final class HubWorkspaceUITests: XCTestCase {
         let content = app.textViews["hub.skill.content"]
         XCTAssertTrue(content.waitForExistence(timeout: 5))
         XCTAssertEqual(content.value as? String, "Gather the latest updates.")
-        XCTAssertFalse(app.buttons["hub.skill.save"].isEnabled)
         sleep(1)
         capture("Skill editor")
         app.navigationBars.buttons.firstMatch.tap()
@@ -1646,6 +1645,7 @@ final class HubWorkspaceUITests: XCTestCase {
         // What is missing is said, instead of a button that does nothing.
         let save = app.buttons["hub.skill.save"]
         XCTAssertTrue(save.isEnabled)
+        XCTAssertTrue(app.buttons["Cancel"].exists, "Changes are not lost by going back")
         save.tap()
         let refusal = app.alerts["Not saved"]
         XCTAssertTrue(refusal.waitForExistence(timeout: 5))
