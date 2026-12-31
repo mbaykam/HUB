@@ -530,7 +530,7 @@ final class HubWorkspaceUITests: XCTestCase {
         let app = readFixtureApp()
         let tile = app.buttons["hub.tile.schedule"]
         XCTAssertTrue(tile.waitForExistence(timeout: 20))
-        if !tile.isHittable { app.swipeUp() }
+        if !waitUntilHittable(tile, timeout: 2) { app.swipeUp() }
         XCTAssertTrue(waitUntilHittable(tile, timeout: 5))
         XCTAssertTrue(tile.label.contains("1 failed"), tile.label)
         sleep(1)
@@ -559,7 +559,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
 
         let watch = app.descendants(matching: .any)["hub.schedule.job.job-watch"].firstMatch
-        for _ in 0..<3 where !watch.isHittable { app.swipeDown() }
+        for _ in 0..<3 where !waitUntilHittable(watch, timeout: 1) { app.swipeDown() }
         XCTAssertTrue(waitUntilHittable(watch, timeout: 5))
         watch.tap()
         let runner = app.descendants(matching: .any)["hub.schedule.runner"].firstMatch
@@ -594,13 +594,13 @@ final class HubWorkspaceUITests: XCTestCase {
         let app = readFixtureApp()
         let tile = app.buttons["hub.tile.schedule"]
         XCTAssertTrue(tile.waitForExistence(timeout: 20))
-        if !tile.isHittable { app.swipeUp() }
+        if !waitUntilHittable(tile, timeout: 2) { app.swipeUp() }
         XCTAssertTrue(waitUntilHittable(tile, timeout: 5))
         tile.tap()
         XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 8))
         for (id, picture) in [("job.job-reminder", "Settings of a reminder"), ("job.job-task", "Settings of a task"), ("job.job-backup", "A task that failed"), ("mail.mail-1", "An awaited email"), ("job.job-page", "A watched page")] {
             let row = app.descendants(matching: .any)["hub.schedule." + id].firstMatch
-            for _ in 0..<3 where !row.isHittable { app.swipeUp() }
+            for _ in 0..<3 where !waitUntilHittable(row, timeout: 1) { app.swipeUp() }
             XCTAssertTrue(waitUntilHittable(row, timeout: 5), id)
             row.tap()
             XCTAssertTrue(app.navigationBars["Schedule"].waitForNonExistence(timeout: 5))
@@ -687,7 +687,7 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Brain that did not load")
         app.buttons["hub.tab.data"].firstMatch.tap()
         sleep(1)
-        XCTAssertFalse(app.descendants(matching: .any)["hub.home.missing"].firstMatch.isHittable, "Data has all it needs")
+        XCTAssertFalse(waitUntilHittable(app.descendants(matching: .any)["hub.home.missing"].firstMatch, timeout: 1), "Data has all it needs")
     }
 
     /// The Apps tab: apps open full screen, a long press has their options.
