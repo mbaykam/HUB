@@ -1,5 +1,22 @@
 # Changelog
 
+## iPhone build 63
+
+Works with HUB 1.10.80; a fallback model and the settings of scheduled tasks need HUB 1.10.81 on the PC.
+
+- Modes: each mode can have a fallback model, chosen in its settings. When it takes over, a mark above the reply names the model that wrote it and why.
+- Schedule: a new page in three parts: what comes up, what repeats, and what HUB watches for you, awaited emails included. Birthdays are one row with a line for each person, and one joins what comes up a week before.
+- Schedule: everything on it opens its own settings: what it runs on (automatic, a mode or one model), how often it checks, when it tells you, when it stops, its last result with the chat behind it, and run now, pause and delete. Reminders have only their text and time.
+- Home: a tile with the next three things of the schedule. It is marked when something failed, and says nothing of birthdays unless one is this week.
+- When something does not load, the app tries again a few times by itself first. Only then does a line say what is missing, and only on the page that needs it. The PC notes which request failed.
+
+## 1.10.81
+
+- Modes: a mode can have a fallback model. When its own model cannot be reached, has used up its limit or refuses to work, the reply is written by the fallback, and the chat says so. A step that was already done is not done again. Without a fallback everything stays as it was. Calls, check-ins and scheduled tasks use it too.
+- Schedule: a task can run on a mode or on one model instead of the automatic choice, and a watch can stop on a day or once it has told you something. The assistant can set these too. What was scheduled before runs as it did.
+- Schedule: the Home of the iPhone app can show it as a tile, below the to-dos.
+- Knowledge: the graph that the iPhone downloads is about a third of its size; it no longer carries details that no screen shows. The saved graph keeps them.
+
 ## iPhone build 62
 
 - Chats: the first message of a new chat no longer disappears for a moment after sending. HUB takes a message out of its queue before it writes it into the chat, and the app showed it in neither place; now it stays until HUB's copy is there. The same goes for a message sent while HUB still works on another one.

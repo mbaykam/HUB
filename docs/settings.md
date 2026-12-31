@@ -30,6 +30,17 @@ change its speech engines there. If an older voice belongs to a different engine
 the shared default is used until you choose a compatible voice. Original legacy
 settings are retained. Engine availability is checked before speech starts.
 
+## Fallback model of a mode
+
+In the iPhone app, **Settings → Modes → a mode → Fallback model** chooses the model
+that takes over when the mode's own one cannot be reached, has used up its limit or
+is refused by its provider. HUB tries the first model twice more after a connection
+error, then switches in the same reply; tools that already ran are not run again. The
+chat names the model that wrote the reply and why. While a limit lasts, new messages
+go straight to the fallback; the first model comes back by itself. If neither works,
+the message fails as it does without a fallback. Choose a model of another provider:
+one used-up plan would stop both.
+
 ## Models and their options
 
 In **Characters → a character → Capabilities**, memory reading, saving notes and
