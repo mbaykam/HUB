@@ -117,4 +117,24 @@ final class HubScheduleListTests: XCTestCase {
         XCTAssertFalse(HubHomeTiles().known.contains("schedule"))
         XCTAssertEqual(HubHomeTiles(order: ["stocks", "todo", "schedule"]).shown.prefix(3), ["stocks", "todo", "schedule"])
     }
+
+    /// Word for word what HUB 1.10.81 answers.
+    func testARealAnswerOfHUBIsRead() throws {
+        let schedule = try JSONDecoder().decode(HubSchedule.self, from: Data(Self.answer.utf8))
+        let list = HubScheduleList(schedule, now: Date(timeIntervalSince1970: 1_798_617_720), calendar: calendar)
+        XCTAssertEqual(schedule.settings, true)
+        XCTAssertEqual(list.watching.map(\.name), ["Page", "Phone price"])
+        XCTAssertEqual(list.watching[0].watch?.value, "300")
+        XCTAssertEqual(HubScheduleWords.runner(list.watching[1], names: ["claude-code/opus": "Opus"]), "Opus")
+        XCTAssertEqual(list.watching[1].last?.switched?.why, "limit")
+        XCTAssertEqual([list.watching[1].tellWhen, HubScheduleWords.stop(list.watching[1].stop)], ["under 30,000", "After it tells me"])
+        XCTAssertEqual(list.repeating.map { HubScheduleWords.runner($0) }, ["Study"])
+        XCTAssertEqual(list.birthdays.map(\.title), ["Ada's birthday"])
+        XCTAssertEqual(list.coming.count, 2)
+        XCTAssertEqual(list.mail.map(\.what), ["Order"])
+    }
+
+    private static let answer = #"""
+        {"revision":8,"settings":true,"heartbeat":{"enabled":false,"everyMinutes":30,"start":"08:00","end":"23:00","timezone":"Europe/Istanbul","checklist":""},"jobs":[{"id":"42f7b6f9-4cb8-426f-bf48-0336f341dd93","name":"Phone price","kind":"task","text":"Look at the price.","when":{"kind":"every","minutes":60},"enabled":true,"state":"active","status":"scheduled","nextAt":1798621200000,"last":{"at":1798617600000,"status":"completed","text":"Still 32,000","quiet":true,"switched":{"from":"own/big","to":"claude-code/other","why":"limit","until":1798646400000}},"sessionId":"hub-automation-42f7b6f9-4cb8-426f-bf48-0336f341dd93-4867d79a-24a4-476d-b0fb-f099fefb926a","model":"main","runsOn":"opus","runner":{"kind":"model","route":{"provider":"claude-code","model":"opus"}},"watching":true,"tellWhen":"under 30,000","stop":{"told":true}},{"id":"63b2cce8-7198-4684-848f-37eac2b87e9c","name":"Page","kind":"task","text":"Tell me.","when":{"kind":"other","summary":"When https://example.com/a changes"},"enabled":true,"state":"active","status":"scheduled","nextAt":1798621200000,"model":"light","runsOn":"light","runner":{"kind":"automatic","route":{"provider":"own","model":"big"}},"watching":true,"watch":{"url":"https://example.com/a","minutes":60,"rule":"below","value":"300"}},{"id":"e8fc34e0-4bf7-4309-949e-7c8c77d0d25f","name":"Ada's birthday (in 5 days)","kind":"reminder","text":"Ada","when":{"kind":"yearly","month":12,"day":31,"hour":9,"minute":0,"timezone":"Europe/Istanbul","summary":"Every year on 31 December at 09:00"},"enabled":true,"state":"active","status":"scheduled","nextAt":1798696800000},{"id":"10e906a5-a1b6-42ea-bcbd-674238417e9b","name":"Brief","kind":"task","text":"News","when":{"kind":"daily","hour":10,"minute":0,"days":[0,1,2,3,4,5,6],"timezone":"Europe/Istanbul"},"enabled":true,"state":"active","status":"scheduled","nextAt":1798700400000,"model":"main","runsOn":"study","runner":{"kind":"mode","modeId":"17c0fa08-5000-4002-9595-132ccc612a4b","title":"Study","icon":"book","route":{"provider":"own","model":"big"}}},{"id":"cdd06b24-67ad-4c51-b487-32f4ae9f5cbb","name":"Call","kind":"reminder","text":"Call the bank","when":{"kind":"once","at":1798722000000},"enabled":true,"state":"active","status":"scheduled","nextAt":1798722000000}],"mail":[{"id":"11111111-1111-4111-8111-111111111111","what":"Order","status":"waiting","createdAt":1798614000000,"until":1798700400000,"sessionId":"chat","account":"a"}]}
+        """#
 }
