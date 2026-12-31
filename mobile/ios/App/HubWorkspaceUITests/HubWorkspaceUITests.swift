@@ -1621,6 +1621,7 @@ final class HubWorkspaceUITests: XCTestCase {
         let content = app.textViews["hub.skill.content"]
         XCTAssertTrue(content.waitForExistence(timeout: 5))
         XCTAssertEqual(content.value as? String, "Gather the latest updates.")
+        XCTAssertFalse(app.buttons["hub.skill.save"].isEnabled)
         sleep(1)
         capture("Skill editor")
         app.navigationBars.buttons.firstMatch.tap()
