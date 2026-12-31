@@ -120,6 +120,7 @@ struct HubSkillEditor: View {
 
     private func save() async {
         guard !busy else { return }
+        if skill != nil && !edited { dismiss(); return }
         if let problem = draft.problem {
             refusal = problem.words
             return
