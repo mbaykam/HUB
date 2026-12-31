@@ -120,14 +120,14 @@ struct HubScheduleView: View {
     }
 
     private func repeatingRow(_ job: HubSchedule.Job) -> some View {
-        let line = [HubScheduleWords.rhythm(job.when), job.isReminder ? String(localized: "Reminder") : HubScheduleWords.runner(job)].compactMap { $0 }.joined(separator: " · ")
+        let line = HubScheduleWords.joined([HubScheduleWords.rhythm(job.when), job.isReminder ? String(localized: "Reminder") : HubScheduleWords.runner(job)])
         return link(job) {
             HubScheduleRow(icon: job.isReminder ? "bell" : "repeat", title: job.name, detail: state(job) ?? line, warning: job.isFailing, dimmed: !job.enabled)
         }
     }
 
     private func watchingRow(_ job: HubSchedule.Job) -> some View {
-        let line = [HubScheduleWords.watch(job), job.isFailing || !job.enabled ? nil : HubScheduleWords.runner(job)].compactMap { $0 }.joined(separator: " · ")
+        let line = HubScheduleWords.joined([HubScheduleWords.watch(job), job.isFailing || !job.enabled ? nil : HubScheduleWords.runner(job)])
         return link(job) { HubScheduleRow(icon: "eye", title: job.name, detail: line, warning: job.isFailing, dimmed: !job.enabled) }
     }
 
@@ -140,7 +140,7 @@ struct HubScheduleView: View {
 
     /// The regular check, which also stays quiet until something needs the user.
     private func checklistRow(_ heartbeat: HubSchedule.Heartbeat) -> some View {
-        let hours = String(localized: "Every \(HubScheduleWords.interval(heartbeat.everyMinutes)), \(heartbeat.start) to \(heartbeat.end)")
+        let hours = String(localized: "Every \(HubScheduleWords.interval(heartbeat.everyMinutes)), \(HubScheduleWords.clock(heartbeat.start)) to \(HubScheduleWords.clock(heartbeat.end))")
         return Button { heartbeatOpen = true } label: {
             HubScheduleRow(icon: "checklist", title: String(localized: "Your checklist"),
                            detail: heartbeat.checklist.isEmpty ? String(localized: "Off. Add things to check now and then") : heartbeat.enabled ? hours : String(localized: "Off"),

@@ -20,7 +20,7 @@ struct HubBirthdayView: View {
                     ForEach(birthday.jobs) { job in
                         NavigationLink { HubScheduleItemView(id: job.id, openChat: openChat) } label: {
                             HubScheduleRow(icon: "bell", title: before(birthday.daysBefore(job)), detail: job.enabled ? "" : String(localized: "Paused"),
-                                           trailing: String(format: "%02d:%02d", job.when.hour ?? 0, job.when.minute ?? 0), dimmed: !job.enabled)
+                                           trailing: HubScheduleWords.clock(job.when.hour ?? 0, job.when.minute ?? 0), dimmed: !job.enabled)
                         }
                     }
                 } header: { Text("Reminds you") } footer: {

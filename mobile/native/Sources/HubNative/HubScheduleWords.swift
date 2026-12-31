@@ -27,9 +27,32 @@ public enum HubScheduleWords {
         return String(localized: "\(minutes) min")
     }
 
+    /// A time of day as this iPhone writes it: "08:30" or "8:30 AM".
+    public static func clock(_ hour: Int, _ minute: Int, locale: Locale = .current) -> String {
+        let zone = TimeZone(secondsFromGMT: 0)!
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.locale = locale
+        style.timeZone = zone
+        guard let date = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: hour, minute: minute)) else { return "" }
+        return date.formatted(style)
+    }
+
+    /// The same for a time HUB keeps as "08:00".
+    public static func clock(_ time: String, locale: Locale = .current) -> String {
+        let parts = time.split(separator: ":").compactMap { Int($0) }
+        return parts.count == 2 ? clock(parts[0], parts[1], locale: locale) : time
+    }
+
+    /// Several facts in one line. A line that breaks does not start with a dot.
+    public static func joined(_ parts: [String?]) -> String {
+        parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\u{00A0}· ")
+    }
+
     /// How often something repeats, without its next date.
-    public static func rhythm(_ when: HubSchedule.When, calendar: Calendar = .current) -> String {
-        let time = String(format: "%02d:%02d", when.hour ?? 0, when.minute ?? 0)
+    public static func rhythm(_ when: HubSchedule.When, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        let time = clock(when.hour ?? 0, when.minute ?? 0, locale: locale)
         switch when.kind {
         case "every": return String(localized: "Every \(interval(when.minutes ?? 60))")
         case "daily": return days(when.days ?? Array(0...6), calendar: calendar) + " " + time
@@ -43,10 +66,10 @@ public enum HubScheduleWords {
     }
 
     /// Its date, or how often it comes, and whether it is paused.
-    public static func when(_ job: HubSchedule.Job, now: Date = Date(), calendar: Calendar = .current) -> String {
-        var line = rhythm(job.when, calendar: calendar)
+    public static func when(_ job: HubSchedule.Job, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
+        var line = rhythm(job.when, calendar: calendar, locale: locale)
         if job.when.kind == "once" {
-            line = job.nextDate.map { day($0, now: now, calendar: calendar) } ?? line
+            line = job.nextDate.map { day($0, now: now, calendar: calendar, locale: locale) } ?? line
             if job.state == "completed" { line += " · " + String(localized: "done") }
         }
         return job.enabled || job.state == "completed" ? line : line + " · " + String(localized: "paused")

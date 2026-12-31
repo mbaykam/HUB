@@ -30,8 +30,10 @@ struct HubScheduleItemView: View {
         .navigationTitle(job?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            guard names.isEmpty, let api = model.api, let catalog: HubModelCatalog = await api.savedInBackground(.models) else { return }
-            names = Dictionary(catalog.models.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+            guard names.isEmpty, let api = model.api else { return }
+            var catalog: HubModelCatalog? = await api.savedInBackground(.models)
+            if catalog == nil { catalog = try? await api.modelCatalog() }
+            names = Dictionary((catalog?.models ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         }
         .sheet(isPresented: $editing) {
             if let job { HubScheduleJobEditor(draft: HubScheduleDraft(job)) { await model.change($0.command()) } }
@@ -173,7 +175,7 @@ struct HubScheduleItemView: View {
     @ViewBuilder private func older(_ job: HubSchedule.Job) -> some View {
         Section {
             Text(job.text).font(.body).textSelection(.enabled)
-            Text([HubScheduleWords.when(job), job.runsOn?.capitalized].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
+            Text(HubScheduleWords.joined([HubScheduleWords.when(job), job.runsOn?.capitalized])).font(.subheadline).foregroundStyle(.secondary)
             if job.when.kind != "other" { HubActionButton("Edit") { editing = true } }
         } footer: {
             if !job.isReminder { Text("More settings come with HUB 1.10.81 on your PC.").foregroundStyle(.secondary) }

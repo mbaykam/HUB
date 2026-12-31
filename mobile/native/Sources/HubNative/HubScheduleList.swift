@@ -85,7 +85,12 @@ public struct HubScheduleList: Equatable {
         }
         let once = timed.filter { $0.when.kind == "once" }, again = timed.filter { $0.when.kind != "once" }
         func sorted(_ items: [Coming]) -> [Coming] { items.sorted { ($0.date ?? .distantFuture, $0.id) < ($1.date ?? .distantFuture, $1.id) } }
-        coming = sorted(once.map(Coming.job) + near.map(Coming.birthday))
+        // Something that repeats shows here too when it comes today or tomorrow.
+        let soon = again.filter { job in
+            guard job.enabled, let next = job.nextDate, let days = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: next)).day else { return false }
+            return days <= 1
+        }
+        coming = sorted((once + soon).map(Coming.job) + near.map(Coming.birthday))
         repeating = again.sorted { ($0.isFailing ? 0 : 1, $0.nextAt ?? .infinity, $0.id) < ($1.isFailing ? 0 : 1, $1.nextAt ?? .infinity, $1.id) }
         watching = watches.sorted { ($0.isFailing ? 0 : 1, $0.name.lowercased(), $0.id) < ($1.isFailing ? 0 : 1, $1.name.lowercased(), $1.id) }
         mail = (schedule.mail ?? []).sorted { ($0.status == "waiting" ? 1 : 0, $0.createdAt) < ($1.status == "waiting" ? 1 : 0, $1.createdAt) }

@@ -1,5 +1,6 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
+import HubNative
 
 /// An invented schedule whose settings can really be changed, for the
 /// simulator pictures. It follows HUB on the PC (host/schedule.ts), which has
@@ -8,6 +9,17 @@ final class HubScheduleFixture {
     static let shared = HubScheduleFixture()
     /// HUB before 1.10.81: no single settings, no modes for tasks, no mail.
     static let older = ProcessInfo.processInfo.arguments.contains("--hub-native-older-hub")
+    /// The tiles of Home: as the other pictures have it, or as HUB 1.10.81 lists them,
+    /// with the schedule below the to-dos.
+    static let tiles: [String] = {
+        if older { return HubHomeTiles.builtIn }
+        guard small || ProcessInfo.processInfo.arguments.contains("--hub-native-schedule-tile") else { return HubHomeTiles.builtIn + HubHomeTiles.later }
+        var tiles = HubHomeTiles.builtIn
+        tiles.insert("schedule", at: (tiles.firstIndex(of: "todo") ?? 0) + 1)
+        return tiles
+    }()
+    private static let small = ProcessInfo.processInfo.arguments.contains("--hub-native-small-schedule-tile")
+    static let tileSizes = small ? ["schedule": "small"] : [:]
     /// Every chat then shows a reply that another model wrote.
     static let chatAsked = ProcessInfo.processInfo.arguments.contains("--hub-native-second-model")
 

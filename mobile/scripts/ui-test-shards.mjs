@@ -10,7 +10,7 @@ const seconds={
   testNativeChatStopWaitsForTheTurnToEndAndKeepsTheDraft:85,testLiveScreenFloatsAndOpens:80,testWatchingResearchLive:75,
   testNotesTab:60,testAppsTab:60,testTheDrawerFollowsTheFinger:45,testPCTabShowsItsScreenAndFiles:45,testNewBuildPage:42,
   testHomeWithLargeText:40,testBrainTab:40,testNotesDrawAndResize:70,testFilesAreFoundAndTidied:90,testBrainSearchLeadsThroughTheGraph:75,testNativeKnowledgeSkillsFindsExistingWorkflows:170,testQuickChatOpensReadyToType:32,testFirstMessageStaysAndTheAnswerKeepsItsForm:80,
-  testScheduleAndItsSettings:150,testScheduleResults:100,testScheduleWithAnOlderHUB:45,testAModeHasAFallbackModel:70,testAnotherModelAnswersInAChat:35,testAPageSaysWhatItIsMissing:50,
+  testScheduleAndItsSettings:150,testScheduleResults:100,testScheduleWithAnOlderHUB:45,testScheduleWithLargeText:55,testSmallScheduleTile:25,testAModeHasAFallbackModel:70,testAnotherModelAnswersInAChat:35,testAPageSaysWhatItIsMissing:50,
   testStepsOnThePCShowTheirPicture:28,
 };
 

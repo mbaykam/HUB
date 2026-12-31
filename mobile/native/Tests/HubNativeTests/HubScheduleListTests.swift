@@ -35,13 +35,13 @@ final class HubScheduleListTests: XCTestCase {
             job("page", "Page", kind: "task", when: #"{"kind":"other","summary":"When it changes"}"#),
             job("old", "Done", when: "{\"kind\":\"once\",\"at\":\(ms - hour)}").replacingOccurrences(of: "\"active\"", with: "\"completed\""),
         ], mail: #","mail":[{"id":"w","what":"Order","status":"waiting","createdAt":1,"until":2,"sessionId":"chat"}]"#)
-        XCTAssertEqual(list.coming.map(\.id), ["soon", "later"])
+        XCTAssertEqual(list.coming.map(\.id), ["soon", "brief", "later"], "the brief comes tomorrow")
         XCTAssertEqual(list.repeating.map(\.id), ["brief"])
         XCTAssertEqual(list.watching.map(\.id), ["page", "price"], "an older HUB does not say, so a page counts")
         XCTAssertEqual(list.mail.map(\.what), ["Order"])
         XCTAssertEqual(list.finished.map(\.id), ["old"])
         XCTAssertEqual(list.next.map(\.id), ["soon", "brief", "later"], "a look every hour is not something coming up")
-        XCTAssertEqual(HubScheduleWords.rhythm(list.repeating[0].when, calendar: calendar), "Every day 08:30")
+        XCTAssertEqual(HubScheduleWords.rhythm(list.repeating[0].when, calendar: calendar, locale: english), "Every day 08:30")
         XCTAssertEqual(HubScheduleWords.runner(list.repeating[0]), "Smart")
     }
 
@@ -101,6 +101,9 @@ final class HubScheduleListTests: XCTestCase {
         XCTAssertEqual(day(24), "Tomorrow 12:00")
         XCTAssertEqual(day(72), "Sun 12:00")
         XCTAssertEqual(day(24 * 9), "9 Jan")
+        XCTAssertEqual(HubScheduleWords.clock("08:00", locale: english), "08:00")
+        XCTAssertTrue(HubScheduleWords.clock(17, 5, locale: Locale(identifier: "en_US")).hasPrefix("5:05"))
+        XCTAssertEqual(HubScheduleWords.joined(["Every day", nil, "", "Smart"]), "Every day\u{00A0}· Smart")
         XCTAssertEqual(HubScheduleWords.interval(90), "90 min")
         XCTAssertEqual(HubScheduleWords.interval(2_880), "2 days")
         XCTAssertEqual(HubScheduleWords.stop(nil), "Never")
@@ -130,7 +133,7 @@ final class HubScheduleListTests: XCTestCase {
         XCTAssertEqual([list.watching[1].tellWhen, HubScheduleWords.stop(list.watching[1].stop)], ["under 30,000", "After it tells me"])
         XCTAssertEqual(list.repeating.map { HubScheduleWords.runner($0) }, ["Study"])
         XCTAssertEqual(list.birthdays.map(\.title), ["Ada's birthday"])
-        XCTAssertEqual(list.coming.count, 2)
+        XCTAssertEqual(list.coming.count, 3)
         XCTAssertEqual(list.mail.map(\.what), ["Order"])
     }
 

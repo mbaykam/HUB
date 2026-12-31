@@ -373,7 +373,8 @@ extension HubLiveChatView {
     @ViewBuilder
     func transcriptActivity(_ entries: [HubChatActivity]) -> some View {
         let steps = HubTrajectory.steps(entries)
-        if steps.isEmpty {
+        // The mark above the reply already says that another model wrote it.
+        if steps.count == entries.filter({ $0.switched != nil }).count {
             EmptyView()
         } else {
             let failure = steps.last { $0.kind == .failure }

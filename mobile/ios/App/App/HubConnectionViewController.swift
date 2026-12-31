@@ -1460,8 +1460,8 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
     // MARK: Home tiles
 
     private static let tilesLock = NSLock()
-    private static var tilesRevision = 1, tilesHidden = HubHomeTiles.hiddenAtFirst, tilesOrder = HubHomeTiles.builtIn + (HubScheduleFixture.older ? [] : HubHomeTiles.later)
-    private static var tilesSizes: [String: String] = [:]
+    private static var tilesRevision = 1, tilesHidden = HubHomeTiles.hiddenAtFirst, tilesOrder = HubScheduleFixture.tiles
+    private static var tilesSizes: [String: String] = HubScheduleFixture.tileSizes
     /// With this argument Home has tiles the assistant made, and a few seconds
     /// later the assistant swaps Stocks for another one.
     private static let madeTiles = ProcessInfo.processInfo.arguments.contains("--hub-native-tiles-fixture")

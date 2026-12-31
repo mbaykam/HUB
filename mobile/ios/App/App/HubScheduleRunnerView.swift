@@ -16,7 +16,7 @@ struct HubScheduleRunnerView: View {
         HubList {
             if let notice = model.notice { Text(notice).font(.footnote).foregroundStyle(HubTint.warm) }
             Section {
-                choice(String(localized: "Automatic"), detail: String(localized: "A quick model your plans already cover. Best for watches and simple checks"), icon: "sparkles",
+                choice(String(localized: "Automatic"), detail: String(localized: "A quick model your plans already cover"), icon: "sparkles",
                        chosen: job?.runner?.kind == "automatic") { ["kind": "automatic"] }
                     .accessibilityIdentifier("hub.schedule.runner.automatic")
             }

@@ -527,7 +527,7 @@ final class HubWorkspaceUITests: XCTestCase {
     /// the birthdays in one row; each thing has its own settings.
     @MainActor
     func testScheduleAndItsSettings() {
-        let app = readFixtureApp()
+        let app = readFixtureApp(extraArguments: ["--hub-native-schedule-tile"])
         let tile = app.buttons["hub.tile.schedule"]
         XCTAssertTrue(tile.waitForExistence(timeout: 20))
         if !waitUntilHittable(tile, timeout: 2) { app.swipeUp() }
@@ -543,7 +543,8 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("Schedule")
         app.swipeUp()
         let birthdays = app.descendants(matching: .any)["hub.schedule.birthdays"].firstMatch
-        XCTAssertTrue(birthdays.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !waitUntilHittable(birthdays, timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(birthdays, timeout: 5))
         sleep(1)
         capture("Schedule further down")
         birthdays.tap()
@@ -559,7 +560,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
 
         let watch = app.descendants(matching: .any)["hub.schedule.job.job-watch"].firstMatch
-        for _ in 0..<3 where !waitUntilHittable(watch, timeout: 1) { app.swipeDown() }
+        for _ in 0..<5 where !waitUntilHittable(watch, timeout: 1) { app.swipeDown() }
         XCTAssertTrue(waitUntilHittable(watch, timeout: 5))
         watch.tap()
         let runner = app.descendants(matching: .any)["hub.schedule.runner"].firstMatch
@@ -611,6 +612,38 @@ final class HubWorkspaceUITests: XCTestCase {
         }
     }
 
+    /// The tile at half a row: the next thing alone.
+    @MainActor
+    func testSmallScheduleTile() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-small-schedule-tile"])
+        let tile = app.buttons["hub.tile.schedule"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 20))
+        if !waitUntilHittable(tile, timeout: 2) { app.swipeUp() }
+        sleep(1)
+        capture("Small schedule tile")
+    }
+
+    /// The same page with the large type of the accessibility settings.
+    @MainActor
+    func testScheduleWithLargeText() {
+        let app = readFixtureApp(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        XCTAssertTrue(app.buttons["Workspace tools"].waitForExistence(timeout: 20))
+        app.buttons["Workspace tools"].tap()
+        let entry = app.buttons["Schedule"].firstMatch
+        XCTAssertTrue(waitUntilHittable(entry, timeout: 5))
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 8))
+        sleep(1)
+        capture("Schedule with large text")
+        let watch = app.descendants(matching: .any)["hub.schedule.job.job-watch"].firstMatch
+        for _ in 0..<6 where !waitUntilHittable(watch, timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(watch, timeout: 5))
+        watch.tap()
+        XCTAssertTrue(app.navigationBars["Schedule"].waitForNonExistence(timeout: 5))
+        sleep(1)
+        capture("Settings of a watch with large text")
+    }
+
     /// With HUB before 1.10.81 on the PC the page still works, without the
     /// settings that HUB cannot keep yet.
     @MainActor
@@ -636,6 +669,7 @@ final class HubWorkspaceUITests: XCTestCase {
         let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-second-model"])
         openMain(app)
         XCTAssertTrue(app.descendants(matching: .any)["hub.chat.modelSwitch"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Another Model took over"].exists, "The mark says it once")
         sleep(1)
         capture("Another model answered")
     }
