@@ -138,7 +138,7 @@ public struct HubCharacterSettings: Decodable {
     }
 
     public struct Character: Codable, Identifiable {
-        public struct Route: Codable, Equatable {
+        public struct Route: Codable, Equatable, Sendable {
             public var provider: String
             public var model: String
             public var reasoningEffort: String?
@@ -235,6 +235,8 @@ public struct HubCharacterSettings: Decodable {
     public let defaultId: String?
     /// The model that works on the PC (HUB 1.10.68+).
     public let computer: Computer?
+    /// True when a mode can have a second model (HUB 1.10.81+).
+    public let fallbacks: Bool?
     public let characters: [Character]
     public let tools: [Tool]?
     public let warning: String?

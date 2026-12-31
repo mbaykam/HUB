@@ -19,7 +19,8 @@ final class HubModesFixture {
     private var modes: [[String: Any]] = [
         ["id": HubModesFixture.main, "title": "Smart", "icon": "sparkles", "unrestricted": false, "made": false],
         ["id": HubModesFixture.calls, "title": "Fast", "icon": "bolt", "unrestricted": false, "made": false],
-        ["id": HubModesFixture.study, "title": "Study", "icon": "book", "unrestricted": false, "made": true],
+        ["id": HubModesFixture.study, "title": "Study", "icon": "book", "unrestricted": false, "made": true,
+         "fallback": ["provider": "other", "model": "other-model"]],
         ["id": HubModesFixture.free, "title": "Unrestricted", "icon": "lock.open.fill", "unrestricted": true, "made": false],
     ]
     private var characters: [[String: Any]] = [
@@ -71,8 +72,10 @@ final class HubModesFixture {
             guard let mode = command["mode"] as? [String: Any] else { return false }
             let target = id ?? UUID().uuidString.lowercased()
             let old = modes.first { $0["id"] as? String == target }
-            let next: [String: Any] = ["id": target, "title": mode["title"] ?? "", "icon": mode["icon"] ?? "sparkles",
+            var next: [String: Any] = ["id": target, "title": mode["title"] ?? "", "icon": mode["icon"] ?? "sparkles",
                                        "unrestricted": mode["unrestricted"] ?? false, "made": old?["made"] ?? true]
+            // Not named: kept. Null: taken away.
+            next["fallback"] = mode.keys.contains("fallback") ? mode["fallback"] as? [String: Any] : old?["fallback"]
             var character = characters.first { $0["id"] as? String == target } ?? Self.character(target, mode["title"] as? String ?? "", "")
             character["instructions"] = mode["instructions"]
             character["route"] = mode["route"]
@@ -84,7 +87,7 @@ final class HubModesFixture {
     }
 
     private func settings() -> [String: Any] {
-        ["revision": revision, "mainId": HubModesFixture.main, "voiceId": voice, "defaultId": newChats, "modes": modes, "characters": characters,
+        ["revision": revision, "mainId": HubModesFixture.main, "voiceId": voice, "defaultId": newChats, "modes": modes, "characters": characters, "fallbacks": true,
          "computer": ["route": computer ?? ["provider": "fixture", "model": "fixture-model"], "chosen": computer != nil] as [String: Any],
          "tools": [["name": "hub_view_screen", "description": "Read one consented frame"]]]
     }

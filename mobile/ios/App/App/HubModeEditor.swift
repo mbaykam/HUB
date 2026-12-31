@@ -20,6 +20,7 @@ struct HubModeEditor: View {
     @State private var effort: String
     @State private var longest: String
     @State private var temperature: String
+    @State private var second: String
     @State private var busy = false
     @State private var deleting = false
     @State private var notice: String?
@@ -42,6 +43,7 @@ struct HubModeEditor: View {
         _effort = State(initialValue: route?.reasoningEffort ?? "")
         _longest = State(initialValue: route?.maxTokens.map { String($0) } ?? "")
         _temperature = State(initialValue: route?.temperature.map { String($0) } ?? "")
+        _second = State(initialValue: mode?.fallback.map { $0.provider + "/" + $0.model } ?? "")
     }
 
     private var isMain: Bool { mode?.id == settings.mainId }
@@ -58,6 +60,7 @@ struct HubModeEditor: View {
                 if isMain { Text("This mode also runs reminders, scheduled tasks and check-ins, so it can't be deleted.").foregroundStyle(.secondary) }
             }
             Section { modelRows }
+            if settings.fallbacks == true, let models { HubModeFallbackSection(catalog: models, first: selectedModel, second: $second) }
             if let selected = models?.models.first(where: { $0.id == selectedModel }) { reply(selected) }
             Section {
                 TextEditor(text: $instructions).frame(minHeight: 140)
@@ -220,8 +223,18 @@ struct HubModeEditor: View {
             return
         }
         await send {
-            try await api.saveMode(id: mode?.id, title: title, icon: icon, unrestricted: unrestricted, route: route, instructions: instructions)
+            try await api.saveMode(id: mode?.id, title: title, icon: icon, unrestricted: unrestricted, route: route,
+                                   fallback: fallback(in: models), instructions: instructions)
         }
+    }
+
+    /// The saved one keeps its own settings; a model that is gone from the list too.
+    private func fallback(in catalog: HubModelCatalog?) -> HubModeFallback {
+        guard settings.fallbacks == true else { return .unsaid }
+        guard !second.isEmpty, second != selectedModel else { return .none }
+        if let old = mode?.fallback, old.provider + "/" + old.model == second { return .model(old) }
+        guard let model = catalog?.models.first(where: { $0.id == second }) else { return .unsaid }
+        return .model(.init(provider: model.provider, model: model.modelID))
     }
 
     private func delete() async {

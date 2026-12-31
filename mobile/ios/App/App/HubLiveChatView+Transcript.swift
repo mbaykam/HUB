@@ -93,6 +93,7 @@ extension HubLiveChatView {
                                     // Screenshots stay where they were taken: before the turn's
                                     // first message, or after the message sent just before them.
                                     if let turn = message.turn, layout.first[turn] == message.id {
+                                        modelMark(activity[turn])
                                         skillMarks(activity[turn], running: turn == currentTurn)
                                         ForEach(layout.screenshotsBefore[turn] ?? []) { screenshotImage($0) }
                                     }
@@ -199,8 +200,9 @@ extension HubLiveChatView {
                                     if let asked { return entry.sequence > asked }
                                     return liveTurn != nil || (currentTurn != nil && entry.turn == currentTurn)
                                 })
-                                // Until the reply has a first message, its skills stand here.
+                                // Until the reply has a first message, its marks stand here.
                                 if let liveTurn, layout.first[liveTurn] == nil {
+                                    modelMark(snapshot.activity.filter { $0.turn == liveTurn })
                                     skillMarks(snapshot.activity.filter { $0.turn == liveTurn }, running: true)
                                 }
                                 let thinking = snapshot.partial.isEmpty ? (snapshot.thinking ?? "") : ""

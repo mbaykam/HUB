@@ -598,7 +598,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         if !force, connected, server != nil, let conversationAPI, let last = lastHomeCheck,
            ProcessInfo.processInfo.systemUptime - last < 1_800, let attempt = homeState.renew() {
             home.refreshing = true
-            home.incomplete = false
+            home.missing = []
             probe?.cancel()
             probe = Task { [weak self] in
                 guard let self else { return }
@@ -609,7 +609,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 _ = await (knowledge, planner, chats, work)
                 guard !Task.isCancelled, self.showingHome, self.homeState.isCurrent(attempt) else { return }
                 self.home.refreshing = false
-                if !self.home.incomplete { self.lastHomeCheck = ProcessInfo.processInfo.systemUptime }
+                if self.home.missing.isEmpty { self.lastHomeCheck = ProcessInfo.processInfo.systemUptime }
             }
             return
         }
@@ -618,7 +618,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         connected = false
         home.connection = homeState.connection
         home.refreshing = false
-        home.incomplete = false
+        home.missing = []
         guard let server, let uiAPI, let conversationAPI else { return }
         probe?.cancel()
         probe = Task { [weak self] in
@@ -644,7 +644,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 guard !Task.isCancelled, self.showingHome, self.homeState.isCurrent(attempt) else { return }
                 self.home.refreshing = false
                 let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
-                if !self.home.incomplete {
+                if self.home.missing.isEmpty {
                     self.launchLog.info("Native Home live data ready in \(elapsed, privacy: .public) ms")
                 }
                 await self.saveWebSession(server)
@@ -754,20 +754,20 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     private func loadHomeKnowledge(_ api: HubConversationAPI, attempt: UInt64) async {
         do {
-            let value = try await api.knowledge()
+            let value = try await loading(.graph) { try await api.knowledge() }
             if showingHome, !Task.isCancelled, homeState.isCurrent(attempt), home.knowledge != value { home.knowledge = value }
-        } catch { homeDataFailed(error, attempt: attempt) }
+        } catch { homeDataFailed(error, .graph, attempt: attempt) }
     }
 
     private func loadHomePlanner(_ api: HubConversationAPI, attempt: UInt64) async {
         do {
-            let value = try await api.planner()
+            let value = try await loading(.planner) { try await api.planner() }
             if showingHome, !Task.isCancelled, homeState.isCurrent(attempt), !home.plannerSaving,
                plannerIsSaved || (value.revision ?? 0) >= (home.planner?.revision ?? 0) {
                 home.planner = value
                 plannerIsSaved = false
             }
-        } catch { homeDataFailed(error, attempt: attempt) }
+        } catch { homeDataFailed(error, .planner, attempt: attempt) }
     }
 
     private func changeHomePlanner(_ operation: (HubConversationAPI) async throws -> HubHomePlanner) async -> Bool {
@@ -803,12 +803,12 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     private func loadHomeChats(_ api: HubConversationAPI, attempt: UInt64) async {
         do {
-            let value = try await api.list()
+            let value = try await loading(.chats) { try await api.list() }
             if showingHome, !Task.isCancelled, homeState.isCurrent(attempt) {
                 if home.conversations != value.conversations { home.conversations = value.conversations }
                 if let server { Self.saveChats(value.conversations, for: server) }
             }
-        } catch { homeDataFailed(error, attempt: attempt) }
+        } catch { homeDataFailed(error, .chats, attempt: attempt) }
     }
 
     private static func chatsKey(_ server: HubServer) -> String { "hub.home.chats." + server.origin.absoluteString }
@@ -832,17 +832,25 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         } catch {
             guard showingHome, !Task.isCancelled, homeState.isCurrent(attempt) else { return }
             home.workUnavailable = true
-            if error as? HubAttachmentError == .signInRequired { homeDataFailed(error, attempt: attempt) }
+            if error as? HubAttachmentError == .signInRequired { homeDataFailed(error, nil, attempt: attempt) }
         }
     }
 
-    private func homeDataFailed(_ error: Error, attempt: UInt64) {
+    /// Tries a few times before the page says that something is missing. HUB
+    /// keeps a note of each failure, so it can be found later which one it was.
+    private func loading<Value>(_ what: HubHomeData, _ load: () async throws -> Value) async throws -> Value {
+        try await HubQuietRetry.run(failed: { attempt, error in
+            HubDiagnostics.note("app", "load-\(what.rawValue)-failed", "try \(attempt): \(HubQuietRetry.reason(error))")
+        }, load)
+    }
+
+    private func homeDataFailed(_ error: Error, _ what: HubHomeData?, attempt: UInt64) {
         guard showingHome, !Task.isCancelled, homeState.isCurrent(attempt) else { return }
         if error as? HubAttachmentError == .signInRequired {
             let next = homeState.begin(hasServer: server != nil)
             homeConnectionFailed(error, attempt: next)
-        } else {
-            home.incomplete = true
+        } else if let what {
+            home.missing.insert(what)
         }
     }
 

@@ -57,9 +57,16 @@ enum HubTrajectory {
     static func steps(_ entries: [HubChatActivity]) -> [Step] {
         var steps: [Step] = []
         var controls: [String: String] = [:]
-        for entry in entries {
+        for entry in HubModelSwitch.tidy(entries) {
             if let seen = entry.controls { controls = seen }
+            if let change = entry.switched {
+                steps.append(Step(id: entry.sequence, kind: .retry, title: "\(change.to) took over", rawName: nil,
+                                  detail: [change.reason() + ".", entry.detail].compactMap { $0 }.joined(separator: "\n"), result: nil, failed: false))
+                continue
+            }
             switch entry.title {
+            case "Neither model answered":
+                steps.append(Step(id: entry.sequence, kind: .retry, title: "The second model did not answer either", rawName: nil, detail: entry.detail, result: nil, failed: false))
             case "Tool result", "Tool failed":
                 // Several tools can run at once, so the result goes to the call it names.
                 let open = { (step: Step) in step.kind == .tool && step.result == nil }

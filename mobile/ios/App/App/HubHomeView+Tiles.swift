@@ -55,7 +55,7 @@ extension HubHomeView {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 homeTitle
-                connectionRow
+                connectionRow(for: homeNeeds)
                 homeNotice
                 tileNotice
                 if let plan = model.knowledge?.library?.plan { libraryPlanCard(plan) }
@@ -77,6 +77,11 @@ extension HubHomeView {
             homeTiles.api = api
             await homeTiles.follow()
         }
+    }
+
+    /// Home shows the calendar only in two of its tiles.
+    private var homeNeeds: HubHomeData? {
+        shownTiles.contains(HomeTile.coming.rawValue) || shownTiles.contains(HomeTile.todo.rawValue) ? .planner : nil
     }
 
     var homeTitle: some View {

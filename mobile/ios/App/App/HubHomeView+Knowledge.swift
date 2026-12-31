@@ -58,8 +58,8 @@ extension HubHomeView {
             } else if let graph = model.knowledge {
                 knowledgeOverview(graph)
             } else {
-                connectionRow
-                if model.connection == .connected && !model.refreshing && !model.incomplete {
+                connectionRow(for: .graph)
+                if model.connection == .connected && !model.refreshing && !model.missing.contains(.graph) {
                     HubActionButton("Load Knowledge", action: connect)
                 }
             }
@@ -529,31 +529,6 @@ extension HubHomeView {
             if !Task.isCancelled, chatAPI() === api {
                 knowledgeSearchResponse = KnowledgeSearchResponse(request: search, nodes: nil)
             }
-        }
-    }
-
-    @ViewBuilder var connectionRow: some View {
-        switch model.connection {
-        case .connected:
-            // Data already on screen refreshes quietly, like other chat apps.
-            if model.refreshing && model.conversations == nil {
-                EmptyView()
-            } else if model.incomplete {
-                Button("Retry loading workspace data", action: connect).font(.footnote)
-            }
-        case .connecting:
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Connecting")
-            }
-            .font(.subheadline).foregroundStyle(.secondary)
-            .accessibilityIdentifier("hub.home.connecting")
-        case .needsSetup, .signInRequired, .unavailable:
-            let title = model.connection == .needsSetup ? "Connect to HUB"
-                : model.connection == .signInRequired ? "Sign in to HUB" : "Reconnect"
-            Button(action: connect) { Label(title, systemImage: "arrow.clockwise") }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("hub.home.connection")
         }
     }
 }

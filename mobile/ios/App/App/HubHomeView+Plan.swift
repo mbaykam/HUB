@@ -8,9 +8,9 @@ extension HubHomeView {
         HubNavigation(pushed: pushed) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    connectionRow
+                    connectionRow(for: .planner)
                     if let planner = model.planner { planCards(planner) }
-                    else if model.connection == .connected { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
+                    else if model.connection == .connected, !model.missing.contains(.planner) { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
                     if let api = chatAPI(), canOpen {
                         HubAutonomyCard(api: api, visible: planOpen && !planScheduleOpen) { planScheduleOpen = true }
                     }

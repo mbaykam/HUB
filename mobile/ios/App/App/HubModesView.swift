@@ -119,7 +119,9 @@ struct HubModesView: View {
 
     private func model(of mode: HubMode, in settings: HubCharacterSettings) -> String {
         guard let route = settings.characters.first(where: { $0.id == mode.id })?.route else { return String(localized: "No model chosen") }
-        return names[route.provider + "/" + route.model] ?? route.model
+        let first = names[route.provider + "/" + route.model] ?? route.model
+        guard let spare = mode.fallback else { return first }
+        return String(localized: "\(first), then \(names[spare.provider + "/" + spare.model] ?? spare.model)")
     }
 
     private func show(_ value: HubCharacterSettings) {

@@ -1202,8 +1202,11 @@ public struct HubChatActivity: Identifiable, Codable {
     public var photo: HubChatMessage.Photo? = nil
     /// The names of the buttons and fields on that screen, by their id.
     public var controls: [String: String]? = nil
+    /// The reply went on with the second model of its mode here.
+    public var switched: HubModelSwitch? = nil
     public var id: Int { sequence }
 
+    static let retryingTitle = "Retrying model request"
     /// The title of the entry holding what the model thought in one step.
     public static let thinkingTitle = "Thinking"
     static let thinkingLimit = 20_000
@@ -1977,6 +1980,7 @@ struct HubChatStreamFrame: Decodable {
                 let maxRetries: Int?
                 let delayMs: Double?
                 let failure: RetryFailure?
+                let policyKey: String?
             }
             let type: String
             let seq: Int
@@ -2062,8 +2066,14 @@ struct HubChatStreamFrame: Decodable {
                 case "request/context":
                     activityTitle = "Context updated"
                     detail = nil
+                case "llm/retry" where HubModelSwitch(policyKey: payload?.policyKey) != nil:
+                    activityTitle = HubModelSwitch.title
+                    detail = payload?.failure?.message
+                case "llm/retry" where HubModelSwitch.isReturn(payload?.policyKey):
+                    activityTitle = HubModelSwitch.returned
+                    detail = payload?.failure?.message
                 case "llm/retry", "llm/retry-started":
-                    activityTitle = type == "llm/retry" ? "Waiting to retry model request" : "Retrying model request"
+                    activityTitle = type == "llm/retry" ? "Waiting to retry model request" : HubChatActivity.retryingTitle
                     let attempt = payload?.retry.map { retry in
                         payload?.maxRetries.map { "Attempt \(retry) of \($0)" } ?? "Attempt \(retry)"
                     }
@@ -2101,7 +2111,8 @@ struct HubChatStreamFrame: Decodable {
                                                skill: type == "tool/result" && payload?.error == nil ? payload?.meta?.skill : nil,
                                                callID: type == "tool/call" ? payload?.callId : type == "tool/result" ? payload?.message?.content?.first?.toolCallId : nil,
                                                photo: returned?.photo,
-                                               controls: payload?.meta?.kind == "hub-desktop" ? returned?.text.flatMap(HubComputerWords.controls) : nil)
+                                               controls: payload?.meta?.kind == "hub-desktop" ? returned?.text.flatMap(HubComputerWords.controls) : nil,
+                                               switched: type == "llm/retry" ? HubModelSwitch(policyKey: payload?.policyKey) : nil)
                 } else {
                     activity = nil
                 }
@@ -2871,7 +2882,8 @@ public final class HubConversationAPI {
         return try JSONDecoder().decode(Value.self, from: data)
     }
     public func knowledge() async throws -> HubHomeKnowledge {
-        let data = try await requestData("api/hub/memory", headers: ["x-hub-memory": "1"], query: [URLQueryItem(name: "view", value: "graph")])
+        let data = try await requestData("api/hub/memory", headers: ["x-hub-memory": "1"], query: [URLQueryItem(name: "view", value: "graph")],
+                                         maxBytes: 4 * 1_048_576)
         let value = try JSONDecoder().decode(HubHomeKnowledge.self, from: data)
         guard value.nodes.count <= 5_000, value.edges.count <= 15_000,
               Set(value.nodes.map(\.id)).count == value.nodes.count else { throw HubAttachmentError.invalidResponse }

@@ -45,8 +45,10 @@ enum HubLiveSteps {
     static func steps(_ entries: [HubChatActivity]) -> [Step] {
         var result: [Step] = []
         var controls: [String: String] = [:]
-        for entry in entries {
+        for entry in HubModelSwitch.tidy(entries) {
             if let seen = entry.controls { controls = seen }
+            // The line above the reply says it already.
+            if entry.switched != nil { continue }
             switch entry.title {
             case "System prompt", "Context updated", "Command finished", "This turn failed": continue
             case "Tool result":
@@ -64,7 +66,7 @@ enum HubLiveSteps {
                     let reason = entry.detail.map { "Failed: " + $0 }
                     result[index] = Step(id: last.id, title: last.title, detail: reason ?? last.detail, failed: true, callID: last.callID, web: last.web)
                 }
-            case "Waiting to retry model request", "Retrying model request":
+            case "Waiting to retry model request", "Retrying model request", "Neither model answered":
                 result.append(Step(id: entry.sequence, title: "Retrying the model", detail: short(entry.detail), failed: false))
             case "Command started":
                 result.append(Step(id: entry.sequence, title: "Running a command", detail: short(entry.detail), failed: false))
