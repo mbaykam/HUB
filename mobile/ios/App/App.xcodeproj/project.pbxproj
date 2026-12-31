@@ -110,6 +110,17 @@
 		A20000000000000005C10004 /* HubSkillPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000005C10005 /* HubSkillPage.swift */; };
 		A20000000000000005C10006 /* HubSkillEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000005C10007 /* HubSkillEditor.swift */; };
 		A20000000000000005C10008 /* HubSkillMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000005C10009 /* HubSkillMark.swift */; };
+		A20000000000000006300021 /* HubScheduleFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300022 /* HubScheduleFixture.swift */; };
+		A20000000000000006300019 /* HubBirthdayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300020 /* HubBirthdayView.swift */; };
+		A20000000000000006300017 /* HubScheduleRunnerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300018 /* HubScheduleRunnerView.swift */; };
+		A20000000000000006300015 /* HubScheduleSettingPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300016 /* HubScheduleSettingPages.swift */; };
+		A20000000000000006300013 /* HubScheduleItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300014 /* HubScheduleItemView.swift */; };
+		A20000000000000006300011 /* HubSchedulePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300012 /* HubSchedulePage.swift */; };
+		A20000000000000006300009 /* HubScheduleModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300010 /* HubScheduleModel.swift */; };
+		A20000000000000006300007 /* HubHomeView+Schedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300008 /* HubHomeView+Schedule.swift */; };
+		A20000000000000006300005 /* HubHomeView+Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300006 /* HubHomeView+Connection.swift */; };
+		A20000000000000006300003 /* HubModeFallbackSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300004 /* HubModeFallbackSection.swift */; };
+		A20000000000000006300001 /* HubModelMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300002 /* HubModelMark.swift */; };
 		A20000000000000005F10001 /* HubTypingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000005F10002 /* HubTypingViews.swift */; };
 		A20000000000000005C1000A /* HubSkillsFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000005C1000B /* HubSkillsFixture.swift */; };
 		A20000000000000000000038 /* HubChatModeButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000039 /* HubChatModeButton.swift */; };
@@ -288,6 +299,17 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A20000000000000005C10005 /* HubSkillPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSkillPage.swift; sourceTree = "<group>"; };
 		A20000000000000005C10007 /* HubSkillEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSkillEditor.swift; sourceTree = "<group>"; };
 		A20000000000000005C10009 /* HubSkillMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSkillMark.swift; sourceTree = "<group>"; };
+		A20000000000000006300022 /* HubScheduleFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubScheduleFixture.swift; sourceTree = "<group>"; };
+		A20000000000000006300020 /* HubBirthdayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubBirthdayView.swift; sourceTree = "<group>"; };
+		A20000000000000006300018 /* HubScheduleRunnerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubScheduleRunnerView.swift; sourceTree = "<group>"; };
+		A20000000000000006300016 /* HubScheduleSettingPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubScheduleSettingPages.swift; sourceTree = "<group>"; };
+		A20000000000000006300014 /* HubScheduleItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubScheduleItemView.swift; sourceTree = "<group>"; };
+		A20000000000000006300012 /* HubSchedulePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSchedulePage.swift; sourceTree = "<group>"; };
+		A20000000000000006300010 /* HubScheduleModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubScheduleModel.swift; sourceTree = "<group>"; };
+		A20000000000000006300008 /* HubHomeView+Schedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubHomeView+Schedule.swift"; sourceTree = "<group>"; };
+		A20000000000000006300006 /* HubHomeView+Connection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubHomeView+Connection.swift"; sourceTree = "<group>"; };
+		A20000000000000006300004 /* HubModeFallbackSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubModeFallbackSection.swift; sourceTree = "<group>"; };
+		A20000000000000006300002 /* HubModelMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubModelMark.swift; sourceTree = "<group>"; };
 		A20000000000000005F10002 /* HubTypingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubTypingViews.swift; sourceTree = "<group>"; };
 		A20000000000000005C1000B /* HubSkillsFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSkillsFixture.swift; sourceTree = "<group>"; };
 		A20000000000000000000039 /* HubChatModeButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubChatModeButton.swift; sourceTree = "<group>"; };
@@ -511,6 +533,17 @@ A17000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A20000000000000005C10005 /* HubSkillPage.swift */,
 				A20000000000000005C10007 /* HubSkillEditor.swift */,
 				A20000000000000005C10009 /* HubSkillMark.swift */,
+				A20000000000000006300022 /* HubScheduleFixture.swift */,
+				A20000000000000006300020 /* HubBirthdayView.swift */,
+				A20000000000000006300018 /* HubScheduleRunnerView.swift */,
+				A20000000000000006300016 /* HubScheduleSettingPages.swift */,
+				A20000000000000006300014 /* HubScheduleItemView.swift */,
+				A20000000000000006300012 /* HubSchedulePage.swift */,
+				A20000000000000006300010 /* HubScheduleModel.swift */,
+				A20000000000000006300008 /* HubHomeView+Schedule.swift */,
+				A20000000000000006300006 /* HubHomeView+Connection.swift */,
+				A20000000000000006300004 /* HubModeFallbackSection.swift */,
+				A20000000000000006300002 /* HubModelMark.swift */,
 				A20000000000000005F10002 /* HubTypingViews.swift */,
 				A20000000000000005C1000B /* HubSkillsFixture.swift */,
 				A20000000000000000000039 /* HubChatModeButton.swift */,
@@ -815,6 +848,17 @@ A17000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 				A20000000000000005C10004 /* HubSkillPage.swift in Sources */,
 				A20000000000000005C10006 /* HubSkillEditor.swift in Sources */,
 				A20000000000000005C10008 /* HubSkillMark.swift in Sources */,
+				A20000000000000006300021 /* HubScheduleFixture.swift in Sources */,
+				A20000000000000006300019 /* HubBirthdayView.swift in Sources */,
+				A20000000000000006300017 /* HubScheduleRunnerView.swift in Sources */,
+				A20000000000000006300015 /* HubScheduleSettingPages.swift in Sources */,
+				A20000000000000006300013 /* HubScheduleItemView.swift in Sources */,
+				A20000000000000006300011 /* HubSchedulePage.swift in Sources */,
+				A20000000000000006300009 /* HubScheduleModel.swift in Sources */,
+				A20000000000000006300007 /* HubHomeView+Schedule.swift in Sources */,
+				A20000000000000006300005 /* HubHomeView+Connection.swift in Sources */,
+				A20000000000000006300003 /* HubModeFallbackSection.swift in Sources */,
+				A20000000000000006300001 /* HubModelMark.swift in Sources */,
 				A20000000000000005F10001 /* HubTypingViews.swift in Sources */,
 				A20000000000000005C1000A /* HubSkillsFixture.swift in Sources */,
 				A20000000000000000000038 /* HubChatModeButton.swift in Sources */,

@@ -6,6 +6,9 @@ import Foundation
 public struct HubHomeTiles: Codable, Equatable, Sendable {
     /// Tiles the app draws itself, in their first order.
     public static let builtIn = ["stocks", "coming", "todo", "usage", "work", "pc", "steps", "notes"]
+    /// Added in HUB 1.10.81. An older one on the PC could not keep their place,
+    /// so they show once HUB lists them.
+    public static let later = ["schedule"]
     /// Tiles that wait in the menu until they are asked for.
     public static let hiddenAtFirst = ["pc", "steps", "notes"]
 
@@ -75,7 +78,7 @@ public struct HubHomeTiles: Codable, Equatable, Sendable {
     /// Every tile this app can draw, in order: ones it does not know are left
     /// out, and ones the list misses come at the end.
     public var known: [String] {
-        let all = Set(Self.builtIn).union(tiles.map(\.id))
+        let all = Set(Self.builtIn + Self.later).union(tiles.map(\.id))
         var seen = Set<String>()
         return (order + Self.builtIn + tiles.map(\.id)).filter { all.contains($0) && seen.insert($0).inserted }
     }

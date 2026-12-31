@@ -89,6 +89,7 @@ struct HubHomeView: View {
     @State var runningTileApp: HubAppRun?
     @StateObject var markets = HubMarketsModel()
     @StateObject var steps = HubStepsModel()
+    @ObservedObject var schedule = HubScheduleModel.shared
     @State var naming: HubChannelNaming?
     @State var projectToRemove: HubProject?
     /// The phone's copies from last time, shown until HUB answers.

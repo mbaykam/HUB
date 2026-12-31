@@ -30,7 +30,7 @@ extension HubHomeView {
                     Menu {
                         Button { plannerEditor = PlannerEdit(item: nil, kind: .event) } label: { Label("New event", systemImage: "calendar.badge.plus") }
                         Button { plannerEditor = PlannerEdit(item: nil, kind: .todo) } label: { Label("New to-do", systemImage: "checklist") }
-                        Button { planScheduleOpen = true } label: { Label("New reminder", systemImage: "bell") }
+                        Button { schedule.wantsNew = true; planScheduleOpen = true } label: { Label("New reminder", systemImage: "bell") }
                     } label: { Image(systemName: "plus") }
                     .disabled(!canEditPlanner)
                     .accessibilityLabel("Add an event, to-do or reminder")
@@ -73,36 +73,38 @@ struct HubAutonomyCard: View {
     let api: HubConversationAPI
     let visible: Bool
     let openSchedule: () -> Void
-    @State private var schedule: HubSchedule?
+    @ObservedObject private var model = HubScheduleModel.shared
     @State private var checkIn: HubCheckIn?
     @State private var changing: Set<String> = []
-    @State private var failed = false
     @State private var notice: String?
 
+    /// Birthdays have their own row on the Schedule page.
     private var live: [HubSchedule.Job] {
-        (schedule?.jobs ?? []).filter { $0.state != "completed" && $0.state != "cancelled" }.sorted { ($0.nextAt ?? .infinity) < ($1.nextAt ?? .infinity) }
+        guard let list = model.list else { return [] }
+        let coming = list.coming.compactMap { item -> HubSchedule.Job? in if case .job(let job) = item { return job } else { return nil } }
+        return (coming + list.repeating + list.watching).sorted { ($0.nextAt ?? .infinity) < ($1.nextAt ?? .infinity) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(HubAssistantName.current) does this for you").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
-            if let schedule {
+            if let schedule = model.value {
                 if let checkIn {
                     row("write-first", "Writes to you first", String(localized: "At most \(checkIn.perDay) a day, when something matters"), checkIn.enabled) { on in
                         self.checkIn = try await api.setCheckIn(enabled: on)
                     }
                 }
                 if !schedule.heartbeat.checklist.isEmpty {
-                    row("heartbeat", "Goes through your checklist", String(localized: "Every \(HubScheduleView.interval(schedule.heartbeat.everyMinutes))"),
+                    row("heartbeat", "Goes through your checklist", String(localized: "Every \(HubScheduleWords.interval(schedule.heartbeat.everyMinutes))"),
                         schedule.heartbeat.enabled) { on in
-                        self.schedule = try await api.changeSchedule(["action": "heartbeat", "heartbeat": ["enabled": on]])
+                        try await save(["action": "heartbeat", "heartbeat": ["enabled": on]])
                     }
                 }
                 let jobs = live.filter { !$0.isReminder }.prefix(5) + live.filter(\.isReminder).prefix(3)
                 ForEach(Array(jobs)) { job in
-                    row(job.id, job.name, HubScheduleView.when(job), job.enabled) { on in
-                        self.schedule = try await api.changeSchedule(["action": on ? "resume" : "pause", "id": job.id])
+                    row(job.id, job.name, HubScheduleWords.when(job), job.enabled) { on in
+                        try await save(["action": on ? "resume" : "pause", "id": job.id])
                     }
                 }
                 if jobs.isEmpty && checkIn == nil {
@@ -114,7 +116,7 @@ struct HubAutonomyCard: View {
                 }
                 .buttonStyle(.hub).foregroundStyle(HubWorkspacePalette.accent)
                 .accessibilityIdentifier("hub.plan.schedule")
-            } else if failed {
+            } else if model.failed {
                 HubActionButton("Retry loading") { Task { await load() } }.frame(minHeight: 44)
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 60)
@@ -146,18 +148,15 @@ struct HubAutonomyCard: View {
         .accessibilityIdentifier("hub.plan.switch.\(id)")
     }
 
+    private func save(_ command: [String: Any]) async throws {
+        guard await model.change(command) else { throw HubAttachmentError.unavailable }
+    }
+
     private func load() async {
-        if schedule == nil { schedule = api.saved(.schedule) }
-        do {
-            let latest = try await api.schedule()
-            // Older HUB versions on the PC cannot write first; the row stays away.
-            let mayWrite = try? await api.checkIn()
-            guard !Task.isCancelled else { return }
-            schedule = latest
-            checkIn = mayWrite
-            failed = false
-        } catch {
-            if !Task.isCancelled { failed = schedule == nil }
-        }
+        model.use(api)
+        await model.load()
+        // Older HUB versions on the PC cannot write first; the row stays away.
+        let mayWrite = try? await api.checkIn()
+        if !Task.isCancelled { checkIn = mayWrite }
     }
 }

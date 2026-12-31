@@ -87,7 +87,7 @@ final class HubModesFixture {
     }
 
     private func settings() -> [String: Any] {
-        ["revision": revision, "mainId": HubModesFixture.main, "voiceId": voice, "defaultId": newChats, "modes": modes, "characters": characters, "fallbacks": true,
+        ["revision": revision, "mainId": HubModesFixture.main, "voiceId": voice, "defaultId": newChats, "modes": modes, "characters": characters, "fallbacks": !HubScheduleFixture.older,
          "computer": ["route": computer ?? ["provider": "fixture", "model": "fixture-model"], "chosen": computer != nil] as [String: Any],
          "tools": [["name": "hub_view_screen", "description": "Read one consented frame"]]]
     }

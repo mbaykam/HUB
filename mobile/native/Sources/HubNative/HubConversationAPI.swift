@@ -2428,6 +2428,7 @@ public final class HubConversationAPI {
             throw HubConversationFileError.versionUnavailable
         case 404 where path == "api/hub/threads": throw HubThreadsMissing()
         case 409 where path == "api/hub/threads": throw HubThreadFailure(answer: data)
+        case 409 where path == "api/hub/schedule" && body != nil: throw HubScheduleFailure(answer: data)
         case 409 where path == "api/hub/skills" && body != nil: throw HubSkillFailure(answer: data)
         case 400...499 where path.hasPrefix("api/hub/pc"), 507 where path.hasPrefix("api/hub/pc"): throw HubPCFailure(answer: data)
         case 400...499 where path.hasPrefix("api/hub/files"), 507 where path.hasPrefix("api/hub/files"): throw HubPCFailure(answer: data)
@@ -4580,6 +4581,46 @@ public struct HubSchedule: Decodable, Equatable {
         public let at: Double
         public let status: String
         public let text: String?
+        /// It looked and had nothing to tell (HUB 1.10.81 and later).
+        public let quiet: Bool?
+        /// It went on with the second model of its mode.
+        public let switched: HubModelSwitch?
+    }
+    /// What a task runs on: "automatic", "mode" or "model" (HUB 1.10.81 and later).
+    public struct Runner: Decodable, Equatable {
+        public let kind: String
+        public let modeId: String?
+        public let title: String?
+        public let icon: String?
+        public let route: HubCharacterSettings.Character.Route?
+    }
+    /// A page HUB looks at without a model, until something there changes.
+    public struct Watch: Decodable, Equatable {
+        public let url: String
+        public let minutes: Int
+        public let rule: String
+        public let value: String?
+    }
+    /// When a task ends by itself.
+    public struct Stop: Decodable, Equatable {
+        public let told: Bool?
+        public let at: Double?
+        public init(told: Bool? = nil, at: Double? = nil) { self.told = told; self.at = at }
+    }
+    /// An email HUB waits for, checked without a model.
+    public struct Mail: Decodable, Equatable, Identifiable {
+        public struct Found: Decodable, Equatable { public let from: String; public let subject: String }
+        public let id: String
+        public let what: String
+        /// "waiting", "arrived" or "expired".
+        public let status: String
+        public let createdAt: Double
+        public let until: Double
+        public let checkedAt: Double?
+        public let account: String?
+        /// The chat that asked for it and is told when it comes.
+        public let sessionId: String
+        public let found: Found?
     }
     public struct Job: Decodable, Equatable, Identifiable {
         public let id: String
@@ -4598,6 +4639,14 @@ public struct HubSchedule: Decodable, Equatable {
         public let sourceSessionId: String?
         /// For a task: the model it runs on (HUB 1.10.79 and later).
         public let runsOn: String?
+        public let runner: Runner?
+        /// It looks out for something and is quiet until then.
+        public let watching: Bool?
+        public let watch: Watch?
+        public let checkedAt: Double?
+        /// What is worth a message, in the user's words.
+        public let tellWhen: String?
+        public let stop: Stop?
         public var isReminder: Bool { kind == "reminder" }
     }
     public struct Heartbeat: Decodable, Equatable {
@@ -4612,8 +4661,11 @@ public struct HubSchedule: Decodable, Equatable {
         public let error: String?
     }
     public let revision: Int
+    /// True when HUB can change one setting of a job at a time (HUB 1.10.81 and later).
+    public let settings: Bool?
     public let heartbeat: Heartbeat
     public let jobs: [Job]
+    public let mail: [Mail]?
 }
 
 /// One job as the phone edits it.
@@ -4668,8 +4720,8 @@ public struct HubScheduleDraft: Equatable {
             (repeats != .every || everyMinutes >= 5) && (repeats != .daily || !days.isEmpty)
     }
 
-    /// The save command for the host.
-    public func command(calendar: Calendar = .current) -> [String: Any] {
+    /// Only when it happens, as HUB takes it.
+    public func when(calendar: Calendar = .current) -> [String: Any] {
         var when: [String: Any]
         switch repeats {
         case .once:
@@ -4686,8 +4738,13 @@ public struct HubScheduleDraft: Equatable {
                     "timezone": calendar.timeZone.identifier]
             if repeats == .yearly { when["month"] = parts.month ?? 1 }
         }
+        return when
+    }
+
+    /// The save command for the host.
+    public func command(calendar: Calendar = .current) -> [String: Any] {
         var job: [String: Any] = ["name": name.trimmingCharacters(in: .whitespacesAndNewlines), "kind": kind.rawValue,
-                                  "text": text.trimmingCharacters(in: .whitespacesAndNewlines), "when": when]
+                                  "text": text.trimmingCharacters(in: .whitespacesAndNewlines), "when": when(calendar: calendar)]
         if let id { job["id"] = id }
         return ["action": "save", "job": job]
     }
