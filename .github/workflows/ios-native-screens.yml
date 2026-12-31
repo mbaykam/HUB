@@ -9,7 +9,7 @@ name: Native iPhone screens
 #   node mobile/scripts/fetch-screens.mjs
 on:
   push:
-    branches: [codex/ios-native-screens]
+    branches: [claude/hub-build-62-screens]
   workflow_dispatch:
     inputs:
       test:
@@ -26,6 +26,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: swift test --package-path mobile/native
   # Macs with Xcode 27 can stay busy for a long time. The standard ones have
   # Xcode 26, which leaves out the iOS 27 screen sharing code but builds and
   # shows everything else. Good for a design review; it proves no release.
