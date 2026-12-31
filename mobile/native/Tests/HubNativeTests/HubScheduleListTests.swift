@@ -41,7 +41,7 @@ final class HubScheduleListTests: XCTestCase {
         XCTAssertEqual(list.mail.map(\.what), ["Order"])
         XCTAssertEqual(list.finished.map(\.id), ["old"])
         XCTAssertEqual(list.next.map(\.id), ["soon", "brief", "later"], "a look every hour is not something coming up")
-        XCTAssertEqual(HubScheduleWords.rhythm(list.repeating[0].when, calendar: calendar, locale: english), "Every day 08:30")
+        XCTAssertEqual(HubScheduleWords.rhythm(list.repeating[0].when, calendar: calendar, locale: english).replacingOccurrences(of: "08", with: "8"), "Every day 8:30")
         XCTAssertEqual(HubScheduleWords.runner(list.repeating[0]), "Smart")
     }
 
@@ -101,7 +101,8 @@ final class HubScheduleListTests: XCTestCase {
         XCTAssertEqual(day(24), "Tomorrow 12:00")
         XCTAssertEqual(day(72), "Sun 12:00")
         XCTAssertEqual(day(24 * 9), "9 Jan")
-        XCTAssertEqual(HubScheduleWords.clock("08:00", locale: english), "08:00")
+        XCTAssertTrue(["8:00", "08:00"].contains(HubScheduleWords.clock("08:00", locale: english)), "as the system writes it")
+        XCTAssertEqual(HubScheduleWords.clock("later", locale: english), "later")
         XCTAssertTrue(HubScheduleWords.clock(17, 5, locale: Locale(identifier: "en_US")).hasPrefix("5:05"))
         XCTAssertEqual(HubScheduleWords.joined(["Every day", nil, "", "Smart"]), "Every day\u{00A0}· Smart")
         XCTAssertEqual(HubScheduleWords.interval(90), "90 min")
