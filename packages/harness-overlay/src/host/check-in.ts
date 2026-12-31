@@ -8,6 +8,7 @@ import {BACKGROUND_RESULT_PLUGIN,finishedTurnText} from "./channels.ts";
 import {MAIN_CHANNEL,userAskedNow} from "./projects.ts";
 import {operationFailure} from "./operation-failure.ts";
 import {localMinutes} from "./native-push.ts";
+import {fallbackOf,type ModelRoute} from "./model-fallback.ts";
 
 import type {MarketsView} from "./markets.ts";
 
@@ -165,26 +166,35 @@ const textOf=(content:any)=>(Array.isArray(content)?content:[]).filter((b:any)=>
 export function installCheckIn(ctx:any,characters:any,markets:()=>{view(waitMs?:number):Promise<MarketsView>}|undefined,agendaText:(items:readonly PlannerItem[],now:number,zone:string)=>string){
   const zone=()=>{const local=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";try{const phone=characters.nativePush?.preferences?.()?.timeZone;return phone&&phone!=="UTC"?phone:local;}catch{return local;}};
   const items=()=>characters.planner?.snapshot?.().items??[],controller=()=>characters.host?.sessionController??ctx.sessionController;
+  /** What the look runs on: the main mode's model, or its second one while the first is used up. */
+  const runner=async(route:ModelRoute|undefined|null):Promise<{route?:ModelRoute;fallback?:ModelRoute;blocked?:string}>=>{
+    if(!route)return {};
+    const snapshot=characters.store.snapshot(),fallback=fallbackOf(snapshot,snapshot.mainId),reason=(r:ModelRoute)=>characters.quota?.reason?.(r.provider) as Promise<string|undefined>|undefined;
+    const blocked=await reason(route);if(!blocked)return {route,fallback};
+    return fallback&&!await reason(fallback)?{route:fallback}:{blocked};
+  };
   const service=new CheckInService(join(characters.store.root,"..","hub-check-in"),{
     now:()=>Date.now(),zone,quiet:()=>characters.nativePush?.preferences?.()?.quiet,items,agenda:()=>agendaText(items(),Date.now(),zone()),
     markets:async()=>markets()?.view(7000),
     async blocked(){
       await characters.ready;const snapshot=characters.store.snapshot(),route=snapshot.characters.find((c:any)=>c.id===snapshot.mainId)?.route;
       const release=characters.background?.acquire?.("check-in");if(characters.background?.acquire&&!release)return "busy";release?.();
-      return route?characters.quota?.reason?.(route.provider):undefined;
+      return (await runner(route)).blocked;
     },
     async decide(prompt,signal){
       await characters.ready;const snapshot=characters.store.snapshot(),character=snapshot.characters.find((c:any)=>c.id===snapshot.mainId)??snapshot.characters[0];
       if(!character?.route)throw Error("The assistant needs a model first.");
-      const blocked=await characters.quota?.reason?.(character.route.provider);if(blocked)throw Error(blocked);
+      const {route,fallback,blocked}=await runner(character.route);if(blocked||!route)throw Error(blocked??"The assistant needs a model first.");
       const release=characters.background?.acquire?.("check-in");if(characters.background?.acquire&&!release)throw Error("HUB is busy with other background work.");
       let handle:any;
       try{
         const tools=["hub_knowledge_search","hub_knowledge_read"].filter(name=>ctx.tools.get(name));
-        handle=await ctx.agents.create({sessionId:`hub-automation-check-in-${randomUUID()}`,meta:{cwd:process.cwd()},agentOptions:{...character.route,maxTokens:4000},signal,setup(agentCtx:any){
+        const sessionId=`hub-automation-check-in-${randomUUID()}`;
+        handle=await ctx.agents.create({sessionId,meta:{cwd:process.cwd()},agentOptions:{...route,maxTokens:4000},signal,setup(agentCtx:any){
           agentCtx.tools.presentAs("native");agentCtx.tools.restrict({allow:tools});
           agentCtx.systemPrompt.section({name:"hub:check-in",order:997,text:`You are ${character.name}, the user's own assistant.\n${character.instructions}\nThis is a private look at what is new, not a conversation. Only decide whether to write first.`});
           let requests=0;agentCtx.on("agent/request",async(_s:any,next:any)=>{if(++requests>5)throw Error("The check-in used its step limit");return next();},{prepend:true});
+          if(fallback)characters.fallbacks?.attach(sessionId,agentCtx,()=>({route:{...route,maxTokens:4000},fallback:{...fallback,maxTokens:4000}}));
         }});
         const cancel=()=>handle.agent.cancel({kind:"user"});signal.addEventListener("abort",cancel,{once:true});
         try{handle.agent.followup(createUserMessage({source:{kind:"plugin",plugin:"hub-check-in"},content:[{type:"text",text:prompt}]}));await handle.agent.whenIdle();signal.throwIfAborted();}
