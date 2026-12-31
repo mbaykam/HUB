@@ -37,9 +37,10 @@ export function computerRouteOf(s:HubCharactersState){
   const quick=s.characters.find(c=>c.id===s.voiceId);
   return s.computerRoute??(quick?.route&&!isUnrestricted(s,quick.id)?quick.route:s.characters.find(c=>c.id===s.mainId)?.route);
 }
-/** What the phone gets next to the saved state. */
-export function modeView(s:HubCharactersState){const route=computerRouteOf(s);return {modes:modesOf(s),defaultId:startingMode(s,"chat"),computer:route?{route,chosen:!!s.computerRoute}:null};}
+/** What the phone gets next to the saved state. `fallbacks`: a mode can have a second model. */
+export function modeView(s:HubCharactersState){const route=computerRouteOf(s);return {modes:modesOf(s),defaultId:startingMode(s,"chat"),computer:route?{route,chosen:!!s.computerRoute}:null,fallbacks:true};}
 
+const sameModel=(a:{provider:string;model:string},b:{provider:string;model:string})=>a.provider===b.provider&&a.model===b.model;
 const same=(a:string,b:string)=>a.trim().toLowerCase()===b.trim().toLowerCase();
 function freeTitle(modes:HubMode[],title:string){let next=title,n=2;while(modes.some(m=>same(m.title,next)))next=`${title} ${n++}`;return next;}
 /** Names inside HUB stay unique, also against the assistant's own name. */
@@ -64,22 +65,26 @@ export async function changeModes(s:HubCharactersState,command:ModeCommand,valid
   const modes=s.modes=modesOf(s);
   if(command.action==="mode-save"){
     const {title,icon,unrestricted,route,instructions}=command.mode,id=command.id;
+    const chosen=command.mode.fallback,kept=modes.find(m=>m.id===id)?.fallback;
+    // The same model again would fail the same way.
+    const wanted=chosen===undefined?kept:chosen??undefined,fallback=wanted&&!sameModel(wanted,route)?wanted:undefined;
     if(modes.some(m=>m.id!==id&&same(m.title,title)))throw new ModeError("mode-title-taken");
     if(id){
       const mode=modes.find(m=>m.id===id),character=s.characters.find(c=>c.id===id);
       if(!mode||!character)throw new ModeError("mode-missing");
       const next={...character,route,instructions};
-      await validate(next);
+      await validate(next);if(chosen&&fallback)await validate({...next,route:fallback});
       if(mode.made)next.name=freeName(s,title,id);
       s.characters=s.characters.map(c=>c.id===id?next:c);
       Object.assign(mode,{title,icon,unrestricted});
+      if(fallback)mode.fallback=fallback;else delete mode.fallback;
     }else{
       if(modes.length>=20||s.characters.length>=50)throw new ModeError("too-many-modes");
       const main=s.characters.find(c=>c.id===s.mainId)!;
       const character:HubCharacter={id:randomUUID(),name:freeName(s,title),avatar:"mint",description:"",instructions,route,speech:null,tools:structuredClone(main.tools),delegateTo:s.mainId};
-      await validate(character);
+      await validate(character);if(fallback)await validate({...character,route:fallback});
       s.characters.push(character);
-      modes.push({id:character.id,title,icon,unrestricted,made:true});
+      modes.push({id:character.id,title,icon,unrestricted,made:true,...(fallback?{fallback}:{})});
     }
   }else if(command.action==="mode-order"){
     const ids=command.ids;

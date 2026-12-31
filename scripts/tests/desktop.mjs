@@ -253,6 +253,7 @@ const taskFiles = Object.freeze({
     "planner-native.test.mjs",
     "research-native.test.mjs",
     "characters-native.test.mjs",
+    "model-fallback.test.mjs",
     "voice-character-handoff.test.mjs",
     "voice-profiles.test.mjs",
     "voice-task-continuation.test.mjs",

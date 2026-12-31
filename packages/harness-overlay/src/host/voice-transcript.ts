@@ -10,6 +10,10 @@ export function voiceTranscript(events: readonly any[]): VoiceTranscriptLine[] {
     } else if (event.type === "assistant/chunk" && event.data?.chunk?.type === "text-delta" && typeof event.data.chunk.text === "string") {
       if (!pending) { pending = { role: "assistant", text: "", final: false }; lines.push(pending); }
       pending.text = (pending.text + event.data.chunk.text).slice(-12000);
+    } else if (event.type === "llm/retry") {
+      // The request starts over, so its half answer does not count.
+      if (pending) lines.splice(lines.indexOf(pending), 1);
+      pending = undefined;
     } else if (event.type === "assistant/message") {
       const value = text(event.data?.message?.content);
       if (value.trim()) { if (pending) { pending.text = value; pending.final = true; } else lines.push({ role: "assistant", text: value, final: true }); }

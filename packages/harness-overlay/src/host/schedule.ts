@@ -1,4 +1,5 @@
-import {AUTOMATION_MODELS,TASK_STEPS,defaultAutomation,type AutomationModel,type AutomationTrigger,type HubAutomation} from "../automation-contract.ts";
+import {AUTOMATION_MODELS,TASK_STEPS,defaultAutomation,type AutomationModel,type AutomationRoute,type AutomationStop,type AutomationSwitch,type AutomationTrigger,type HubAutomation} from "../automation-contract.ts";
+import type {HubMode} from "../character-contract.ts";
 
 /** The simple face of HUB's automation engine, modelled on OpenClaw: a few
  * scheduled jobs (a reminder sent at a time, or a task HUB runs) and one
@@ -12,14 +13,26 @@ export type ScheduleWhen=
   /** `summary` is what an older phone app shows for a repeat it does not know. */
   |{kind:"yearly"|"monthly";month?:number;day:number;hour:number;minute:number;timezone:string;summary:string}
   |{kind:"other";summary:string};
-export interface ScheduleRun {at:number;status:string;text?:string}
+export interface ScheduleRun {at:number;status:string;text?:string;
+  /** It looked and had nothing to tell. */
+  quiet?:boolean;
+  /** It went on with the second model of its mode. */
+  switched?:AutomationSwitch}
+/** What a task runs on: HUB's quick model, one of the user's modes, or one model. */
+export interface ScheduleRunner {kind:"automatic"|"mode"|"model";modeId?:string;title?:string;icon?:string;route?:AutomationRoute}
+/** A page HUB looks at without a model, until something there changes. */
+export interface ScheduleWatch {url:string;minutes:number;rule:string;value?:string}
 export interface ScheduleJob {id:string;name:string;kind:"task"|"reminder";text:string;when:ScheduleWhen;enabled:boolean;state:string;status:string;nextAt?:number;last?:ScheduleRun;error?:string;sessionId?:string;
   /** For a reminder: the chat it was set in, so the phone can open it from the reminder. */
   sourceSessionId?:string;
   /** For a task: the user's choice, and the model it runs on now. */
-  model?:AutomationModel;runsOn?:string}
-export interface ScheduleHeartbeat {model?:AutomationModel;runsOn?:string;enabled:boolean;everyMinutes:number;start:string;end:string;timezone:string;checklist:string;nextAt?:number;last?:ScheduleRun;error?:string}
-export interface ScheduleView {revision:number;heartbeat:ScheduleHeartbeat;jobs:ScheduleJob[]}
+  model?:AutomationModel;runsOn?:string;runner?:ScheduleRunner;
+  /** Belongs under Watching: it looks for something and is silent until then. */
+  watching?:boolean;watch?:ScheduleWatch;checkedAt?:number;tellWhen?:string;stop?:AutomationStop}
+export interface ScheduleHeartbeat {model?:AutomationModel;runsOn?:string;runner?:ScheduleRunner;enabled:boolean;everyMinutes:number;start:string;end:string;timezone:string;checklist:string;nextAt?:number;last?:ScheduleRun;error?:string}
+/** `settings`: this HUB can change one setting of a job at a time. */
+export interface ScheduleView {revision:number;settings:true;heartbeat:ScheduleHeartbeat;jobs:ScheduleJob[]}
+export interface RunnerInfo {model:string;route?:AutomationRoute;modeId?:string;title?:string;icon?:string}
 interface Store {snapshot():{revision:number;automations:HubAutomation[]};change(command:any):Promise<{revision:number;automations:HubAutomation[]}>}
 
 const MANAGED=["id","revision","state","status","createdAt","updatedAt","nextAt","lastCheckAt","lastValue","lastMatch","pendingEvent","lastError","runs","failures","alertedAt"];
@@ -81,9 +94,34 @@ function daysBefore(month:number,day:number,count:number){
 }
 function last(job:HubAutomation):ScheduleRun|undefined{
   const run=job.runs.at(-1);
-  return run?{at:run.finishedAt??run.at,status:run.status,text:(run.result??run.error)?.slice(0,600)}:undefined;
+  return run?{at:run.finishedAt??run.at,status:run.status,text:(run.result??run.error)?.slice(0,600),...(run.quiet?{quiet:true}:{}),...(run.switched?{switched:run.switched}:{})}:undefined;
+}
+/** Something HUB looks at again and again, as opposed to work at set times. */
+export function isWatching(job:HubAutomation){
+  if(job.kind==="reminder"||job.kind==="heartbeat")return false;
+  if(job.watching!==undefined)return job.watching;
+  if(job.trigger.kind==="watch"||job.trigger.kind==="interval"||job.tellWhen||job.stop?.told)return true;
+  const done=job.runs.filter(r=>r.status==="completed"),quiet=done.filter(r=>r.quiet||r.result==="Nothing needed your attention.");
+  return done.length>1&&quiet.length*2>=done.length;
 }
 function strip(value:any){const copy={...value};for(const key of MANAGED)delete copy[key];return copy;}
+/** Automatic is the light model; a mode is its character; one model keeps the main instructions. */
+function runnerChoice(value:any,mainId:string,modes?:()=>HubMode[]):{characterId:string;model:AutomationModel;route:AutomationRoute|undefined}{
+  if(value?.kind==="automatic")return {characterId:mainId,model:"light",route:undefined};
+  if(value?.kind==="mode"){
+    const wanted=String(value.modeId??value.title??"").trim().toLowerCase(),mode=modes?.().find(m=>m.id===value.modeId||m.title.trim().toLowerCase()===wanted);
+    if(!mode)throw Error(`No such mode. The modes are: ${(modes?.()??[]).map(m=>m.title).join(", ")}`);
+    return {characterId:mode.id,model:"main",route:undefined};
+  }
+  if(value?.kind==="model"&&value.route)return {characterId:mainId,model:"main",route:value.route};
+  throw Error("Choose automatic, a mode or a model");
+}
+function stopChoice(value:any):AutomationStop|undefined{
+  if(value===null||value===undefined)return;
+  const at=value.at===undefined||value.at===null?undefined:typeof value.at==="string"?Date.parse(value.at):Number(value.at);
+  if(at!==undefined&&(!Number.isSafeInteger(at)||at<=0))throw Error("stop.at must be an ISO date and time with its UTC offset");
+  return value.told||at?{...(value.told?{told:true}:{}),...(at?{at}:{})}:undefined;
+}
 function modelChoice(value:unknown,saved:HubAutomation|undefined):{model?:AutomationModel}{
   if(value===undefined||value===null)return saved?{}:{model:"light"};
   if(!AUTOMATION_MODELS.includes(value as AutomationModel))throw Error("model is light (watches and simple checks) or main (work that needs real judgement)");
@@ -91,8 +129,16 @@ function modelChoice(value:unknown,saved:HubAutomation|undefined):{model?:Automa
 }
 const heartbeatOf=(automations:HubAutomation[])=>automations.find(j=>j.kind==="heartbeat"&&j.state!=="cancelled");
 
-export function scheduleView(snapshot:{revision:number;automations:HubAutomation[]},timezone:string,now=Date.now(),modelOf?:(characterId:string,model?:AutomationModel)=>string|undefined):ScheduleView{
-  const model=(j:HubAutomation)=>{const runsOn=modelOf?.(j.characterId,j.model);return {model:j.model??"main" as const,...(runsOn?{runsOn}:{})};};
+export function scheduleView(snapshot:{revision:number;automations:HubAutomation[]},timezone:string,now=Date.now(),runnerOf?:(characterId:string,model?:AutomationModel,own?:AutomationRoute)=>RunnerInfo|string|undefined):ScheduleView{
+  const model=(j:HubAutomation)=>{
+    const found=runnerOf?.(j.characterId,j.model,j.route),info=typeof found==="string"?{model:found}:found;
+    const kind=j.route?"model" as const:j.model==="light"?"automatic" as const:"mode" as const,mode:RunnerInfo|undefined=kind==="mode"?info:undefined;
+    return {model:j.model??"main" as const,...(info?{runsOn:info.model}:{}),
+      runner:{kind,...(mode?.modeId?{modeId:mode.modeId}:{}),...(mode?.title?{title:mode.title}:{}),...(mode?.icon?{icon:mode.icon}:{}),...((info as RunnerInfo|undefined)?.route?{route:(info as RunnerInfo).route}:{})}};
+  };
+  const extra=(j:HubAutomation)=>({...(isWatching(j)?{watching:true}:{}),
+    ...(j.trigger.kind==="watch"?{watch:{url:j.trigger.url,minutes:Math.round(j.trigger.seconds/60),rule:j.trigger.rule,...(j.trigger.value!==undefined?{value:j.trigger.value}:{})}}:{}),
+    ...(j.lastCheckAt?{checkedAt:j.lastCheckAt}:{}),...(j.tellWhen?{tellWhen:j.tellWhen}:{}),...(j.stop?{stop:j.stop}:{})});
   const beat=heartbeatOf(snapshot.automations);
   const heartbeat:ScheduleHeartbeat=beat
     ?{enabled:beat.state==="active",everyMinutes:Math.round((beat.trigger as {seconds:number}).seconds/60),start:hhmm(beat.activeHours?.start??480),end:hhmm(beat.activeHours?.end??1380),
@@ -103,15 +149,15 @@ export function scheduleView(snapshot:{revision:number;automations:HubAutomation
     .map(j=>({id:j.id,name:j.title,kind:j.kind==="reminder"?"reminder" as const:"task" as const,text:j.prompt,when:whenOf(j.trigger),
       enabled:j.state==="active",state:j.state,status:j.status,nextAt:j.state==="active"?j.nextAt:undefined,last:last(j),error:j.lastError,
       sessionId:j.kind==="reminder"?undefined:j.runs.at(-1)?.sessionId,
-      ...(j.kind==="reminder"?{}:model(j)),
+      ...(j.kind==="reminder"?{}:{...model(j),...extra(j)}),
       ...(j.kind==="reminder"&&j.sourceSessionId?{sourceSessionId:j.sourceSessionId}:{})}))
     .sort((a,b)=>(a.nextAt??Number.MAX_SAFE_INTEGER)-(b.nextAt??Number.MAX_SAFE_INTEGER));
-  return {revision:snapshot.revision,heartbeat,jobs};
+  return {revision:snapshot.revision,settings:true,heartbeat,jobs};
 }
 
 /** One simple command against the engine. Store revisions are handled here,
  * so a phone or a chat never has to carry them. */
-export async function changeSchedule(store:Store,mainId:string,command:any,options:{timezone:string;sourceSessionId?:string}){
+export async function changeSchedule(store:Store,mainId:string,command:any,options:{timezone:string;sourceSessionId?:string;modes?:()=>HubMode[]}):Promise<{revision:number;automations:HubAutomation[]}>{
   const state=store.snapshot(),revision=state.revision;
   const find=(id:unknown)=>state.automations.find(j=>j.id===id&&j.kind!=="heartbeat"&&j.state!=="cancelled");
   if(command?.action==="save"){
@@ -133,11 +179,43 @@ export async function changeSchedule(store:Store,mainId:string,command:any,optio
     if(input.id&&!existing)throw Error("That job no longer exists; list the jobs first");
     if(existing&&(existing.status==="running"||existing.status==="checking"))throw Error("This job is running now; try again when it finishes");
     const base=existing??{...defaultAutomation,dailyMaxRuns:24,dailyBudget:.5};
+    // A chat names a mode by its title; the plain words light and main end a choice of one model.
+    const choice=input.mode?runnerChoice({kind:"mode",title:input.mode},mainId,options.modes):input.runner?runnerChoice(input.runner,mainId,options.modes)
+      :input.model!==undefined&&input.model!==null?{characterId:mainId,...modelChoice(input.model,undefined),route:undefined}:undefined;
     const automation={...strip(base),title:name.slice(0,160),prompt:text.slice(0,12000),characterId:existing?.characterId??mainId,
       trigger:triggerOf(input.when,options.timezone),kind,tools:kind==="reminder"?base.tools:[...new Set([...base.tools,"hub_home_tiles"])],maxSteps:kind==="reminder"?1:existing?.kind==="reminder"?TASK_STEPS:base.maxSteps,
-      ...(kind==="reminder"?{model:undefined}:modelChoice(input.model,existing?.kind==="reminder"?undefined:existing)),
+      ...(kind==="reminder"?{model:undefined,route:undefined,tellWhen:undefined,stop:undefined,watching:undefined}:{
+        ...(choice??modelChoice(undefined,existing?.kind==="reminder"?undefined:existing)),
+        ...(input.tellWhen!==undefined?{tellWhen:String(input.tellWhen??"").trim().slice(0,1000)||undefined}:{}),
+        ...(input.stop!==undefined?{stop:stopChoice(input.stop)}:{}),...(typeof input.watching==="boolean"?{watching:input.watching}:{})}),
       notification:"pwa",sourceSessionId:existing?.sourceSessionId??options.sourceSessionId};
     return store.change({action:"save",id:existing?.id,revision,automation});
+  }
+  // One setting of a job, from its page in the app. Everything else stays.
+  if(command?.action==="set"){
+    const job=find(command.id),set=command.set??{};if(!job)throw Error("That job no longer exists; list the jobs first");
+    if(job.status==="running"||job.status==="checking")throw Error("This job is running now; try again when it finishes");
+    const next:any=strip(job),reminder=job.kind==="reminder";
+    if(set.name!==undefined){next.title=String(set.name).trim().slice(0,160);if(!next.title)throw Error("Give it a name");}
+    if(set.text!==undefined){next.prompt=String(set.text).trim().slice(0,12000);if(!next.prompt)throw Error(reminder?"A reminder needs a text":"Say what HUB should do");}
+    if(!reminder){
+      if(set.runner!==undefined)Object.assign(next,runnerChoice(set.runner,mainId,options.modes));
+      if(set.tellWhen!==undefined)next.tellWhen=String(set.tellWhen??"").trim().slice(0,1000)||undefined;
+      if(set.stop!==undefined)next.stop=stopChoice(set.stop);
+    }
+    if(set.when!==undefined)next.trigger=triggerOf(set.when,options.timezone);
+    if(set.minutes!==undefined){
+      const minutes=Math.round(Number(set.minutes));
+      if(!["interval","watch"].includes(job.trigger.kind))throw Error("This job does not run every so often");
+      if(!(minutes>=5&&minutes<=10080))throw Error("Check every 5 minutes or less often");
+      next.trigger={...job.trigger,seconds:minutes*60};
+    }
+    if(set.watch!==undefined){
+      if(job.trigger.kind!=="watch")throw Error("This job does not look at one page");
+      const {value:_old,...trigger}=job.trigger,rule=set.watch.rule;
+      next.trigger={...trigger,...next.trigger.seconds?{seconds:next.trigger.seconds}:{},rule,...(rule==="changed"?{}:{value:String(set.watch.value??"")})};
+    }
+    return store.change({action:"save",id:job.id,revision,automation:next});
   }
   if(["pause","resume","delete","run-once"].includes(command?.action)){
     const job=find(command.id);if(!job)throw Error("That job no longer exists; list the jobs first");
@@ -177,7 +255,9 @@ export const SCHEDULE_TOOL_DESCRIPTION="Scheduled jobs and the heartbeat (like c
   "when: {kind:\"once\",at:\"2026-11-21T09:00:00+03:00\"} (always include the user's UTC offset), {kind:\"every\",minutes:120}, {kind:\"daily\",time:\"08:30\",days:[1,2,3,4,5]} (0 is Sunday; omit days for every day), {kind:\"monthly\",day:1,time:\"09:00\"} {kind:\"yearly\",month:3,day:4,time:\"09:00\"} or, for a task, {kind:\"watch\",url:\"https://…\",rule:\"changed\",minutes:60} to act when a public page changes (rule contains, not-contains, above or below needs value). "+
   "Use yearly for birthdays and other dates that return each year, never once; daysBefore:[5,1,0] makes the reminders 5 days before, the day before and on the day in one save. "+
   "A task or the heartbeat runs on model light, a quick cheaper model, unless you set model main: keep light for watches, price or news checks and everything that only looks something up, and use main only when the job needs real judgement or good writing. The list shows the model in runsOn. "+
+  "The user can also have a task run on one of their modes: set mode to its title, only when they ask for it. "+
+  "For something to look out for (a price, an answer, a change), set watching true, tellWhen to what is worth a message in the user's words, and stop {told:true} when one message is enough or stop {at:\"2026-12-01T00:00:00+03:00\"} when it ends on a day; without stop it goes on. "+
   "Write the task so that a model without this chat can do it: the pages to read, what counts as new, what is already known. Do not put a step limit in it. After you save a new task, try it once with run, which waits for the result, and only then say that it is set up; if it failed, fix it and try again. "+
   "The heartbeat is one periodic check, every 30 or more minutes within active hours, of a short checklist; it stays silent unless something needs the user. Change it only when the user asks. "+
-  "Actions: list; save (job: name, kind, text, when, model; include id to edit); pause, resume, delete or run (now) with id; heartbeat (heartbeat: enabled, everyMinutes, start, end as HH:MM, checklist, model). "+
+  "Actions: list; save (job: name, kind, text, when, model, mode, watching, tellWhen, stop; include id to edit); pause, resume, delete or run (now) with id; heartbeat (heartbeat: enabled, everyMinutes, start, end as HH:MM, checklist, model). "+
   "Personal to-dos and calendar entries belong in hub_planner instead; a planner entry does not notify by itself, so add a reminder job when the user wants to be told at a time.";

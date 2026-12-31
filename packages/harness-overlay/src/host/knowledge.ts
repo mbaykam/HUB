@@ -41,6 +41,14 @@ import {installVoiceMediaContext} from "./voice-media.ts";
 
 // Native hooks/tool registries remain the permission boundary. Curator itself
 // has no tools; ordinary recall goes through the conversation-owned registry.
+/** The graph as a page gets it: every note and every link between them, without
+ * the evidence behind each link. That was two thirds of the download (592 of
+ * 905 KB on 2026-12-31, and the phone refuses a reply over 1 MB) and no page
+ * reads it from here: a link that is opened asks for its own with
+ * `view=neighbors`, `view=path` or `view=evidence`. */
+export function graphForClients<T extends object>(graph:T):Omit<T,"relationships">{
+  const {relationships:_,...page}=graph as T&{relationships?:unknown};return page as Omit<T,"relationships">;
+}
 /** Pictures and files from chats, for the phone's graph: each with the chats
  * it came from. Read from chat archives (cached by version), at most 80. */
 const assetCache=new Map<string,{version:number;assets:{id:string;name:string;mediaType:string}[]}>();
@@ -441,7 +449,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
           const graph=await store.graph(),library=await curator.library().catch(()=>({history:[]} as import("./knowledge-library.ts").LibraryState)),last=library.history.at(-1);
           // The user's own notes (Notes) are shown in Knowledge as their own section, apart from the knowledge domains.
           const myNotes=await notesStore.list().then(list=>list.slice(0,400).map(({id,title,folder,updatedAt,pinned})=>({id,title,folder,updatedAt,pinned}))).catch(()=>[]);
-          send(res,200,{...graph,assets:await graphAssets(store,graph),myNotes,library:{approved:!!library.approvedAt,
+          send(res,200,{...graphForClients(graph),assets:await graphAssets(store,graph),myNotes,library:{approved:!!library.approvedAt,
             ...(library.plan?{plan:{id:library.plan.id,at:library.plan.at,note:library.plan.note,changes:library.plan.changes}}:{}),
             ...(last?{last:{at:last.at,status:last.status,note:last.note,changes:last.changes.slice(0,20)}}:{})}});return;}
         if(view==="neighbors"){send(res,200,await store.neighbors(query.get("id")??"",query.get("cursor")??"",Number(query.get("limit")??30)));return;}

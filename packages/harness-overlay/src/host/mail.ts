@@ -16,7 +16,8 @@ import {dirname, join} from "node:path";
 import {randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import type {IncomingMessage, ServerResponse} from "node:http";
-import {MAIL_EXPECT_GUIDE, MAIL_EXPECT_PARAMETERS, MAIL_EXPECT_TOOL, MailExpectStore, arrivalPrompt, checkWaits, expectQuery, parseExpect} from "./mail-expect.ts";
+import {sameModel} from "./model-fallback.ts";
+import {MAIL_EXPECT_GUIDE, MAIL_EXPECT_PARAMETERS, MAIL_EXPECT_TOOL, MailExpectStore, mailWaits, arrivalPrompt, checkWaits, expectQuery, parseExpect} from "./mail-expect.ts";
 
 export interface MailAccount { address: string; password: string; savedAt: number }
 export interface MailDraft { id: string; sessionId: string; from?: string; to: string; cc: string; subject: string; body: string; replyTo?: string; createdAt: number; dismissed: boolean }
@@ -125,8 +126,11 @@ export function installMail(ctx: any, characters: any, store = new MailStore()) 
     const header = exec.agent?.session?.header;
     if (!header || header.origin === "subagent" || typeof header.id !== "string" || header.id.startsWith("hub-")) throw Error("Mail is only available in a chat with the user, not in helpers.");
     const s = characters.store?.snapshot?.(), current = characters.effectiveCharacter?.(header.id);
+    // On its second model a mode reads mail like on its first, but never an uncensored one.
+    const spare = characters.fallbacks?.standingIn?.(header.id)?.to;
+    if (s && spare && s.modes?.some((m: any) => m.unrestricted && sameModel(s.characters.find((c: any) => c.id === m.id)?.route, spare))) throw Error("Mail is not available while an uncensored model stands in for this mode. Try again when the mode's own model is back.");
     const sameProvider = s && current && !isUnrestricted(s, current.id) && (isMade(s, current.id) || current.id === s.voiceId && characters.voiceCalls?.has(header.id))
-      && current.route?.provider === s.characters.find((c: any) => c.id === s.mainId)?.route?.provider;
+      && (spare ?? current.route)?.provider === s.characters.find((c: any) => c.id === s.mainId)?.route?.provider;
     if (!s || !current || current.id !== s.mainId && !sameProvider) {
       const title = s?.characters ? modeTitle(s, s.mainId) : "Smart";
       throw Error(`Mail is only available with the ${title} model. Ask the user to switch this chat to ${title}.`);
@@ -179,6 +183,7 @@ export function installMail(ctx: any, characters: any, store = new MailStore()) 
   // Expected mail is checked by HUB itself: IMAP only, no model, until it arrives.
   const expects = new MailExpectStore(store.root), expectsReady = expects.load();
   void expectsReady.catch(() => {});
+  characters.mailWaits = mailWaits(expects, expectsReady);
   const lifetime = new AbortController();
   let checking: Promise<void> | undefined;
   const check = () => checking ??= (async () => {
