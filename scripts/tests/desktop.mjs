@@ -132,6 +132,7 @@ const taskFiles = Object.freeze({
     "public-address.test.mjs",
     "helper-work.test.mjs",
     "schedule.test.mjs",
+    "schedule-settings.test.mjs",
     "automations.test.mjs",
     "automations-ui.test.mjs",
     "native-notification-links.test.mjs",

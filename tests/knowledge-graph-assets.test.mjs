@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {graphAssets} from '../packages/harness-overlay/src/host/knowledge.ts';
+import {graphAssets,graphForClients} from '../packages/harness-overlay/src/host/knowledge.ts';
 
 test('pictures shown in replies and files from chats become graph assets linked to their chat',async()=>{
  const file={id:'a'.repeat(64),name:'menu.pdf',mediaType:'application/pdf'};
@@ -25,4 +25,11 @@ test('an app HUB built belongs to the domain where the notes from its chat are f
  const [saved]=await graphAssets(store,{nodes,edges,memberships});
  assert.equal(saved.title,'Tip calculator.html');assert.equal(saved.domainId,'money');assert.deepEqual(saved.conversationIds,[chat]);
  const [loose]=await graphAssets(store,{nodes,edges:[],memberships});assert.equal('domainId' in loose,false,'nothing is guessed');
+});
+
+test('the graph a page downloads leaves out the evidence behind each link and keeps everything else',()=>{
+ const graph={secondBrain:true,nodes:[{id:'a'}],edges:[{source:'a',target:'b'}],memberships:[{nodeId:'a',domainId:'d'}],domains:[],similarities:[],relationships:[{id:'r',evidence:['long text']}]};
+ const page=graphForClients(graph);
+ assert.equal('relationships' in page,false);assert.deepEqual(Object.keys(page),['secondBrain','nodes','edges','memberships','domains','similarities']);
+ assert.equal(graph.relationships.length,1,'HUB itself still has it');
 });

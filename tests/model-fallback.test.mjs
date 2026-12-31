@@ -67,6 +67,9 @@ test("a reply that broke off goes on with the mode's second model, once, and the
   assert.deepEqual([mark.from,mark.to,mark.why,mark.mode],["big","other","limit","Smart"]);assert.ok(mark.until>Date.now());
   assert.equal(w.models.own.requests.length,1);assert.equal(w.models.spare.requests.length,1);
   assert.doesNotMatch(JSON.stringify(w.models.spare.requests[0].messages),/Half an ans/,"the broken half is not part of the chat");
+  assert.match(w.models.spare.requests[0].system,/Be kind\./);
+  // Going on by itself after a limit still waits for the mode's own model.
+  assert.deepEqual([w.characters.ownRoute("chat",spare),w.characters.ownRoute("chat",own)],[own,undefined]);
 });
 
 test("what a tool already did is not done again by the second model",async t=>{
@@ -82,6 +85,7 @@ test("the next message does not wait for the broken model, says so before the an
   assert.equal(w.models.own.requests.length,1,"the used-up model is left alone");assert.equal(second.answer,"Two.");
   assert.equal(second.marks.length,1);markOf(second.marks[0]);
   assert.ok(second.order.indexOf("llm/retry")<second.order.indexOf("assistant/message"));
+  assert.match(w.models.spare.requests[1].system,/spare\/other/,"and it knows which model it is");
   w.characters.fallbacks.wake(own);
   const third=await w.say("Third");assert.equal(third.answer,"Back.");assert.equal(third.marks.length,0);
 });

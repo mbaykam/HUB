@@ -252,3 +252,15 @@ test("a call says why there is no answer, in the user's language, and never read
   assert.deepEqual(f.output.slice(4).map(e=>e.text??e.status),["Half an answer","error"]);
   assert.doesNotMatch(JSON.stringify(f.output),/max_tokens|10\.0/);await f.voice.close();
 });
+
+test("a call that goes on with another model says that it starts over, and keeps what an earlier step said", async () => {
+  const f=fixture(),spoken=f.voice.speak(1,"Any news?",f.sink,"en");f.claim(1);
+  const say=text=>f.emit("assistant/chunk",{turn:1,chunk:{type:"text-delta",text}});
+  say("I will look.");f.emit("assistant/message",{turn:1,message:{content:[{type:"text",text:"I will look."}]}});
+  // Broke off before a word was said: nothing to explain.
+  f.emit("llm/retry",{turn:1,step:2,provider:"own",policyKey:"hub-fallback:{}"});say("There");
+  f.emit("llm/retry",{turn:1,step:2,provider:"own",policyKey:"hub-fallback:{}"});say("There is one letter.");
+  f.emit("turn/end",{turn:1,reason:{kind:"completed"}});await spoken;
+  assert.deepEqual(f.output.filter(e=>e.type==="text").map(e=>e.text.trim()),["I will look.","There","… Sorry, let me start again.","There is one letter."]);
+  await f.voice.close();
+});
