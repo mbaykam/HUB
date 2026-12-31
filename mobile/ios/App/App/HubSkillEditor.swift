@@ -98,7 +98,7 @@ struct HubSkillEditor: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { if edited { Button("Cancel") { discards = true }.disabled(busy) } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { Task { await save() } }.disabled(busy || !edited || !draft.isValid).accessibilityIdentifier("hub.skill.save")
+                Button("Save") { Task { await save() } }.disabled(busy || !edited).accessibilityIdentifier("hub.skill.save")
             }
         }
         .confirmationDialog(skill == nil ? "Discard this skill?" : "Discard your changes?", isPresented: $discards, titleVisibility: .visible) {
@@ -120,7 +120,6 @@ struct HubSkillEditor: View {
 
     private func save() async {
         guard !busy else { return }
-        if skill != nil && !edited { dismiss(); return }
         if let problem = draft.problem {
             refusal = problem.words
             return
