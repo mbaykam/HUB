@@ -9,6 +9,7 @@ struct HubScheduleItemView: View {
     let openChat: (HubConversationChoice) -> Void
     @ObservedObject private var model = HubScheduleModel.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var type
     @State private var names: [String: String] = [:]
     @State private var editing = false
     @State private var deleting = false
@@ -127,15 +128,22 @@ struct HubScheduleItemView: View {
         }
     }
 
-    private func value(_ title: LocalizedStringKey, _ text: String, under: String? = nil) -> some View {
-        HStack {
-            Text(title)
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(text).lineLimit(1)
-                if let under { Text(under).font(.caption).lineLimit(1) }
+    @ViewBuilder private func value(_ title: LocalizedStringKey, _ text: String, under: String? = nil) -> some View {
+        if type.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                Text(under.map { text + " (" + $0 + ")" } ?? text).font(.subheadline).foregroundStyle(.secondary)
             }
-            .foregroundStyle(.secondary)
+        } else {
+            HStack {
+                Text(title)
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(text).lineLimit(1)
+                    if let under { Text(under).font(.caption).lineLimit(1) }
+                }
+                .foregroundStyle(.secondary)
+            }
         }
     }
 

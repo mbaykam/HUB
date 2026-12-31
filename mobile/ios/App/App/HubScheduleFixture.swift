@@ -19,7 +19,7 @@ final class HubScheduleFixture {
         return tiles
     }()
     private static let small = ProcessInfo.processInfo.arguments.contains("--hub-native-small-schedule-tile")
-    static let tileSizes = small ? ["schedule": "small"] : [:]
+    static let tileSizes = small ? ["schedule": "small", "usage": "small"] : [:]
     /// Every chat then shows a reply that another model wrote.
     static let chatAsked = ProcessInfo.processInfo.arguments.contains("--hub-native-second-model")
 

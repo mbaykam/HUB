@@ -195,21 +195,24 @@ struct HubScheduleRow: View {
     var trailing: String?
     var warning = false
     var dimmed = false
+    /// With very large type the time goes below, or no room is left for the name.
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: warning ? "exclamationmark.triangle" : icon)
                 .foregroundStyle(warning ? HubTint.warm : dimmed ? HubWorkspacePalette.muted : HubWorkspacePalette.icon)
-                .frame(width: 24)
+                .frame(minWidth: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body).foregroundStyle(dimmed ? HubWorkspacePalette.muted : Color.primary).lineLimit(2)
+                if type.isAccessibilitySize, let trailing { Text(trailing).font(.subheadline).foregroundStyle(.secondary) }
                 if !detail.isEmpty {
                     Text(detail).font(.subheadline).foregroundStyle(warning ? HubTint.warm : Color.secondary).lineLimit(2)
                 }
             }
             Spacer(minLength: 0)
-            if let trailing { Text(trailing).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1) }
+            if !type.isAccessibilitySize, let trailing { Text(trailing).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1) }
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
