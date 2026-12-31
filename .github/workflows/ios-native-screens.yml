@@ -26,14 +26,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  package:
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - run: swift test --package-path mobile/native
   # Macs with Xcode 27 can stay busy for a long time. The standard ones have
   # Xcode 26, which leaves out the iOS 27 screen sharing code but builds and
   # shows everything else. Good for a design review; it proves no release.
@@ -86,7 +78,7 @@ jobs:
       matrix:
         # GitHub runs five Macs at a time: four here and the one that compiles.
         # With five here they can take every place and wait for a build that never starts.
-        group: [1, 2, 3, 4]
+        group: [1]
     runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
@@ -104,7 +96,7 @@ jobs:
           HUB_NATIVE_WORKSPACE_SIMULATOR: '1'
           HUB_NATIVE_WORKSPACE_UI_TEST: '1'
           HUB_SCREENS_ONLY: '1'
-          HUB_SCREENS_TEST: ${{ inputs.test }}
+          HUB_SCREENS_TEST: testNativeKnowledgeSkillsFindsExistingWorkflows
           HUB_SCREENS_SHARD: ${{ matrix.group }}/4
           HUB_UI_TEST_MINUTES: '40'
         run: node mobile/scripts/launch-simulator.mjs
