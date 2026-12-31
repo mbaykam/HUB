@@ -33,9 +33,10 @@ extension HubHomeView {
             Text(missingText(need)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Try again", action: connect).fontWeight(.semibold).frame(minHeight: 44)
+            Button(action: connect) { Text("Try again").fontWeight(.semibold).frame(minHeight: 44) }
         }
         .font(.subheadline)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hub.home.missing")
     }
 

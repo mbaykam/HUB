@@ -1544,7 +1544,10 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respond(with: answer)
             return
         }
-        if let answer = HubScheduleFixture.shared.answer(for: request, body: requestJSON) { return answer }
+        if let answer = HubScheduleFixture.shared.answer(for: request, body: requestJSON) {
+            respond(with: answer)
+            return
+        }
         if let answer = HubSkillsFixture.shared.answer(for: request, body: requestJSON) {
             respond(with: answer)
             return
