@@ -1,0 +1,75 @@
+name: Signing checks on Intel (scratch, no credentials)
+on:
+  push:
+    branches: [claude/hub-build-62-intel]
+permissions:
+  contents: read
+  actions: read
+env:
+  ARTIFACT_RUN: '52895765877'
+  HUB_PROBE_ARTIFACT_SOURCE_SHA: 0558edbefb630e9397f8d01390b3c0c0e8707d7d
+jobs:
+  checks:
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6
+        with: { version: 11.7.0, run_install: false }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with: { node-version: '24', cache: pnpm, cache-dependency-path: mobile/pnpm-lock.yaml }
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: HUB-installed-ui-0558edbefb630e9397f8d01390b3c0c0e8707d7d
+          path: mobile/build
+          run-id: ${{ env.ARTIFACT_RUN }}
+          github-token: ${{ github.token }}
+      - name: The checks of the sign job
+        env:
+          HUB_REQUIRE_INSTALLED_UI: '1'
+          HUB_RUN_WEBKIT_PROBE: '1'
+          HUB_RUN_WEBKIT_TRANSPORT_PROBE: '1'
+          HUB_INSTALLED_UI_DOCUMENT_PATH: ${{ github.workspace }}/mobile/build/installed-ui/document.html
+          HUB_INSTALLED_UI_EVIDENCE_DIR: ${{ github.workspace }}/mobile/build/installed-ui-evidence
+        run: |
+          node scripts/verify-installed-ui-artifact.mjs verify
+          pnpm ios:prepare
+          pnpm check
+          swift test --package-path native
+          swift test --package-path probes/InstalledUIOrigin || swift test --package-path probes/InstalledUIOrigin
+  renderer:
+    runs-on: macos-26-intel
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version: '24' }
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: HUB-installed-ui-0558edbefb630e9397f8d01390b3c0c0e8707d7d
+          path: mobile/build
+          run-id: ${{ env.ARTIFACT_RUN }}
+          github-token: ${{ github.token }}
+      - run: node mobile/scripts/verify-installed-ui-artifact.mjs verify
+      - run: node mobile/scripts/check-installed-renderer.mjs
+        env:
+          HUB_INSTALLED_UI_DOCUMENT_PATH: ${{ github.workspace }}/mobile/build/installed-ui/document.html
+  archive:
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093
+        with: { version: 11.7.0, run_install: false }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version: '24', cache: pnpm, cache-dependency-path: mobile/pnpm-lock.yaml }
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm ios:prepare
+      - run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/HUB.xcarchive" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO archive | tail -5
+        shell: bash -eo pipefail {0}
