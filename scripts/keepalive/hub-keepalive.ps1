@@ -49,6 +49,10 @@ function Test-Busy {
 # Every part of HUB that listens must say something, even if only "not allowed".
 # No password is needed for that and nothing is read.
 function Test-Answers($hub) {
+  # HUB checks itself every minute. After five failures in a row it asks for a
+  # fresh start here; an old request no longer counts.
+  $stuck = Join-Path $Data 'hub-health\stuck'
+  if ((Test-Path -LiteralPath $stuck) -and ((Get-Date) - (Get-Item -LiteralPath $stuck).LastWriteTime).TotalMinutes -lt 3) { return $false }
   $ids = @($hub | ForEach-Object { $_.Id })
   $ports = @(Get-NetTCPConnection -State Listen | Where-Object { $ids -contains $_.OwningProcess -and $_.LocalAddress -in '127.0.0.1', '0.0.0.0', '::', '::1' })
   if ($ports.Count -eq 0) { return $false }

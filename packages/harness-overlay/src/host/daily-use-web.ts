@@ -30,7 +30,27 @@ export function installDailyUseWeb(ctx:any){
   let listing:{value:Promise<any>;generation:number;at:number;done:boolean}|undefined,generation=0;
   const observes=typeof ctx.on==="function";
   const offEvents=observes?ctx.on("session/event",()=>{generation++;},{global:true}):undefined;
-  const listSessions=()=>{
+  // Only an open chat can change. So after the first full reading the stored
+  // ones are kept, the open ones are looked at directly (no disk, well under a
+  // millisecond each), and a full reading follows now and then in the background.
+  const service=(name:string)=>ctx.get?.(name)??ctx[name],FACTS=["title","sessionListMetadata","subagent"];
+  let stored:Map<string,any>|undefined,storedAt=0,reading:Promise<any>|undefined;
+  const closedLately=new Map<string,{item:any;at:number}>();
+  const openItem=(s:any)=>{const h=s.header,before=stored?.get(h.id),values={...before?.projections?.values,...service("sessionProjections").cachedSnapshot(s,FACTS)?.values},listed=values.sessionListMetadata;
+    return {...before,sessionId:h.id,...(h.origin?{origin:h.origin}:{}),running:service("agents")?.get?.(h.id)?.status==="running",blank:listed?.blank??s.seq===0,updatedAt:Math.max(Number(h.createdAt)||0,listed?.lastPromptAt??0),projections:{...before?.projections,values}};};
+  const canFollow=()=>observes&&typeof service("sessions")?.list==="function"&&typeof service("sessionProjections")?.cachedSnapshot==="function";
+  const readAll=()=>reading??=(async()=>{const at=Date.now(),result=await ctx.sessionController.list({},AbortSignal.timeout(20000));
+    const next=new Map<string,any>(result.items.map((s:any)=>[s.sessionId,s]));
+    for(const [id,late] of closedLately)if(late.at>=at)next.set(id,late.item);else closedLately.delete(id);
+    stored=next;storedAt=Date.now();})().finally(()=>{reading=undefined;});
+  const offClosed=observes?ctx.on("session/disposed",(s:any)=>{try{if(!s?.header?.id||!canFollow())return;const item={...openItem(s),running:false};closedLately.set(item.sessionId,{item,at:Date.now()});stored?.set(item.sessionId,item);}catch{/* the next full reading has it */}},{global:true}):undefined;
+  const listSessions=async():Promise<{items:any[]}>=>{
+    if(!canFollow())return readListing();
+    if(!stored)await readAll();else if(Date.now()-storedAt>10*60000)void readAll().catch(()=>{});
+    const all=new Map(stored!);for(const s of service("sessions").list())if(s.header?.cwd!==undefined||all.has(s.header?.id))all.set(s.header.id,openItem(s));
+    return {items:[...all.values()].sort((a,b)=>b.updatedAt-a.updatedAt)};
+  };
+  const readListing=()=>{
     if(listing&&listing.generation===generation&&(!listing.done||observes&&Date.now()-listing.at<30000))return listing.value;
     const entry={value:ctx.sessionController.list({},AbortSignal.timeout(20000)),generation,at:Date.now(),done:false};listing=entry;
     entry.value.then(()=>{entry.done=true;},()=>{if(listing===entry)listing=undefined;});
@@ -135,7 +155,7 @@ export function installDailyUseWeb(ctx:any){
         send(200,{document:artifactDocument(app,files),name:app.name,at:app.at});
       }finally{observation[Symbol.dispose]();}
     }catch{send(503,{error:"native-state-unavailable"});}
-  }}));return()=>{offSend?.();offLive();offScreenshot();offEvents?.();ended.clear();off.forEach((f:any)=>f());};
+  }}));return()=>{offSend?.();offLive();offScreenshot();offEvents?.();offClosed?.();ended.clear();off.forEach((f:any)=>f());};
 }
 
 const SCREENSHOT_TOOLS=new Set(["hub_capture_desktop","hub_show_screenshot"]);

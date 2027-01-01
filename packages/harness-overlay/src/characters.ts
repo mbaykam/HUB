@@ -56,6 +56,8 @@ import {RESULTS_TOOL,RESULTS_DESCRIPTION,RESULTS_PARAMETERS,parseResults,results
 import {IMAGE_TO_3D_TOOL,IMAGE_TO_3D_GUIDE,parseImageTo3d,imageTo3d,installImageTo3dSettings} from "./host/image-to-3d.ts";
 import {MODEL_RENDER_TOOL,MODEL_RENDER_PARAMETERS,parseModelRender,renderModel,describeRender,installModelingGuide} from "./host/modeling.ts";
 import {installPhoneDiagnostics} from "./host/phone-diagnostics.ts";
+import {installHealth} from "./host/health.ts";
+import {installMemoryNotesSweep} from "./host/memory-notes-sweep.ts";
 import type {NativePushEvent} from "./host/native-push.ts";
 import {computerRouteOf,isUnrestricted,isMade,modeTitle,modeView,ModeError} from "./host/modes.ts";
 import {ACT_TOOL,LEARN_TOOL,PC_HELPER,PC_HELPER_PERSONA,PC_HELPER_TOOLS,QUICK_TOOL,USE_PC_DESCRIPTION,USE_PC_TOOL,isPCHelper,permitted} from "./host/pc-tools.ts";
@@ -453,6 +455,8 @@ export class HubCharacters extends Service {
     ctx.effect(()=>installImageTo3dSettings(ctx),"HUB 3D model settings");
     ctx.effect(()=>installModelingGuide(ctx),"HUB technical 3D modeling guide");
     ctx.effect(()=>installPhoneDiagnostics(ctx),"HUB iPhone step notes");
+    ctx.effect(()=>installHealth(ctx),"HUB self-check");
+    ctx.effect(()=>installMemoryNotesSweep(ctx),"HUB old memory-note sessions");
     ctx.effect(()=>installConversationTitles(ctx),"HUB conversation topic titles");
     ctx.effect(()=>{
       let renderer:Promise<string>|undefined;
