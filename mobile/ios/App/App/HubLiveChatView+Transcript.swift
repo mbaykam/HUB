@@ -58,6 +58,10 @@ extension HubLiveChatView {
                             if let thread, thread.isLead, messages.isEmpty, echo == nil, !snapshot.running {
                                 HubLeadWelcome(projectID: thread.channelID, name: thread.name)
                             }
+                            if let thread, !thread.isMain, !thread.isLead, !messages.isEmpty, !history.hasMore {
+                                HubTaskHeader(api: api, projectID: thread.channelID, sessionID: chat.sessionId,
+                                              title: renamedTitle ?? snapshot.title ?? chat.title, running: snapshot.running)
+                            }
                             ForEach(messages) { message in
                                 VStack(alignment: .leading, spacing: 8) {
                                 if let day = dayStarts[message.id] { HubDayDividerRow(date: day) }
@@ -65,7 +69,7 @@ extension HubLiveChatView {
                                     HStack {
                                         Spacer(minLength: 48)
                                         VStack(alignment: .trailing, spacing: 8) {
-                                            if !message.text.isEmpty { HubLinkedText(message.text, links: HubChatPalette.userLink).textSelection(.enabled) }
+                                            if !message.text.isEmpty { HubLinkedText(HubTaskBrief.shown(message.text), links: HubChatPalette.userLink).textSelection(.enabled) }
                                             chatPhotos(message)
                                         }
                                         .padding(.horizontal, 14)
@@ -146,6 +150,7 @@ extension HubLiveChatView {
                             // A screenshot from a turn with no reply yet (still running) shows
                             // at the end. One from an earlier turn whose messages are not
                             // loaded waits for them, instead of appearing out of place here.
+                            if let thread, thread.isLead { HubStartedByUser(projectID: thread.channelID, open: openChat) }
                             ForEach(layout.waitingScreenshots) { screenshotImage($0) }
                             if screenshotListFailed && snapshot.latestScreenshotSequence != nil {
                                 Button("Retry loading screenshots") { screenshotRetry += 1 }.font(.footnote)

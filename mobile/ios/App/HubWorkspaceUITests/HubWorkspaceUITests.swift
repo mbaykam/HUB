@@ -1076,6 +1076,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(review.waitForExistence(timeout: 8))
         XCTAssertTrue(review.label.contains("Waiting for you"))
         XCTAssertFalse(app.buttons["hub.chat.fixture-thesis-thread"].exists, "The main chat is not a task")
+        XCTAssertFalse(app.buttons["hub.chat.fixture-title"].exists, "Done work is on a page of its own")
         sleep(1)
         capture("Project page")
         review.press(forDuration: 1.5)
@@ -1095,7 +1096,7 @@ final class HubWorkspaceUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.92)).tap()
 
         // What was made and found, then files and instructions, below the tasks.
-        let made = app.buttons["hub.made.6b1f0c52-3c1d-4b57-8a53-0e9f6f1d2a03"]
+        let made = app.buttons["hub.project.made.all"]
         for _ in 0..<3 where !waitUntilHittable(made, timeout: 2) { app.swipeUp() }
         XCTAssertTrue(made.exists, "What was made here is on the page")
         sleep(1)
@@ -1141,6 +1142,62 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(move, timeout: 5))
         app.buttons["hub.drawer.close"].tap()
         XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.stocks"], timeout: 5))
+    }
+
+    /// A thread the user starts, the card in the main chat, and closing work.
+    @MainActor
+    func testThreadsAreStartedClosedAndFound() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
+        openDrawer(app)
+        let thesis = app.buttons["hub.channel.\(Self.thesis)"]
+        XCTAssertTrue(waitUntilHittable(thesis, timeout: 8))
+        thesis.tap()
+        let new = app.buttons["hub.chat.newThread"]
+        XCTAssertTrue(waitUntilHittable(new, timeout: 10), "The main chat of a project starts threads")
+        new.tap()
+        let task = app.textViews["hub.thread.new.task"], start = app.buttons["hub.thread.new.start"]
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+        XCTAssertFalse(start.isEnabled)
+        task.tap()
+        task.typeText("Check the spelling of chapter 1")
+        capture("New thread in a project")
+        start.tap()
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "hub.chat.started.", "Check the spelling")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8), "It has a card in the main chat until its result is back")
+        sleep(1)
+        capture("Started thread in the main chat")
+
+        app.buttons["hub.chat.channelInfo"].tap()
+        let search = app.textFields["hub.project.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["hub.project.newThread"].exists)
+        sleep(1)
+        capture("Project page with its tasks")
+        search.tap()
+        search.typeText("title")
+        XCTAssertTrue(app.buttons["hub.chat.fixture-title"].waitForExistence(timeout: 5), "Search finds done work too")
+        capture("Search in a project")
+        search.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "\n")
+
+        let outline = app.buttons["hub.chat.fixture-outline"]
+        for _ in 0..<4 where !waitUntilHittable(outline, timeout: 2) { app.swipeUp() }
+        outline.tap()
+        let done = app.buttons["hub.thread.done"]
+        XCTAssertTrue(waitUntilHittable(done, timeout: 8), "Only the user closes work")
+        capture("Finished thread")
+        done.tap()
+        let list = app.buttons["hub.thread.list"]
+        XCTAssertTrue(waitUntilHittable(list, timeout: 8))
+        XCTAssertTrue(app.buttons["hub.thread.reopen"].exists)
+        sleep(1)
+        capture("Thread marked as done")
+        list.tap()
+        let resolved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Resolved")).firstMatch
+        for _ in 0..<5 where !waitUntilHittable(resolved, timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(resolved, timeout: 5))
+        resolved.tap()
+        XCTAssertTrue(outline.waitForExistence(timeout: 5))
+        capture("Resolved threads")
     }
 
     /// Archiving with a way back, the archived list and searching everything.

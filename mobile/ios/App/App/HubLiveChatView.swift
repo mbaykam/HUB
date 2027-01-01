@@ -81,6 +81,7 @@ struct HubLiveChatView: View {
     @State var helpers: [HubHomeWork.Helper] = []
     @State var helpersOpen = false
     @State var openHelper: HubHomeWork.Helper?
+    @State var newThreadOpen = false
     @State var quotaResume: HubChatQuotaResume?
     @State var quotaResumeBusy = false
     @State var quotaResumeUnavailable = false
@@ -251,6 +252,9 @@ struct HubLiveChatView: View {
                 speed.save()
             }
             speedSentAt = nil; speedFirstAt = nil
+        }
+        .sheet(isPresented: $newThreadOpen) {
+            if let thread { HubNewThreadSheet(api: api, projectID: thread.channelID, projectName: thread.name) { _ in readingLatest = true; bottomRequest += 1 } }
         }
         .hubPage(isPresented: $speedOpen) { pushed in HubModelSpeedView(pushed: pushed) }
         .hubPage(isPresented: $helpersOpen) { pushed in

@@ -11,6 +11,8 @@ struct HubThreadContext {
     /// The main chat of a project, which hands out its work.
     var isLead = false
     var info: (() -> Void)?
+    /// From a finished thread to the tasks of its project.
+    var list: (() -> Void)?
 }
 
 private struct HubThreadContextKey: EnvironmentKey { static let defaultValue: HubThreadContext? = nil }

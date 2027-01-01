@@ -365,7 +365,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
       try { const live = ctx.agents?.get?.(sessionId); return {events: [...observation.events], running: !!live && live.status !== "idle"}; } finally { observation[Symbol.dispose](); }
     },
   });
-  const startThread = createThreadStarter(store, {controller, openThread, track: (id, thread, brief) => delivery.track(id, thread, brief), pending: id => delivery.pending(id)});
+  const startThread = createThreadStarter(store, {controller, openThread, track: (id, thread, brief) => delivery.track(id, thread, brief, false, true), pending: id => delivery.pending(id)});
   const recovery = setTimeout(() => { void ready.then(() => delivery.recover()).catch(() => {}); }, 20_000); recovery.unref?.();
   // A thread answering a background result explains it; it starts no tools.
   const offGuard = ctx.tools.guard?.((exec: any) => exec.name !== RESULTS_TOOL && isBackgroundResultTurn(exec.agent) ? "This is a background result. Explain it to the user; do not start tools or new work." : undefined) ?? (() => {});
@@ -398,7 +398,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
       return {saved: true, project: project.name, characters: next.length, ...(related.length ? {check: related, notice: "These lines are about the same thing. Correct or take out any that is no longer true, with edit."} : {})};
     },
   });
-  const threads = installThreads(ctx, characters, store, ready);
+  const threads = installThreads(ctx, characters, store, ready, id => delivery.pending(id)?.mine === true);
   const chatTools = installChatTools(ctx, characters, store, ready, projectOf, output, threads, delivery);
   const offWork = installProjectWork(ctx, characters, store, threads, ready);
   const offFiles = ctx.webServer.register({kind: "exact", path: "/api/hub/channel-files", handler: channelFilesHandler(ctx, store, ready)});

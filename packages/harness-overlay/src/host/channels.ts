@@ -220,7 +220,7 @@ export interface ChannelPorts {
  * note says it is a result, not a new request, and that turn runs without tools.
  */
 export function createBackgroundDelivery(store: ProjectsStore, ports: ChannelPorts, file = store.file ? join(dirname(store.file), "background-work.json") : undefined) {
-  const owners = new Map<string, {thread: string; brief: string; more?: number}>(), delivering = new Set<string>();
+  const owners = new Map<string, {thread: string; brief: string; more?: number; /** The user started it, so no message of the main chat shows it. */ mine?: boolean}>(), delivering = new Set<string>();
   let writing: Promise<unknown> = Promise.resolve();
   const save = () => {
     if (!file) return;
@@ -254,14 +254,14 @@ export function createBackgroundDelivery(store: ProjectsStore, ports: ChannelPor
     } finally { delivering.delete(sessionId); }
   };
   return {
-    track(sessionId: string, thread: string, brief: string, busy = false) { const before = owners.get(sessionId), more = before ? (before.more ?? 0) + 1 : busy ? 1 : 0; owners.set(sessionId, {thread, brief: brief.slice(0, 600), ...(more ? {more} : {})}); if (owners.size > 200) owners.delete(owners.keys().next().value!); save(); },
+    track(sessionId: string, thread: string, brief: string, busy = false, mine = false) { const before = owners.get(sessionId), more = before ? (before.more ?? 0) + 1 : busy ? 1 : 0; owners.set(sessionId, {thread, brief: brief.slice(0, 600), ...(more ? {more} : {}), ...(mine ? {mine} : {})}); if (owners.size > 200) owners.delete(owners.keys().next().value!); save(); },
     pending(sessionId: string) { return owners.get(sessionId); },
     finished,
     /** After a restart: reports what ended, or broke off, while HUB was down. */
     async recover() {
       if (!file || !ports.past) return;
       let saved: any; try { saved = JSON.parse(await readFile(file, "utf8")); } catch { return; }
-      for (const [id, owner] of Array.isArray(saved) ? saved : []) if (typeof id === "string" && typeof owner?.thread === "string" && !owners.has(id)) owners.set(id, {thread: owner.thread, brief: String(owner.brief ?? "")});
+      for (const [id, owner] of Array.isArray(saved) ? saved : []) if (typeof id === "string" && typeof owner?.thread === "string" && !owners.has(id)) owners.set(id, {thread: owner.thread, brief: String(owner.brief ?? ""), ...(owner.mine === true ? {mine: true} : {})});
       for (const id of [...owners.keys()]) {
         const past = await ports.past(id).catch(() => undefined);
         if (!past || past.running) continue;

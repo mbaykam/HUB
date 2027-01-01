@@ -71,7 +71,16 @@ extension HubLiveChatView {
                 .accessibilityHint(thread?.info == nil ? "" : thread?.isMain == true ? "Shows its files." : "Opens the project.")
                 .accessibilityIdentifier("hub.chat.channelInfo")
                 // While you type, the limit steps aside for the keyboard button.
-                if !composerFocused { HubUsageGauge(api: api, provider: usageRoute.provider, model: usageRoute.model) }
+                if let thread, thread.isLead {
+                    Button { composerFocused = false; newThreadOpen = true } label: {
+                        Image(systemName: "square.and.pencil").font(.body.weight(.semibold))
+                            .frame(width: 40, height: 40)
+                            .contentShape(HubTouchArea())
+                    }
+                    .disabled(connectionLost)
+                    .accessibilityLabel("New thread")
+                    .accessibilityIdentifier("hub.chat.newThread")
+                } else if !composerFocused { HubUsageGauge(api: api, provider: usageRoute.provider, model: usageRoute.model) }
                 if let modelSlots, !modelSlots.choices.isEmpty {
                     HubChatModeButton(api: api, picker: modelSlots, locked: slotBusy || !modelSlots.canSelect || snapshot?.running == true, replying: snapshot?.running == true) { mode in
                         composerFocused = false

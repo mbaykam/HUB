@@ -61,7 +61,7 @@ final class HubScheduleFixture {
                  "last": ran(5, "Three things today: the coast trains run again, rain from noon, and your parcel is at the shop.",
                              ["switched": ["from": "fixture/fixture-model", "to": "other/other-model", "why": "limit", "until": now + 7_200_000] as [String: Any]])]),
             job("job-backup", "Backup report", "task", "Check that last night's backup is there.", daily(22, 0, [0]), at(3, 22),
-                ["runner": Self.automatic, "runsOn": "fixture-small", "sessionId": "fixture-work", "error": "The backup folder could not be opened.", "status": "failed",
+                ["runner": Self.automatic, "runsOn": "fixture-small", "sessionId": "fixture-work", "askedIn": "fixture-thesis-thread", "error": "The backup folder could not be opened.", "status": "failed",
                  "last": ["at": now - 3 * 86_400_000, "status": "failed", "text": "The backup folder could not be opened."] as [String: Any]]),
             job("job-rent", "Pay the rent", "reminder", "Rent is due today.", ["kind": "monthly", "day": 1, "hour": 9, "minute": 0, "timezone": "Europe/Istanbul", "summary": ""], at(12, 9)),
             job("job-watch", "Price of the blue headphones", "task", "Look at the price in the three shops.", ["kind": "every", "minutes": 180], now + 3_600_000,

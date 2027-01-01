@@ -13,6 +13,12 @@ public struct HubThread: Decodable, Identifiable, Equatable, Sendable {
     public var unread: Bool
     public var pinned: Bool
     public var archived: Bool
+    /// The user marked this work as done.
+    public var resolved = false
+    /// The tool it uses right now.
+    public var doing: String?
+    /// The user started it on the project, and its result is still to come back.
+    public var started = false
     /// The last message in one line, and whether the user wrote it.
     public var line: String?
     public var lineRole: String?
@@ -28,7 +34,7 @@ public struct HubThread: Decodable, Identifiable, Equatable, Sendable {
     }
 
     private enum Key: String, CodingKey {
-        case sessionId, title, updatedAt, projectId, state, unread, pinned, archived, line, lineRole, snippet
+        case sessionId, title, updatedAt, projectId, state, unread, pinned, archived, resolved, doing, started, line, lineRole, snippet
     }
 
     public init(from decoder: Decoder) throws {
@@ -43,6 +49,9 @@ public struct HubThread: Decodable, Identifiable, Equatable, Sendable {
         unread = (try? values.decode(Bool.self, forKey: .unread)) ?? false
         pinned = (try? values.decode(Bool.self, forKey: .pinned)) ?? false
         archived = (try? values.decode(Bool.self, forKey: .archived)) ?? false
+        resolved = (try? values.decode(Bool.self, forKey: .resolved)) ?? false
+        doing = try? values.decode(String.self, forKey: .doing)
+        started = (try? values.decode(Bool.self, forKey: .started)) ?? false
         line = try? values.decode(String.self, forKey: .line)
         lineRole = try? values.decode(String.self, forKey: .lineRole)
         snippet = try? values.decode(String.self, forKey: .snippet)
@@ -81,6 +90,8 @@ public enum HubThreadChange: Equatable, Sendable {
     case pin(String, Bool)
     case unread(String, Bool)
     case archive(String, Bool)
+    /// Closes a piece of work, or opens it again.
+    case resolve(String, Bool)
     /// nil takes it out of its project.
     case move(String, String?)
     case copy(String)
@@ -92,6 +103,7 @@ public enum HubThreadChange: Equatable, Sendable {
         case .pin(let id, let pinned): return ["action": "pin", "sessionId": id, "pinned": pinned]
         case .unread(let id, let unread): return ["action": "unread", "sessionId": id, "unread": unread]
         case .archive(let id, let archived): return ["action": "archive", "sessionId": id, "archived": archived]
+        case .resolve(let id, let resolved): return ["action": "resolve", "sessionId": id, "resolved": resolved]
         case .move(let id, let project): return ["action": "move", "sessionId": id, "projectId": project.map { $0 as Any } ?? NSNull()]
         case .copy(let id): return ["action": "copy", "sessionId": id]
         case .stop(let id): return ["action": "stop", "sessionId": id]
@@ -113,6 +125,7 @@ public enum HubThreadChange: Equatable, Sendable {
         case .pin(let id, let pinned): return edit(id) { $0.pinned = pinned }
         case .unread(let id, let unread): return edit(id) { $0.unread = unread }
         case .archive(let id, let archived): return edit(id) { $0.archived = archived }
+        case .resolve(let id, let resolved): return edit(id) { $0.resolved = resolved; if resolved { $0.unread = false } }
         case .move(let id, let project): return edit(id) { $0.projectId = project }
         case .copy, .stop: return threads
         }
@@ -323,7 +336,7 @@ public extension HubConversationAPI {
         case .move(let id, let project?): _ = try await changeProject(.add(id: project, sessionID: id))
         case .move(let id, nil): _ = try await changeProject(.detach(sessionID: id))
         case .stop(let id): try await cancelChat(sessionID: id)
-        case .unread, .copy: throw HubThreadsMissing()
+        case .unread, .copy, .resolve: throw HubThreadsMissing()
         }
     }
 }

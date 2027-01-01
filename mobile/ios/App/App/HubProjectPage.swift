@@ -10,16 +10,16 @@ struct HubProjectPage: View {
     @ObservedObject var channels: HubChannelsModel
     @ObservedObject var model = HubThreadsModel.shared
     @ObservedObject private var work = HubProjectWorkModel.shared
+    @ObservedObject private var schedule = HubScheduleModel.shared
     let actions: HubProjectActions
     let pushed: Bool
     let connected: Bool
     @State private var naming: HubChannelNaming?
     @State private var visible = false
     @State private var removing = false
-    @State private var allDone = false
+    @State private var query = ""
+    @State private var starting = false
     @Environment(\.dismiss) private var dismiss
-
-    private static let doneShown = 4
 
     private var project: HubProject? { channels.snapshot?.projects.first { $0.id == channel.id } }
     private var shelf: HubThreadShelf {
@@ -33,9 +33,13 @@ struct HubProjectPage: View {
         HubNavigation(pushed: pushed) {
             HubList {
                 header.listRowBackground(Color.clear).listRowSeparator(.hidden)
-                self.tasks(tasks, shelf)
-                results
-                rest(shelf)
+                top
+                HubProjectTaskList(api: api, projectID: channel.id, tasks: HubProjectTasks(tasks).matching(query), loaded: model.threads != nil,
+                                   reachable: connected && !model.failed, searching: searching) { row($0, shelf) }
+                if !searching {
+                    results
+                    rest(shelf)
+                }
             }
             // The page fades out above the bar, so its words never mix with it.
             .hubFadesAtBottom(under: true)
@@ -54,10 +58,13 @@ struct HubProjectPage: View {
                 ToolbarItem(placement: .cancellationAction) {
                     if !pushed { Button("Done") { channels.info = nil } }
                 }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .primaryAction) {
                     if let project {
+                        NavigationLink { HubProjectSettingsView(project: project, pushed: true, save: actions.change) } label: { Image(systemName: "pencil") }
+                            .accessibilityLabel("Edit name, instructions and note")
+                            .accessibilityIdentifier("hub.project.edit")
                         Menu {
-                            HubProjectMenu(project: project, actions: actions, newThread: true, remove: { removing = true },
+                            HubProjectMenu(project: project, actions: actions, remove: { removing = true },
                                            addInside: depth < 2 ? { naming = HubChannelNaming(parent: channel) } : nil)
                         } label: { Image(systemName: "ellipsis") }
                             .accessibilityLabel("Project options")
@@ -66,6 +73,7 @@ struct HubProjectPage: View {
                 }
             }
         }
+        .sheet(isPresented: $starting) { HubNewThreadSheet(api: api, projectID: channel.id, projectName: name) }
         .hubChannelNaming($naming, create: actions.create)
         .alert("Remove project?", isPresented: $removing, presenting: project) { project in
             Button("Remove", role: .destructive) { remove(project) }
@@ -82,7 +90,14 @@ struct HubProjectPage: View {
             guard visible, connected else { return }
             await work.load(api, channel.id)
         }
+        .task(id: visible && connected) {
+            guard visible, connected else { return }
+            schedule.use(api)
+            await schedule.load()
+        }
     }
+
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private struct Load: Equatable { let on: Bool; let working: Int }
 
@@ -101,6 +116,31 @@ struct HubProjectPage: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Search and the two things done here most.
+    @ViewBuilder private var top: some View {
+        Section {
+            VStack(spacing: 12) {
+                TextField("Search threads", text: $query, prompt: Text.hint("Search threads"))
+                    .submitLabel(.search)
+                    .disableAutocorrection(true)
+                    .accessibilityIdentifier("hub.project.search")
+                    .hubSearchField(clearing: $query)
+                if !searching {
+                    Button { starting = true } label: {
+                        Label("New thread", systemImage: "plus").font(.body.weight(.medium)).foregroundStyle(HubWorkspacePalette.accent)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(HubWorkspacePalette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.hub)
+                    .disabled(!connected)
+                    .accessibilityIdentifier("hub.project.newThread")
+                }
+            }
+            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
+    }
+
     /// The first real line of the note, or of the instructions.
     private var about: String? {
         [project?.note, project?.instructions].compactMap { text in
@@ -109,43 +149,6 @@ struct HubProjectPage: View {
     }
 
     // MARK: - Tasks
-
-    @ViewBuilder private func tasks(_ tasks: [HubThread], _ shelf: HubThreadShelf) -> some View {
-        let waiting = tasks.filter { $0.state == .waiting || $0.state == .failed }
-        let working = tasks.filter { $0.state == .working }, done = tasks.filter { $0.state == .idle }
-        if model.threads == nil {
-            Section {
-                if model.failed || !connected {
-                    Text("Could not load the tasks. They show up when your PC is reachable.").foregroundStyle(.secondary)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel("Loading tasks")
-                }
-            }
-        } else if tasks.isEmpty {
-            Section {
-                Text("Nothing here yet. Ask for something in the chat: bigger work gets its own thread, and you follow it here.")
-                    .foregroundStyle(.secondary)
-            } header: { Text("Tasks") }
-        }
-        if !waiting.isEmpty { Section { rows(waiting, shelf) } header: { Text("Needs you · \(waiting.count)") } }
-        if !working.isEmpty { Section { rows(working, shelf) } header: { Text("Working · \(working.count)") } }
-        if !done.isEmpty {
-            Section {
-                rows(allDone ? done : Array(done.prefix(Self.doneShown)), shelf)
-                if done.count > Self.doneShown {
-                    Button { withAnimation(.easeInOut(duration: 0.2)) { allDone.toggle() } } label: {
-                        Text(allDone ? "Show fewer" : "Show all \(done.count)").font(.subheadline.weight(.medium))
-                            .foregroundStyle(HubWorkspacePalette.accent).frame(minHeight: 36)
-                    }
-                    .accessibilityIdentifier("hub.project.allDone")
-                }
-            } header: { Text("Done · \(done.count)") }
-        }
-    }
-
-    private func rows(_ threads: [HubThread], _ shelf: HubThreadShelf) -> some View {
-        ForEach(threads) { row($0, shelf) }
-    }
 
     private func row(_ thread: HubThread, _ shelf: HubThreadShelf) -> some View {
         HubThreadRow(thread: thread, shelf: shelf, status: true, model: model, snapshot: channels.snapshot, open: actions.openThread)
@@ -212,6 +215,19 @@ struct HubProjectPage: View {
                 } label: {
                     Label("Instructions and note", systemImage: "text.alignleft").frame(minHeight: 44)
                 }
+            }
+            NavigationLink { HubSkillsView(api: api, pushed: true) } label: { Label("Skills", systemImage: "wand.and.stars").frame(minHeight: 44) }
+            let jobs = HubProjectJobsPage.jobs(schedule.value, in: Set((model.threads ?? []).filter { $0.projectId == channel.id }.map(\.sessionId)))
+            if !jobs.isEmpty {
+                NavigationLink { HubProjectJobsPage(jobs: jobs, openChat: actions.openThread) } label: {
+                    HStack {
+                        Label("Scheduled jobs", systemImage: "clock")
+                        Spacer()
+                        Text("\(jobs.count)").foregroundStyle(.secondary)
+                    }
+                    .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("hub.project.jobs")
             }
             if !shelf.threads(in: channel.id, archived: true).isEmpty {
                 NavigationLink {

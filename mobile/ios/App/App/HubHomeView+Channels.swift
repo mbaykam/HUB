@@ -62,6 +62,7 @@ extension HubHomeView {
                                        isLead: !channel.isMain && channels.leadID(of: channel.id) == sessionID)
         let info: () -> Void = { channels.info = channel }
         context.info = info
+        context.list = info
         return context
     }
 

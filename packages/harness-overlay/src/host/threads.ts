@@ -84,7 +84,7 @@ export function threadState(facts: ThreadFacts | undefined, running: boolean): T
 
 export interface ThreadRow {
   sessionId: string; title: string; updatedAt: number; projectId?: string; state: ThreadState;
-  unread: boolean; pinned: boolean; archived: boolean; /** The user marked this work as done. */ resolved: boolean; /** The tool in use right now. */ doing?: string; line?: string; lineRole?: "user" | "assistant"; snippet?: string;
+  unread: boolean; pinned: boolean; archived: boolean; /** The user marked this work as done. */ resolved: boolean; /** The tool in use right now. */ doing?: string; /** The user started it on the project, and its result is still to come back. */ started?: true; line?: string; lineRole?: "user" | "assistant"; snippet?: string;
 }
 export interface ThreadList { revision: number; threads: ThreadRow[]; partial?: true; textSearch?: false; sessionId?: string }
 export type ThreadCommand =
@@ -185,7 +185,7 @@ export interface Threads {
   dispose(): void;
 }
 
-export function installThreads(ctx: any, characters: any, store: ProjectsStore, ready: Promise<void>): Threads {
+export function installThreads(ctx: any, characters: any, store: ProjectsStore, ready: Promise<void>, startedByUser: (id: string) => boolean = () => false): Threads {
   const service = (name: string) => ctx.get?.(name) ?? ctx[name];
   const controller = () => characters.host?.sessionController ?? ctx.sessionController;
   const bookmarks: BookmarkStore = sharedBookmarks(characters.bookmarkStorePath ?? resolve(process.cwd(), "hub-bookmarks.json"));
@@ -260,7 +260,7 @@ export function installThreads(ctx: any, characters: any, store: ProjectsStore, 
       const doing = state === "working" ? openTool(session(i.sessionId)?.snapshotEvents?.() ?? []) : undefined;
       return {sessionId: i.sessionId, title: (i.title ?? "Untitled conversation").slice(0, 240), updatedAt: i.updatedAt, ...(projectId ? {projectId} : {}), state,
         unread: marks.isUnread(i.sessionId, i.facts), pinned: pinned.has(i.sessionId), archived: archived.has(i.sessionId),
-        resolved: !lead && state === "idle" && marks.isResolved(i.sessionId, i.facts?.endedAt || i.updatedAt), ...(doing ? {doing} : {}), ...(i.facts?.line ? {line: i.facts.line, lineRole: i.facts.role ?? undefined} : {})};
+        resolved: !lead && state === "idle" && marks.isResolved(i.sessionId, i.facts?.endedAt || i.updatedAt), ...(doing ? {doing} : {}), ...(startedByUser(i.sessionId) ? {started: true as const} : {}), ...(i.facts?.line ? {line: i.facts.line, lineRole: i.facts.role ?? undefined} : {})};
     }).sort((a, b) => b.updatedAt - a.updatedAt);
   };
 

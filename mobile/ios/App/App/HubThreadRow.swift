@@ -44,6 +44,16 @@ enum HubThreadWords {
         }
     }
 
+    /// How a piece of work stands, in full words.
+    static func standing(_ state: HubThread.State, doing: String?, resolved: Bool) -> String {
+        switch state {
+        case .working: return doing.map(HubToolWords.doing) ?? String(localized: "Working")
+        case .waiting: return String(localized: "Waiting for you")
+        case .failed: return String(localized: "Did not finish")
+        case .idle: return resolved ? String(localized: "Done") : String(localized: "Finished")
+        }
+    }
+
     static func time(_ updatedAt: Double, underItsDay: Bool = false) -> String {
         let date = Date(timeIntervalSince1970: updatedAt / 1_000)
         if Calendar.current.isDateInToday(date) || (underItsDay && Calendar.current.isDateInYesterday(date)) { return date.formatted(date: .omitted, time: .shortened) }
@@ -137,6 +147,8 @@ struct HubThreadRow: View {
             // The words around what was found come before anything else.
             let place = shelf.project(of: thread).map { Text(verbatim: $0.name + " · ") } ?? Text(verbatim: "")
             (place + Self.marked(HubSearchMatch.excerpt(found, query: match))).foregroundColor(.secondary)
+        } else if thread.state == .working, let doing = thread.doing {
+            Text(HubToolWords.doing(doing)).foregroundStyle(.secondary)
         } else if let state = HubThreadWords.state(thread.state) {
             Text(state.text).foregroundStyle(state.color)
         } else if namesProject, let project = shelf.project(of: thread), project.name != title {
@@ -177,6 +189,11 @@ struct HubThreadRow: View {
                         open(HubConversationChoice(sessionId: id, title: copy?.title ?? title, updatedAt: 0))
                     }
                 } label: { Label("Continue in a copy", systemImage: "arrow.triangle.branch") }
+            }
+            if status, model.complete, thread.state != .working {
+                Button { change(.resolve(thread.sessionId, !thread.resolved)) } label: {
+                    Label(thread.resolved ? "Reopen" : "Mark as done", systemImage: thread.resolved ? "arrow.uturn.backward" : "checkmark.circle")
+                }
             }
             move
             if thread.state == .working {

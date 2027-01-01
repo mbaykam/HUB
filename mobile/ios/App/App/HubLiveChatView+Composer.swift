@@ -38,6 +38,9 @@ extension HubLiveChatView {
                 .accessibilityIdentifier("hub.chat.choice.reopen")
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if let thread, !thread.isMain, !thread.isLead, !atWork, !composerFocused, draft.isEmpty, pendingChoice == nil {
+                HubTaskEnd(sessionID: chat.sessionId) { thread.list?() }
+            }
             if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
             if let notice = dictation.notice {
                 Text(notice).font(.footnote).foregroundStyle(.secondary)
@@ -235,7 +238,7 @@ extension HubLiveChatView {
             if message.role == "user" {
                 HStack {
                     Spacer(minLength: 48)
-                    HubLinkedText(message.text.isEmpty ? "Photo" : message.text, links: HubChatPalette.userLink)
+                    HubLinkedText(message.text.isEmpty ? "Photo" : HubTaskBrief.shown(message.text), links: HubChatPalette.userLink)
                         .foregroundStyle(HubChatPalette.userText)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)

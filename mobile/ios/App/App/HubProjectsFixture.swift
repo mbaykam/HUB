@@ -26,6 +26,7 @@ final class HubProjectsFixture {
         var inside = project(Self.chapter, "Chapter 2", "Thesis\\Chapter 2")
         inside["parentId"] = Self.thesis
         projects = [first, inside, project(Self.move, "Home move", "Home move", note: "# Home move\n\nKeys on 3 February.")]
+        func done(_ row: [String: Any]) -> [String: Any] { row.merging(["resolved": true]) { $1 } }
         func thread(_ id: String, _ title: String, _ ago: Double, project: String? = nil, state: String = "idle", unread: Bool = false,
                     pinned: Bool = false, archived: Bool = false, line: String) -> [String: Any] {
             var row: [String: Any] = ["sessionId": id, "title": title, "updatedAt": now - ago * hour, "state": state, "unread": unread,
@@ -37,7 +38,9 @@ final class HubProjectsFixture {
             thread("fixture-work", "Collect reading notes", 0.1, line: "Four of the notes still need a page number."),
             thread("fixture-thesis-thread", "Thesis", 0.2, project: Self.thesis, line: "Two lamps that stay dim enough for the evening."),
             thread("fixture-outline", "Outline of chapter 2", 0.3, project: Self.thesis, unread: true, line: "The limitations section is at the end of the outline."),
-            thread("fixture-count", "Count the answers per question", 0.05, project: Self.thesis, state: "working", line: "Reading the survey file"),
+            thread("fixture-count", "Count the answers per question", 0.05, project: Self.thesis, state: "working", line: "Reading the survey file").merging(["doing": "hub_web_search"]) { $1 },
+            done(thread("fixture-title", "Ideas for the title", 75, project: Self.thesis, line: "Five titles, the second one is the shortest.")),
+            thread("fixture-format", "Format of the reference list", 30, project: Self.thesis, line: "All 42 entries follow one style now."),
             thread("fixture-chapter-thread", "Count the survey answers", 0.4, project: Self.chapter, state: "working", line: "Counting the answers per question"),
             thread("fixture-project-chat", "Literature review plan", 26, project: Self.thesis, state: "waiting", line: "Which of the two orders do you prefer?"),
             thread("fixture-sources", "Missing sources in the introduction", 50, project: Self.thesis, state: "failed", line: "Looking up the 2019 paper"),
@@ -154,6 +157,14 @@ final class HubProjectsFixture {
     private func changeProject(_ command: [String: Any], _ extra: inout [String: Any]) -> Bool {
         let id = command["id"] as? String
         guard let action = command["action"] as? String else { return false }
+        if action == "startThread" {
+            guard let session = command["sessionId"] as? String, let task = command["message"] as? String else { return false }
+            threads.insert(["sessionId": session, "title": String(task.prefix(40)), "updatedAt": (Date().timeIntervalSince1970 * 1_000).rounded(), "state": "working",
+                            "unread": false, "pinned": false, "archived": false, "started": true, "line": task, "lineRole": "user", "projectId": id ?? ""], at: 0)
+            extra["threadSessionId"] = session
+            revision += 1
+            return true
+        }
         if action == "openThread" {
             if id == "main" { extra["threadSessionId"] = "fixture-work"; return true }
             guard let place = projects.firstIndex(where: { $0["id"] as? String == id }) else { return false }
@@ -189,6 +200,7 @@ final class HubProjectsFixture {
         case "pin", "unread", "archive":
             let key = action == "pin" ? "pinned" : action == "archive" ? "archived" : "unread"
             threads[place][key] = command[key]
+        case "resolve": threads[place]["resolved"] = command["resolved"]
         case "move": threads[place]["projectId"] = command["projectId"] as? String
         case "stop": threads[place]["state"] = "idle"
         case "copy":

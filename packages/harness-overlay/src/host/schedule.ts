@@ -25,6 +25,8 @@ export interface ScheduleWatch {url:string;minutes:number;rule:string;value?:str
 export interface ScheduleJob {id:string;name:string;kind:"task"|"reminder";text:string;when:ScheduleWhen;enabled:boolean;state:string;status:string;nextAt?:number;last?:ScheduleRun;error?:string;sessionId?:string;
   /** For a reminder: the chat it was set in, so the phone can open it from the reminder. */
   sourceSessionId?:string;
+  /** For a task: the chat it was asked for in, so a project can show its own. */
+  askedIn?:string;
   /** For a task: the user's choice, and the model it runs on now. */
   model?:AutomationModel;runsOn?:string;runner?:ScheduleRunner;
   /** Belongs under Watching: it looks for something and is silent until then. */
@@ -149,7 +151,7 @@ export function scheduleView(snapshot:{revision:number;automations:HubAutomation
     .map(j=>({id:j.id,name:j.title,kind:j.kind==="reminder"?"reminder" as const:"task" as const,text:j.prompt,when:whenOf(j.trigger),
       enabled:j.state==="active",state:j.state,status:j.status,nextAt:j.state==="active"?j.nextAt:undefined,last:last(j),error:j.lastError,
       sessionId:j.kind==="reminder"?undefined:j.runs.at(-1)?.sessionId,
-      ...(j.kind==="reminder"?{}:{...model(j),...extra(j)}),
+      ...(j.kind==="reminder"?{}:{...model(j),...extra(j),...(j.sourceSessionId?{askedIn:j.sourceSessionId}:{})}),
       ...(j.kind==="reminder"&&j.sourceSessionId?{sourceSessionId:j.sourceSessionId}:{})}))
     .sort((a,b)=>(a.nextAt??Number.MAX_SAFE_INTEGER)-(b.nextAt??Number.MAX_SAFE_INTEGER));
   return {revision:snapshot.revision,settings:true,heartbeat,jobs};
