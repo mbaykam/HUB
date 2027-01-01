@@ -37,7 +37,7 @@ export function needsDetail(route:{provider:string;model:string},unrestricted=fa
 function stepByStep(has:(name:string)=>boolean){
   const line=(name:string,text:string)=>has(name)?["- "+text]:[];
   const pick=[
-    ...line("hub_web_research","News, prices, opening hours, products, anything that may have changed since your training: hub_web_research. Do not answer such a question from memory."),
+    ...line("hub_web_research","News, prices, opening hours, products, anything that may have changed since your training: hub_web_research. Do not answer such a question from memory. Give the short answer as soon as a good source has it. Go on only when more was asked (compare, check, thorough) or sources disagree: write the first answer before the next search, and afterwards only what changed."),
     ...line("web_fetch","The user gives a link: open it with web_fetch before you say anything about it."),
     ...line("hub_knowledge_search","\"As I told you\", \"my usual\", \"that project\": hub_knowledge_search first."),
     ...line("hub_phone_context","\"Here\", \"nearby\", the weather, a route: hub_phone_context first."),

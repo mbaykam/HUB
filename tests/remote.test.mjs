@@ -230,7 +230,7 @@ async function httpResponse({
 }
 
 test("remote contracts default closed and reject malformed snapshots", () => {
-  assert.deepEqual(DEFAULT_REMOTE_SETTINGS, remoteConfig());
+  assert.deepEqual(DEFAULT_REMOTE_SETTINGS, {...remoteConfig(), method: "cloudflare"});
   const enabled = remoteConfig({ enabled: true });
   assert.deepEqual(
     parseRemoteSettingsSnapshot({
@@ -1215,8 +1215,8 @@ test("disabled remote access executes no command and reports foreground exits", 
   await disabled.start("http://127.0.0.1:43117");
   assert.equal(commandCount, 0);
   assert.deepEqual(disabled.read(), {
-    method: "tailscale",
-    transport: "serve",
+    method: "cloudflare",
+    transport: "access",
     state: "disabled",
   });
 
@@ -1387,7 +1387,7 @@ test("remote settings runtime applies saved changes without requiring a restart"
     async read() {
       return {
         available: { tailscale: true, cloudflare: false },
-        settings: DEFAULT_REMOTE_SETTINGS,
+        settings: {...DEFAULT_REMOTE_SETTINGS, method: "tailscale"},
         runtime: {
           method: "tailscale",
           transport: "serve",

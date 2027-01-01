@@ -153,9 +153,11 @@ struct HubStartedThreadCard: View {
     let started: HubStartedThread
     let open: (HubConversationChoice) -> Void
     @ObservedObject private var threads = HubThreadsModel.shared
+    @ObservedObject private var work = HubProjectWorkModel.shared
 
     var body: some View {
         let row = threads.threads?.first { $0.sessionId == started.sessionId }
+        let made = work.made(in: started.sessionId).count
         // Not in the list yet: it began a moment ago.
         let state = row?.state ?? .working
         let title = [row?.title, started.title].compactMap { $0 }.first { !$0.isEmpty } ?? String(localized: "New thread")
@@ -165,9 +167,16 @@ struct HubStartedThreadCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
                     Group {
-                        if let words = HubThreadWords.state(state) { Text(words.text).foregroundColor(words.color) } else { Text("Done") }
+                        if state == .working, let doing = row?.doing { Text(HubToolWords.doing(doing)) }
+                        else if let words = HubThreadWords.state(state) { Text(words.text).foregroundColor(words.color) }
+                        else if let result = row?.line, row?.lineRole == "assistant", !result.isEmpty { Text(verbatim: result) }
+                        else { Text("Done") }
                     }
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                    if state != .working, made > 0 {
+                        Label(made == 1 ? String(localized: "1 file made") : String(localized: "\(made) files made"), systemImage: "doc")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)

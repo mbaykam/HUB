@@ -54,7 +54,7 @@ export interface RemoteAvailability {
 export const DEFAULT_REMOTE_SETTINGS: Readonly<RemoteSettings> =
   Object.freeze({
     enabled: false,
-    method: "tailscale",
+    method: "cloudflare",
     tailscale: Object.freeze({
       transport: "serve",
       ipAddress: "",

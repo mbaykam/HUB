@@ -375,6 +375,8 @@ function LoadedRemoteSettings({
             {t("methodTitle")}
           </legend>
           <div className="minke-remote__choices">
+            {/* No longer offered; only where it is still in use. */}
+            {method === "tailscale" && (
             <label
               className="minke-remote__choice"
               data-selected={method === "tailscale"}
@@ -401,6 +403,7 @@ function LoadedRemoteSettings({
                 </span>
               </span>
             </label>
+            )}
             <label
               className="minke-remote__choice"
               data-selected={method === "cloudflare"}
