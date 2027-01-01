@@ -94,13 +94,13 @@ test('a reminder that could not be sent tries again under one receipt; a restart
  f.store.dispose=async()=>{};
 });
 
-test('one bad run does not end a daily check; six in a row pause it and say so',async t=>{
+test('one bad run does not end a daily check; six in a row pause it, and the user hears of it once',async t=>{
  const told=[];const f=await fixture(t,{run:async()=>{throw Error('Site is down');},failed:(_job,message,paused)=>told.push([message,paused])});
  await f.save({trigger:{kind:'interval',seconds:86400},dailyMaxRuns:48,dailyBudget:50});
  const job=()=>f.store.snapshot().automations[0];const next=async()=>{f.advance(86400000);await f.store.tick();};
  await next();assert.equal(job().state,'active');assert.ok(job().nextAt-job().runs[0].at<=600000,'tries again soon');
  for(let i=0;i<4;i++)await next();assert.equal(job().state,'active');assert.deepEqual(told,[['Site is down',false]]);
- await next();assert.equal(job().state,'paused');assert.deepEqual(told.at(-1),['Site is down',true]);
+ await next();assert.equal(job().state,'paused');assert.equal(told.length,1,'paused now, and said already');
  // Resuming starts the count again.
  await f.store.change({action:'resume',id:job().id,revision:f.store.snapshot().revision});await next();assert.equal(job().state,'active');
 });

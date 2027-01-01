@@ -102,7 +102,7 @@ test("the alert reaches the iPhone's queue, and one that could not go out is tri
   await next();await next();await next();assert.equal(sent.length,0);assert.equal(f.job().alertedAt,undefined,"no iPhone yet, so nobody was told");
   await push.register({id:"a48fbd31-6d1c-4c8f-95ea-29b6d46cb8a4",token:"ab".repeat(32),origin:"https://hub.example",generation:1,environment:"production"});
   await next();assert.equal(sent.length,1);assert.match(sent[0].title,/^Not working/);assert.ok(f.job().alertedAt);
-  await next();assert.equal(sent.length,1,"told once");await next();assert.equal(sent.length,2,"and once more when it is paused");assert.equal(f.job().state,"paused");
+  await next();assert.equal(sent.length,1,"told once");await next();assert.equal(sent.length,1,"also when it is paused; it then stands under Needs you");assert.equal(f.job().state,"paused");
 });
 
 test("a test the user asks for runs while their chat is busy, and nothing else does",async t=>{
@@ -157,7 +157,7 @@ test("an automation joins the agent preset so its task tools are offered", {time
   // The chat agent preset: a standing scope that owns the shell tool; the root registry alone does not know it.
   const standing = createScope(ctx, {preset: "standard"});
   const tool = (name) => ({name, description: name, parameters: {type: "object", properties: {}}, output: {schema: {type: "string"}, render: (_a, v) => [{type: "text", text: String(v)}]}, execute: async () => name});
-  standing.ctx.get("tools").register(tool("pwsh"));
+  standing.ctx.get("tools").register(tool("read"));
   ctx.tools.register(tool("hub_home_tiles"));
   const mounted = [];
   Object.defineProperty(ctx, "agentPresets", {value: {mount: async agentCtx => { mounted.push(agentCtx); return {id: "standard"}; }, standingKeyFor: async () => standing.key, composedPreset: () => "standard"}, configurable: true});
@@ -170,13 +170,13 @@ test("an automation joins the agent preset so its task tools are offered", {time
   const characters = {ready: Promise.resolve(), validate: async () => {}, store: {root: join(root, "hub-characters"), snapshot: () => state}, nativePush: {publish: async e => { told.push(e); return true; }}};
   const seeded = new AutomationsStore(join(root, "hub-automations"), {now: () => Date.now(), route: async () => "claude-code/haiku", read: async () => "", run: async () => ""});
   await seeded.initialize(); await seeded.raiseTaskLimits();
-  await seeded.change({action: "save", revision: -1, automation: {...defaultAutomation, title: "Shell", prompt: "Check the watch.", characterId: MAIN, model: "light", maxSteps: 2, tools: ["pwsh", "hub_home_tiles"], allowWrites: true, trigger: {kind: "interval", seconds: DAY / 1000}}});
+  await seeded.change({action: "save", revision: -1, automation: {...defaultAutomation, title: "Shell", prompt: "Check the watch.", characterId: MAIN, model: "light", maxSteps: 2, tools: ["read", "hub_home_tiles"], allowWrites: true, trigger: {kind: "interval", seconds: DAY / 1000}}});
   await seeded.change({action: "run-once", id: seeded.snapshot().automations[0].id, revision: seeded.snapshot().revision}); await seeded.dispose();
   const dispose = installAutomations(ctx, characters); t.after(dispose);
   const file = join(root, "hub-automations", "automations.json"), until = Date.now() + 20000; let saved;
   do { assert.ok(Date.now() < until, "the task did not finish"); await new Promise(r => setTimeout(r, 100)); saved = JSON.parse(await readFile(file, "utf8")).automations[0].runs[0]; } while (!saved || saved.status === "running");
   assert.equal(saved.status, "completed", saved.error);
   assert.equal(mounted.length, 1, "the run joins the agent preset, whose layer holds the chat tools");
-  assert.deepEqual((light.requests[0].tools ?? []).map(tool => tool.name).sort(), ["hub_home_tiles", "pwsh"], "the task lists its own tools, including the preset's shell tool");
-  assert.doesNotMatch(JSON.stringify(light.requests[0].messages), /Not available now/, "pwsh is not reported missing");
+  assert.deepEqual((light.requests[0].tools ?? []).map(tool => tool.name).sort(), ["hub_home_tiles", "read"], "the task lists its own tools, including the preset's file tool");
+  assert.doesNotMatch(JSON.stringify(light.requests[0].messages), /Not available now/, "read is not reported missing");
 });

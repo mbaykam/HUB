@@ -8,6 +8,8 @@ import type {AutomationInput,AutomationModel,AutomationRoute,AutomationTrigger,H
 import {billingBasis} from "./helper-routing.ts";
 import {voiceRouteSchema} from "../voice-profile-contract.ts";
 import type {ProviderGate} from "./provider-gate.ts";
+import {RUN_SCRIPT_TOOL,SHELL_TOOLS,scriptsFor,undecided} from "./job-scripts.ts";
+import {PAGE_LIMIT,changedPart} from "./job-memory.ts";
 interface State {revision:number;automations:HubAutomation[];blocked:Record<string,string>;
   /** When a blocked model may be tried again. */
   blockedUntil?:Record<string,number>;migrations?:string[]}
@@ -67,7 +69,11 @@ export class AutomationsStore {
     if(command.action==="save"){
       const sent=command.automation;
       // A page that does not know these leaves them as they are.
+      if(Array.isArray(sent?.tools)&&sent.tools.some((n:any)=>SHELL_TOOLS.includes(n)))throw Error("Scheduled tasks get no shell. Name each script with its full path in the task; the user says yes to it once on their iPhone, and the task then runs it with "+RUN_SCRIPT_TOOL+".");
       const input=validateAutomation(job&&sent&&typeof sent==="object"?{...Object.fromEntries(["route","tellWhen","stop","watching"].filter(key=>!(key in sent)).map(key=>[key,(job as any)[key]])),...sent}:sent);
+      // From the text alone: nobody can send a yes along with the task.
+      const scripts=input.kind==="reminder"||input.goalId?[]:scriptsFor(input.prompt,job?.scripts);
+      input.tools=[...input.tools.filter(n=>n!==RUN_SCRIPT_TOOL),...(scripts.length?[RUN_SCRIPT_TOOL]:[])];
       await this.usable(input);
       if(job?.status==="running"||job?.status==="checking")throw Error("Pause this task before changing it");
       if(!job&&this.state.automations.filter(j=>j.state==="active"||j.state==="paused").length>=300)throw Error("Automation limit reached; cancel and reuse a task");
@@ -76,8 +82,16 @@ export class AutomationsStore {
       // The same time or page as before: the next look and what was seen last stay.
       const going=job&&job.state!=="completed"&&job.state!=="cancelled"&&JSON.stringify(job.trigger)===JSON.stringify(input.trigger)?job:undefined;
       const next:HubAutomation={...input,id:job?.id??randomUUID(),revision:(job?.revision??0)+1,state:paused?"paused":"active",status:paused?"paused":"scheduled",createdAt:job?.createdAt??now,updatedAt:now,nextAt:paused?undefined:nextOccurrence(input.trigger,now),runs:job?.runs??[],lastError:paused?job.lastError:undefined,
-        ...(going?{lastCheckAt:going.lastCheckAt,lastValue:going.lastValue,lastMatch:going.lastMatch,pendingEvent:going.pendingEvent,...(!paused&&going.nextAt!==undefined?{nextAt:going.nextAt}:{})}:{})};
+        ...(scripts.length?{scripts}:{}),...(job?.seen&&job.trigger.kind===input.trigger.kind?{seen:job.seen}:{}),
+        ...(going?{lastText:going.lastText,lastCheckAt:going.lastCheckAt,lastValue:going.lastValue,lastMatch:going.lastMatch,pendingEvent:going.pendingEvent,...(!paused&&going.nextAt!==undefined?{nextAt:going.nextAt}:{})}:{})};
       if(job)this.state.automations[this.state.automations.indexOf(job)]=next;else this.state.automations.push(next);
+    }else if(command.action==="script"){
+      // The user's answer, from their phone.
+      const script=job?.scripts?.find(s=>s.path===command.path);if(!job||!script)throw Error("This task no longer asks for that script");
+      delete script.approved;delete script.denied;script[command.approve===true?"approved":"denied"]=now;
+      // The first run was waiting for this answer.
+      if(!undecided(job.scripts).length&&!job.runs.length&&job.state==="active"&&job.trigger.kind!=="once"){job.pendingEvent=MANUAL;job.nextAt=now;}
+      job.revision++;job.updatedAt=now;
     }else if(command.action==="resume-credit"){
       if(!job)throw Error("Task missing");const route=await this.routeOf(job);this.unblock(route);
       await this.gate?.clear(route.split("/")[0]!);
@@ -167,7 +181,9 @@ export class AutomationsStore {
   /** After a run: the next time, or the end of a one-time job. Trying a job by
    * hand before its time does not use it up. */
   private finish(job:HubAutomation,now:number,told=false){
-    job.failures=undefined;job.alertedAt=undefined;
+    job.failures=undefined;
+    // One that works now and then must not tell the same thing several times a day.
+    if(job.alertedAt&&now-job.alertedAt>=24*HOUR)job.alertedAt=undefined;
     if(job.runs.length>KEPT_RUNS)job.runs=job.runs.slice(-KEPT_RUNS);
     for(const old of job.runs.slice(0,-5))if(old.result&&old.result.length>1000)old.result=old.result.slice(0,1000)+" …";
     if(job.state!=="active")return;
@@ -203,6 +219,18 @@ export class AutomationsStore {
     for(const job of old){job.maxSteps=TASK_STEPS;if(!job.model&&!job.allowWrites&&repeats(job))job.model="light";job.revision++;}
     (this.state.migrations??=[]).push("task-steps");await this.save();return old.length;
   });}
+  /** Jobs used to be able to get a whole shell. They keep the scripts their text
+   * names, which the user had already let them run, and nothing else. Runs once. */
+  async replaceShells(){return this.exclusive(async()=>{
+    if(this.state.migrations?.includes("job-scripts"))return 0;
+    const old=this.state.automations.filter(j=>j.tools.some(n=>SHELL_TOOLS.includes(n)));
+    if(old.length)await copyFile(join(this.root,"automations.json"),join(this.root,"automations.before-scripts.json"));
+    for(const job of old){
+      job.scripts=scriptsFor(job.prompt).map(s=>({...s,approved:this.ports.now()}));
+      job.tools=[...job.tools.filter(n=>!SHELL_TOOLS.includes(n)),...(job.scripts.length?[RUN_SCRIPT_TOOL]:[])];job.revision++;
+    }
+    (this.state.migrations??=[]).push("job-scripts");await this.save();return old.length;
+  });}
   private async runDue(askedOnly=false){
     let selected:HubAutomation|undefined,run:AutomationRun|undefined,options:RunOptions={spare:false,maySwitch:false};
     const now=this.ports.now();
@@ -210,7 +238,7 @@ export class AutomationsStore {
       let over=false;
       for(const job of this.state.automations)if(job.stop?.at&&job.stop.at<=now&&job.state==="active"&&!["running","checking"].includes(job.status)){job.state="completed";job.status="completed";job.nextAt=undefined;over=true;}
       if(over)await this.save();
-      const candidates=this.state.automations.filter(j=>j.kind!=="reminder"&&j.state==="active"&&j.nextAt!==undefined&&j.nextAt<=now&&!['running','checking'].includes(j.status)&&(!askedOnly||isManual(j))).sort((a,b)=>a.nextAt!-b.nextAt!);
+      const candidates=this.state.automations.filter(j=>j.kind!=="reminder"&&j.state==="active"&&j.nextAt!==undefined&&j.nextAt<=now&&!['running','checking'].includes(j.status)&&!undecided(j.scripts).length&&(!askedOnly||isManual(j))).sort((a,b)=>a.nextAt!-b.nextAt!);
       let due:HubAutomation|undefined,changed=false;
       for(const candidate of candidates){
         let route:string|undefined,broken:string|undefined;try{route=await this.routeOf(candidate);}catch(e){broken=String((e as Error).message);}
@@ -231,16 +259,16 @@ export class AutomationsStore {
     const limitMs=this.ports.runLimitMs??RUN_LIMIT_MS,late=AbortSignal.timeout(limitMs);
     const job=selected,abort=new AbortController();this.active={id:job.id,abort};const signal=AbortSignal.any([this.lifetime.signal,abort.signal,late]);
     try{
-      let watchValue:string|undefined,watchMatch:boolean|undefined,fire=true;
+      let watchValue:string|undefined,watchText:string|undefined,watchMatch:boolean|undefined,fire=true;
       if(job.trigger.kind==="watch"&&!job.pendingEvent){
         const body=await this.ports.read(job.trigger.url,signal),value=watchValue=watchContent(body,job.trigger.jsonPath);
         watchMatch=job.trigger.rule==="changed"?true:conditionValue(job.trigger.rule,value,job.trigger.value??"");
         fire=job.lastValue===undefined?!!job.trigger.fireOnFirst&&watchMatch:job.trigger.rule==="changed"?job.lastValue!==digest(value):watchMatch&&job.lastMatch!==true;
-        job.pendingEvent=fire?`Observed public source: ${job.trigger.url}\n${value.slice(0,16000)}`:undefined;
+        job.pendingEvent=fire?`Observed public source: ${job.trigger.url}\n${job.trigger.rule==="changed"?changedPart(job.lastText,value):value.slice(0,16000)}`:undefined;watchText=value.slice(0,PAGE_LIMIT);
       }
       await this.exclusive(async()=>{
         const current=this.state.automations.find(j=>j.id===job.id)!;if(current.state!=="active"||signal.aborted)return;
-        if(watchValue!==undefined){current.lastValue=digest(watchValue);current.lastMatch=watchMatch;current.lastCheckAt=now;}
+        if(watchValue!==undefined){current.lastValue=digest(watchValue);current.lastText=watchText;current.lastMatch=watchMatch;current.lastCheckAt=now;}
         if(!fire){current.nextAt=nextOccurrence(job.trigger,now);current.status="scheduled";await this.save();return;}
         // Outside its active hours a recurring check is skipped without a model
         // call or a receipt; a one-time job waits for the next active minute.
@@ -267,10 +295,11 @@ export class AutomationsStore {
         }
         // The reservation was for every step it may take; keep what it used.
         if(run!.steps){receipt.steps=run!.steps;receipt.estimatedCost*=Math.min(1,run!.steps/job.maxSteps);}
+        if(run!.did?.length)receipt.did=run!.did;
         if(error){receipt.code=String(error.code??"AUTOMATION_FAILED").slice(0,80);receipt.error=String(error.message??"Task failed").slice(0,1500);receipt.status=limited(error)?"waiting-credit":"failed";current.lastError=receipt.error;
           if(receipt.status==="waiting-credit"){this.state.blocked[receipt.route!]=receipt.error;(this.state.blockedUntil??={})[receipt.route!]=retryAt(error,this.ports.now());await this.gate?.block(receipt.route!.split("/")[0]!,receipt.error);current.status="waiting-credit";current.pendingEvent=job.pendingEvent;if(current.allowWrites){current.state="paused";current.lastError+=" Inspect prior external actions before manually resuming.";}}
-          else{if(current.trigger.kind==="watch")current.pendingEvent??=job.pendingEvent;this.failRun(current,receipt.error);}
-        }else{receipt.status="completed";receipt.result=result?.slice(0,64000);current.lastError=undefined;this.finish(current,this.ports.now(),!receipt.quiet&&!isManual(job));}
+          else{if(current.trigger.kind==="watch")current.pendingEvent??=job.pendingEvent;this.failRun(current,receipt.error,receipt.code==="CANNOT");}
+        }else{receipt.status="completed";receipt.result=result?.slice(0,64000);if(run!.seen!==undefined)current.seen=run!.seen;current.lastError=undefined;this.finish(current,this.ports.now(),!receipt.quiet&&!isManual(job));}
         if(requestedState==="paused"||requestedState==="cancelled")current.status=requestedState;
         await this.save();
       });
@@ -280,13 +309,15 @@ export class AutomationsStore {
   /** One bad run (a site that is down, a slow answer) must not end a repeating
    * check: it tries again soon, then at its next time, and only stops after
    * failing six times in a row. Anything that may have acted outside HUB stops. */
-  private failRun(job:HubAutomation,message:string){
+  private failRun(job:HubAutomation,message:string,certain=false){
     job.status="failed";if(job.state!=="active")return;
     job.failures=(job.failures??0)+1;
-    if(!repeats(job)||job.allowWrites||job.goalId||job.failures>=6){job.state="paused";this.alert(job,message,true);return;}
+    // The heartbeat comes back by itself anyway; one bad round does not switch it off.
+    if(!repeats(job)||job.allowWrites&&job.kind!=="heartbeat"||job.goalId||job.failures>=6){job.state="paused";if(!job.alertedAt)this.alert(job,message,true);return;}
     const now=this.ports.now(),next=nextOccurrence(job.trigger,now)!;
-    job.nextAt=job.failures<3?Math.min(next,now+job.failures*10*MINUTE):next;
-    if(job.failures>=3&&!job.alertedAt)this.alert(job,message,false);
+    // Something that is missing is still missing in ten minutes: say it at once.
+    job.nextAt=job.failures<3&&!certain&&!job.allowWrites?Math.min(next,now+job.failures*10*MINUTE):next;
+    if((certain||job.failures>=3)&&!job.alertedAt)this.alert(job,message,false);
   }
   /** Tells the user, and remembers it only when the message really went out. */
   private alert(job:HubAutomation,message:string,paused:boolean){
@@ -305,7 +336,7 @@ export function validateAutomation(value:any):AutomationInput {
   if(!value||typeof value.title!=="string"||!value.title.trim()||value.title.length>160||typeof value.prompt!=="string"||!value.prompt.trim()||value.prompt.length>12000||typeof value.characterId!=="string"||value.characterId.length>100)throw Error("Task needs a title, purpose and configured character");
   if(!["skip","catch-up"].includes(value.missed)||typeof value.allowWrites!=="boolean"||!Array.isArray(value.tools)||value.tools.length>50||value.tools.some((n:any)=>typeof n!=="string"||!n||n.length>160))throw Error("Invalid task permissions");
   // hub_home_tiles lets a job refresh a tile's content, nothing else.
-  const readOnly=new Set(["hub_web_search","hub_web_research","web_search","web_fetch","camofox_search","camofox_open","camofox_snapshot","camofox_close","hub_knowledge_search","hub_knowledge_read","hub_home_tiles"]);
+  const readOnly=new Set([RUN_SCRIPT_TOOL,"hub_web_search","hub_web_research","web_search","web_fetch","camofox_search","camofox_open","camofox_snapshot","camofox_close","hub_knowledge_search","hub_knowledge_read","hub_home_tiles"]);
   if(!value.allowWrites&&value.tools.some((n:string)=>!readOnly.has(n)))throw Error("Additional tools require explicit external-action permission");
   for(const [key,min,max]of [["maxOutputTokens",256,8192],["maxSteps",1,MAX_TASK_STEPS],["dailyMaxRuns",1,48]] as const)if(!Number.isInteger(value[key])||value[key]<min||value[key]>max)throw Error("Invalid task limit: "+key);
   for(const key of ["dailyBudget","inputPrice","outputPrice"])if(!Number.isFinite(value[key])||value[key]<=0||value[key]>100)throw Error("Invalid usage estimate");

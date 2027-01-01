@@ -30,14 +30,16 @@ export interface ScheduleJob {id:string;name:string;kind:"task"|"reminder";text:
   /** For a task: the user's choice, and the model it runs on now. */
   model?:AutomationModel;runsOn?:string;runner?:ScheduleRunner;
   /** Belongs under Watching: it looks for something and is silent until then. */
+  /** Programs on the PC it runs, each with the user's answer. */
+  scripts?:HubAutomation["scripts"];
   watching?:boolean;watch?:ScheduleWatch;checkedAt?:number;tellWhen?:string;stop?:AutomationStop}
-export interface ScheduleHeartbeat {model?:AutomationModel;runsOn?:string;runner?:ScheduleRunner;enabled:boolean;everyMinutes:number;start:string;end:string;timezone:string;checklist:string;nextAt?:number;last?:ScheduleRun;error?:string}
+export interface ScheduleHeartbeat {id?:string;scripts?:HubAutomation["scripts"];model?:AutomationModel;runsOn?:string;runner?:ScheduleRunner;enabled:boolean;everyMinutes:number;start:string;end:string;timezone:string;checklist:string;nextAt?:number;last?:ScheduleRun;error?:string}
 /** `settings`: this HUB can change one setting of a job at a time. */
 export interface ScheduleView {revision:number;settings:true;heartbeat:ScheduleHeartbeat;jobs:ScheduleJob[]}
 export interface RunnerInfo {model:string;route?:AutomationRoute;modeId?:string;title?:string;icon?:string}
 interface Store {snapshot():{revision:number;automations:HubAutomation[]};change(command:any):Promise<{revision:number;automations:HubAutomation[]}>}
 
-const MANAGED=["id","revision","state","status","createdAt","updatedAt","nextAt","lastCheckAt","lastValue","lastMatch","pendingEvent","lastError","runs","failures","alertedAt"];
+const MANAGED=["id","revision","state","status","createdAt","updatedAt","nextAt","lastCheckAt","lastValue","lastMatch","pendingEvent","lastError","runs","failures","alertedAt","scripts","seen","lastText"];
 const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
 const hhmm=(m:number)=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 function minutes(text:string){
@@ -98,6 +100,13 @@ function last(job:HubAutomation):ScheduleRun|undefined{
   const run=job.runs.at(-1);
   return run?{at:run.finishedAt??run.at,status:run.status,text:(run.result??run.error)?.slice(0,600),...(run.quiet?{quiet:true}:{}),...(run.switched?{switched:run.switched}:{})}:undefined;
 }
+/** The last runs of one job, newest first: what ran, what it did, why it failed. */
+export interface ScheduleHistoryRun {id:string;at:number;seconds?:number;status:string;text?:string;error?:string;quiet?:boolean;steps?:number;did?:string[];sessionId?:string}
+export function scheduleHistory(automations:readonly HubAutomation[],id:string):ScheduleHistoryRun[]{
+  const job=automations.find(j=>j.id===id);if(!job)throw Error("That job no longer exists");
+  return job.runs.slice(-30).reverse().map(r=>({id:r.id,at:r.at,status:r.status,...(r.finishedAt?{seconds:Math.max(0,Math.round((r.finishedAt-r.at)/1000))}:{}),
+    ...(r.result?{text:r.result.slice(0,600)}:{}),...(r.error?{error:r.error.slice(0,600)}:{}),...(r.quiet?{quiet:true}:{}),...(r.steps?{steps:r.steps}:{}),...(r.did?.length?{did:r.did}:{}),...(job.kind==="reminder"?{}:{sessionId:r.sessionId})}));
+}
 /** Something HUB looks at again and again, as opposed to work at set times. */
 export function isWatching(job:HubAutomation){
   if(job.kind==="reminder"||job.kind==="heartbeat")return false;
@@ -140,10 +149,10 @@ export function scheduleView(snapshot:{revision:number;automations:HubAutomation
   };
   const extra=(j:HubAutomation)=>({...(isWatching(j)?{watching:true}:{}),
     ...(j.trigger.kind==="watch"?{watch:{url:j.trigger.url,minutes:Math.round(j.trigger.seconds/60),rule:j.trigger.rule,...(j.trigger.value!==undefined?{value:j.trigger.value}:{})}}:{}),
-    ...(j.lastCheckAt?{checkedAt:j.lastCheckAt}:{}),...(j.tellWhen?{tellWhen:j.tellWhen}:{}),...(j.stop?{stop:j.stop}:{})});
+    ...(j.lastCheckAt?{checkedAt:j.lastCheckAt}:{}),...(j.tellWhen?{tellWhen:j.tellWhen}:{}),...(j.stop?{stop:j.stop}:{}),...(j.scripts?.length?{scripts:j.scripts}:{})});
   const beat=heartbeatOf(snapshot.automations);
   const heartbeat:ScheduleHeartbeat=beat
-    ?{enabled:beat.state==="active",everyMinutes:Math.round((beat.trigger as {seconds:number}).seconds/60),start:hhmm(beat.activeHours?.start??480),end:hhmm(beat.activeHours?.end??1380),
+    ?{id:beat.id,...(beat.scripts?.length?{scripts:beat.scripts}:{}),enabled:beat.state==="active",everyMinutes:Math.round((beat.trigger as {seconds:number}).seconds/60),start:hhmm(beat.activeHours?.start??480),end:hhmm(beat.activeHours?.end??1380),
       timezone:beat.activeHours?.timezone??timezone,checklist:beat.prompt,nextAt:beat.state==="active"?beat.nextAt:undefined,last:last(beat),error:beat.lastError,...model(beat)}
     :{enabled:false,everyMinutes:30,start:"08:00",end:"23:00",timezone,checklist:""};
   const jobs=snapshot.automations
@@ -219,6 +228,8 @@ export async function changeSchedule(store:Store,mainId:string,command:any,optio
     }
     return store.change({action:"save",id:job.id,revision,automation:next});
   }
+  // Only the phone sends this; the chat tool refuses it.
+  if(command?.action==="script")return store.change({action:"script",id:String(command.id??""),path:String(command.path??""),approve:command.approve===true,revision});
   if(["pause","resume","delete","run-once"].includes(command?.action)){
     const job=find(command.id);if(!job)throw Error("That job no longer exists; list the jobs first");
     if(command.action==="resume"&&job.state==="completed"&&job.trigger.kind==="once"&&(job.nextAt??0)<Date.now())throw Error("This one-time job already ran; change its time to use it again");
@@ -253,13 +264,14 @@ export async function changeSchedule(store:Store,mainId:string,command:any,optio
 
 export const SCHEDULE_TOOL_DESCRIPTION="Scheduled jobs and the heartbeat (like cron), for things that must happen or notify the user at a time. "+
   "kind reminder: at the time the text goes to the user's phone as a notification, with no AI run; use it for \"remind me…\". "+
-  "kind task: at the time HUB runs the text as an instruction in a fresh background session with read-only web and Knowledge tools, and notifies the user only if something needs them. "+
+  "kind task: at the time HUB runs the text as an instruction in a fresh background session with read-only web and Knowledge tools, and with the programs on this PC that the text names, and notifies the user only if something needs them. "+
   "when: {kind:\"once\",at:\"2026-11-21T09:00:00+03:00\"} (always include the user's UTC offset), {kind:\"every\",minutes:120}, {kind:\"daily\",time:\"08:30\",days:[1,2,3,4,5]} (0 is Sunday; omit days for every day), {kind:\"monthly\",day:1,time:\"09:00\"} {kind:\"yearly\",month:3,day:4,time:\"09:00\"} or, for a task, {kind:\"watch\",url:\"https://…\",rule:\"changed\",minutes:60} to act when a public page changes (rule contains, not-contains, above or below needs value). "+
   "Use yearly for birthdays and other dates that return each year, never once; daysBefore:[5,1,0] makes the reminders 5 days before, the day before and on the day in one save. "+
   "A task or the heartbeat runs on model light, a quick cheaper model, unless you set model main: keep light for watches, price or news checks and everything that only looks something up, and use main only when the job needs real judgement or good writing. The list shows the model in runsOn. "+
   "The user can also have a task run on one of their modes: set mode to its title, only when they ask for it. "+
   "For something to look out for (a price, an answer, a change), set watching true, tellWhen to what is worth a message in the user's words, and stop {told:true} when one message is enough or stop {at:\"2026-12-01T00:00:00+03:00\"} when it ends on a day; without stop it goes on. "+
-  "Write the task so that a model without this chat can do it: the pages to read, what counts as new, what is already known. Do not put a step limit in it. After you save a new task, try it once with run, which waits for the result, and only then say that it is set up; if it failed, fix it and try again. "+
+  "Write the task so that a model without this chat can do it: the pages to read, what counts as new, what is already known. Do not put a step limit in it. It remembers by itself what it saw and told before. It gets no shell: to run a script, write its full path (.ps1, .cmd, .bat or .py) in the text; the user says yes to each once on their iPhone. "+
+  "A new task is tried out at once and save answers with the result: only then say that it is set up, and only when the result is good; if it failed, fix it with its id and try again with run. Then tell the user in one line what it will report and what it will stay silent about, and put the important steps on the way to what they wait for (an announcement, a date, a delay) in tellWhen too. "+
   "The heartbeat is one periodic check, every 30 or more minutes within active hours, of a short checklist; it stays silent unless something needs the user. Change it only when the user asks. "+
   "Actions: list; save (job: name, kind, text, when, model, mode, watching, tellWhen, stop; include id to edit); pause, resume, delete or run (now) with id; heartbeat (heartbeat: enabled, everyMinutes, start, end as HH:MM, checklist, model). "+
   "Personal to-dos and calendar entries belong in hub_planner instead; a planner entry does not notify by itself, so add a reminder job when the user wants to be told at a time.";

@@ -34,11 +34,21 @@ export interface AutomationInput {title:string;prompt:string;characterId:string;
   watching?:boolean}
 export type AutomationStatus="scheduled"|"checking"|"running"|"waiting-credit"|"budget-paused"|"delayed"|"failed"|"completed"|"paused"|"cancelled";
 export interface AutomationRun {id:string;at:number;dueAt:number;sessionId:string;route?:string;status:"running"|"completed"|"failed"|"waiting-credit"|"interrupted";result?:string;error?:string;code?:string;estimatedCost:number;finishedAt?:number;
+  /** The tools it used, each with how often. */
+  did?:string[];
   /** Model calls this run made. */
   steps?:number;
   /** It looked and had nothing to tell. */
-  quiet?:boolean;switched?:AutomationSwitch}
+  quiet?:boolean;switched?:AutomationSwitch;
+  /** Only while it runs: its note for the next run. */
+  seen?:string}
 export interface HubAutomation extends AutomationInput {id:string;revision:number;state:"active"|"paused"|"cancelled"|"completed";status:AutomationStatus;createdAt:number;updatedAt:number;nextAt?:number;lastCheckAt?:number;lastValue?:string;lastMatch?:boolean;pendingEvent?:string;lastError?:string;runs:AutomationRun[];
+  /** Programs on this PC its text names, each with the answer of the user. */
+  scripts?:{path:string;approved?:number;denied?:number}[];
+  /** Its own note of what it had seen, for the next run. */
+  seen?:string;
+  /** The watched page as it was at the last look. */
+  lastText?:string;
   /** Failed runs in a row. */
   failures?:number;
   /** When the user was told that it keeps failing; empty again once it works. */
