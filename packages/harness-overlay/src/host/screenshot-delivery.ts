@@ -1,6 +1,7 @@
 import {createHash} from "node:crypto";
 import {constants} from "node:fs";
 import {lstat, open, realpath} from "node:fs/promises";
+import {readScreenText} from "./desktop-text.ts";
 import {homedir} from "node:os";
 import {basename, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {installDesktopControl, sharedDesktopInput, type DesktopInputPort} from "./desktop-control.ts";
@@ -167,6 +168,7 @@ export function installScreenshotDelivery(ctx: any, desktopPort = windowsDesktop
       return info?.inputModalities?.includes("image") === true;
     },
     save: data => ctx.attachments.saveImage({data, mediaType: "image/png", name: "Desktop look.png"}),
+    read: (picture, signal) => readScreenText(desktopRoot(), picture, signal),
     stuck(agent, reason) {
       const sessionId = agent?.session?.header?.id;
       if (sessionId) (ctx.hubCharacters ?? ctx.get?.("hubCharacters"))?.nativePush?.publish({id: `pc-stuck:${sessionId}:${Date.now()}`, sessionId, kind: "assistant", status: "attention", title: "The PC needs you", body: reason.slice(0, 400), level: "active", category: "open"});

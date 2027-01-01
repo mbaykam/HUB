@@ -58,6 +58,8 @@ export interface DesktopInputPort {
   /** Waits at least minMs, then until the picture stops moving. */
   settle?(minMs: number, signal: AbortSignal): Promise<DesktopChange>;
   capture?(signal: AbortSignal, options?: CaptureOptions): Promise<DesktopPicture>;
+  /** Whether a window title or a name in the front window contains this text. */
+  sees?(text: string, signal: AbortSignal): Promise<boolean>;
   /** Closes a running screen saver so the screen can be captured; true when one was closed. */
   wake?(signal: AbortSignal): Promise<boolean>;
   dispose(): void;
@@ -76,10 +78,12 @@ export type DesktopHand =
   /** Lets go of every held button and modifier key. */
   | {kind: "release"};
 
-export interface CaptureOptions {maxPixels?: number; jpeg?: boolean}
+/** area is the part of the screen wanted, in physical pixels; a small one comes back enlarged. */
+export interface CaptureOptions {maxPixels?: number; jpeg?: boolean; area?: {left: number; top: number; width: number; height: number}}
 
 export type DesktopCommand =
-  | {op: "click"; x: number; y: number; button: "left" | "right" | "middle"; count: number}
+  /** With named, the control of that kind and name is pressed through Windows itself; the mouse is used when it cannot be. */
+  | {op: "click"; x: number; y: number; button: "left" | "right" | "middle"; count: number; named?: {kind: string; name: string}}
   | {op: "move"; x: number; y: number}
   | {op: "drag"; x: number; y: number; x2: number; y2: number}
   | {op: "scroll"; x: number; y: number; amount: number; horizontal: boolean}
@@ -221,12 +225,13 @@ public static class HubDesktop {
       case "controls": return HubControls.List(I(c, "budget"));
       case "at": return Limited(() => HubControls.At(I(c, "x"), I(c, "y")), 900);
       case "focused": return Limited(() => HubControls.Focused(), 900);
-      case "frame": return Frame(I(c, "maxPixels"), (bool)c["jpeg"]);
+      case "frame": return Frame(I(c, "maxPixels"), (bool)c["jpeg"], c.ContainsKey("width") ? new Rectangle(I(c, "left"), I(c, "top"), I(c, "width"), I(c, "height")) : Rectangle.Empty);
+      case "sees": return true.Equals(Limited(() => TitleHas((string)c["text"]) || HubControls.Sees((string)c["text"]), 2500));
       case "wake": return Wake();
       case "aside": Ready(false); return Aside();
       case "mark": Ready(false); marked = Tiles(); wrote = false; return null;
       case "settle": return Settle(I(c, "min"));
-      case "click": Ready(true); Click(I(c, "x"), I(c, "y"), (string)c["button"], I(c, "count")); return null;
+      case "click": Ready(true); if (c.ContainsKey("named") && Press(I(c, "x"), I(c, "y"), (Map)c["named"])) return null; Click(I(c, "x"), I(c, "y"), (string)c["button"], I(c, "count")); return null;
       case "move": Ready(false); MoveTo(I(c, "x"), I(c, "y")); return null;
       case "drag": Ready(true); Drag(I(c, "x"), I(c, "y"), I(c, "x2"), I(c, "y2")); return null;
       case "scroll": Ready(true); Scroll(I(c, "x"), I(c, "y"), I(c, "amount"), (bool)c["horizontal"]); return null;
@@ -327,6 +332,15 @@ public static class HubDesktop {
     uint up = button == "right" ? 0x10u : button == "middle" ? 0x40u : 0x4u;
     for (int n = 0; n < count; n++) { if (n > 0) Thread.Sleep(40); Send(Mouse(down, 0), Mouse(up, 0)); }
   }
+  // The pointer goes there too, so that whoever watches sees what is pressed.
+  // A button that opens a question only answers once that is closed: it was
+  // pressed, so it is not pressed a second time with the mouse.
+  static bool Press(int x, int y, Map named) {
+    MoveTo(x, y); Pause(30); var press = Limited(() => HubControls.Presser(x, y, (string)named["kind"], (string)named["name"]), 900) as Action; if (press == null) return false;
+    bool refused = false; var worker = new Thread(() => { try { press(); } catch (ElementNotEnabledException) { refused = true; } catch (ElementNotAvailableException) { refused = true; } catch (InvalidOperationException) { refused = true; } catch { } });
+    Check(); worker.IsBackground = true; worker.Start(); worker.Join(1200); return !refused;
+  }
+  static bool TitleHas(string text) { bool found = false; EnumWindows((h, l) => { if (Shown(h) && Text(h).IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0) found = true; return !found; }, IntPtr.Zero); return found; }
   static void Drag(int x, int y, int x2, int y2) {
     MoveTo(x, y); Pause(40); Send(Mouse(0x2, 0)); holding = true;
     try {
@@ -505,12 +519,19 @@ public static class HubDesktop {
     var data = picture.LockBits(new Rectangle(0, 0, picture.Width, picture.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
     try { var pixels = new int[picture.Width * picture.Height]; Marshal.Copy(data.Scan0, pixels, 0, pixels.Length); return pixels; } finally { picture.UnlockBits(data); }
   }
-  static object Frame(int maxPixels, bool jpeg) {
+  static Bitmap Part(Rectangle area) {
+    var whole = Grab(); area.Intersect(new Rectangle(0, 0, whole.Width, whole.Height)); if (area.Width < 8 || area.Height < 8) return whole;
+    // Small print is easier to read twice or three times as large.
+    int times = Math.Max(1, Math.Min(3, Math.Min(1600 / area.Width, 1200 / area.Height))); var part = new Bitmap(area.Width * times, area.Height * times, PixelFormat.Format32bppRgb);
+    using (whole) using (var g = Graphics.FromImage(part)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(whole, new Rectangle(0, 0, part.Width, part.Height), area, GraphicsUnit.Pixel); }
+    return part;
+  }
+  static object Frame(int maxPixels, bool jpeg, Rectangle area) {
     Ready(false);
-    using (var full = Grab()) {
+    using (var full = area.IsEmpty ? Grab() : Part(area)) {
       var pixels = Pixels(full); uint tag = 2166136261; bool blank = true;
       for (int i = 0; i < pixels.Length; i++) { tag = (tag ^ (uint)pixels[i]) * 16777619; if (((pixels[i] ^ pixels[0]) & 0xFFFFFF) != 0) blank = false; }
-      if (blank) throw new Exception("Windows returned a blank desktop image");
+      if (blank && area.IsEmpty) throw new Exception("Windows returned a blank desktop image");
       double scale = Math.Min(1, Math.Sqrt((double)maxPixels / pixels.Length));
       int width = Math.Max(1, (int)(full.Width * scale)), height = Math.Max(1, (int)(full.Height * scale));
       Bitmap sized = full;
@@ -611,6 +632,28 @@ public static class HubControls {
         lock (found) { found.Add(item); if (found.Count >= 400) return; }
       }
     }
+  }
+  /** What presses this control the way Windows offers it, or null when the mouse has to. */
+  public static object Presser(int x, int y, string kind, string name) {
+    AutomationElement e = null; try { e = AutomationElement.FromPoint(new System.Windows.Point(x, y)); } catch { }
+    for (int depth = 0; e != null && depth < 5; depth++) { if (Kind(e.Current.ControlType) == kind && Clean(e.Current.Name) == name) break; e = TreeWalker.ControlViewWalker.GetParent(e); if (depth == 4) e = null; }
+    if (e == null) { e = Smallest(HubDesktop.WindowAt(x, y), x, y); if (e == null || Kind(e.Current.ControlType) != kind || Clean(e.Current.Name) != name) return null; }
+    if (!e.Current.IsEnabled) return null;
+    object p;
+    if (kind == "checkbox" && e.TryGetCurrentPattern(TogglePattern.Pattern, out p)) { var toggle = (TogglePattern)p; return (Action)(() => toggle.Toggle()); }
+    if ((kind == "radiobutton" || kind == "tabitem") && e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) { var choose = (SelectionItemPattern)p; return (Action)(() => choose.Select()); }
+    if ((kind == "button" || kind == "menuitem" || kind == "hyperlink" || kind == "splitbutton") && e.TryGetCurrentPattern(InvokePattern.Pattern, out p)) { var invoke = (InvokePattern)p; return (Action)(() => invoke.Invoke()); }
+    return null;
+  }
+  /** Names only, as everywhere here: what is written in a field is not looked at. */
+  public static bool Sees(string text) {
+    foreach (var window in HubDesktop.Roots()) try {
+      // Found before the cache is on: an element found with it cannot be searched.
+      HubDesktop.AskPage(window); var root = AutomationElement.FromHandle(window); var cache = new CacheRequest(); cache.AutomationElementMode = AutomationElementMode.None; cache.Add(AutomationElement.NameProperty);
+      using (cache.Activate()) foreach (AutomationElement e in root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsOffscreenProperty, false)))
+        if ((e.Cached.Name ?? "").IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0) return true;
+    } catch { }
+    return false;
   }
   static object Describe(AutomationElement e, IntPtr window) {
     var place = HubDesktop.Place(window); var path = new List<Dictionary<string, object>>(); bool password = false;
@@ -777,6 +820,7 @@ export class WindowsDesktopInput implements DesktopInputPort {
   }
 
   info(signal: AbortSignal) { return this.#read({op: "info"}, signal); }
+  async sees(text: string, signal: AbortSignal) { return (await this.#read({op: "sees", text}, signal)) === true; }
   async windows(signal: AbortSignal) { return ((await this.#read({op: "windows"}, signal)) ?? []) as DesktopWindow[]; }
   async controls(signal: AbortSignal) { return ((await this.#read({op: "controls", budget: 1500}, signal)) ?? []) as DesktopControl[]; }
   at(x: number, y: number, signal: AbortSignal) { return this.#read({op: "at", x, y}, signal) as Promise<DesktopTarget | null>; }
@@ -788,7 +832,7 @@ export class WindowsDesktopInput implements DesktopInputPort {
   settle(minMs: number, signal: AbortSignal) { return this.#act({op: "settle", min: minMs}, signal) as Promise<DesktopChange>; }
   /** One picture of the screen. Not held up by an action in progress, so the live view never freezes. */
   async capture(signal: AbortSignal, options: CaptureOptions = {}): Promise<DesktopPicture> {
-    const value = await this.#ask({op: "frame", maxPixels: options.maxPixels ?? 20_000_000, jpeg: options.jpeg === true}, signal, 10_000);
+    const value = await this.#ask({op: "frame", maxPixels: options.maxPixels ?? 20_000_000, jpeg: options.jpeg === true, ...options.area}, signal, 10_000);
     return {data: Buffer.from(value.data, "base64"), mediaType: options.jpeg ? "image/jpeg" : "image/png", width: value.width, height: value.height, tag: value.tag};
   }
   /**

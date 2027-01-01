@@ -15,7 +15,7 @@ function pngOf(width, height) {
 
 const user = (seq, text) => ({type: "user/message", seq, data: {source: {kind: "user"}, content: [{type: "text", text}]}});
 
-function setup({vision = true, controls, run, capture, stuck, programs, ...ports} = {}) {
+function setup({vision = true, controls, run, capture, stuck, programs, read, picture, ...ports} = {}) {
   const tools = new Map();
   const commands = [];
   const sections = [];
@@ -24,6 +24,7 @@ function setup({vision = true, controls, run, capture, stuck, programs, ...ports
     async windows() { return [{handle: "42", title: "Notepad", process: "notepad", left: 0, top: 0, width: 800, height: 600, focused: true, minimized: false}]; },
     ...(controls ? {controls} : {}),
     ...ports,
+    ...(picture ? {capture: (_signal, options) => picture(options)} : {}),
     async run(command) { await run?.(command); commands.push(command); },
     dispose() {},
   };
@@ -31,7 +32,7 @@ function setup({vision = true, controls, run, capture, stuck, programs, ...ports
     tools: {register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name); }},
     systemPrompt: {section(value) { sections.push(value); return () => {}; }},
   }, {
-    async capture() { await capture?.(); return pngOf(1368, 768); }, stuck,
+    async capture() { await capture?.(); return pngOf(1368, 768); }, stuck, read,
     input, programs,
     async vision() { return vision; },
     async save(data) { return {attachmentId: "sha256:" + "a".repeat(64), bytes: data.length, mediaType: "image/png"}; },
@@ -99,7 +100,7 @@ test("an action returns the new screen, and controls can be used by id", async (
   const act = tools.get(DESKTOP_ACT_TOOL), first = await tools.get(DESKTOP_LOOK_TOOL).execute({}, exec());
   assert.deepEqual(first.controls, ['c1 button "Save" 110,55']);
   const run = exec(), value = await act.execute({action: "click", control: "c1", wait_ms: 0}, run);
-  assert.deepEqual(commands, [{op: "click", x: 220, y: 110, button: "left", count: 1}]);
+  assert.deepEqual(commands, [{op: "click", x: 220, y: 110, button: "left", count: 1, named: {kind: "button", name: "Save"}}]);
   assert.equal(value.done, 'click button "Save"');
   assert.equal(act.finalizeContent(run, {isError: false})[1].type, "image");
   await assert.rejects(act.execute({action: "click", control: "c9"}, exec()), /no control "c9"/);
@@ -226,4 +227,38 @@ test("a locked PC is told to the phone once, and again only after it worked in b
   assert.deepEqual(told, [["agent-1", "Windows is locked."]]);
   trouble = undefined; await look(); trouble = new DesktopUnavailable("Windows is locked."); await assert.rejects(look());
   assert.equal(told.length, 2);
+});
+
+test("words read from the picture can be pressed, with the same stop before a risky one", async () => {
+  const line = (text, top) => ({text, left: 100, top, width: 60, height: 20});
+  const place = {path: [{kind: "pane", name: ""}], password: false, handle: "42", window: "Old program", process: "old"};
+  const {tools, commands, exec} = setup({controls: async () => [], read: async () => [line("Next page", 50), line("Delete", 100)], at: async () => place, focused: async () => place});
+  const first = await tools.get(DESKTOP_LOOK_TOOL).execute({}, exec()), act = tools.get(DESKTOP_ACT_TOOL);
+  assert.deepEqual(first.controls, ['c1 text "Next page" 130,60', 'c2 text "Delete" 130,110']);
+  await act.execute({action: "click", control: "c1", look: false}, exec());
+  assert.deepEqual(commands, [{op: "click", x: 260, y: 120, button: "left", count: 1}]);
+  await assert.rejects(act.execute({action: "click", control: "c2", look: false}, exec()), /user has to agree first/);
+  assert.equal(commands.length, 1);
+});
+
+test("a part of the screen is enlarged without changing where things are", async () => {
+  const asked = [], {tools, commands, exec} = setup({controls: async () => [button], picture: async options => { asked.push(options.area); return {data: pngOf(300, 200)}; }});
+  const look = tools.get(DESKTOP_LOOK_TOOL);
+  await assert.rejects(look.execute({zoom: {x: 0, y: 0, x2: 50, y2: 50}}, exec()), /whole screen first/);
+  await look.execute({}, exec());
+  const run = exec(), value = await look.execute({zoom: {x: 100, y: 50, x2: 200, y2: 100}}, run);
+  assert.deepEqual(asked, [{left: 200, top: 100, width: 200, height: 100}]);
+  assert.equal(value.part, "100,50 to 200,100");
+  assert.equal(look.finalizeContent(run, {isError: false})[1].type, "image");
+  await tools.get(DESKTOP_ACT_TOOL).execute({action: "move", x: 684, y: 384, look: false}, exec());
+  assert.deepEqual(commands, [{op: "move", x: 1368, y: 768}]);
+});
+
+test("waiting ends when the text is there, and says so when it never comes", async () => {
+  let asked = 0;
+  const {tools, commands, exec} = setup({sees: async text => text === "Saved" && ++asked > 2}), act = tools.get(DESKTOP_ACT_TOOL);
+  const value = await act.execute({steps: [{action: "wait", text: "Saved", seconds: 5}, {action: "keys", keys: "enter"}], look: false}, exec());
+  assert.deepEqual(value.done, ['wait until "Saved" is there', "press enter"]);
+  assert.equal(commands.length, 1);
+  await assert.rejects(act.execute({action: "wait", text: "Never", seconds: 1, look: false}, exec()), /"Never" has not come up after 1 seconds/);
 });

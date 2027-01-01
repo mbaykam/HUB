@@ -5,6 +5,7 @@ import type {DesktopPrograms} from "./desktop-programs.ts";
 import {isEditor, QUICK_ACTIONS, quickStep, spokenHands, spokenStep, surely, windowsNamed, type QuickStep} from "./desktop-quick.ts";
 import {ACT_TOOL, LEARN_TOOL, LOOK_TOOL, QUICK_TOOL} from "./pc-tools.ts";
 import {screenWatched} from "./screen-watched.ts";
+import type {ScreenText} from "./desktop-text.ts";
 import {DesktopUnavailable, type DesktopChange, type DesktopCommand, type DesktopControl, type DesktopInputPort, type DesktopTarget} from "./desktop-helper.ts";
 export {desktopLock} from "./desktop-lock.ts";
 export {sharedDesktopInput, WindowsDesktopInput, type DesktopHand, type DesktopCommand, type DesktopControl, type DesktopInputPort, type DesktopWindow} from "./desktop-helper.ts";
@@ -75,6 +76,8 @@ interface ControlPorts {
   input: DesktopInputPort;
   vision(agent: any, signal: AbortSignal): Promise<boolean>;
   save(data: Buffer): Promise<unknown>;
+  /** Reads the text in a picture, for windows that name none of their controls. */
+  read?(picture: Buffer, signal: AbortSignal): Promise<ScreenText[]>;
   /** What is installed and what was learned about it; without it there are no quick steps. */
   programs?: DesktopPrograms;
   /** Tells the phone that the PC cannot be used until the user does something. */
@@ -84,7 +87,11 @@ interface ControlPorts {
 const MAX_ACTIONS_PER_REQUEST = 120;
 const MAX_STEPS = 8;
 const MAX_CONTROLS = 80;
-const ACTIONS = ["click", "double_click", "right_click", "move", "drag", "scroll", "type", "keys", "focus"];
+const ACTIONS = ["click", "double_click", "right_click", "move", "drag", "scroll", "type", "keys", "focus", "wait"];
+/** Kinds that Windows itself can press, without the mouse. */
+const PRESSES = new Set(["button", "splitbutton", "menuitem", "hyperlink", "checkbox", "radiobutton", "tabitem"]);
+/** Fewer named controls than this: the text is read from the picture as well. */
+const FEW_CONTROLS = 3;
 /** Rows are the first to go when a window has more controls than fit. */
 const ROWS = new Set(["listitem", "dataitem", "treeitem"]);
 /** Shortest wait before the screen is judged; settling takes it from there. */
@@ -101,7 +108,8 @@ interface Look {
   image: {width: number; height: number}; screen: {width: number; height: number};
   controls: Map<string, DesktopControl>; windows: Set<string>; at: number; turns: number;
 }
-type Step = {command: DesktopCommand; control?: DesktopControl; label: string; pointed: boolean};
+interface Wait {op: "wait"; text: string; gone: boolean; ms: number}
+type Step = {command: DesktopCommand | Wait; control?: DesktopControl; label: string; pointed: boolean};
 const middle = (c: DesktopControl) => ({x: Math.round(c.left + c.width / 2), y: Math.round(c.top + c.height / 2)});
 const short = (text: string, max = 60) => { const line = text.replace(/\s+/g, " ").trim(); return line.length > max ? line.slice(0, max) + "…" : line; };
 
@@ -163,7 +171,7 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
     // Side by side: on this PC the picture and the control list each take a while.
     const [info, windows, found, data] = await Promise.all([
       ports.input.info(exec.signal), ports.input.windows(exec.signal),
-      windowsOnly || !ports.input.controls ? [] : ports.input.controls(exec.signal).catch(() => { exec.signal.throwIfAborted(); return [] as DesktopControl[]; }),
+      windowsOnly || !ports.input.controls ? [] as DesktopControl[] : ports.input.controls(exec.signal).catch(() => { exec.signal.throwIfAborted(); return [] as DesktopControl[]; }),
       seeing.then(sees => sees ? orTell(agent, ports.capture(agent?.session?.header?.id ?? "desktop", exec.signal)) : undefined),
     ]);
     const list = windows.slice(0, 40).map(w => ({...w, title: w.title.slice(0, 120)}));
@@ -173,6 +181,13 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
     unseen.delete(agent.id);
     // Without a picture, positions are given in screen pixels.
     const image = data ? pngSize(data) : screen;
+    // A game, a remote screen or an old program draws its own buttons: their words are read from the picture.
+    const look = found.length < FEW_CONTROLS && ports.read ? data ?? (await ports.input.capture?.(exec.signal).catch(() => undefined))?.data : undefined;
+    const lines = look ? await ports.read!(look, exec.signal).catch(() => { exec.signal.throwIfAborted(); return [] as ScreenText[]; }) : [];
+    if (look && lines.length) {
+      const size = pngSize(look), sx = screen.width / size.width, sy = screen.height / size.height;
+      found.push(...lines.map(l => ({kind: "text", name: short(l.text, 80), left: Math.round(l.left * sx), top: Math.round(l.top * sy), width: Math.round(l.width * sx), height: Math.round(l.height * sy)})));
+    }
     const onScreen = found.filter(c => { const p = middle(c); return p.x >= 0 && p.y >= 0 && p.x < screen.width && p.y < screen.height; });
     const others = onScreen.filter(c => !ROWS.has(c.kind)).length, room = Math.max(20, MAX_CONTROLS - others);
     let rows = 0;
@@ -194,6 +209,32 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
     projections.set(exec, {value, content: [{type: "text", text: JSON.stringify(value)}, {type: "image", attachment}]});
     return value;
   };
+  /** A part of the screen, enlarged. Positions stay those of the whole picture. */
+  const zoom = async (exec: any, wanted: any) => {
+    const last = looks.get(exec.agent.id);
+    if (!last) throw new Error("Look at the whole screen first, then at a part of it.");
+    if (!ports.input.capture) throw new Error("This PC cannot show a part of its screen. Look at the whole screen.");
+    let area: {left: number; top: number; width: number; height: number};
+    if (wanted.control !== undefined) {
+      const c = last.controls.get(String(wanted.control));
+      if (!c) throw new Error(`There is no control "${String(wanted.control).slice(0, 12)}" in your latest look.`);
+      area = {left: c.left - 20, top: c.top - 20, width: c.width + 40, height: c.height + 40};
+    } else {
+      const a = toScreen(Number(wanted.x), Number(wanted.y), last.image, last.screen), b = toScreen(Number(wanted.x2), Number(wanted.y2), last.image, last.screen);
+      area = {left: Math.min(a.x, b.x), top: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y)};
+    }
+    const left = Math.max(0, area.left), top = Math.max(0, area.top);
+    area = {left, top, width: Math.min(last.screen.width, area.left + area.width) - left, height: Math.min(last.screen.height, area.top + area.height) - top};
+    if (area.width < 8 || area.height < 8) throw new Error("That part is too small. Give two opposite corners, x and y to x2 and y2.");
+    const [sees, {data}] = await Promise.all([ports.vision(exec.agent, exec.signal).catch(() => false), orTell(exec.agent, ports.input.capture(exec.signal, {area}))]);
+    const sx = last.image.width / last.screen.width, sy = last.image.height / last.screen.height;
+    const value = {part: `${Math.round(area.left * sx)},${Math.round(area.top * sy)} to ${Math.round((area.left + area.width) * sx)},${Math.round((area.top + area.height) * sy)}`, note: "An enlarged part, only for reading. To click, keep using the positions and control ids of the whole picture."};
+    if (!sees) return {...value, text: (await ports.read?.(data, exec.signal).catch(() => []) ?? []).map(l => l.text)};
+    const attachment = await ports.save(data);
+    exec.signal.throwIfAborted();
+    projections.set(exec, {value, content: [{type: "text", text: JSON.stringify(value)}, {type: "image", attachment}]});
+    return value;
+  };
   const finalizeContent = (exec: any, result: any) => {
     const projection = projections.get(exec);
     projections.delete(exec);
@@ -206,10 +247,12 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
     description: "Look at this Windows PC's screen: returns a screenshot (when your model reads images), its pixel size, the cursor, the open windows with their handles, and the named buttons and fields of the front window (id, kind, name, position). Call before the first action; hub_desktop_act returns the new screen by itself.",
     parameters: {type: "object", properties: {
       windowsOnly: {type: "boolean", description: "Only list the open windows, without a screenshot."},
+      zoom: {type: "object", description: "Only a part of the screen, enlarged, to read small text: a control id, or two corners x,y and x2,y2 in the latest picture.", properties: {control: {type: "string", maxLength: 8}, x: {type: "number"}, y: {type: "number"}, x2: {type: "number"}, y2: {type: "number"}}, additionalProperties: false},
     }, additionalProperties: false},
     output: {schema: {type: "object"}, render: (_: unknown, value: unknown) => [{type: "text", text: JSON.stringify(value)}], presentationMeta: () => ({kind: "hub-desktop", name: "Looked at the PC screen"})},
-    async execute(args: {windowsOnly?: boolean} = {}, exec: any) {
+    async execute(args: {windowsOnly?: boolean; zoom?: any} = {}, exec: any) {
       exec.signal.throwIfAborted();
+      if (args?.zoom) return zoom(exec, args.zoom);
       return observe(exec, {}, args?.windowsOnly === true);
     },
     finalizeContent,
@@ -233,11 +276,12 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
       return middle(control);
     };
     const what = () => control ? (control.name ? `${control.kind} "${short(control.name)}"` : control.kind) : `${Math.round(Number(args.x))},${Math.round(Number(args.y))}`;
-    const made = (command: DesktopCommand, label: string): Step => ({command, control, label, pointed: "x" in command});
+    const made = (command: DesktopCommand | Wait, label: string): Step => ({command, control, label, pointed: "x" in command});
     switch (args?.action) {
       case "click": case "double_click": case "right_click": {
         const p = target(), verb = args.action === "click" ? "click" : args.action === "double_click" ? "double-click" : "right-click";
-        return made({op: "click", ...p, button: args.action === "right_click" ? "right" : "left", count: args.action === "double_click" ? 2 : 1}, `${verb} ${what()}`);
+        return made({op: "click", ...p, button: args.action === "right_click" ? "right" : "left", count: args.action === "double_click" ? 2 : 1,
+          ...(args.action === "click" && control?.name && PRESSES.has(control.kind) ? {named: {kind: control.kind, name: control.name}} : {})}, `${verb} ${what()}`);
       }
       case "move": { const p = target(); return made({op: "move", ...p}, `point at ${what()}`); }
       case "drag": {
@@ -259,20 +303,36 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
       case "focus":
         if (typeof args.window !== "string" || !/^-?\d{1,20}$/.test(args.window)) throw new Error("Give a window handle from the window list.");
         return made({op: "focus", handle: args.window}, "bring a window to the front");
-      default: throw new Error("Choose an action: click, double_click, right_click, move, drag, scroll, type, keys or focus.");
+      case "wait": {
+        if (typeof args.text !== "string" || !args.text.trim()) throw new Error("Give as text what to wait for: words of a window title, a button or a label.");
+        if (!ports.input.sees) throw new Error("This PC cannot wait for something on the screen. Use wait_ms and look.");
+        const seconds = Math.max(1, Math.min(30, Number(args.seconds) || 10));
+        return made({op: "wait", text: args.text.trim().slice(0, 200), gone: args.gone === true, ms: seconds * 1000}, `wait until "${short(args.text)}" ${args.gone === true ? "is gone" : "is there"}`);
+      }
+      default: throw new Error("Choose an action: click, double_click, right_click, move, drag, scroll, type, keys, focus or wait.");
     }
   };
 
   const same = (control: DesktopControl, target: DesktopTarget) => target.path.some(part => part.name === control.name && (part.kind === control.kind || control.name !== ""));
+  const waitFor = async (wait: Wait, signal: AbortSignal) => {
+    const until = Date.now() + wait.ms;
+    while (await ports.input.sees!(wait.text, signal) === wait.gone) {
+      if (Date.now() >= until) throw new Error(`"${short(wait.text)}" ${wait.gone ? "is still there" : "has not come up"} after ${wait.ms / 1000} seconds.`);
+      await pause(300, signal);
+    }
+  };
   /** Just before a step runs: is the thing still there, and may it be pressed? */
   const verify = async (one: Step, agent: any, first: boolean, approved: boolean, signal: AbortSignal): Promise<void> => {
     const {input} = ports, command = one.command;
+    if (command.op === "wait") return;
     if (command.op === "type" && unseen.has(agent.id)) throw new Error("Nothing was typed: this window may show the user's own text. Press ctrl+n for a new document and type there, or look at the screen first if their own text is what they want changed.");
     if (!input.at || !input.focused) return;
     let target: DesktopTarget | null = null;
     if (one.pointed && "x" in command) {
       target = await input.at(command.x, command.y, signal);
-      if (one.control && target?.path.length && !same(one.control, target)) {
+      // Words read from the picture have no control to compare with, but they say what would be pressed.
+      if (one.control?.kind === "text") { if (target) target = {...target, path: [{kind: "button", name: one.control.name}, ...target.path]}; }
+      else if (one.control && target?.path.length && !same(one.control, target)) {
         // The window changed since the picture. Follow the control if it only
         // moved; press nothing if it is gone.
         const wanted = one.control, there = ((await input.controls?.(signal).catch(() => [])) ?? []).filter(c => c.name === wanted.name && c.kind === wanted.kind);
@@ -285,7 +345,7 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
       }
       const look = looks.get(agent.id);
       // Menus have no title; a titled window that was not there is a surprise.
-      if (first && !one.control && look && target?.window && target.handle !== "0" && !look.windows.has(target.handle))
+      if (first && (!one.control || one.control.kind === "text") && look && target?.window && target.handle !== "0" && !look.windows.has(target.handle))
         throw new Error(`"${short(target.window)}" has come up at that place since your last look. Nothing was pressed. Look again.`);
     } else if (command.op === "type" || command.op === "keys") target = await input.focused(signal);
     if (command.op === "type" && target?.password) throw new Error("The cursor is in a password field. Never type into it: ask the user to do this themselves on the PC or with remote desktop.");
@@ -305,7 +365,9 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
     x: {type: "number"}, y: {type: "number"}, x2: {type: "number"}, y2: {type: "number"},
     amount: {type: "integer", minimum: -30, maximum: 30, description: "Scroll steps; positive scrolls up."},
     horizontal: {type: "boolean"},
-    text: {type: "string", maxLength: 4000},
+    text: {type: "string", maxLength: 4000, description: "What to type; for wait, words of the window title, button or label to wait for."},
+    gone: {type: "boolean", description: "With wait: until the text is no longer there, for example Loading."},
+    seconds: {type: "integer", minimum: 1, maximum: 30, description: "With wait: how long at most (default 10)."},
     keys: {type: "string", maxLength: 60, description: "Key or combination, for example enter, ctrl+shift+t, alt+f4."},
     window: {type: "string", maxLength: 24, description: "Window handle from the window list."},
     approved: {type: "boolean", description: "True only when the user has just agreed to this exact step after you asked."},
@@ -313,7 +375,7 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
   };
   const offAct = ctx.tools.register({
     name: ACT_TOOL,
-    description: "Use this Windows PC: click, double_click, right_click, move, drag (to x2,y2), scroll (amount: + up, - down), type text, press keys (like ctrl+c, alt+tab, enter), or focus a window by handle. Point with a control id from the latest look, or with x and y in its screenshot's pixels. Give one action, or steps for up to 8 predictable actions in a row. Returns the screen afterwards and what changed: check it before you continue. A step that sends, buys, deletes or signs in is stopped until the user agrees.",
+    description: "Use this Windows PC: click, double_click, right_click, move, drag (to x2,y2), scroll (amount: + up, - down), type text, press keys (like ctrl+c, alt+tab, enter), focus a window by handle, or wait until a text is on the screen (or gone). Point with a control id from the latest look, or with x and y in its screenshot's pixels. Give one action, or steps for up to 8 predictable actions in a row. Returns the screen afterwards and what changed: check it before you continue. A step that sends, buys, deletes or signs in is stopped until the user agrees.",
     parameters: {type: "object", properties: {
       ...step,
       steps: {type: "array", minItems: 1, maxItems: MAX_STEPS, items: {type: "object", properties: step, required: ["action"], additionalProperties: false}, description: "Several actions in order, instead of action. All of them point into the latest look."},
@@ -348,7 +410,7 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
         if (await interrupted()) return handBack(i);
         try {
           await verify(one, agent, i === 0, (steps[i].approved ?? args.approved) === true, exec.signal);
-          const result = await orTell(agent, input.run(one.command, exec.signal));
+          const command = one.command, result = await orTell(agent, command.op === "wait" ? waitFor(command, exec.signal) : input.run(command, exec.signal));
           if (one.label === "press ctrl+n") unseen.delete(agent.id);
           if (result?.typed === "not seen") typed.push(plan.length > 1 ? `step ${i + 1}: not found in the field` : "not found in the field; check the picture");
         } catch (error) {
@@ -375,6 +437,7 @@ export function installDesktopControl(ctx: any, ports: ControlPorts): () => void
   const quick = async (step: QuickStep, exec: any): Promise<string> => orTell(exec.agent, quickStep(step, exec, {input: ports.input, programs: programs!, async step(args, exec) {
     const one = await resolveStep(args, exec.agent.id, exec.signal);
     await verify(one, exec.agent, true, args.approved === true, exec.signal);
+    if (one.command.op === "wait") throw new Error("Use hub_desktop_act to wait.");
     const result = await ports.input.run(one.command, exec.signal);
     if (one.label === "press ctrl+n") unseen.delete(exec.agent.id);
     return one.label + (result?.typed === "not seen" ? "; the text was not found in the field" : "");
