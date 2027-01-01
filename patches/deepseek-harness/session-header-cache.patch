@@ -27,12 +27,13 @@ diff --git a/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.j
  				const opposite = join(dir, `session${logSuffix(this.oppositeCompression())}`);
  				const oppositeExists = await this.exists(opposite);
  				signal?.throwIfAborted();
-@@ -1149,6 +1163,13 @@ var JsonlSessionPersistence = class extends SessionPersistence {
+@@ -1149,6 +1163,14 @@ var JsonlSessionPersistence = class extends SessionPersistence {
  				signal?.throwIfAborted();
  				if (ids.has(meta.id)) throw new Error(`duplicate JSONL session id "${meta.id}" appears in multiple project directories`);
  				ids.add(meta.id);
 +				seen.add(dir);
 +				const identity = await this.hubFileIdentity(path);
++				signal?.throwIfAborted();
 +				if (identity !== void 0) this.hubHeaders.set(dir, {
 +					header: structuredClone(meta),
 +					path,
@@ -41,7 +42,7 @@ diff --git a/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.j
  				artifacts.push({
  					header: meta,
  					path
-@@ -1156,8 +1177,36 @@ var JsonlSessionPersistence = class extends SessionPersistence {
+@@ -1156,8 +1178,36 @@ var JsonlSessionPersistence = class extends SessionPersistence {
  			}
  		}
  		signal?.throwIfAborted();
