@@ -7,6 +7,7 @@ import { encyclopediaSearch, googleAddress, GOOGLE_RESULTS_SCRIPT, isGoogleRedir
 import { currentResearchRun, startResearchRun, type ResearchRun } from "./research-live.ts";
 import { checkClaims, claimReport, PageMemory, untilAborted, webResearch } from "./web-research.ts";
 import type { MeaningRanker } from "./research-rank.ts";
+import { ParallelSearch } from "./research-parallel.ts";
 import { lanes } from "./lanes.ts";
 
 interface Browser { request(path: string, method: string, body: unknown, signal: AbortSignal): Promise<any> }
@@ -151,7 +152,21 @@ export function createResearchTools(runtime: Browser, fetcher: typeof fetch, all
     recent.delete(key); recent.set(key, { at: Date.now(), answer }); if (recent.size > 60) recent.delete(recent.keys().next().value!);
     return answer;
   };
+  const parallel = new ParallelSearch(fetcher);
+  /** The quick search first. Google and the others start when it fails, finds
+   * too little, or has not answered after two and a half seconds. */
   const searchNow = async (query: string, freshness: Freshness, signal: AbortSignal): Promise<SearchAnswer> => {
+    const quick = parallel.search(query, freshness, signal).then(a => a.results.length >= 3 ? a : undefined, () => undefined);
+    const first = await untilAborted(Promise.race([quick, new Promise<"late">(go => { setTimeout(() => go("late"), 2500).unref?.(); })]), signal);
+    if (first && first !== "late") return first;
+    if (!first) return searchOlder(query, freshness, signal);
+    const older = new AbortController(), both = AbortSignal.any([signal, older.signal]);
+    const one = (answer: Promise<SearchAnswer | undefined>) => answer.then(a => a ?? Promise.reject(Error("nothing found")));
+    try { return await Promise.any([one(quick), one(searchOlder(query, freshness, both))]); }
+    catch (error: any) { signal.throwIfAborted(); throw error?.errors?.at(-1) ?? error; }
+    finally { older.abort(); }
+  };
+  const searchOlder = async (query: string, freshness: Freshness, signal: AbortSignal): Promise<SearchAnswer> => {
     let why = "";
     const google = browser.google(query, freshness, signal).catch(error => { why = String(error?.message ?? error).slice(0, 80); return [] as SearchHit[]; });
     const other = plainSearch(query, signal, fetcher).catch(() => undefined);
