@@ -246,7 +246,7 @@ export function createBackgroundDelivery(store: ProjectsStore, ports: ChannelPor
       agent.followup(ports.message([
         `HUB_BACKGROUND_RESULT ${sessionId}`,
         problem ? `Background work started from this ${channel} thread stopped before it was finished: ${problem} This is a notice, not a new request from the user. Tell the user briefly that it is not done, what there is so far, and offer to try again. Do not start tools or new work for this notice.`
-          : `Background work started from this ${channel} thread has finished. This is its result, not a new request from the user. Present it to the user: what it found or made and anything left open, short, without repeating all of it. The only tool you may use now is hub_show_results, for things to choose from. Do not start new work for this notice.`,
+          : `Background work started from this ${channel} thread has finished. This is its result, not a new request from the user. Present it to the user: what it found or made and anything left open, short, without repeating all of it. The only tools you may use now are hub_show_results, for things to choose from, and hub_show_visual. Do not start new work for this notice.`,
         `It was asked: ${owner.brief}`,
         ...(text ? ["BEGIN BACKGROUND RESULT", text.slice(0, 12_000), "END BACKGROUND RESULT"] : []),
       ].join("\n")));

@@ -19,6 +19,7 @@ import {createUserMessage} from "@deepseek-ai/dsh-llm";
 import {installThreads,type Threads} from "./threads.ts";
 import {installProjectWork} from "./project-work.ts";
 import {RESULTS_TOOL} from "./result-cards.ts";
+import {VISUAL_TOOL} from "./visuals.ts";
 import {createBackgroundDelivery,createThreadOpener,channelFilesHandler,threadPrompt,readThreadState,writeThreadState,isBackgroundResultTurn,BACKGROUND_RESULT_PLUGIN,MAX_THREAD_STATE} from "./channels.ts";
 
 export interface HubProject {
@@ -368,7 +369,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
   const startThread = createThreadStarter(store, {controller, openThread, track: (id, thread, brief) => delivery.track(id, thread, brief, false, true), pending: id => delivery.pending(id)});
   const recovery = setTimeout(() => { void ready.then(() => delivery.recover()).catch(() => {}); }, 20_000); recovery.unref?.();
   // A thread answering a background result explains it; it starts no tools.
-  const offGuard = ctx.tools.guard?.((exec: any) => exec.name !== RESULTS_TOOL && isBackgroundResultTurn(exec.agent) ? "This is a background result. Explain it to the user; do not start tools or new work." : undefined) ?? (() => {});
+  const offGuard = ctx.tools.guard?.((exec: any) => exec.name !== RESULTS_TOOL && exec.name !== VISUAL_TOOL && isBackgroundResultTurn(exec.agent) ? "This is a background result. Explain it to the user; do not start tools or new work." : undefined) ?? (() => {});
   const offFinished = ctx.on?.("session/event", (session: any, event: any) => {
     if (event?.type === "turn/end" && delivery.pending(session?.header?.id)) void delivery.finished(session.header.id, session.snapshotEvents()).catch(() => {});
   }, {global: true}) ?? (() => {});

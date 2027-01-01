@@ -1931,6 +1931,11 @@ private actor HubWorkspaceChatFixture {
             observers[id] = continuation
             return
         }
+        if HubVisualsFixture.chatAsked {
+            if case .terminated = continuation.yield(HubVisualsFixture.chat(now: now)) { return }
+            observers[id] = continuation
+            return
+        }
         if HubSkillsFixture.chatAsked {
             if case .terminated = continuation.yield(HubSkillsFixture.chat(now: now)) { return }
             observers[id] = continuation

@@ -1192,6 +1192,8 @@ public struct HubChatActivity: Identifiable, Codable {
     public var web: HubWebSources? = nil
     /// Things the assistant put on cards.
     public var results: [HubResultCard]? = nil
+    /// A ready-made visual this step put beside the reply.
+    public var visual: HubVisual? = nil
     /// A thread this step started for a piece of work.
     public var started: HubStartedThread? = nil
     /// The skill this step loaded.
@@ -1921,6 +1923,7 @@ struct HubChatStreamFrame: Decodable {
                     /// leniently: a malformed one is dropped, never the event.
                     let research: HubWebSources?
                     let results: [HubResultCard]?
+                    let visual: HubVisual?
                     let started: HubStartedThread?
                     let skill: HubUsedSkill?
                     private enum Keys: String, CodingKey { case kind, name, bytes, sha256 }
@@ -1934,6 +1937,7 @@ struct HubChatStreamFrame: Decodable {
                         started = kind == "hub-thread" ? (try? HubStartedThread(from: decoder))?.valid : nil
                         skill = kind == "hub-skill" ? (try? HubUsedSkill(from: decoder))?.valid : nil
                         results = kind == "hub-results" ? (try? HubResultCard.List(from: decoder))?.cards : nil
+                        visual = kind == "hub-visual" ? (try? HubVisual.Received(from: decoder))?.visual : nil
                     }
                 }
                 struct Chunk: Decodable {
@@ -2107,6 +2111,7 @@ struct HubChatStreamFrame: Decodable {
                                                 (type == "command/done" && payload?.kind == "error"),
                                                web: type == "tool/result" && payload?.error == nil ? payload?.meta?.research : nil,
                                                results: type == "tool/result" && payload?.error == nil ? payload?.meta?.results : nil,
+                                               visual: type == "tool/result" && payload?.error == nil ? payload?.meta?.visual : nil,
                                                started: type == "tool/result" && payload?.error == nil ? payload?.meta?.started : nil,
                                                skill: type == "tool/result" && payload?.error == nil ? payload?.meta?.skill : nil,
                                                callID: type == "tool/call" ? payload?.callId : type == "tool/result" ? payload?.message?.content?.first?.toolCallId : nil,

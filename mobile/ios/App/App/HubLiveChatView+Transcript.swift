@@ -122,6 +122,11 @@ extension HubLiveChatView {
                                     ForEach(layout.screenshotsAfter[message.id] ?? []) { screenshotImage($0) }
                                     if let turn = message.turn, layout.last[turn] == message.id {
                                         if let cards = HubResultCard.latest(activity[turn] ?? []) { HubResultCardsView(cards: cards) }
+                                        // After the words, so that a reply never waits for them.
+                                        if turn != currentTurn {
+                                            let visuals = HubVisual.shown(activity[turn] ?? [])
+                                            if !visuals.isEmpty { HubVisualsView(visuals: visuals) }
+                                        }
                                         if let from = origins[turn], let thread, !thread.isMain {
                                             HubMadeByThread(api: api, projectID: thread.channelID, sessionID: from)
                                         }

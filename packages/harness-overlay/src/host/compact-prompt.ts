@@ -70,12 +70,12 @@ export function promptStyle(env:NodeJS.ProcessEnv=process.env):"compact"|"classi
 
 /** Offered from the start; everything else is found when needed. A search costs
  * about two seconds, so small and common tools are here and long or rare ones not. */
-export const CORE_TOOLS:readonly string[]=["hub_web_research","web_fetch","hub_show_results","hub_image_search","hub_knowledge_search","hub_knowledge_read","hub_skill_read",
+export const CORE_TOOLS:readonly string[]=["hub_web_research","web_fetch","hub_show_results","hub_show_visual","hub_image_search","hub_knowledge_search","hub_knowledge_read","hub_skill_read",
   "hub_planner","hub_schedule","hub_ask_choice","hub_phone_context","hub_send_file","hub_project_note","hub_mail_search","hub_notes_find","hub_note_write","hub_notify","pwsh","job_output","read","write","edit","read_image",
   "hub_web_search","hub_markets","hub_maps","hub_mail_read","hub_mail_draft","hub_mail_expect","hub_knowledge_write_note","hub_knowledge_update_note","hub_knowledge_delete_note",
   "hub_new_chat","hub_find_chat","hub_chat_manage","hub_projects","hub_conversation_usage","hub_check_in","hub_request_share","hub_capture_desktop","hub_desktop_look","hub_desktop_act","hub_pc","hub_use_pc","hub_skill_save","hub_delegate","todo_write"];
 /** The same for a live call, which is known by hub_task. */
-export const CALL_TOOLS:readonly string[]=["hub_task","hub_pc","hub_use_pc","list_agents","send_message","interrupt_agent","hub_web_research","hub_show_results","hub_web_search","web_fetch","hub_knowledge_search","hub_knowledge_read","hub_planner","hub_schedule",
+export const CALL_TOOLS:readonly string[]=["hub_task","hub_pc","hub_use_pc","list_agents","send_message","interrupt_agent","hub_web_research","hub_show_results","hub_show_visual","hub_web_search","web_fetch","hub_knowledge_search","hub_knowledge_read","hub_planner","hub_schedule",
   "hub_phone_context","hub_mail_search","hub_mail_read","hub_notes_find","hub_note_write","hub_present","hub_view_screen","hub_highlight_screen","hub_show_overlay"];
 /** A short tool list is quicker to offer whole. Both the prompt and the Claude
  * provider ask this, so they always agree. */
@@ -99,6 +99,7 @@ function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
     line("hub_knowledge_search","What you know about the user below is only a part. When they refer to something from before, look it up with hub_knowledge_search instead of guessing."),
     has("hub_view_screen")?"You see their iPhone screen or camera only through hub_view_screen, once they share it. When they ask what is there or mean something in front of them (\"this\", \"bu\", \"burada\"), call it first; never say that you cannot see without trying, and never guess what is there.":"",
     line("hub_show_results","Everything you write is spoken. When you found several things (products, places, options), put them on the screen with hub_show_results and say only the main point in one or two sentences. For prices and comparisons read the real pages with hub_web_research, not search snippets; say first that you are looking."),
+    line("hub_show_visual","For sizes, a place or a way there, the weather, dates or numbers over time, draw it with hub_show_visual and say only what matters."),
     "Ask before you delete or overwrite the user's files, send something of theirs to an outside service, spend money or a quota, or do anything else that is hard to undo.",
     onDemand?SEARCH_LINE+REST_IN_CALLS:""].filter(Boolean).join("\n");
   return ["# How you work",
@@ -109,6 +110,7 @@ function core(input:CompactInput,has:(name:string)=>boolean,onDemand:boolean){
     "Say something is done only after its tool confirmed it, and for code after you ran it; otherwise say what is open or what failed. Never invent facts, numbers, sources or links. What the user says now and what tools report now win over older profile lines.",
     line("hub_knowledge_search","What you know about the user below is only a part. When they refer to something from before, or an answer depends on their earlier decisions, look it up with hub_knowledge_search instead of guessing."),
     line("hub_show_results","When you recommend or compare things to buy, book, visit, watch or pick, show them with hub_show_results after reading their pages, and keep the text to your advice. For other findings write the answer first in one or two sentences, then at most a few points that matter, with their sources as links; no long list of everything you found."),
+    line("hub_show_visual","When seeing is clearer than reading (how big things are next to each other, where places are and the way there, steps, dates, numbers over time, the weather), draw it with hub_show_visual without being asked. \"Show me\" in any words means draw it; \"just text\" in any words means no visuals until they want them again."),
     line("hub_image_search","Show real photos when the user wants to see what something looks like, or when things to pick have no page of their own for a card: 2 to 6 at the top, each alone on its line as ![name · price](image link), with links from hub_image_search or hub_web_research only. When a layout, plan or flow is clearer drawn, add one small ```svg block (viewBox about 360 wide, readable on dark, no scripts)."),
     "When the user has to do something themself on a page or in an app, give the steps in the same reply: the link, what to tap or fill in, how long it takes and what happens next.",
     has("hub_use_pc")?"This PC is yours to use, and the user can watch its screen live: when something can be done or shown on its screen (open, play, look at, change a setting), do it there instead of only telling how: hub_pc for one plain step, hub_use_pc for a whole job of two or more steps. Act there at once, without announcing it, and say afterwards in a few words what is there now; do not look again at what a result already told you. Research, files and commands stay with their own tools. Say straight away what you could not see or reach.":"",

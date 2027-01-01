@@ -348,6 +348,41 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("PC steps with their pictures")
     }
 
+    /// Ready-made visuals stand under their reply and open over the whole screen.
+    @MainActor
+    func testVisualsStandUnderTheirReply() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-visuals-fixture"])
+        openMain(app)
+        func open(_ title: String) -> XCUIElement { app.buttons.matching(identifier: "hub.visual.open").matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch }
+        XCTAssertTrue(waitUntilHittable(open("The next dates"), timeout: 15), "The newest visual is in sight")
+        sleep(1)
+        capture("Dates and steps in a chat")
+        for title in ["Spent per month", "Prices since January", "Weather in Adana", "From the tower to the palace", "Cartridges side by side"] {
+            for _ in 0..<8 where !open(title).isHittable { app.swipeDown(velocity: .slow) }
+            XCTAssertTrue(waitUntilHittable(open(title), timeout: 5), title)
+            // The way on the map is asked from Apple.
+            sleep(title.hasPrefix("From") ? 6 : 1)
+            capture("Visual: " + title)
+        }
+        open("Cartridges side by side").tap()
+        XCTAssertTrue(app.buttons["hub.visual.done"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("Sizes over the whole screen")
+        app.buttons["hub.visual.done"].tap()
+        let map = open("From the tower to the palace")
+        for _ in 0..<8 where !map.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(waitUntilHittable(map, timeout: 5))
+        map.tap()
+        let directions = app.buttons.matching(identifier: "hub.visual.directions").firstMatch
+        XCTAssertTrue(directions.waitForExistence(timeout: 10))
+        sleep(4)
+        capture("Map over the whole screen")
+        directions.tap()
+        XCTAssertTrue(app.buttons["Google Maps"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Apple Maps"].exists)
+        capture("Choosing a map app")
+    }
+
     /// Several files at once: one there, one on its way, one that failed and
     /// goes through on a second try.
     @MainActor

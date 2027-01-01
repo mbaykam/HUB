@@ -139,6 +139,9 @@ final class HubPhoneSense: NSObject, CLLocationManagerDelegate {
                                            locale: Locale.current.identifier, appState: state))
     }
 
+    /// For a map the user is looking at: nothing is sent, and nobody is asked for permission here.
+    func whereNow() async -> CLLocation? { await currentLocation() }
+
     private func currentLocation() async -> CLLocation? {
         let status = manager.authorizationStatus
         guard status == .authorizedWhenInUse || status == .authorizedAlways else { return nil }

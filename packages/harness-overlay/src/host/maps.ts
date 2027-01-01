@@ -71,9 +71,12 @@ export class MapsService {
   }
 }
 
+/** One for all of HUB, so that the pause between two lookups is kept. */
+export const sharedMaps=new MapsService();
+
 export const MAPS_GUIDE=`Use hub_maps also for "how long to get to …". Give the mapsUrl as a markdown link (it opens in Google Maps on their iPhone) and call times estimates. For opening hours, ratings or reviews, search the web as well.`;
 
-export function installMaps(ctx:any,service=new MapsService()){
+export function installMaps(ctx:any,service=sharedMaps){
   const off:(()=>void)[]=[];
   const remove=ctx.tools?.register?.({name:"hub_maps",
     description:"Find places and plan routes. search: places matching a name or address (name, address, Google Maps link). directions: from (optional; without it Google Maps uses the phone's location) and to, mode driving/walking/bicycling/transit; returns a Google Maps directions link and, when both ends are known, distance and an estimated time without live traffic.",
