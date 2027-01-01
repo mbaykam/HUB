@@ -138,6 +138,10 @@ public enum HubScheduleWords {
     }
 
     public static func mail(_ mail: HubSchedule.Mail, now: Date = Date()) -> String {
+        if mail.failing == true { return String(localized: "HUB cannot read your mail right now") }
+        if mail.repeats == true, mail.status == "waiting" {
+            return mail.found.map { String(localized: "Last one: \($0.subject)") } ?? String(localized: "Tells you about each new one")
+        }
         switch mail.status {
         case "arrived": return mail.found.map { String(localized: "Arrived: \($0.subject)") } ?? String(localized: "Arrived")
         case "expired": return String(localized: "Did not come")

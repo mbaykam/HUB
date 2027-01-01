@@ -4616,6 +4616,19 @@ public struct HubSchedule: Decodable, Equatable {
         /// The chat that asked for it and is told when it comes.
         public let sessionId: String
         public let found: Found?
+        /// It goes on after the first one, until the user stops it (HUB 1.10.83 and later).
+        public let repeats: Bool?
+        /// The mailbox could not be searched for over an hour.
+        public let failing: Bool?
+    }
+    /// A program on the PC that a job names; it runs only after the user's yes.
+    public struct Script: Decodable, Equatable, Identifiable {
+        public let path: String
+        public let approved: Double?
+        public let denied: Double?
+        public var id: String { path }
+        public var name: String { path.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? path }
+        public var waits: Bool { approved == nil && denied == nil }
     }
     public struct Job: Decodable, Equatable, Identifiable {
         public let id: String
@@ -4644,9 +4657,12 @@ public struct HubSchedule: Decodable, Equatable {
         /// What is worth a message, in the user's words.
         public let tellWhen: String?
         public let stop: Stop?
+        public let scripts: [Script]?
         public var isReminder: Bool { kind == "reminder" }
     }
     public struct Heartbeat: Decodable, Equatable {
+        public let id: String?
+        public let scripts: [Script]?
         public let enabled: Bool
         public let everyMinutes: Int
         public let start: String

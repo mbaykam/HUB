@@ -17,7 +17,7 @@ import {randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import type {IncomingMessage, ServerResponse} from "node:http";
 import {sameModel} from "./model-fallback.ts";
-import {MAIL_EXPECT_GUIDE, MAIL_EXPECT_PARAMETERS, MAIL_EXPECT_TOOL, MailExpectStore, mailWaits, arrivalPrompt, checkWaits, expectQuery, parseExpect} from "./mail-expect.ts";
+import {MAIL_EXPECT_GUIDE, MAIL_EXPECT_PARAMETERS, MAIL_EXPECT_TOOL, MailExpectStore, mailWaits, arrivalId, arrivalPrompt, checkWaits, expectQuery, parseExpect} from "./mail-expect.ts";
 
 export interface MailAccount { address: string; password: string; savedAt: number }
 export interface MailDraft { id: string; sessionId: string; from?: string; to: string; cc: string; subject: string; body: string; replyTo?: string; createdAt: number; dismissed: boolean }
@@ -175,10 +175,10 @@ export function installMail(ctx: any, characters: any, store = new MailStore()) 
           if (wait.account) wait.account = store.pick(wait.account).address;
           await expects.add(wait);
           void check();
-          return {watching: true, id: wait.id, what: wait.what, until: new Date(wait.until).toISOString(), note: "Tell the user HUB will notify them when it arrives. Do not say it has arrived."};
+          return {watching: true, id: wait.id, what: wait.what, ...(wait.keep ? {until: "the user stops it"} : {until: new Date(wait.until).toISOString()}), note: "Tell the user HUB will notify them when it arrives. Do not say it has arrived."};
         }
         if (args.action === "cancel") { const wait = await expects.cancel(String(args.id ?? ""), sessionId); return {cancelled: true, id: wait.id, what: wait.what}; }
-        return {waits: expects.waits.filter(w => w.sessionId === sessionId).map(({id, what, status, until, found}) => ({id, what, status, until: new Date(until).toISOString(), ...(found ? {from: found.from, subject: found.subject} : {})}))};
+        return {waits: expects.waits.filter(w => w.sessionId === sessionId).map(({id, what, status, until, found, keep}) => ({id, what, status, until: keep ? "the user stops it" : new Date(until).toISOString(), ...(found ? {from: found.from, subject: found.subject} : {})}))};
       }}),
   ];
   // Expected mail is checked by HUB itself: IMAP only, no model, until it arrives.
@@ -195,15 +195,15 @@ export function installMail(ctx: any, characters: any, store = new MailStore()) 
         search: async (wait, signal) => {
           const accounts = wait.account ? [store.pick(wait.account)] : store.accounts, hits = [];
           for (const a of accounts) {
-            const found = await runMailWorker({action: "search", address: a.address, password: a.password, query: expectQuery(wait), folder: "all", limit: 5}, signal);
+            const found = await runMailWorker({action: "search", address: a.address, password: a.password, query: expectQuery(wait), folder: "all", limit: wait.keep ? 20 : 5}, signal);
             hits.push(...found.messages.map((m: any) => ({...m, account: a.address, folder: m.folder ?? "all"})));
           }
           return hits;
         },
-        notify: async wait => characters.nativePush?.publish({id: `mail-expect:${wait.id}`, sessionId: wait.sessionId, kind: "assistant", status: "attention",
+        notify: async wait => characters.nativePush?.publish({id: `mail-expect:${arrivalId(wait)}`, sessionId: wait.sessionId, kind: "assistant", status: "attention",
           title: `Mail arrived: ${wait.what}`.slice(0, 120), body: `${wait.found!.from} · ${wait.found!.subject}`.slice(0, 600), category: "reply", level: "time-sensitive"}),
         tell: async wait => {
-          const result = await ctx.sessionController?.prompt?.({requestId: `hub-mail-arrived-${wait.id}`, sessionId: wait.sessionId, mode: "queue",
+          const result = await ctx.sessionController?.prompt?.({requestId: `hub-mail-arrived-${arrivalId(wait)}`, sessionId: wait.sessionId, mode: "queue",
             content: [{type: "text", text: arrivalPrompt(wait)}]}, AbortSignal.timeout(30_000));
           return result?.accepted !== false;
         },

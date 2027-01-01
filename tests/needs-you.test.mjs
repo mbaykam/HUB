@@ -26,7 +26,10 @@ test("a job that failed once after good runs, is paused, or runs again does not 
   assert.equal(shown(job(["failed"])), 1);
   assert.equal(shown(job(["failed", "failed", "running"])), 1);
   assert.equal(shown(job(["failed", "failed", "completed"])), 0);
-  assert.equal(shown(job(["failed", "failed"], {state: "paused"})), 0);
+  assert.equal(shown(job(["failed", "failed"], {state: "paused"})), 0, "the user paused it");
+  assert.equal(shown(job(["completed", "failed"], {state: "paused", failures: 6})), 1, "HUB paused it");
+  const asks = needsYou({...none, jobs: [job([], {scripts: [{path: "C:\\a.ps1", approved: 1}, {path: "C:\\b.ps1"}, {path: "C:\\c.ps1", denied: 1}]})]}, NOW);
+  assert.deepEqual(asks.map(i => [i.kind, i.jobId, i.path]), [["script", "j", "C:\\b.ps1"]]);
 });
 
 test("the phone reads it, signed in only, and one broken source does not hide the rest", async () => {

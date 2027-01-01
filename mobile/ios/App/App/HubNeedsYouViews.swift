@@ -25,11 +25,15 @@ final class HubNeedsYouModel: ObservableObject {
     }
 
     func decide(_ item: HubNeedsYou, approve: Bool) async {
-        guard let api, let decision = item.decision, deciding == nil else { return }
+        guard let api, item.canDecide, deciding == nil else { return }
         deciding = item.id
         notice = nil
         do {
-            try await api.changeWorkspaceTask(approve ? .approve : .deny, id: decision.goalID, revision: decision.revision, routine: false, approvalID: decision.approvalID)
+            if let script = item.script {
+                _ = try await api.changeSchedule(["action": "script", "id": script.jobID, "path": script.path, "approve": approve])
+            } else if let decision = item.decision {
+                try await api.changeWorkspaceTask(approve ? .approve : .deny, id: decision.goalID, revision: decision.revision, routine: false, approvalID: decision.approvalID)
+            }
             withAnimation(.easeInOut(duration: 0.25)) { items.removeAll { $0.id == item.id } }
         } catch { notice = String(localized: "That did not work. Check the connection and try again.") }
         deciding = nil
@@ -49,6 +53,7 @@ struct HubNeedsYouRow: View {
         case .approval: return "hand.raised.fill"
         case .mail: return "envelope.fill"
         case .job: return "exclamationmark.circle.fill"
+        case .script: return "terminal.fill"
         }
     }
 
@@ -59,6 +64,7 @@ struct HubNeedsYouRow: View {
         case .approval: kind = String(localized: "Needs your yes")
         case .mail: kind = String(localized: "Email to send")
         case .job: kind = String(localized: "Job keeps failing")
+        case .script: kind = String(localized: "Wants to run a script on your PC")
         }
         return [kind, item.project].compactMap { $0 }.joined(separator: " · ")
     }
@@ -84,10 +90,10 @@ struct HubNeedsYouRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("hub.needsYou.\(item.id)")
-            if item.decision != nil {
+            if item.canDecide {
                 HStack(spacing: 12) {
-                    answer("Approve", tint: HubTint.up, approve: true)
-                    answer("Deny", tint: .secondary, approve: false)
+                    HubAnswerButton(title: item.kind == .script ? "Allow" : "Approve", tint: HubTint.up) { decide(true) }
+                    HubAnswerButton(title: "Deny", tint: .secondary) { decide(false) }
                     if model.deciding == item.id { ProgressView() }
                 }
                 .padding(.leading, 34)
@@ -96,15 +102,7 @@ struct HubNeedsYouRow: View {
         }
     }
 
-    private func answer(_ title: LocalizedStringKey, tint: Color, approve: Bool) -> some View {
-        Button { Task { await model.decide(item, approve: approve) } } label: {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-                .padding(.horizontal, 16).frame(minHeight: 36)
-                .background(tint.opacity(0.13), in: Capsule())
-                .frame(minHeight: 44).contentShape(Rectangle())
-        }
-        .buttonStyle(.hub)
-    }
+    private func decide(_ approve: Bool) { Task { await model.decide(item, approve: approve) } }
 }
 
 /// On Home, only while something waits.

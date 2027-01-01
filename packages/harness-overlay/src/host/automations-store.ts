@@ -98,7 +98,7 @@ export class AutomationsStore {
       for(const j of this.state.automations)if(j.state==="active"&&j.status==="waiting-credit"&&await this.routeOf(j)===route){j.status="scheduled";j.lastError=undefined;}
     }else{
       if(!job)throw Error("Task missing");
-      if(command.action==="pause"||command.action==="cancel"){if(this.active?.id===job.id)this.active.abort.abort();job.state=command.action==="pause"?"paused":"cancelled";job.status=job.state;}
+      if(command.action==="pause"||command.action==="cancel"){if(this.active?.id===job.id)this.active.abort.abort();job.state=command.action==="pause"?"paused":"cancelled";job.status=job.state;job.failures=undefined;}
       else if(command.action==="resume"){if(job.state==="cancelled")throw Error("Edit a cancelled task to reactivate it");job.state="active";job.status="scheduled";job.failures=undefined;if(job.stop?.at&&job.stop.at<=now)job.stop=undefined;job.alertedAt=undefined;job.nextAt=nextOccurrence(job.trigger,now);}
       else if(command.action==="run-once"){if(job.status==="running"||job.status==="checking")throw Error("Already running");if(job.state==="cancelled")throw Error("Cancelled task");job.state="active";job.status="scheduled";job.pendingEvent=MANUAL;job.nextAt=now;}
       else if(command.action==="delete"){if(this.active?.id===job.id)this.active.abort.abort();this.state.automations.splice(this.state.automations.indexOf(job),1);await this.save();return this.snapshot();}

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtemp, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {MailExpectStore, parseExpect, expectQuery, arrival, arrivalPrompt, checkWaits, CHECK_EVERY_MS, MAIL_EXPECT_GUIDE} from "../packages/harness-overlay/src/host/mail-expect.ts";
+import {MailExpectStore, parseExpect, expectQuery, arrival, arrivalPrompt, checkWaits, CHECK_EVERY_MS, MAIL_EXPECT_GUIDE, arrivalId, waitView, mailWaits} from "../packages/harness-overlay/src/host/mail-expect.ts";
 
 const T0 = Date.parse("2026-11-30T10:00:00Z");
 
@@ -78,5 +78,28 @@ test("a wait that runs out stops being checked, and only its own chat can cancel
     await checkWaits(store, {search: async () => { searches++; return []; }, notify: async () => {}, tell: async () => true}, new AbortController().signal, T0 + 2 * 3_600_000);
     assert.equal(searches, 0);
     assert.equal(store.waits.find(w => w.id === a.id).status, "expired");
+  } finally { await rm(root, {recursive: true, force: true}); }
+});
+
+test("a watch that goes on tells every new email once, also after a busy chat or a restart", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hub-mail-expect-"));
+  try {
+    const store = new MailExpectStore(root, () => T0); await store.load();
+    const wait = await store.add(parseExpect({query: "from:alerts.example", what: "New listings", keep: true}, "session-a", T0));
+    const mail = (id, minutes) => ({id, account: "a@gmail.com", folder: "all", from: "alerts", subject: `Listing ${id}`, date: new Date(T0 + minutes * 60_000).toISOString()});
+    let inbox = [mail("1", -60), mail("3", 6), mail("2", 5)], notified = [], told = [], accept = true, broken = false;
+    const ports = {search: async () => { if (broken) throw Error("offline"); return inbox; }, notify: async w => { notified.push(arrivalId(w)); }, tell: async w => { if (accept) told.push(w.found.subject); return accept; }};
+    const at = n => T0 + 600_000 + n * CHECK_EVERY_MS, check = (n, where = store) => checkWaits(where, ports, new AbortController().signal, at(n));
+    await check(0); assert.deepEqual(told, ["Listing 2", "Listing 3"]); assert.equal(new Set(notified).size, 2);
+    await check(1); assert.equal(told.length, 2); assert.equal(store.waits[0].status, "waiting");
+    accept = false; inbox = [...inbox, mail("4", 20)]; await check(2); assert.equal(notified.length, 3); assert.equal(told.length, 2);
+    const again = new MailExpectStore(root, () => T0); await again.load();
+    accept = true; broken = true; await check(3, again); assert.deepEqual(told.at(-1), "Listing 4"); assert.equal(notified.length, 3);
+    assert.deepEqual([waitView(again.waits, at(3))[0].repeats, waitView(again.waits, at(3))[0].failing, waitView(again.waits, at(40))[0].failing], [true, undefined, true]);
+    broken = false; await check(41, again); assert.equal(waitView(again.waits, at(90))[0].failing, undefined); assert.equal(told.length, 3);
+    // Long after its start it searches the last days only, and never stops by itself.
+    assert.equal(expectQuery({...wait, lookedAt: T0 + 30 * 86_400_000}), `from:alerts.example after:${Math.floor((T0 + 28 * 86_400_000 - 600_000) / 1000)}`);
+    await assert.rejects(mailWaits(again, Promise.resolve(), () => T0).until(wait.id, T0 + 3_600_000), /until you stop it/);
+    assert.equal(again.due(T0 + 400 * 86_400_000).due.length, 1);
   } finally { await rm(root, {recursive: true, force: true}); }
 });

@@ -75,14 +75,15 @@ struct HubMailWaitView: View {
                     }
                     HubActionButton("Open its chat") { openChat(HubConversationChoice(sessionId: mail.sessionId, title: mail.what, updatedAt: 0)) }
                 } footer: {
-                    if mail.status == "waiting" { Text("HUB looks in your mail every few minutes and tells you in its chat when it comes. This uses no model.").foregroundStyle(.secondary) }
+                    if mail.repeats == true { Text("HUB looks in your mail every few minutes and tells you in its chat about each new one. This uses no model.").foregroundStyle(.secondary) }
+                    else if mail.status == "waiting" { Text("HUB looks in your mail every few minutes and tells you in its chat when it comes. This uses no model.").foregroundStyle(.secondary) }
                 }
                 if mail.status == "waiting" {
                     Section {
-                        DatePicker("Waits until", selection: Binding(get: { Date(timeIntervalSince1970: mail.until / 1_000) }, set: { date in
+                        if mail.repeats != true { DatePicker("Waits until", selection: Binding(get: { Date(timeIntervalSince1970: mail.until / 1_000) }, set: { date in
                             Task { await model.change(["action": "mail-until", "id": id, "at": Int64(date.timeIntervalSince1970 * 1_000)]) }
-                        }), in: Date().addingTimeInterval(600)...max(Date().addingTimeInterval(14 * 86_400), Date(timeIntervalSince1970: mail.until / 1_000)), displayedComponents: [.date, .hourAndMinute])
-                        Button("Stop waiting", role: .destructive) {
+                        }), in: Date().addingTimeInterval(600)...max(Date().addingTimeInterval(14 * 86_400), Date(timeIntervalSince1970: mail.until / 1_000)), displayedComponents: [.date, .hourAndMinute]) }
+                        Button(mail.repeats == true ? "Stop watching" : "Stop waiting", role: .destructive) {
                             Task { if await model.change(["action": "mail-cancel", "id": id]) { dismiss() } }
                         }
                         .foregroundColor(.red)

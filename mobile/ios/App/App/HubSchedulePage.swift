@@ -73,6 +73,13 @@ struct HubScheduleView: View {
             ForEach(list.mail) { mailRow($0) }
             ForEach(list.watching) { watchingRow($0) }
             checklistRow(schedule.heartbeat)
+            if schedule.heartbeat.last != nil, let id = schedule.heartbeat.id {
+                NavigationLink { HubHeartbeatRunsPage(heartbeat: schedule.heartbeat, openChat: openChat) } label: {
+                    HubScheduleRow(icon: "clock.arrow.circlepath", title: String(localized: "What your checklist did"),
+                                   detail: schedule.heartbeat.error ?? schedule.heartbeat.last?.text ?? "", warning: schedule.heartbeat.error != nil)
+                }
+                .accessibilityIdentifier("hub.schedule.runs.\(id)")
+            }
         }
         if !list.birthdays.isEmpty {
             Section {

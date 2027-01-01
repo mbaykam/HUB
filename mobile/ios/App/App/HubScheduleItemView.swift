@@ -21,6 +21,7 @@ struct HubScheduleItemView: View {
             if let job {
                 if let notice = model.notice { Text(notice).font(.footnote).foregroundStyle(HubTint.warm) }
                 if !job.isReminder || job.isFailing { result(job) }
+                if let scripts = job.scripts, !scripts.isEmpty { HubScheduleScripts(jobID: id, scripts: scripts) }
                 if model.hasSettings { settings(job) } else { older(job) }
                 actions(job)
             } else {
@@ -56,6 +57,10 @@ struct HubScheduleItemView: View {
                     .accessibilityHint("Opens its chat")
                     .accessibilityIdentifier("hub.schedule.result")
             } else { resultRow(job, opens: false) }
+            if job.last != nil, !job.isReminder {
+                NavigationLink { HubScheduleHistoryPage(jobID: id, title: job.name, openChat: openChat) } label: { Text("History") }
+                    .accessibilityIdentifier("hub.schedule.history")
+            }
         } header: { Text(job.isWatching ? "Last check" : "Last time") }
     }
 

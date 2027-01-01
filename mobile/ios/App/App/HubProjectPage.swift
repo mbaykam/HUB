@@ -150,7 +150,7 @@ struct HubProjectPage: View {
 
     // MARK: - Tasks
 
-    private func row(_ thread: HubThread, _ shelf: HubThreadShelf) -> some View {
+    private func row(_ thread: HubThread, _ shelf: HubThreadShelf) -> HubThreadRow {
         HubThreadRow(thread: thread, shelf: shelf, status: true, model: model, snapshot: channels.snapshot, open: actions.openThread)
     }
 

@@ -599,7 +599,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(tile, timeout: 5))
         tile.tap()
         XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 8))
-        for (id, picture) in [("job.job-reminder", "Settings of a reminder"), ("job.job-task", "Settings of a task"), ("job.job-backup", "A task that failed"), ("mail.mail-1", "An awaited email"), ("job.job-page", "A watched page")] {
+        for (id, picture) in [("job.job-reminder", "Settings of a reminder"), ("job.job-task", "Settings of a task"), ("job.job-backup", "A task that failed"), ("mail.mail-1", "An awaited email"), ("mail.mail-2", "An email watch that goes on"), ("job.job-page", "A watched page")] {
             let row = app.descendants(matching: .any)["hub.schedule." + id].firstMatch
             for _ in 0..<3 where !waitUntilHittable(row, timeout: 1) { app.swipeUp() }
             XCTAssertTrue(waitUntilHittable(row, timeout: 5), id)
@@ -607,6 +607,18 @@ final class HubWorkspaceUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars["Schedule"].waitForNonExistence(timeout: 5))
             sleep(1)
             capture(picture)
+            if id == "job.job-backup" {
+                let allow = app.buttons["Allow"].firstMatch
+                XCTAssertTrue(waitUntilHittable(allow, timeout: 5))
+                allow.tap()
+                XCTAssertTrue(allow.waitForNonExistence(timeout: 5), "The answer is taken at once")
+                app.descendants(matching: .any)["hub.schedule.history"].firstMatch.tap()
+                XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+                sleep(1)
+                capture("What a task did")
+                app.navigationBars.buttons.firstMatch.tap()
+                XCTAssertTrue(app.navigationBars["Backup report"].waitForExistence(timeout: 5))
+            }
             app.navigationBars.buttons.firstMatch.tap()
             XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
         }

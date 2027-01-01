@@ -28,7 +28,7 @@ final class HubScheduleFixture {
     private var jobs: [[String: Any]]
     private var mail: [[String: Any]]
     private var heartbeat: [String: Any] = [
-        "enabled": true, "everyMinutes": 60, "start": "08:00", "end": "23:00", "timezone": "Europe/Istanbul",
+        "id": "job-heartbeat", "enabled": true, "everyMinutes": 60, "start": "08:00", "end": "23:00", "timezone": "Europe/Istanbul",
         "checklist": "Anything due today in my planner I have not done\nReplies I am waiting for in mail",
         "last": ["at": HubScheduleFixture.now - 1_200_000, "status": "completed", "text": "Nothing needed your attention.", "quiet": true] as [String: Any],
     ]
@@ -62,6 +62,7 @@ final class HubScheduleFixture {
                              ["switched": ["from": "fixture/fixture-model", "to": "other/other-model", "why": "limit", "until": now + 7_200_000] as [String: Any]])]),
             job("job-backup", "Backup report", "task", "Check that last night's backup is there.", daily(22, 0, [0]), at(3, 22),
                 ["runner": Self.automatic, "runsOn": "fixture-small", "sessionId": "fixture-work", "askedIn": "fixture-thesis-thread", "error": "The backup folder could not be opened.", "status": "failed",
+                 "scripts": [["path": "C:\\Jobs\\list-backups.ps1", "approved": now - 90_000_000], ["path": "C:\\Jobs\\check-copy.ps1"]] as [[String: Any]],
                  "last": ["at": now - 3 * 86_400_000, "status": "failed", "text": "The backup folder could not be opened."] as [String: Any]]),
             job("job-rent", "Pay the rent", "reminder", "Rent is due today.", ["kind": "monthly", "day": 1, "hour": 9, "minute": 0, "timezone": "Europe/Istanbul", "summary": ""], at(12, 9)),
             job("job-watch", "Price of the blue headphones", "task", "Look at the price in the three shops.", ["kind": "every", "minutes": 180], now + 3_600_000,
@@ -84,13 +85,16 @@ final class HubScheduleFixture {
         }
         jobs = list
         mail = [["id": "mail-1", "what": "Order confirmation", "status": "waiting", "createdAt": now - 7_200_000, "until": now + 2 * 86_400_000,
-                 "checkedAt": now - 120_000, "sessionId": "fixture-work"]]
+                 "checkedAt": now - 120_000, "sessionId": "fixture-work"],
+                ["id": "mail-2", "what": "New flat listings", "status": "waiting", "createdAt": now - 90_000_000, "until": now + 300_000_000_000, "repeats": true,
+                 "checkedAt": now - 120_000, "sessionId": "fixture-work", "found": ["from": "alerts@homes.example", "subject": "Two rooms near the park"]]]
     }
 
     func answer(for request: URLRequest, body: () -> [String: Any]?) -> Data? {
         guard request.url?.path == "/api/hub/schedule", request.value(forHTTPHeaderField: "x-hub-schedule") == "1" else { return nil }
         lock.lock()
         defer { lock.unlock() }
+        if request.httpMethod != "POST", request.url?.query?.hasPrefix("job=") == true { return Self.history }
         if request.httpMethod == "POST" {
             guard let command = body() else { return nil }
             change(command)
@@ -125,11 +129,27 @@ final class HubScheduleFixture {
             let on = command["action"] as? String == "resume"
             jobs[index]["enabled"] = on
             jobs[index]["state"] = on ? "active" : "paused"
+        case "script":
+            guard let index, let list = jobs[index]["scripts"] as? [[String: Any]] else { return }
+            jobs[index]["scripts"] = list.map { one -> [String: Any] in
+                guard one["path"] as? String == command["path"] as? String, let path = one["path"] else { return one }
+                let answer = command["approve"] as? Bool == true ? "approved" : "denied"
+                return ["path": path, answer: Self.now] as [String: Any]
+            }
         case "delete": if let index { jobs.remove(at: index) }
         case "mail-cancel": mail.removeAll { $0["id"] as? String == id }
         case "heartbeat": heartbeat.merge(command["heartbeat"] as? [String: Any] ?? [:]) { $1 }
         default: break
         }
+    }
+
+    private static var history: Data? {
+        let hour = 3_600_000.0
+        return try? JSONSerialization.data(withJSONObject: ["runs": [
+            ["id": "r4", "at": now - 72 * hour, "seconds": 9, "status": "failed", "error": "The backup folder could not be opened.", "did": ["hub_run_script"], "sessionId": "fixture-work"],
+            ["id": "r3", "at": now - 96 * hour, "seconds": 48, "status": "completed", "quiet": true, "text": "Nothing needed your attention.", "did": ["hub_run_script 2", "read"], "sessionId": "fixture-work"],
+            ["id": "r2", "at": now - 120 * hour, "seconds": 75, "status": "completed", "text": "Last night's backup is 2 GB smaller than usual. The photo folder is missing in it.", "did": ["hub_run_script 2", "web_fetch 3"], "sessionId": "fixture-work"],
+        ] as [[String: Any]]])
     }
 
     /// Two turns: one that broke off and went on with the second model, and one

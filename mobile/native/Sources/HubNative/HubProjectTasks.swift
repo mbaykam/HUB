@@ -61,7 +61,10 @@ public enum HubToolWords {
     public static func doing(_ tool: String) -> String {
         let name = tool.lowercased()
         let words: [(String, String)] = [
-            ("web_search", String(localized: "Searching the web")), ("research", String(localized: "Researching")),
+            ("web_search", String(localized: "Searching the web")), ("camofox_search", String(localized: "Searching the web")),
+            ("camofox", String(localized: "Using a website")), ("script", String(localized: "Running a script")), ("mail", String(localized: "Looking in your mail")),
+            ("planner", String(localized: "Looking in your planner")), ("schedule", String(localized: "Planning")), ("maps", String(localized: "Looking at the map")),
+            ("present", String(localized: "Making a picture")), ("pwsh", String(localized: "Running a command")), ("job_", String(localized: "Running a command")), ("research", String(localized: "Researching")),
             ("web", String(localized: "Reading a page")), ("desktop", String(localized: "Using the PC")), ("build", String(localized: "Making a 3D model")),
             ("knowledge", String(localized: "Looking in your notes")), ("video", String(localized: "Watching a video")),
             ("edit", String(localized: "Writing a file")), ("write", String(localized: "Writing a file")), ("read", String(localized: "Reading a file")),

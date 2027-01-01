@@ -265,7 +265,7 @@ struct HubHomeView: View {
         }
         .hubPage(isPresented: Binding(get: { reminderOpen != nil }, set: { if !$0 { reminderOpen = nil } })) { pushed in
             if let api = chatAPI(), let job = reminderOpen {
-                HubReminderView(api: api, jobID: job, pushed: pushed, openChat: { choice in reminderOpen = nil; showChat(choice) },
+                HubJobOpenView(api: api, jobID: job, pushed: pushed, openChat: { choice in reminderOpen = nil; showChat(choice) },
                                 openSchedule: { reminderOpen = nil; tasksOpen = true })
             }
         }

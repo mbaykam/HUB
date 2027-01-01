@@ -89,7 +89,7 @@ extension HubHomeView {
     /// Where a waiting thing is answered: its chat, or the schedule for a job.
     func openNeed(_ item: HubNeedsYou) {
         channels.needsOpen = false
-        if item.kind == .job { tasksOpen = true }
+        if let job = item.jobId { reminderOpen = job }
         else if let id = item.sessionId { showChat(HubConversationChoice(sessionId: id, title: item.title, updatedAt: item.at)) }
         else { tasksOpen = true }
     }

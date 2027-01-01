@@ -92,6 +92,7 @@ final class HubProjectsFixture {
             ["id": "chat:fixture-project-chat", "kind": "question", "title": "Literature review plan", "detail": "Which of the two orders do you prefer?", "at": now - hour, "project": "Thesis", "sessionId": "fixture-project-chat"],
             ["id": "goal:fixture", "kind": "approval", "title": "Reading list", "detail": "Rename 12 files in the Sources folder.", "at": now - 2 * hour, "goalId": "fixture-goal", "approvalId": "fixture-approval", "revision": 1, "sessionId": "fixture-work"],
             ["id": "job:job-backup", "kind": "job", "title": "Backup report", "detail": "The backup folder could not be opened.", "at": now - 3 * hour, "jobId": "job-backup"],
+            ["id": "script:job-backup:C:\\Jobs\\check-copy.ps1", "kind": "script", "title": "Backup report", "detail": "C:\\Jobs\\check-copy.ps1", "at": now - 4 * hour, "jobId": "job-backup", "path": "C:\\Jobs\\check-copy.ps1"],
         ] as [[String: Any]]])
     }
 

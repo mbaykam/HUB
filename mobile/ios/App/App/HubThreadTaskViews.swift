@@ -96,8 +96,14 @@ struct HubStartedByUser: View {
     let open: (HubConversationChoice) -> Void
     @ObservedObject private var threads = HubThreadsModel.shared
 
+    private var rows: [HubThread] {
+        let all: [HubThread] = threads.threads ?? []
+        let mine = all.filter { (row: HubThread) -> Bool in row.started && row.projectId == projectID && !row.archived }
+        return mine.sorted { (a: HubThread, b: HubThread) -> Bool in a.updatedAt < b.updatedAt }
+    }
+
     var body: some View {
-        ForEach((threads.threads ?? []).filter { $0.started && $0.projectId == projectID && !$0.archived }.sorted { $0.updatedAt < $1.updatedAt }) { row in
+        ForEach(rows) { row in
             HubStartedThreadCard(started: HubStartedThread(sessionId: row.sessionId, title: row.title), open: open)
         }
     }

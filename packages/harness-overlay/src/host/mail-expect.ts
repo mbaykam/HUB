@@ -7,10 +7,13 @@
  * a notification ("Mail arrived: …") and asks the chat the wait was set in to
  * read the email and show the user what they need from it (a code, a link, a
  * date). Nothing in the mailbox is changed.
+ *
+ * With keep it goes on after the first one: every new email that matches is
+ * told once, until the user stops it. Good for the alerts a site sends by email.
  */
 import {mkdir, readFile, rename, writeFile} from "node:fs/promises";
 import {join} from "node:path";
-import {randomUUID} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 
 export interface MailExpect {
   id: string; sessionId: string; account?: string; query: string; what: string; show?: string;
@@ -18,15 +21,21 @@ export interface MailExpect {
   checkedAt?: number; found?: {id: string; account: string; folder?: string; from: string; subject: string; date: string};
   /** The chat was busy or offline when the mail came; asked again on the next check. */
   told?: boolean;
+  /** Goes on until it is stopped. */
+  keep?: boolean;
+  /** For keep: the emails already told about, those still to tell, and the last time the search worked. */
+  seen?: string[]; pending?: NonNullable<MailExpect["found"]>[]; lookedAt?: number;
+  /** Since when the mailbox cannot be searched. */
+  failingSince?: number;
 }
 export interface MailHit {id: string; account: string; folder?: string; from?: string; subject?: string; date?: string}
 
 export const MAIL_EXPECT_TOOL = "hub_mail_expect";
 export const MAX_WAITS = 10;
 export const CHECK_EVERY_MS = 3 * 60_000;
-const HOUR = 3_600_000;
+const HOUR = 3_600_000, FOREVER = 10 * 365 * 24 * HOUR;
 
-export const MAIL_EXPECT_GUIDE = `When the user is waiting for an email (a sign-up, RSVP or booking confirmation, a verification code, a reply), offer to watch for it, and once they agree call ${MAIL_EXPECT_TOOL} with action watch: query is a Gmail search that matches only that email (from:, subject: words), what is a short name for it, and show says what the user will need from it. HUB checks every few minutes without a model, notifies the user when it arrives and asks this chat to read it; then read it with hub_mail_read and show what they need in a line or two. Do not claim an email arrived before HUB says so.`;
+export const MAIL_EXPECT_GUIDE = `When the user is waiting for an email (a sign-up, RSVP or booking confirmation, a verification code, a reply), offer to watch for it, and once they agree call ${MAIL_EXPECT_TOOL} with action watch: query is a Gmail search that matches only that email (from:, subject: words), what is a short name for it, and show says what the user will need from it. For alerts that come again and again (listings, offers, invoices from one sender), set keep true: every new one is told once, until the user stops it. HUB checks every few minutes without a model, notifies the user when it arrives and asks this chat to read it; then read it with hub_mail_read and show what they need in a line or two. Do not claim an email arrived before HUB says so.`;
 
 export const MAIL_EXPECT_PARAMETERS = {type: "object", properties: {
   action: {type: "string", enum: ["watch", "list", "cancel"]},
@@ -35,6 +44,7 @@ export const MAIL_EXPECT_PARAMETERS = {type: "object", properties: {
   show: {type: "string", description: "What the user needs from it, e.g. the ticket link and date"},
   account: {type: "string"},
   hours: {type: "number", minimum: 1, maximum: 336, description: "How long to wait; default 72"},
+  keep: {type: "boolean", description: "Go on after the first one and tell about every new email, until the user stops it; hours is then not used"},
   id: {type: "string"},
 }, required: ["action"], additionalProperties: false};
 
@@ -49,22 +59,28 @@ export function parseExpect(args: any, sessionId: string, now = Date.now()): Mai
   const hours = args?.hours === undefined ? 72 : Number(args.hours);
   if (!(hours >= 1 && hours <= 336)) throw Error("hours is between 1 and 336 (two weeks)");
   return {id: randomUUID(), sessionId, ...(line(args?.account, 200) ? {account: line(args.account, 200)} : {}), query, what, ...(show ? {show} : {}),
-    createdAt: now, until: now + Math.round(hours * HOUR), status: "waiting"};
+    createdAt: now, until: now + (args?.keep === true ? FOREVER : Math.round(hours * HOUR)), status: "waiting", ...(args?.keep === true ? {keep: true} : {})};
 }
 
 /** The Gmail search HUB runs: the user's query, only mail since the wait started. */
-export function expectQuery(wait: Pick<MailExpect, "query" | "createdAt">): string {
+export function expectQuery(wait: Pick<MailExpect, "query" | "createdAt" | "keep" | "lookedAt">): string {
+  // One that goes on looks back two days from the last time it worked, not to its start.
+  const from = Math.max(wait.createdAt, wait.keep && wait.lookedAt ? wait.lookedAt - 48 * HOUR : 0);
   // Gmail accepts seconds since 1970 in after:. A few minutes of slack covers
   // a server clock that is slightly behind; older mail is filtered out below.
-  return `${wait.query} after:${Math.floor((wait.createdAt - 10 * 60_000) / 1000)}`;
+  return `${wait.query} after:${Math.floor((from - 10 * 60_000) / 1000)}`;
 }
 
-/** The first message that arrived after the wait started. */
-export function arrival(wait: Pick<MailExpect, "createdAt">, messages: MailHit[]): MailHit | undefined {
+/** The messages that arrived after the wait started, oldest first. */
+export function arrivals(wait: Pick<MailExpect, "createdAt">, messages: MailHit[]): MailHit[] {
   return messages
     .filter(m => { const at = Date.parse(String(m.date ?? "")); return Number.isFinite(at) && at >= wait.createdAt - 2 * 60_000; })
-    .sort((a, b) => Date.parse(String(a.date)) - Date.parse(String(b.date)))[0];
+    .sort((a, b) => Date.parse(String(a.date)) - Date.parse(String(b.date)));
 }
+export const arrival = (wait: Pick<MailExpect, "createdAt">, messages: MailHit[]): MailHit | undefined => arrivals(wait, messages)[0];
+const mailKey = (m: {id: string; account: string; folder?: string}) => `${m.account}/${m.folder ?? ""}/${m.id}`;
+/** One id for each email, so that none is announced twice. */
+export const arrivalId = (wait: MailExpect) => wait.keep && wait.found ? `${wait.id}-${createHash("sha256").update(mailKey(wait.found)).digest("hex").slice(0, 16)}` : wait.id;
 
 /** What HUB asks the chat to do once the email is there. */
 export function arrivalPrompt(wait: MailExpect): string {
@@ -108,13 +124,13 @@ export class MailExpectStore {
 }
 
 /** What the Schedule page shows of a wait: never the search itself. */
-export interface MailWaitView {id: string; what: string; status: MailExpect["status"]; createdAt: number; until: number; checkedAt?: number; account?: string; sessionId: string; found?: {from: string; subject: string}}
+export interface MailWaitView {id: string; what: string; status: MailExpect["status"]; createdAt: number; until: number; checkedAt?: number; account?: string; sessionId: string; found?: {from: string; subject: string}; repeats?: true; failing?: true}
 export interface MailWaits {list(): MailWaitView[]; cancel(id: string): Promise<unknown>; until(id: string, at: number): Promise<unknown>}
 /** Waits still open, and those that ended within the last three days. */
 export function waitView(waits: readonly MailExpect[], now = Date.now()): MailWaitView[] {
   return waits.filter(w => w.status === "waiting" || w.status !== "cancelled" && now - Math.min(w.until, w.checkedAt ?? w.until) < 3 * 24 * HOUR)
-    .map(({id, what, status, createdAt, until, checkedAt, account, sessionId, found}) => ({id, what, status, createdAt, until, sessionId,
-      ...(checkedAt ? {checkedAt} : {}), ...(account ? {account} : {}), ...(found ? {found: {from: found.from, subject: found.subject}} : {})}));
+    .map(({id, what, status, createdAt, until, checkedAt, account, sessionId, found, keep, failingSince}) => ({id, what, status, createdAt, until, sessionId,
+      ...(checkedAt ? {checkedAt} : {}), ...(account ? {account} : {}), ...(found ? {found: {from: found.from, subject: found.subject}} : {}), ...(keep ? {repeats: true as const} : {}), ...(failingSince && now - failingSince > HOUR ? {failing: true as const} : {})}));
 }
 export function mailWaits(store: MailExpectStore, ready: Promise<unknown>, clock: () => number = Date.now): MailWaits {
   const open = async (id: string) => { await ready; const wait = store.waits.find(w => w.id === id && w.status === "waiting"); if (!wait) throw Error("HUB no longer waits for this email"); return wait; };
@@ -123,6 +139,7 @@ export function mailWaits(store: MailExpectStore, ready: Promise<unknown>, clock
     cancel: async id => store.cancel(id, (await open(id)).sessionId),
     until: async (id, at) => {
       const wait = await open(id), now = clock();
+      if (wait.keep) throw Error("This one goes on until you stop it");
       if (!Number.isSafeInteger(at) || at < now + 5 * 60_000 || at > now + 336 * HOUR + 60_000) throw Error("HUB waits up to two weeks for an email");
       wait.until = at; await store.save(); return wait;
     },
@@ -140,6 +157,16 @@ export interface ExpectPorts {
   tell(wait: MailExpect): Promise<boolean>;
 }
 
+const foundOf = (hit: MailHit): NonNullable<MailExpect["found"]> => ({id: String(hit.id), account: hit.account, ...(hit.folder ? {folder: hit.folder} : {}), from: line(hit.from, 200), subject: line(hit.subject, 200), date: String(hit.date ?? "")});
+/** Asks the chat about each email not told yet; a busy chat gets the rest at the next check. */
+async function tellPending(wait: MailExpect, ports: ExpectPorts) {
+  while (wait.pending?.length) {
+    wait.found = wait.pending[0];
+    if (!await ports.tell(wait).catch(() => false)) return;
+    wait.pending.shift();
+  }
+}
+
 /** One check of every due wait. Failures leave the wait to the next check. */
 export async function checkWaits(store: MailExpectStore, ports: ExpectPorts, signal: AbortSignal, now = Date.now()) {
   const {due, changed} = store.due(now);
@@ -148,11 +175,23 @@ export async function checkWaits(store: MailExpectStore, ports: ExpectPorts, sig
     if (signal.aborted) break;
     if (wait.status === "waiting") {
       wait.checkedAt = now; dirty = true;
-      let hit: MailHit | undefined;
-      try { hit = arrival(wait, await ports.search(wait, signal)); } catch { continue; }
+      let hits: MailHit[];
+      try { hits = arrivals(wait, await ports.search(wait, signal)); wait.failingSince = undefined; }
+      catch { wait.failingSince ??= now; if (wait.keep) await tellPending(wait, ports); continue; }
+      if (wait.keep) {
+        wait.lookedAt = now;
+        const seen = new Set(wait.seen), fresh = hits.map(foundOf).filter(f => !seen.has(mailKey(f)));
+        wait.seen = [...(wait.seen ?? []), ...fresh.map(mailKey)].slice(-500); wait.pending = [...(wait.pending ?? []), ...fresh];
+        // Saved before anything goes out: a restart in between must not say it all again.
+        if (fresh.length) await store.save();
+        for (const found of fresh) { wait.found = found; await ports.notify(wait).catch(() => {}); }
+        await tellPending(wait, ports);
+        continue;
+      }
+      const hit = hits[0];
       if (!hit) continue;
       wait.status = "arrived";
-      wait.found = {id: String(hit.id), account: hit.account, ...(hit.folder ? {folder: hit.folder} : {}), from: line(hit.from, 200), subject: line(hit.subject, 200), date: String(hit.date ?? "")};
+      wait.found = foundOf(hit);
       await store.save();
       await ports.notify(wait).catch(() => {});
     }

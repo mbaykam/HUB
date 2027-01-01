@@ -2,7 +2,7 @@ import Foundation
 
 /// One thing that waits for the user, wherever it came from.
 public struct HubNeedsYou: Codable, Identifiable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case question, approval, mail, job }
+    public enum Kind: String, Codable, Sendable { case question, approval, mail, job, script }
     public let id: String
     public let kind: Kind
     public let title: String
@@ -15,6 +15,15 @@ public struct HubNeedsYou: Codable, Identifiable, Equatable, Sendable {
     public let approvalId: String?
     public let revision: Int?
     public let jobId: String?
+    /// The program a job wants to run.
+    public let path: String?
+
+    /// It can be answered with yes or no right in the list.
+    public var canDecide: Bool { decision != nil || script != nil }
+    public var script: (jobID: String, path: String)? {
+        guard kind == .script, let jobId, let path else { return nil }
+        return (jobId, path)
+    }
 
     /// A goal's operation that can be answered right in the list.
     public var decision: (goalID: String, approvalID: String, revision: Int)? {

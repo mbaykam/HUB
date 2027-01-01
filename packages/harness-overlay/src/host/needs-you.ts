@@ -4,15 +4,17 @@
  * question is answered, the draft sent or put aside, or the job runs again.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { undecided } from "./job-scripts.ts";
 import type { ThreadRow } from "./threads.ts";
 
 export interface NeedsYou {
   id: string;
   /** question: a chat asks something; approval: a goal wants a yes; mail: a
-   * written email waits to be sent; job: a scheduled job keeps failing. */
-  kind: "question" | "approval" | "mail" | "job";
+   * written email waits to be sent; job: a scheduled job keeps failing;
+   * script: a job wants to run a program on the PC for the first time. */
+  kind: "question" | "approval" | "mail" | "job" | "script";
   title: string; detail: string; at: number;
-  project?: string; sessionId?: string; goalId?: string; approvalId?: string; revision?: number; jobId?: string;
+  project?: string; sessionId?: string; goalId?: string; approvalId?: string; revision?: number; jobId?: string; path?: string;
 }
 
 const DAY = 86_400_000, LIMIT = 40;
@@ -41,10 +43,15 @@ export function needsYou(from: NeedsYouSources, now = Date.now()): NeedsYou[] {
   for (const d of from.drafts) if (!d.dismissed && now - d.createdAt < 14 * DAY)
     out.push({ id: `mail:${d.id}`, kind: "mail", title: line(d.subject, 160) || "Email", detail: line(d.to, 200), at: d.createdAt, sessionId: d.sessionId, ...place(d.sessionId) });
   for (const j of from.jobs) {
-    if (j?.state !== "active" || j.goalId || j.kind === "reminder") continue;
+    if (!j || j.goalId || j.kind === "reminder") continue;
+    if (j.state === "active") for (const s of undecided(j.scripts))
+      out.push({ id: `script:${j.id}:${s.path}`, kind: "script", title: line(j.title, 160), detail: line(s.path, 300), at: Number(j.updatedAt) || now, jobId: j.id, path: s.path, ...place(j.sourceSessionId) });
+    // Paused by HUB after many failures, not by the user.
+    const stopped = j.state === "paused" && j.failures > 0;
+    if (j.state !== "active" && !stopped) continue;
     const ended = (j.runs ?? []).filter((r: any) => r.status !== "running"), last = ended.at(-1);
     // Once can be chance; a job that failed twice in a row, or only ran once and failed, needs a look.
-    if (last?.status !== "failed" || ended.length > 1 && ended.at(-2)?.status !== "failed") continue;
+    if (last?.status !== "failed" || !stopped && ended.length > 1 && ended.at(-2)?.status !== "failed") continue;
     out.push({ id: `job:${j.id}`, kind: "job", title: line(j.title, 160), detail: line(j.lastError ?? last.error, 240), at: Number(last.at) || now, jobId: j.id, ...place(j.sourceSessionId) });
   }
   return out.sort((a, b) => b.at - a.at).slice(0, LIMIT);
