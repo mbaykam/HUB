@@ -6,6 +6,11 @@ public struct HubStartedThread: Codable, Equatable, Identifiable, Sendable {
     public let title: String?
     public var id: String { sessionId }
 
+    public init(sessionId: String, title: String?) {
+        self.sessionId = sessionId
+        self.title = title
+    }
+
     var valid: HubStartedThread? { HubVoiceAPI.validID(sessionId) ? self : nil }
 }
 
