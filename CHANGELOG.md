@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.82
+
+- Schedule: a task or the heartbeat can use the PC's own tools again. Scheduled runs now join the same agent setup a chat uses, so the shell, file, web and Knowledge tools that the task lists are really offered; before, they were reported as not available and a task that runs a script could not do its work.
+
 ## iPhone build 63
 
 Works with HUB 1.10.80; a fallback model and the settings of scheduled tasks need HUB 1.10.81 on the PC.

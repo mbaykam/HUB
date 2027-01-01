@@ -145,3 +145,38 @@ test("the real agent loop: a model that keeps opening pages still ends with an a
   assert.equal(main.requests.length,0);assert.match(JSON.stringify(light.requests[3].messages),/used all its tool calls/);assert.match(JSON.stringify(light.requests[0].messages),/at most 2 rounds/);
   assert.equal(told.find(e=>e.status==="completed").body,"A new post says the workflow is out.");
 });
+
+test("an automation joins the agent preset so its task tools are offered", {timeout:25000}, async t => {
+  const {mountAgentLoopTestDependencies} = await import("../vendor/deepseek-harness/packages/test-support/agent-loop-testkit/src/index.ts");
+  const {MockAdapter, textResponse} = await import("../vendor/deepseek-harness/packages/core/agent-loop/tests/mock-adapter.ts");
+  const {Context} = await native("@deepseek-ai/cordis"), {default:AgentLoop} = await native("@deepseek-ai/dsh-agent-loop"), {default:Persistence} = await native("@deepseek-ai/dsh-session-persistence-jsonl"), {default:Projections} = await native("@deepseek-ai/dsh-session-projection");
+  const {createScope} = await import("../vendor/deepseek-harness/packages/core/scope/src/index.ts");
+  const root = await mkdtemp(join(tmpdir(), "hub-watch-preset-")), ctx = new Context();
+  t.after(async () => { await ctx.fiber.dispose(); await rm(root, {recursive: true, force: true}); });
+  await mountAgentLoopTestDependencies(ctx); await ctx.plugin(Projections); await ctx.plugin(Persistence, {root: join(root, "sessions")}); await ctx.plugin(AgentLoop, {agents: []});
+  // The chat agent preset: a standing scope that owns the shell tool; the root registry alone does not know it.
+  const standing = createScope(ctx, {preset: "standard"});
+  const tool = (name) => ({name, description: name, parameters: {type: "object", properties: {}}, output: {schema: {type: "string"}, render: (_a, v) => [{type: "text", text: String(v)}]}, execute: async () => name});
+  standing.ctx.get("tools").register(tool("pwsh"));
+  ctx.tools.register(tool("hub_home_tiles"));
+  const mounted = [];
+  Object.defineProperty(ctx, "agentPresets", {value: {mount: async agentCtx => { mounted.push(agentCtx); return {id: "standard"}; }, standingKeyFor: async () => standing.key, composedPreset: () => "standard"}, configurable: true});
+  const light = new MockAdapter([textResponse("Shell is ready.")]);
+  ctx.llm.registerAdapter(["claude-code"], light);
+  const told = [], routes = new Map();
+  Object.defineProperty(ctx, "webServer", {value: {register: r => { routes.set(r.path, r); return () => {}; }}, configurable: true});
+  Object.defineProperty(ctx, "connection", {value: {requestRejection: () => undefined}, configurable: true});
+  const state = {revision: 0, mainId: MAIN, voiceId: "voice", unrestrictedId: "free", bindings: {}, characters: [{id: MAIN, name: "Main", instructions: "", route: {provider: "claude-code", model: "haiku"}, tools: {mode: "inherit"}}]};
+  const characters = {ready: Promise.resolve(), validate: async () => {}, store: {root: join(root, "hub-characters"), snapshot: () => state}, nativePush: {publish: async e => { told.push(e); return true; }}};
+  const seeded = new AutomationsStore(join(root, "hub-automations"), {now: () => Date.now(), route: async () => "claude-code/haiku", read: async () => "", run: async () => ""});
+  await seeded.initialize(); await seeded.raiseTaskLimits();
+  await seeded.change({action: "save", revision: -1, automation: {...defaultAutomation, title: "Shell", prompt: "Check the watch.", characterId: MAIN, model: "light", maxSteps: 2, tools: ["pwsh", "hub_home_tiles"], allowWrites: true, trigger: {kind: "interval", seconds: DAY / 1000}}});
+  await seeded.change({action: "run-once", id: seeded.snapshot().automations[0].id, revision: seeded.snapshot().revision}); await seeded.dispose();
+  const dispose = installAutomations(ctx, characters); t.after(dispose);
+  const file = join(root, "hub-automations", "automations.json"), until = Date.now() + 20000; let saved;
+  do { assert.ok(Date.now() < until, "the task did not finish"); await new Promise(r => setTimeout(r, 100)); saved = JSON.parse(await readFile(file, "utf8")).automations[0].runs[0]; } while (!saved || saved.status === "running");
+  assert.equal(saved.status, "completed", saved.error);
+  assert.equal(mounted.length, 1, "the run joins the agent preset, whose layer holds the chat tools");
+  assert.deepEqual((light.requests[0].tools ?? []).map(tool => tool.name).sort(), ["hub_home_tiles", "pwsh"], "the task lists its own tools, including the preset's shell tool");
+  assert.doesNotMatch(JSON.stringify(light.requests[0].messages), /Not available now/, "pwsh is not reported missing");
+});
