@@ -41,6 +41,7 @@ class SpeechHealth:
         self.attention = None
         self.cloud_recognition = None
         self.resumed_replies = 0
+        self.on_times = None
 
     def begin_turn(self):
         self.input_end_at = self.last_input_sound or None
@@ -49,6 +50,14 @@ class SpeechHealth:
         self.first_pcm_at = None
         self.first_playback_at = None
         self.tts_ms = None
+
+    def times(self):
+        """Parts of the wait, once all of them are known."""
+        parts = {"heard": self._elapsed(self.input_end_at, self.model_start_at),
+                 "model": self._elapsed(self.model_start_at, self.first_text_at),
+                 "voice": self._elapsed(self.first_text_at, self.first_playback_at),
+                 "total": self._elapsed(self.input_end_at, self.first_playback_at)}
+        return None if None in parts.values() else parts
 
     def snapshot(self):
         now = time.perf_counter()
@@ -111,6 +120,8 @@ class SpeechHealthProbe(FrameProcessor):
         elif isinstance(frame, BotStartedSpeakingFrame):
             if state.first_playback_at is None:
                 state.first_playback_at = time.perf_counter()
+                if state.on_times and (parts := state.times()):
+                    state.on_times(parts)
             state.user_speaking = False
             state.bot_speaking = True
             state.stage = 'speaking'

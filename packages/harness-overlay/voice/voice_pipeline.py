@@ -132,6 +132,18 @@ def build_voice_worker(connection, bridge: HubBridgeClient, speech=None, *, tran
             settings=KokoroTTSService.Settings(voice=tts_voice, language=Language.EN_GB if tts_voice.startswith("b") else Language.EN_US),
         )
     llm = HubNativeLLMService(bridge, health=health)
+    notes = set()
+    def tell(send):
+        """Extra for speed only: the call goes on whether it arrives or not."""
+        async def quietly():
+            try: await send
+            except Exception: pass
+        task = asyncio.create_task(quietly())
+        notes.add(task)
+        task.add_done_callback(notes.discard)
+    health.on_times = lambda parts: tell(bridge.times(**parts))
+    if speech['stt']['engine']=='soniox':
+        stt.on_almost_done = lambda text: tell(bridge.prepare(text))
     context = LLMContext()
     user, assistant = LLMContextAggregatorPair(
         context, user_params=voice_user_turn_params(speech['stt']['engine']=='soniox'),

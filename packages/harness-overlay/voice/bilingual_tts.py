@@ -117,8 +117,11 @@ class BilingualTTSService(TTSService):
         self._synthesis_lock = asyncio.Lock()
 
     async def run_tts(self, text, context_id):
+        # Only the first short piece of an answer, while the caller waits.
+        quick = (hasattr(self.synthesizer, 'quick_steps') and len(text) <= 60
+                 and bool(self.health) and self.health.first_text_at is not None and self.health.first_pcm_at is None)
         def synthesize_call_audio():
-            audio, rate = self.synthesizer.synthesize(text)
+            audio, rate = self.synthesizer.synthesize(text, quick=True) if quick else self.synthesizer.synthesize(text)
             audio = natural_pause(phone_loudness(audio, rate), rate, text, self.pauses)
             # Pipecat keeps one streaming resampler for this TTS service. Piper
             # returns 22050 Hz, Kokoro 24000 Hz: changing its input rate on a

@@ -29,6 +29,18 @@ test('bounded background context is separate from the spoken user message and ca
  }finally{await f.bridge.dispose();}
 });
 
+test('a call may get ready for words early and report its waiting times, without starting an answer',async()=>{
+ const times=[],f=await fixture({times:value=>times.push(value)}),ready=[];f.conversation.prepare=text=>{ready.push(text);if(text==='broken')throw Error('no');};
+ try{
+  for(const text of ['When is my flight?','broken'])assert.equal((await f.post('/prepare',{text})).status,200);
+  assert.deepEqual(ready,['When is my flight?','broken']);assert.equal(f.calls.length,0,'nothing was asked yet');
+  assert.equal((await f.post('/prepare',{text:' '})).status,400);
+  assert.equal((await f.post('/times',{heard:900,model:1400,voice:600,total:2900,text:'secret',other:5})).status,200);
+  assert.deepEqual(times,[{heard:900,model:1400,voice:600,total:2900}]);
+  delete f.conversation.prepare;assert.equal((await f.post('/prepare',{text:'Hello'})).status,200);
+ }finally{await f.bridge.dispose();}
+});
+
 test('only a recognized English or Turkish hint reaches the native utterance',async()=>{
  const f=await fixture();try{
   for(const language of ['de','auto',{},true,null])assert.equal((await f.post('/turn',{utterance:1,text:'Hello',language})).status,400);

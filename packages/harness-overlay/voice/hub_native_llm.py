@@ -133,6 +133,14 @@ class HubBridgeClient:
     async def heartbeat(self) -> None:
         await self._command("/heartbeat")
 
+    async def prepare(self, text: str) -> None:
+        """The caller has most likely finished: HUB looks up what it needs already."""
+        await self._command("/prepare", text=text)
+
+    async def times(self, **parts: int) -> None:
+        """How long the parts of an answer took; numbers only."""
+        await self._command("/times", **parts)
+
     async def notifications(self, after: int) -> list[dict]:
         async with self._http().post(self._url + '/notifications', json={'callId':self._call_id,'after':after},
                                     timeout=aiohttp.ClientTimeout(total=5),allow_redirects=False) as response:

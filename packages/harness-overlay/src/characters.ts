@@ -188,6 +188,8 @@ export class HubCharacters extends Service {
   readonly fallbacks=new ModelFallbacks();
   goals?:GoalsStore;
   nativePush?:{publish(event:NativePushEvent):void};
+  /** Looks up the notes for words that are most likely a whole message, before they are sent. */
+  prepareRecall?:(sessionId:string,text:string)=>void;
   claude?:ClaudeCodeAdapter;
   /** Emails the user waits for, for the Schedule page; HUB mail sets it. */
   mailWaits?:import("./host/mail-expect.ts").MailWaits;

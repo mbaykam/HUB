@@ -11,7 +11,11 @@ export interface VoiceBridgeConversation {
   close(): Promise<void>;
   notifications?(after: number): { events: { id: number; text: string }[] };
   share?(requestId: string, text: string): Promise<unknown>;
+  /** The user has most likely finished with these words: get ready for them. */
+  prepare?(text: string): void;
 }
+/** How long the parts of an answer took, in milliseconds; never any words. */
+const TIMES = ["heard", "model", "voice", "total"] as const;
 interface Lease { id: string; conversation: VoiceBridgeConversation; touched: number }
 class RequestError extends Error {
   status: number;
@@ -45,6 +49,7 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
 export async function createVoiceBridgeServer<Admission = undefined>(createConversation: (sessionId?: string, admission?: Admission) => Promise<VoiceBridgeConversation>, options: {
   leaseMs?: number; turnMs?: number; now?: () => number;
   incoming?(): Promise<unknown>;
+  times?(times: Partial<Record<(typeof TIMES)[number], number>>): void;
 } = {}) {
   const token = randomBytes(32).toString("base64url");
   const expected = Buffer.from(`Bearer ${token}`);
@@ -82,7 +87,7 @@ export async function createVoiceBridgeServer<Admission = undefined>(createConve
       } catch { json(response, 409, { error: "voice-unavailable" }); }
       return;
     }
-    if (!["/turn", "/interrupt", "/heartbeat", "/close", "/notifications"].includes(request.url ?? "")) { json(response, 404, { error: "not-found" }); return; }
+    if (!["/turn", "/interrupt", "/heartbeat", "/close", "/notifications", "/prepare", "/times"].includes(request.url ?? "")) { json(response, 404, { error: "not-found" }); return; }
     let current: Lease | undefined;
     let utterance: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -101,6 +106,15 @@ export async function createVoiceBridgeServer<Admission = undefined>(createConve
       if (request.url === "/notifications") {
         if (Object.keys(input).some(key => key !== "callId" && key !== "after") || !Number.isSafeInteger(input.after) || (input.after as number) < 0) throw new RequestError(400);
         json(response, 200, current.conversation.notifications?.(input.after as number) ?? { events: [] }); return;
+      }
+      if (request.url === "/prepare") {
+        if (typeof input.text !== "string" || !input.text.trim() || Buffer.byteLength(input.text, "utf8") > 16_000) throw new RequestError(400);
+        try { current.conversation.prepare?.(input.text); } catch { /* The answer looks it up itself. */ }
+        json(response, 200, { ok: true }); return;
+      }
+      if (request.url === "/times") {
+        options.times?.(Object.fromEntries(TIMES.flatMap(name => { const ms = input[name]; return Number.isSafeInteger(ms) && (ms as number) >= 0 && (ms as number) < 600_000 ? [[name, ms]] : []; })));
+        json(response, 200, { ok: true }); return;
       }
       if (request.url === "/heartbeat") { json(response, 200, { ok: true }); return; }
       if (request.url === "/close") { await closeCall(current.id); json(response, 200, { ok: true }); return; }

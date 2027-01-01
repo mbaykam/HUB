@@ -60,3 +60,27 @@ async def test_a_streamed_number_is_never_cut_in_two(text):
     assert ' '.join(' '.join(pieces).split()) == text
     whole = [word for word in text.split() if any(char.isdigit() for char in word)]
     assert [word for piece in pieces for word in piece.split() if any(char.isdigit() for char in word)] == whole
+
+
+def test_only_the_first_english_words_are_made_in_fewer_steps():
+    used = []
+    class Runtime:
+        sample_rate = 44100
+        model = SimpleNamespace(text_processor=SimpleNamespace(validate_text=lambda text: (True, [])))
+        def synthesize(self, text, *, total_steps, **rest):
+            used.append(total_steps)
+            return np.zeros(10, dtype=np.float32), 0
+    voice = object.__new__(supertonic_tts.SupertonicSynthesizer)
+    voice.runtime, voice.style, voice.turkish_style, voice.last = Runtime(), None, None, None
+    for language, quick in (('en', True), ('en', False), ('tr', True)):
+        voice.settings = {'language': language, 'steps': 6}
+        voice.synthesize('Merhaba', quick=quick)
+    assert used == [4, 6, 6]
+
+
+def test_times_are_told_once_all_parts_are_known():
+    from speech_health import SpeechHealth
+    health = SpeechHealth()
+    assert health.times() is None
+    health.input_end_at, health.model_start_at, health.first_text_at, health.first_playback_at = 1., 1.5, 3., 3.6
+    assert health.times() == {'heard': 500, 'model': 1500, 'voice': 600, 'total': 2600}

@@ -129,7 +129,8 @@ export function apply(ctx: Context, config: Config): void {
           return release;
         } catch (error) { offScreen?.();lease.release(); throw error; }
       },
-    }); });
+      }).then(conversation => ({ ...conversation, prepare: (text: string) => ctx.hubCharacters.prepareRecall?.(conversation.sessionId, text) }));
+    }, { times: times => noteHostStep("voice", "host-answer", Object.entries(times).map(([part, ms]) => `${part} ${ms} ms`).join(", ")) });
     bridge = localBridge;
     if (lifetime.signal.aborted) { await localBridge.dispose(); return; }
     preparedRuntime = createPreparedVoiceRuntime(ctx.subprocess, { python: config.python,

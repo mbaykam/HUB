@@ -45,13 +45,19 @@ class SupertonicSynthesizer:
         _, unknown = self.runtime.model.text_processor.validate_text(text)
         return text.translate({ord(char): ' ' for char in ''.join(unknown)})
 
-    def synthesize(self, text, hint=None):
+    # The first words of an English answer are made in fewer steps, so that the
+    # voice starts about 0.2 seconds sooner. Turkish loses clarity with fewer
+    # steps (measured with a recogniser), so it always gets all of them.
+    quick_steps = 4
+
+    def synthesize(self, text, hint=None, quick=False):
         language = self.language(text, hint)
         said = self.speakable(spoken_numbers(text, language))
         if not any(char.isalnum() for char in said):
             return bytes(self.runtime.sample_rate // 10 * 2), self.runtime.sample_rate
+        steps = self.settings.get('steps', 6)
         samples, _ = self.runtime.synthesize(said, voice_style=self.turkish_style if language == 'tr' else self.style,
-            lang=language, total_steps=self.settings.get('steps', 6), speed=self.settings.get('speed', NORMAL_SPEED))
+            lang=language, total_steps=min(steps, self.quick_steps) if quick and language == 'en' else steps, speed=self.settings.get('speed', NORMAL_SPEED))
         samples = np.asarray(samples, dtype=np.float32).reshape(-1)
         if not np.isfinite(samples).all():
             raise RuntimeError('Invalid speech audio')

@@ -348,6 +348,14 @@ class HybridTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.finals()[0].language.value,'tr')
         self.assertFalse(self.health.endpoint_pending)
 
+    async def test_hub_hears_the_likely_last_words_before_it_is_sure(self):
+        told=[];self.stt.on_almost_done=told.append
+        self.stt.endpoint_settle_seconds=self.stt.unfinished_settle_seconds=.3
+        self.attention.set_mode('active');await self.feed()
+        await self.emit([{'text':'When is ','is_final':True},{'text':'my flight?','is_final':True},{'text':'<end>','is_final':True}],wait_endpoint=False)
+        self.assertEqual(told,['When is my flight?'])
+        self.assertEqual(self.finals(),[])  # still waiting to be sure
+
     async def test_a_pause_inside_a_sentence_waits_longer_than_a_finished_one(self):
         for text, finished in (('Remind me to call', False), ('Remind me to call Deniz.', True)):
             self.frames.clear()

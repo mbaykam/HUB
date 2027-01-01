@@ -85,6 +85,8 @@ class SonioxWakeSTTService(STTService):
         self.unfinished_settle_seconds = endpoint_settle_seconds*2.6
         self.endpoint_task = None
         self.endpoint_pending = False
+        # Told the words when they are most likely complete, before it is sure.
+        self.on_almost_done = None
         self.cut_reply = False
         self.heard_at = 0.0
         self.dips = 0
@@ -323,6 +325,8 @@ class SonioxWakeSTTService(STTService):
             # Let a just-arriving VAD start or next Soniox segment veto an early
             # semantic split: 350 ms after a whole sentence, 900 ms after a pause.
             finished = ''.join(self.tokens).rstrip()[-1:] in tuple('.?!…')
+            if self.on_almost_done and self.attention.mode == 'active':
+                self.on_almost_done(' '.join(''.join(self.tokens).split()))
             await asyncio.sleep(self.endpoint_settle_seconds if finished else self.unfinished_settle_seconds)
             while True:
                 async with self.lock:
