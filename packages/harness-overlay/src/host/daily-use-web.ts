@@ -11,9 +11,9 @@ export function installDailyUseWeb(ctx:any){
   const offScreenshot=installScreenshotDelivery(ctx);
   const offLive=installLiveScreen(ctx);
   // Files HUB makes on this PC reach the phone through the chat's outputs.
-  const offSend=ctx.tools?.register?.({name:"hub_send_file",description:"Send a file you made to the user's phone: a 3D model (STL, OBJ, PLY, USDZ), PDF, image, spreadsheet, archive and so on. It appears in this chat's outputs, where the phone previews what it can (3D models open in a 3D viewer) and can save or share it. Up to 20 MB. path is absolute or relative to the working directory. Send what the user asked for; never secrets or credentials.",
+  const offSend=ctx.tools?.register?.({name:"hub_send_file",description:"Send a file you made to the user's phone: a 3D model (STL, OBJ, PLY, USDZ), PDF, image, spreadsheet, archive and so on. A picture shows right here in the conversation, under your reply; other files get a card there that opens them (3D models in a 3D viewer). The user can save or share it, and finds it again among the chat's outputs. Up to 20 MB. path is absolute or relative to the working directory. Send what the user asked for; never secrets or credentials.",
     parameters:{type:"object",properties:{path:{type:"string",maxLength:1024}},required:["path"],additionalProperties:false},
-    output:{schema:{type:"object"},render:(_a:any,v:any)=>[{type:"text",text:`Sent ${v.name} (${v.bytes} bytes) to the phone: it is in this chat's outputs.`}],presentationMeta:(_a:any,v:any)=>v},
+    output:{schema:{type:"object"},render:(_a:any,v:any)=>[{type:"text",text:`Sent ${v.name} (${v.bytes} bytes) to the phone: ${/\.(png|jpe?g|webp|gif|heic|bmp)$/i.test(v.name)?"the picture shows in the conversation, under your reply":"its card is in the conversation, under your reply"}. Do not send the user anywhere else to find it.`}],presentationMeta:(_a:any,v:any)=>v},
     async execute(args:any,exec:any){
       const header=exec.agent?.session?.header;
       if(!header||exec.parent||header.origin==="subagent")throw Error("Send files from the conversation itself.");

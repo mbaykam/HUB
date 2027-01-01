@@ -1,10 +1,13 @@
 """Bounded local video/audio evidence. No browser cookies, login or cloud API."""
+from concurrent.futures import ThreadPoolExecutor
+import copy
 import io
 import json
 import math
 import os
 from pathlib import Path
 import sys
+import time
 from urllib.parse import urlparse
 
 MAX_BYTES = 25_000_000
@@ -54,62 +57,6 @@ def canonical_url(value):
         if match:
             return 'https://vimeo.com/' + match[1]
     raise ValueError('Supported links: public YouTube, Instagram, TikTok, X and Vimeo videos. Attach other videos in HUB.')
-
-
-def acquire(url, directory):
-    # The pinned downloader is isolated from the speech environment.
-    sys.path.insert(0, str(Path.home()/'.dsh'/'hub-media'/'python'))
-    from yt_dlp import YoutubeDL
-
-    class Quiet:
-        def debug(self, *_): pass
-        def warning(self, *_): pass
-        def error(self, *_): pass
-
-    def bounded(progress):
-        if progress.get('downloaded_bytes', 0) > MAX_BYTES:
-            raise ValueError('Video exceeds 25 MB; attach a shorter clip')
-
-    def duration(info, *, incomplete=False):
-        if (info.get('duration') or 0) > 180:
-            return 'Video exceeds three minutes; attach the relevant clip'
-
-    def fetch(fmt, name):
-        with YoutubeDL(dict(quiet=True, logger=Quiet(), noplaylist=True, playlistend=1,
-                            plugin_dirs=[], cachedir=False, socket_timeout=8, retries=1,
-                            extractor_retries=0, fragment_retries=0, max_filesize=MAX_BYTES,
-                            format=fmt, outtmpl=str(directory/(name + '.%(ext)s')), restrictfilenames=True,
-                            progress_hooks=[bounded], match_filter=duration,
-                            enable_file_urls=False, external_downloader={}, postprocessors=[])) as downloader:
-            try:
-                info = downloader.extract_info(source, download=True)
-            except Exception as error:
-                if 'format is not available' in str(error):
-                    return None, None
-                raise
-            if not info or info.get('_type') in ('playlist', 'multi_video'):
-                raise ValueError('Choose one video or attach its file')
-            path = Path(downloader.prepare_filename(info)).resolve()
-            if path.parent != directory.resolve():
-                raise ValueError('The platform did not provide a downloadable video')
-            # yt-dlp skips files over max_filesize without raising.
-            return (path if path.is_file() else None), str(info.get('title') or 'Public video')[:200]
-
-    source = canonical_url(url)
-    # One small file with picture and sound when the platform offers it.
-    path, title = fetch('best[height<=720][ext=mp4]/best[height<=720]', 'source')
-    if path:
-        return path, None, title
-    # Instagram often offers only full-size combined files (over the limit)
-    # plus separate small picture and sound tracks: take those separately.
-    video, title = fetch('bv[height<=960][ext=mp4]/bv[height<=960]/wv', 'source-video')
-    if video:
-        audio, _ = fetch('ba[ext=m4a]/ba', 'source-audio')
-        return video, audio, title
-    path, title = fetch('worst[ext=mp4]/worst', 'source')
-    if path:
-        return path, None, title
-    raise ValueError('The platform did not provide a video under 25 MB; attach a shorter clip')
 
 
 def inspect(job):
@@ -223,6 +170,132 @@ def _downloader(directory, limit, **extra):
                           external_downloader={}, postprocessors=[], **extra))
 
 
+class _Source:
+    """One public video: the platform is asked about it once, then the pieces
+    that are needed are fetched, several at the same time."""
+    def __init__(self, url, directory):
+        self.url, self.directory = canonical_url(url), directory
+        self.info = self.ask()
+        self.title = str(self.info.get('title') or 'Public video')[:200]
+        self.duration = self.info.get('duration')
+        if self.duration and self.duration > OVERVIEW_SECONDS:
+            raise ValueError('Video is longer than three hours')
+
+    def ask(self):
+        with _downloader(self.directory, OVERVIEW_BYTES) as probe:
+            info = probe.extract_info(self.url, download=False)
+            if not info or info.get('_type') in ('playlist', 'multi_video'):
+                raise ValueError('Choose one video or attach its file')
+            return probe.sanitize_info(info, True)
+
+    def _pull(self, limit, **options):
+        """Platforms refuse a single download now and then although the next
+        one works, so a refused one is asked for again with a new address."""
+        info = self.info
+        for attempt in range(3):
+            try:
+                with _downloader(self.directory, limit, **options) as downloader:
+                    got = downloader.process_ie_result(copy.deepcopy(info), download=True)
+                    return Path(downloader.prepare_filename(got)).resolve()
+            except Exception as error:
+                if 'format is not available' in str(error):
+                    return None
+                if attempt == 2 or isinstance(error, ValueError):
+                    raise
+                time.sleep(.5 + attempt)
+                info = self.ask()
+
+    def fetch(self, fmt, name, limit=OVERVIEW_BYTES):
+        path = self._pull(limit, format=fmt, outtmpl=str(self.directory/(name + '.%(ext)s')))
+        if path and path.parent != self.directory.resolve():
+            raise ValueError('The platform did not provide a downloadable video')
+        # yt-dlp skips files over max_filesize without raising.
+        return path if path and path.is_file() else None
+
+    def captions(self):
+        language, automatic = _pick_caption(self.info)
+        if not language:
+            return [], None
+        try:
+            self._pull(OVERVIEW_BYTES, skip_download=True, writesubtitles=not automatic, writeautomaticsub=automatic,
+                       subtitleslangs=[language], subtitlesformat='vtt', outtmpl=str(self.directory/'captions.%(ext)s'))
+            for file in self.directory.glob('captions*.vtt'):
+                if file.is_file() and not file.is_symlink() and file.stat().st_size < 20_000_000:
+                    return _parse_vtt(file.read_text('utf-8', errors='replace')), language
+        except Exception:
+            pass
+        return [], None
+
+    def previews(self, least):
+        """Moments from the small pictures a platform shows above its time bar.
+        They cover the whole video, so it need not be fetched for an overview."""
+        from PIL import Image
+        boards = [item for item in self.info.get('formats') or []
+                  if item.get('format_note') == 'storyboard' and item.get('fragments') and item.get('fps') and item.get('rows') and item.get('columns')
+                  and min(item.get('width') or 0, item.get('height') or 0) >= least]
+        if not boards or not self.duration:
+            return []
+        board = max(boards, key=lambda item: item['width'])
+        width, height, columns, each = int(board['width']), int(board['height']), int(board['columns']), int(board['rows'] * board['columns'])
+        count = min(int(self.duration * board['fps']), len(board['fragments']) * each)
+        wanted = min(48, count)
+        places = sorted({int(count * (index + .5) / wanted) for index in range(wanted)}) if wanted else []
+        sheets = {}
+
+        def read(number):
+            address = board['fragments'][number]['url']
+            parts = urlparse(address)
+            if parts.scheme != 'https' or not (parts.hostname or '').endswith('.ytimg.com'):
+                raise ValueError('Unexpected address of a preview picture')
+            for attempt in range(3):
+                try:
+                    with _downloader(self.directory, OVERVIEW_BYTES) as downloader:
+                        data = downloader.urlopen(address).read(3_000_000)
+                    sheets[number] = Image.open(io.BytesIO(data)).convert('RGB')
+                    return
+                except Exception:
+                    if attempt == 2:
+                        raise
+                    time.sleep(.3 + attempt)
+        with ThreadPoolExecutor(6) as pool:
+            for task in [pool.submit(read, number) for number in sorted({place // each for place in places})]:
+                try:
+                    task.result()
+                except Exception:
+                    continue
+        candidates = []
+        for place in places:
+            sheet, index = sheets.get(place // each), place % each
+            x, y = index % columns * width, index // columns * height
+            # The last sheet can end earlier.
+            if sheet and x + width <= sheet.width and y + height <= sheet.height:
+                candidates.append(_candidate((place + .5) / board['fps'], sheet.crop((x, y, x + width, y + height))))
+        return _choose(candidates, 24 if self.duration > 600 else 12)
+
+
+def acquire(url, directory):
+    """The picture and the sound for a closer look at a part."""
+    source = _Source(url, directory)
+    length = source.duration or 0
+    # One small file with picture and sound when the platform offers it.
+    if length <= 180:
+        path = source.fetch('best[height<=720][ext=mp4]/best[height<=720]', 'source', MAX_BYTES)
+        if path:
+            return path, None, source.title
+    # Instagram often offers only full-size combined files (over the limit)
+    # plus separate small picture and sound tracks: take those separately.
+    height = 960 if length <= 180 else 720 if length <= 1200 else 360
+    with ThreadPoolExecutor(2) as pool:
+        video = pool.submit(source.fetch, f'bv[height<={height}][ext=mp4]/bv[height<={height}]/wv', 'source-video', ATTACHED_BYTES)
+        audio = pool.submit(source.fetch, 'ba[ext=m4a]/ba', 'source-audio', ATTACHED_BYTES)
+        if video.result():
+            return video.result(), audio.result(), source.title
+    path = source.fetch('worst[ext=mp4]/worst', 'source', ATTACHED_BYTES)
+    if path:
+        return path, None, source.title
+    raise ValueError('The platform did not provide a video under 200 MB; attach a shorter clip')
+
+
 def _pick_caption(info):
     """The original-language captions: written ones first, then automatic ones (never machine translations)."""
     spoken = (info.get('language') or '').split('-')[0]
@@ -292,54 +365,37 @@ def _transcript_text(cues):
 
 
 def _acquire_overview(url, directory):
-    """Captions when the platform has them, and a small copy of the picture (and the sound when there are no captions)."""
-    source = canonical_url(url)
-    with _downloader(directory, OVERVIEW_BYTES) as probe:
-        info = probe.extract_info(source, download=False)
-    if not info or info.get('_type') in ('playlist', 'multi_video'):
-        raise ValueError('Choose one video or attach its file')
-    title, duration = str(info.get('title') or 'Public video')[:200], info.get('duration')
-    if duration and duration > OVERVIEW_SECONDS:
-        raise ValueError('Video is longer than three hours')
-    cues, caption_language = [], None
-    language, automatic = _pick_caption(info)
-    if language:
+    """Words, moments and, only where those are missing, the sound and a small copy of the picture."""
+    source = _Source(url, directory)
+    with ThreadPoolExecutor(3) as pool:
+        words, previews = pool.submit(source.captions), pool.submit(source.previews, 170)
+        cues, language = words.result()
+        sound = None if cues else pool.submit(source.fetch, 'wa[ext=m4a]/wa/ba[ext=m4a]/ba', 'source-audio')
+        frames, picture, problem = [], None, None
         try:
-            with _downloader(directory, OVERVIEW_BYTES, skip_download=True, writesubtitles=not automatic,
-                             writeautomaticsub=automatic, subtitleslangs=[language], subtitlesformat='vtt',
-                             outtmpl=str(directory/'captions.%(ext)s')) as fetcher:
-                fetcher.extract_info(source, download=True)
-            for file in directory.glob('captions*.vtt'):
-                if file.is_file() and not file.is_symlink() and file.stat().st_size < 20_000_000:
-                    cues = _parse_vtt(file.read_text('utf-8', errors='replace'))
-                    caption_language = language
-                    break
+            frames = previews.result()
         except Exception:
-            cues = []
-
-    def fetch(fmt, name):
-        with _downloader(directory, OVERVIEW_BYTES, format=fmt, outtmpl=str(directory/(name + '.%(ext)s'))) as downloader:
+            pass
+        if not frames:
             try:
-                got = downloader.extract_info(source, download=True)
+                if (source.duration or 0) <= 600:
+                    picture = source.fetch('best[height<=480][ext=mp4]/best[height<=480]/worst[ext=mp4]/worst', 'source')
+                if not picture:
+                    picture = source.fetch('bv[height<=360][ext=mp4]/bv[height<=360]/wv', 'source-video')
             except Exception as error:
-                if 'format is not available' in str(error):
-                    return None
-                raise
-            path = Path(downloader.prepare_filename(got)).resolve()
-            if path.parent != directory.resolve():
-                raise ValueError('The platform did not provide a downloadable video')
-            return path if path.is_file() else None
-    sound = None
-    if (duration or 0) <= 600:
-        picture = fetch('best[height<=480][ext=mp4]/best[height<=480]/worst[ext=mp4]/worst', 'source')
-        if picture:
-            return picture, None, title, cues, caption_language
-    picture = fetch('bv[height<=360][ext=mp4]/bv[height<=360]/wv', 'source-video')
-    if not cues:
-        sound = fetch('wa[ext=m4a]/wa/ba[ext=m4a]/ba', 'source-audio')
-    if not picture and not sound:
-        raise ValueError('The platform did not provide this video')
-    return picture, sound, title, cues, caption_language
+                problem = error
+            if not picture:
+                try:
+                    frames = source.previews(60)
+                except Exception:
+                    pass
+        try:
+            sound = sound and sound.result()
+        except Exception as error:
+            sound, problem = None, problem or error
+    if not picture and not sound and not frames and not cues:
+        raise problem or ValueError('The platform did not provide this video')
+    return dict(picture=picture, sound=sound, title=source.title, seconds=source.duration, cues=cues, language=language, frames=frames)
 
 
 def _open(data):
@@ -351,10 +407,32 @@ def _open(data):
     return media
 
 
+def _candidate(at, image):
+    import numpy as np
+    return max(0, at), image, np.asarray(image.convert('L').resize((32, 18)), dtype=np.float32)
+
+
+def _choose(candidates, wanted):
+    """The moments that differ most from each other, spread over the video."""
+    import numpy as np
+    chosen = [0] if candidates else []
+    while len(chosen) < min(wanted, len(candidates)):
+        best, score = None, -1.0
+        for index in range(len(candidates)):
+            if index in chosen:
+                continue
+            change = min(float(np.mean(np.abs(candidates[index][2] - candidates[other][2]))) for other in chosen)
+            spread = min(abs(index - other) for other in chosen) / len(candidates)
+            value = change * (.5 + spread)
+            if value > score:
+                best, score = index, value
+        chosen.append(best)
+    return [(candidates[i][0], candidates[i][1]) for i in sorted(chosen)]
+
+
 def _keyframes(data):
     """Moments spread over the whole video, preferring the ones where the picture changes most:
     twelve for a short video, twenty-four for one over ten minutes."""
-    import numpy as np
     with _open(data) as media:
         total = float(media.duration / 1_000_000) if media.duration else None
         if not media.streams.video:
@@ -384,23 +462,10 @@ def _keyframes(data):
                 if turn in (90, 180, 270):
                     image = image.rotate(turn, expand=True)
                 image.thumbnail((480, 480))
-                small = np.asarray(image.convert('L').resize((32, 18)), dtype=np.float32)
-                candidates.append((max(0, at), image, small))
+                candidates.append(_candidate(at, image))
                 break
-    chosen = [0] if candidates else []
-    while len(chosen) < min(wanted, len(candidates)):
-        best, score = None, -1.0
-        for index in range(len(candidates)):
-            if index in chosen:
-                continue
-            change = min(float(np.mean(np.abs(candidates[index][2] - candidates[other][2]))) for other in chosen)
-            spread = min(abs(index - other) for other in chosen) / len(candidates)
-            value = change * (.5 + spread)
-            if value > score:
-                best, score = index, value
-        chosen.append(best)
     upright = bool(candidates) and candidates[0][1].height > candidates[0][1].width
-    return [(candidates[i][0], candidates[i][1]) for i in sorted(chosen)], total, upright
+    return _choose(candidates, wanted), total, upright
 
 
 def _contact_sheets(frames, upright, output):
@@ -520,9 +585,10 @@ def transcribe_file(path):
 def overview(job):
     output = Path(job['outDir']).resolve()
     output.mkdir(parents=True, exist_ok=True)
-    warnings = []
+    warnings, frames, total = [], [], None
     if job.get('url'):
-        picture, sound, title, cues, language = _acquire_overview(job['url'], output)
+        got = _acquire_overview(job['url'], output)
+        picture, sound, title, cues, language, frames, total = (got[key] for key in ('picture', 'sound', 'title', 'cues', 'language', 'frames', 'seconds'))
         source_kind = 'captions' if cues else None
     else:
         picture, sound, title, cues, language, source_kind = Path(job['inputPath']).resolve(), None, 'Attached video', [], None, None
@@ -532,7 +598,12 @@ def overview(job):
             raise ValueError('Use a regular video/audio file under 300 MB')
         return item.read_bytes()
     picture_data = load(picture) if picture else None
-    frames, total, upright = _keyframes(picture_data) if picture_data else ([], None, False)
+    if picture_data:
+        frames, total, upright = _keyframes(picture_data)
+    else:
+        upright = bool(frames) and frames[0][1].height > frames[0][1].width
+    if job.get('url') and not frames:
+        warnings.append('The platform gave only the words of this video. Its pictures were NOT seen: say so, and do not describe what it shows.')
     sheets = _contact_sheets(frames, upright, output) if frames else []
     audio_coverage = 'captions from the platform (' + str(language) + ')' if cues else 'not transcribed'
     if not cues and job.get('transcribe', True):
