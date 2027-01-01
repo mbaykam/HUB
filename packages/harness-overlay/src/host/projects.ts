@@ -399,6 +399,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
     },
   });
   const threads = installThreads(ctx, characters, store, ready, id => delivery.pending(id)?.mine === true);
+  characters.threadList = () => threads.list();
   const chatTools = installChatTools(ctx, characters, store, ready, projectOf, output, threads, delivery);
   const offWork = installProjectWork(ctx, characters, store, threads, ready);
   const offFiles = ctx.webServer.register({kind: "exact", path: "/api/hub/channel-files", handler: channelFilesHandler(ctx, store, ready)});

@@ -1144,6 +1144,23 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(app.buttons["hub.tile.stocks"], timeout: 5))
     }
 
+    /// Everything that waits for the user stands on Home, from all projects.
+    @MainActor
+    func testWhatNeedsYouIsOnHome() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-needs-you-fixture"])
+        let question = app.buttons["hub.needsYou.chat:fixture-project-chat"], all = app.buttons["hub.needsYou.all"]
+        XCTAssertTrue(question.waitForExistence(timeout: 10))
+        XCTAssertTrue(question.label.contains("Thesis"))
+        XCTAssertTrue(app.buttons["Approve"].exists && app.buttons["Deny"].exists)
+        sleep(1)
+        capture("What needs you on Home")
+        all.tap()
+        XCTAssertTrue(app.navigationBars["Needs you"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["hub.needsYou.job:job-backup"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("Everything that needs you")
+    }
+
     /// A thread the user starts, the card in the main chat, and closing work.
     @MainActor
     func testThreadsAreStartedClosedAndFound() {

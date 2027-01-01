@@ -161,6 +161,7 @@ export function installAutomations(ctx:any,characters:any){
     failed:async(job,message,paused)=>{const push=characters.nativePush;if(!push?.deliver)return false;const outcome=await push.deliver({id:`automation:${job.id}:stopped:${job.runs.at(-1)?.id??job.updatedAt}`,sessionId:job.runs.at(-1)?.sessionId??"hub-schedule",kind:"automation",status:"failed",
       title:"Not working · "+String(job.title).slice(0,60),body:((paused?"Paused: ":"It keeps failing; HUB goes on trying: ")+message.replace(/\s+/g," ")).slice(0,300),category:"reply"});return outcome==="queued"||outcome==="already";},
   },characters.quota);
+  characters.automationJobs=()=>store.snapshot().automations;
   const ready=store.initialize().then(async()=>{await store.repeatBirthdays(timezone()).catch(()=>{});await store.raiseTaskLimits().catch(()=>{});});void ready.catch(()=>{});
   const snapshot=async()=>{await ready;await characters.ready;return {...store.snapshot(),characters:characters.store.snapshot().characters.map((c:any)=>({id:c.id,name:c.name,route:c.route}))};};
   const runner=(id:string,model?:AutomationModel,own?:AutomationRoute)=>{

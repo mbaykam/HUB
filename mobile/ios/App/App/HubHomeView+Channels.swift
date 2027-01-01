@@ -11,6 +11,7 @@ extension HubHomeView {
     func closePanel(keepingDrawer: Bool = false) {
         channels.info = nil
         channels.ordering = false
+        channels.needsOpen = false
         if !keepingDrawer { channels.drawerOpen = false }
         homePanel = nil
     }
@@ -90,6 +91,9 @@ extension HubHomeView {
     func channelPages(_ content: AnyView) -> AnyView {
         AnyView(content
             .hubPage(item: $channels.info) { channel, pushed in channelInfo(channel, pushed: pushed) }
+            .hubPage(isPresented: $channels.needsOpen) { pushed in
+                if let api = chatAPI() { HubNeedsYouPage(api: api, pushed: pushed, open: openNeed) }
+            }
             .hubPage(isPresented: $channels.ordering) { pushed in
                 HubProjectOrderPage(channels: channels, pushed: pushed) { try await changeProjects($0) }
             }

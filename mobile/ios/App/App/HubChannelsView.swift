@@ -55,6 +55,8 @@ final class HubChannelsModel: ObservableObject {
     @Published var error: String?
     /// The page to drag projects into another order.
     @Published var ordering = false
+    /// The list of everything that waits for the user.
+    @Published var needsOpen = false
     /// Main's thread as the last send from Home reported it.
     var mainThreadID: String?
 

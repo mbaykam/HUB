@@ -212,7 +212,7 @@ struct HubHomeView: View {
 
     /// A page is open over Home or the chat.
     var pageOpen: Bool {
-        channels.info != nil || channels.ordering || knowledgeOpen || tasksOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
+        channels.info != nil || channels.ordering || channels.needsOpen || knowledgeOpen || tasksOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
             planOpen || noteOpen != nil || libraryPlanOpen != nil || projectToEdit != nil
     }
 

@@ -57,6 +57,7 @@ import {IMAGE_TO_3D_TOOL,IMAGE_TO_3D_GUIDE,parseImageTo3d,imageTo3d,installImage
 import {MODEL_RENDER_TOOL,MODEL_RENDER_PARAMETERS,parseModelRender,renderModel,describeRender,installModelingGuide} from "./host/modeling.ts";
 import {installPhoneDiagnostics} from "./host/phone-diagnostics.ts";
 import {installHealth} from "./host/health.ts";
+import {installNeedsYou} from "./host/needs-you.ts";
 import {installMemoryNotesSweep} from "./host/memory-notes-sweep.ts";
 import type {NativePushEvent} from "./host/native-push.ts";
 import {computerRouteOf,isUnrestricted,isMade,modeTitle,modeView,ModeError} from "./host/modes.ts";
@@ -456,6 +457,7 @@ export class HubCharacters extends Service {
     ctx.effect(()=>installModelingGuide(ctx),"HUB technical 3D modeling guide");
     ctx.effect(()=>installPhoneDiagnostics(ctx),"HUB iPhone step notes");
     ctx.effect(()=>installHealth(ctx),"HUB self-check");
+    ctx.effect(()=>installNeedsYou(ctx,this),"HUB: everything that waits for the user");
     ctx.effect(()=>installMemoryNotesSweep(ctx),"HUB old memory-note sessions");
     ctx.effect(()=>installConversationTitles(ctx),"HUB conversation topic titles");
     ctx.effect(()=>{

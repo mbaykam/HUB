@@ -55,9 +55,12 @@ final class HubProjectsFixture {
 
     /// The answer to a request about projects or chats; nil when it is about something else.
     func answer(for request: URLRequest, body: () -> [String: Any]?) -> Data? {
-        guard let path = request.url?.path, ["/api/hub/projects", "/api/hub/threads", "/api/hub/project-work"].contains(path),
+        guard let path = request.url?.path, ["/api/hub/projects", "/api/hub/threads", "/api/hub/project-work", "/api/hub/needs-you"].contains(path),
               request.value(forHTTPHeaderField: "x-hub-projects") == "1" else { return nil }
         if path == "/api/hub/project-work" { return Self.work(request.value(forHTTPHeaderField: "x-hub-channel")) }
+        if path == "/api/hub/needs-you" {
+            return ProcessInfo.processInfo.arguments.contains("--hub-needs-you-fixture") ? Self.needs() : Data(#"{"items":[]}"#.utf8)
+        }
         let command = request.httpMethod == "POST" ? body() : nil
         if request.httpMethod == "POST", command == nil { return nil }
         lock.lock()
@@ -81,6 +84,15 @@ final class HubProjectsFixture {
             }
         }
         return try? JSONSerialization.data(withJSONObject: extra)
+    }
+
+    private static func needs() -> Data? {
+        let now = Date().timeIntervalSince1970 * 1_000, hour = 3_600_000.0
+        return try? JSONSerialization.data(withJSONObject: ["items": [
+            ["id": "chat:fixture-project-chat", "kind": "question", "title": "Literature review plan", "detail": "Which of the two orders do you prefer?", "at": now - hour, "project": "Thesis", "sessionId": "fixture-project-chat"],
+            ["id": "goal:fixture", "kind": "approval", "title": "Reading list", "detail": "Rename 12 files in the Sources folder.", "at": now - 2 * hour, "goalId": "fixture-goal", "approvalId": "fixture-approval", "revision": 1, "sessionId": "fixture-work"],
+            ["id": "job:job-backup", "kind": "job", "title": "Backup report", "detail": "The backup folder could not be opened.", "at": now - 3 * hour, "jobId": "job-backup"],
+        ] as [[String: Any]]])
     }
 
     private static func work(_ project: String?) -> Data? {

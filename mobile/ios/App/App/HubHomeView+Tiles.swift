@@ -57,6 +57,7 @@ extension HubHomeView {
             VStack(alignment: .leading, spacing: 16) {
                 homeTitle
                 connectionRow(for: homeNeeds)
+                HubNeedsYouCard(open: openNeed) { channels.needsOpen = true }
                 homeNotice
                 tileNotice
                 if let plan = model.knowledge?.library?.plan { libraryPlanCard(plan) }
@@ -78,9 +79,19 @@ extension HubHomeView {
             homeTiles.api = api
             schedule.use(api)
             async let plans: Void = schedule.follow()
+            async let needs: Void = HubNeedsYouModel.shared.follow(api)
             await homeTiles.follow()
             await plans
+            await needs
         }
+    }
+
+    /// Where a waiting thing is answered: its chat, or the schedule for a job.
+    func openNeed(_ item: HubNeedsYou) {
+        channels.needsOpen = false
+        if item.kind == .job { tasksOpen = true }
+        else if let id = item.sessionId { showChat(HubConversationChoice(sessionId: id, title: item.title, updatedAt: item.at)) }
+        else { tasksOpen = true }
     }
 
     /// Home shows the calendar only in two of its tiles.

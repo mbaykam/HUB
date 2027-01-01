@@ -32,8 +32,8 @@ extension HubHomeView {
         return VStack(alignment: .leading, spacing: 10) {
             if stale { Text("Not connected. This is how it was last time.").font(.subheadline).foregroundStyle(.secondary) }
             if !needsYou.isEmpty {
-                workGroup("Needs you", tint: HubTint.down)
-                ForEach(needsYou, id: \.id) { entry in workRow(entry.id, entry.item, status: "Did not finish", stop: false) }
+                workGroup("Did not finish", tint: HubTint.down)
+                ForEach(needsYou, id: \.id) { entry in workRow(entry.id, entry.item, status: Self.ago(entry.item.updatedAt), stop: false) }
             }
             if !running.isEmpty {
                 workGroup("Now", tint: HubTint.up)

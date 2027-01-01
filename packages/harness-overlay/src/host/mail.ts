@@ -118,6 +118,7 @@ export const MAIL_GUIDE = "Read a found message with hub_mail_read; nothing is m
 export function installMail(ctx: any, characters: any, store = new MailStore()) {
   const ready = store.load();
   void ready.catch(() => {});
+  characters.mailDrafts = () => store.drafts;
   const output = {schema: {type: "object"}, render: (_a: any, v: any) => [{type: "text", text: JSON.stringify(v)}]};
   /** Only the main mode in a chat with the user may touch mail, and the user's
    * other modes on the same provider, which sees that mail already.
