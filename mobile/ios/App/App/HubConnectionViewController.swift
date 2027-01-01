@@ -36,6 +36,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
     private var probe: Task<Void, Never>?
     /// When HUB last answered Home's connection check (system uptime).
     private var lastHomeCheck: TimeInterval?
+    /// The next try by itself after HUB could not be reached.
+    private var retryHome: Task<Void, Never>?
+    private var homeFailures = 0
     private var api: HubVoiceAPI?
     private var uiAPI: HubInstalledUIAPI?
     private var connectionGeneration = 0
@@ -356,9 +359,10 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 guard let self else { return }
                 let restored = self.networkWasAvailable == false && available
                 self.networkWasAvailable = available
-                if restored, self.showingHome, self.home.connection == .unavailable,
+                if restored, self.showingHome, self.home.connection != .connected,
                    UIApplication.shared.applicationState == .active {
-                    self.refreshHome()
+                    self.homeFailures = 0
+                    self.refreshHome(force: true)
                 }
             }
         }
@@ -562,8 +566,9 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             }
         }
         api = HubVoiceAPI(server: value, cookies: cookies)
-        uiAPI = HubInstalledUIAPI(server: value, cookies: cookies)
-        conversationAPI = HubConversationAPI(server: value, cookies: cookies)
+        let shared = HubConversationAPI(server: value, cookies: cookies)
+        uiAPI = HubInstalledUIAPI(sharing: shared)
+        conversationAPI = shared
         chatAttachmentAPI = HubAttachmentAPI(server: value, cookies: cookies)
         // At launch this waits for the first appearance: it may ask for permission.
         if !firstAppearance { HubPhoneSense.shared.attach(conversationAPI) }
@@ -625,6 +630,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         home.refreshing = false
         home.missing = []
         guard let server, let uiAPI, let conversationAPI else { return }
+        retryHome?.cancel()
         probe?.cancel()
         probe = Task { [weak self] in
             do {
@@ -632,6 +638,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 guard let self, !Task.isCancelled, self.showingHome,
                       self.homeState.resolve(.connected, attempt: attempt) else { return }
                 self.connected = true
+                self.homeFailures = 0
                 self.lastHomeCheck = ProcessInfo.processInfo.systemUptime
                 self.home.connection = .connected
                 self.home.refreshing = true
@@ -639,6 +646,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 self.deliverSiriMessage()
                 self.deliverQuickAction()
                 HubNotesModel.shared.sync()
+                Task { await conversationAPI.flushOutbox() }
                 self.openPendingNotification()
                 guard self.showingHome else { return }
                 async let knowledge: Void = self.loadHomeKnowledge(conversationAPI, attempt: attempt)
@@ -866,10 +874,25 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         connected = false
         home.connection = homeState.connection
         home.refreshing = false
+        if !signIn { retryHomeLater() }
         if signIn {
             home.knowledge = nil; home.planner = nil; home.conversations = nil; home.work = nil
             conversationAPI?.forgetSavedPages()
             if let server { UserDefaults.standard.removeObject(forKey: Self.chatsKey(server)) }
+        }
+    }
+
+    /// HUB could not be reached: the app tries again by itself while it is on
+    /// screen, soon at first and then every half minute.
+    private func retryHomeLater() {
+        let delay = HubConversationAPI.retryDelay(after: homeFailures)
+        homeFailures += 1
+        retryHome?.cancel()
+        retryHome = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+            guard let self, self.showingHome, self.home.connection == .unavailable,
+                  UIApplication.shared.applicationState == .active else { return }
+            self.refreshHome(force: true)
         }
     }
 
@@ -1568,6 +1591,13 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
            let session = prompt["sessionId"] as? String, session.hasPrefix("session-"),
            let words = (prompt["content"] as? [[String: Any]])?.first?["text"] as? String {
             respond(with: rpcResult(id, value: ["accepted": true]))
+            Task { await HubWorkspaceChatFixture.shared.answer(words, in: session) }
+            return
+        }
+        if request.url?.path == "/api/hub/uploads/send", ProcessInfo.processInfo.arguments.contains("--hub-native-chat-fixture"),
+           let prompt = requestJSON(), let session = prompt["sessionId"] as? String, session.hasPrefix("session-"),
+           let words = prompt["text"] as? String {
+            respond(with: Data(#"{"accepted":true}"#.utf8))
             Task { await HubWorkspaceChatFixture.shared.answer(words, in: session) }
             return
         }

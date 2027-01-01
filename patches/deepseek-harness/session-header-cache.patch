@@ -1,0 +1,80 @@
+diff --git a/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js b/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js
+--- a/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js
+@@ -1128,10 +1128,24 @@ var JsonlSessionPersistence = class extends SessionPersistence {
+ 		signal?.throwIfAborted();
+ 		const artifacts = [];
+ 		const ids = /* @__PURE__ */ new Set();
++		const seen = /* @__PURE__ */ new Set();
+ 		for (const project of await this.listProjectDirs(signal)) {
+ 			signal?.throwIfAborted();
+-			for (const dir of await this.listSessionDirs(project, signal)) {
++			const dirs = await this.listSessionDirs(project, signal);
++			const known = await this.hubKnownHeaders(dirs, signal);
++			for (const dir of dirs) {
+ 				signal?.throwIfAborted();
++				const remembered = known.get(dir);
++				if (remembered !== void 0) {
++					if (ids.has(remembered.header.id)) throw new Error(`duplicate JSONL session id "${remembered.header.id}" appears in multiple project directories`);
++					ids.add(remembered.header.id);
++					seen.add(dir);
++					artifacts.push({
++						header: structuredClone(remembered.header),
++						path: remembered.path
++					});
++					continue;
++				}
+ 				const opposite = join(dir, `session${logSuffix(this.oppositeCompression())}`);
+ 				const oppositeExists = await this.exists(opposite);
+ 				signal?.throwIfAborted();
+@@ -1149,6 +1163,13 @@ var JsonlSessionPersistence = class extends SessionPersistence {
+ 				signal?.throwIfAborted();
+ 				if (ids.has(meta.id)) throw new Error(`duplicate JSONL session id "${meta.id}" appears in multiple project directories`);
+ 				ids.add(meta.id);
++				seen.add(dir);
++				const identity = await this.hubFileIdentity(path);
++				if (identity !== void 0) this.hubHeaders.set(dir, {
++					header: structuredClone(meta),
++					path,
++					identity
++				});
+ 				artifacts.push({
+ 					header: meta,
+ 					path
+@@ -1156,8 +1177,36 @@ var JsonlSessionPersistence = class extends SessionPersistence {
+ 			}
+ 		}
+ 		signal?.throwIfAborted();
++		for (const dir of this.hubHeaders.keys()) if (!seen.has(dir)) this.hubHeaders.delete(dir);
+ 		return artifacts;
+ 	}
++	/** HUB: headers read by an earlier listing. A log is append-only and its first
++	* line is never rewritten, so a header holds for as long as the same file is
++	* there: one stat per session instead of four opens and a decompression. */
++	hubHeaders = /* @__PURE__ */ new Map();
++	async hubKnownHeaders(dirs, signal) {
++		const known = /* @__PURE__ */ new Map();
++		const candidates = dirs.filter((dir) => this.hubHeaders.has(dir));
++		for (let offset = 0; offset < candidates.length; offset += 64) {
++			signal?.throwIfAborted();
++			await Promise.all(candidates.slice(offset, offset + 64).map(async (dir) => {
++				const entry = this.hubHeaders.get(dir);
++				if (entry === void 0) return;
++				if (await this.hubFileIdentity(entry.path) === entry.identity) known.set(dir, entry);
++				else this.hubHeaders.delete(dir);
++			}));
++		}
++		return known;
++	}
++	/** Which physical file is at a path, however far it has grown. */
++	async hubFileIdentity(path) {
++		try {
++			const info = await stat(path, { bigint: true });
++			return info.size === 0n ? void 0 : `${info.dev}:${info.ino}:${info.birthtimeNs}`;
++		} catch {
++			return;
++		}
++	}
+ 	/** Atomically write the header line + first batch (temp-write, fsync, publish). */
+ 	async materialize(storage, events) {
+ 		const { meta } = storage;

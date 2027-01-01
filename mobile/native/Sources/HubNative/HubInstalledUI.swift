@@ -67,22 +67,29 @@ public final class HubInstalledUIAPI {
     private let server: HubServer
     private let cookies: () async -> [HTTPCookie]
     private let session: URLSession
+    private let shared: HubConversationAPI?
+    /// Checks over the connection the chats use, so the first list does not
+    /// have to open another one.
+    public init(sharing api: HubConversationAPI) {
+        server = api.server; cookies = api.cookies; session = api.session; shared = api
+    }
     public init(server: HubServer, configuration: URLSessionConfiguration = .ephemeral, cookies: @escaping () async -> [HTTPCookie]) {
-        self.server = server; self.cookies = cookies
+        self.server = server; self.cookies = cookies; shared = nil
         let config = configuration.copy() as! URLSessionConfiguration
         HubAccessHeaders.apply(to: config, server: server)
         config.httpShouldSetCookies = false; config.httpCookieStorage = nil; config.urlCache = nil; config.urlCredentialStorage = nil
         config.timeoutIntervalForRequest = 8
         session = URLSession(configuration: config, delegate: HubNoRedirects(), delegateQueue: nil)
     }
-    deinit { session.invalidateAndCancel() }
-    public func invalidate() { session.invalidateAndCancel() }
+    deinit { invalidate() }
+    public func invalidate() { if shared == nil { session.invalidateAndCancel() } }
     public func compatibility() async throws -> String {
         let url = server.origin.appendingPathComponent("api/hub/ui/status")
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         for (key, value) in HTTPCookie.requestHeaderFields(with: server.cookies(await cookies(), for: url)) { request.setValue(value, forHTTPHeaderField: key) }
-        let (data, response) = try await session.data(for: request)
+        request.timeoutInterval = 8
+        let (data, response) = try await HubTimedRequest.data(for: request, on: session, within: 8)
         guard let http = response as? HTTPURLResponse, http.url == url else { throw HubVoiceAPIError.invalidResponse }
         if [301, 302, 303, 307, 308, 401, 403].contains(http.statusCode) { throw HubVoiceAPIError.signInRequired }
         struct Status: Decodable { let schema: Int; let compatibility: String }

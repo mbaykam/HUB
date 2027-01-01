@@ -59,9 +59,13 @@ extension HubConversationAPI {
     /// has a fixed identity, so it is repeated when the connection drops.
     func sendUploads(_ text: String, sessionID: String, uploads: [String], delivery: HubChatPreferences.Delivery,
                      pause: UInt64 = 1_500_000_000) async throws {
+        try await sendOnce(id: HubSentFiles.requestID(sessionID: sessionID, text: text, uploads: uploads), text,
+                           sessionID: sessionID, uploads: uploads, mode: delivery.rawValue, pause: pause)
+    }
+
+    func sendOnce(id: String, _ text: String, sessionID: String, uploads: [String], mode: String, pause: UInt64) async throws {
         let body = try JSONSerialization.data(withJSONObject: [
-            "requestId": HubSentFiles.requestID(sessionID: sessionID, text: text, uploads: uploads),
-            "sessionId": sessionID, "text": text, "uploads": uploads, "mode": delivery.rawValue,
+            "requestId": id, "sessionId": sessionID, "text": text, "uploads": uploads, "mode": mode,
             "clientTimeZone": TimeZone.current.identifier,
         ])
         for attempt in 0..<4 {

@@ -68,7 +68,7 @@ public enum HubEdgeSwipe {
 public extension HubConversationAPI {
     /// How long a chat waits before it tries the connection again by itself.
     static func retryDelay(after failures: Int) -> TimeInterval {
-        min(30, 3 * pow(2, Double(max(0, min(failures, 6)))))
+        min(30, pow(2, Double(max(0, min(failures, 6)))))
     }
 }
 

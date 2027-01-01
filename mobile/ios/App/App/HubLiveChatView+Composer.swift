@@ -358,8 +358,13 @@ extension HubLiveChatView {
 
     /// Also while a reply is running: the message then waits or steers it, as set in Settings.
     var canSubmit: Bool {
-        snapshot != nil && !sending && !attachmentBusy && awaitingAfter == nil && stopRequest == nil && !deliveryUncertain && !connectionLost && hasDraft
+        !sending && !attachmentBusy && awaitingAfter == nil && stopRequest == nil && !deliveryUncertain && hasDraft
+            && (connectionLost ? canWait : snapshot != nil)
     }
+
+    /// Without a connection, plain words can wait on the phone. Files and
+    /// commands need HUB at once.
+    var canWait: Bool { fileDrafts.isEmpty && HubChatCommand.leadingName(in: draft) == nil && !outbox.isFull }
 
     func loadFileDrafts() async {
         // Shared and pasted things go to the chat that is open.

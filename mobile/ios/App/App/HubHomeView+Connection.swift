@@ -1,6 +1,27 @@
 import SwiftUI
 import HubNative
 
+/// Says that the app is connecting only when that takes longer than usual: a
+/// normal start is over before anyone could read it.
+struct HubConnectingRow: View {
+    static let patience: UInt64 = 2_000_000_000
+    @State private var slow = false
+    var body: some View {
+        HStack(spacing: 8) {
+            if slow {
+                ProgressView().controlSize(.small)
+                Text("Connecting")
+            }
+        }
+        .font(.subheadline).foregroundStyle(.secondary)
+        .accessibilityIdentifier("hub.home.connecting")
+        .task {
+            do { try await Task.sleep(nanoseconds: Self.patience) } catch { return }
+            withAnimation(.easeIn(duration: 0.2)) { slow = true }
+        }
+    }
+}
+
 // Whether HUB can be reached, and what a page is missing.
 extension HubHomeView {
     /// For pages that load their own data: only the connection.
@@ -13,12 +34,7 @@ extension HubHomeView {
         case .connected:
             if let need, model.missing.contains(need) { missingRow(need) }
         case .connecting:
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Connecting")
-            }
-            .font(.subheadline).foregroundStyle(.secondary)
-            .accessibilityIdentifier("hub.home.connecting")
+            HubConnectingRow()
         case .needsSetup, .signInRequired, .unavailable:
             let title = model.connection == .needsSetup ? "Connect to HUB"
                 : model.connection == .signInRequired ? "Sign in to HUB" : "Reconnect"

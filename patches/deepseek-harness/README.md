@@ -98,3 +98,8 @@ pnpm test:desktop
 `hub-journal-notes-readable.patch` is pinned to the same Harness commit. The core refuses to open a session whose journal holds an event type it does not know unless the event is marked ignorable, and appended custom events cannot be marked. HUB builds before 1.10.47 wrote `hub/quota-resume` notes into chats that hit a subscription limit, so after HUB restarted those chats failed to open ("Connection interrupted"). Events whose type starts with `hub/` are now skipped on read; HUB 1.10.47 no longer writes them.
 
 `claude-code-context-size.patch` is pinned to the same Harness commit. Claude Code keeps its own copy of the conversation for a whole turn, so the size it reports cannot fall when HUB compacts. The token meter used that size, so once a chat passed the limit every later step compacted again (340 of 375 compactions between 20 November and 13 December 2026 were repeats in the same turn, about 20-35 seconds each). For the `claude-code` provider the meter now uses the estimate of HUB's own copy, which is what the next turn sends.
+
+`session-header-cache.patch` keeps the header of each stored chat after its first
+read. A log only grows and its first line never changes, so later listings check
+that the same file is still there instead of opening and decompressing every
+log. Every chat list and every read of a closed chat goes through that listing.

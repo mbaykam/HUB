@@ -44,8 +44,10 @@ struct HubLiveChatView: View {
     @State var openedInitialAction = false
     @State var connectionLost = false
     @State var reconnecting = false
-    /// Opening from the saved copy: the connection check stays quiet unless it is slow.
+    /// A lost connection is usually back at once: nothing is said for a few seconds.
     @State var quietCheck = false
+    @State var leftAt: Date?
+    @ObservedObject var outbox = HubOutbox.shared
     @State var attempt = 0
     /// Failed connections in a row; each waits longer before the next try.
     @State var failures = 0
@@ -219,8 +221,8 @@ struct HubLiveChatView: View {
             HubThreadsModel.shared.read(chat.sessionId)
         }
         .onChange(of: activity.isActive) { active in
-            if !active { saveTranscript() }
-            if active && connectionLost { reconnect() }
+            if !active { saveTranscript(); leftAt = Date() }
+            else { returned() }
         }
         .task(id: snapshot?.messages.last?.id) {
             do {

@@ -2385,8 +2385,10 @@ public final class HubConversationAPI {
         let config = configuration.copy() as! URLSessionConfiguration
         HubAccessHeaders.apply(to: config, server: server)
         config.httpShouldSetCookies = false; config.httpCookieStorage = nil; config.urlCache = nil
+        // Every request shares this session, so they share its open connection;
+        // each one brings its own time limit (see HubTimedRequest).
         config.timeoutIntervalForRequest = 12
-        config.timeoutIntervalForResource = 18
+        config.timeoutIntervalForResource = 600
         session = URLSession(configuration: config, delegate: HubNoRedirects(), delegateQueue: nil)
     }
     deinit { session.invalidateAndCancel() }
@@ -2408,18 +2410,8 @@ public final class HubConversationAPI {
             request.httpBody = body
             request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
-        let (data, response): (Data, URLResponse)
-        if let operationTimeout {
-            request.timeoutInterval = operationTimeout
-            let config = session.configuration
-            config.timeoutIntervalForRequest = operationTimeout
-            config.timeoutIntervalForResource = operationTimeout
-            let operation = URLSession(configuration: config, delegate: HubNoRedirects(), delegateQueue: nil)
-            defer { operation.finishTasksAndInvalidate() }
-            (data, response) = try await operation.data(for: request)
-        } else {
-            (data, response) = try await session.data(for: request)
-        }
+        request.timeoutInterval = operationTimeout ?? 12
+        let (data, response) = try await HubTimedRequest.data(for: request, on: session, within: operationTimeout ?? 18)
         guard let response = response as? HTTPURLResponse, response.url == url else { throw HubAttachmentError.invalidResponse }
         switch response.statusCode {
         case 200: break
@@ -4347,7 +4339,10 @@ public final class HubConversationAPI {
             try await Task.sleep(nanoseconds: 12_000_000_000)
             socket.cancel(with: .goingAway, reason: nil)
         }
-        defer { deadline.cancel(); socket.cancel(with: .normalClosure, reason: nil) }
+        // A line that died without a goodbye (Wi-Fi to mobile data, a sleeping
+        // phone) looks open for minutes; asking for a sign of life finds it.
+        let pulse = Task { await HubSocketPulse.watch(socket) }
+        defer { deadline.cancel(); pulse.cancel(); socket.cancel(with: .normalClosure, reason: nil) }
         try await withTaskCancellationHandler(operation: {
             try Task.checkCancellation()
             socket.resume()
@@ -4515,7 +4510,7 @@ public final class HubConversationAPI {
             "payload": ["args": arguments],
         ])
         try Task.checkCancellation()
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await HubTimedRequest.data(for: request, on: session, within: 18)
         guard let http = response as? HTTPURLResponse, http.url == url else { throw HubAttachmentError.invalidResponse }
         if (300...399).contains(http.statusCode) || [401, 403].contains(http.statusCode) {
             throw HubChatSendError.signInRequired

@@ -122,11 +122,7 @@ extension HubLiveChatView {
                 snapshot = cached.snapshot
                 connectionLost = true
                 reconnecting = true
-                quietCheck = true
-                Task {
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    quietCheck = false
-                }
+                stayQuiet()
             } else {
                 cachedMessages = api.cachedChat(sessionID: conversation)
             }
@@ -154,6 +150,7 @@ extension HubLiveChatView {
                 snapshot = value
                 cachedMessages = nil
                 failures = 0
+                if connectionLost || history.messages.isEmpty, !outbox.items(for: conversation).isEmpty { Task { await api.flushOutbox() } }
                 connectionLost = false
                 reconnecting = false
                 autoLoadEarlier()
@@ -178,6 +175,7 @@ extension HubLiveChatView {
         } catch {
             if !Task.isCancelled {
                 HubNewChats.shared.forget(conversation)
+                if failures == 0 && !connectionLost { stayQuiet() }
                 connectionLost = true
                 reconnecting = false
                 awaitingAfter = nil
@@ -243,6 +241,7 @@ extension HubLiveChatView {
     func send() {
         guard canSubmit else { return }
         dictation.cancel()
+        if sendLater() { return }
         let delivery = snapshot?.running == true ? preferences.busyEnter : .queue
         let text = draft
         let files = fileDrafts
@@ -308,7 +307,8 @@ extension HubLiveChatView {
                         return
                     }
                 } else {
-                    try await api.sendChat(text, sessionID: chat.sessionId, files: prepared.0, photos: prepared.1, delivery: delivery)
+                    if files.isEmpty { try await sendOnce(text, delivery: delivery) }
+                    else { try await api.sendChat(text, sessionID: chat.sessionId, files: prepared.0, photos: prepared.1, delivery: delivery) }
                     delivered = true
                     HubNewChats.shared.used(chat.sessionId)
                 }

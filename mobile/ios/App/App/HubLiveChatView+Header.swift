@@ -192,9 +192,9 @@ extension HubLiveChatView {
                 .padding(.bottom, 6)
                 .accessibilityIdentifier("hub.chat.helpers")
             }
-            if connectionLost && !(reconnecting && quietCheck) {
+            if connectionLost && !quietCheck {
                 HStack {
-                    Text("Not connected. Trying again.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Not connected. What you write is sent later.").font(.subheadline).foregroundStyle(.secondary)
                     Spacer()
                     Button("Try now", action: reconnect).font(.subheadline.weight(.semibold)).disabled(reconnecting)
                         .frame(minHeight: 44)

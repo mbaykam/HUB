@@ -42,7 +42,7 @@ final class HubChatLayoutTests: XCTestCase {
     }
 
     func testRetriesGetSlowerAndNeverStop() {
-        XCTAssertEqual((0...5).map { HubConversationAPI.retryDelay(after: $0) }, [3, 6, 12, 24, 30, 30])
+        XCTAssertEqual((0...5).map { HubConversationAPI.retryDelay(after: $0) }, [1, 2, 4, 8, 16, 30])
     }
 
     func testTheDrawerGoesWhereTheFingerWasGoing() {

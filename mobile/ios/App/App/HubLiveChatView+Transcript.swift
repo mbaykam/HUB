@@ -226,6 +226,7 @@ extension HubLiveChatView {
                             pendingBubble(echo.text.isEmpty ? (echo.attachments == 1 ? "1 attachment" : "\(echo.attachments) attachments") : echo.text,
                                           caption: sending ? "Sending…" : "Sent", item: nil)
                         }
+                        HubOutboxBubbles(items: outbox.items(for: chat.sessionId), remove: { outbox.remove($0.id) }, edit: editWaiting)
                         if atWork && writing.isEmpty { HubTypingBubble() }
                         Color.clear.frame(height: 1).id("latest")
                             .background {
