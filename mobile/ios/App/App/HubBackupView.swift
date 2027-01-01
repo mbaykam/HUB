@@ -17,6 +17,15 @@ struct HubBackupView: View {
             if let status {
                 Section {
                     summary(status)
+                    if let test = status.test {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(test.ok ? "Put back as a test: it works" : "Put back as a test: it failed", systemImage: test.ok ? "checkmark.seal" : "exclamationmark.triangle")
+                                .foregroundStyle(test.ok ? Color.white : HubTint.warm)
+                            Text(test.problem ?? String(localized: "\(test.date.formatted(date: .abbreviated, time: .omitted)) · \(test.files) files, once a month")).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("hub.backup.test")
+                    }
                     Button { act { try await api.backUpNow() } } label: { Text(status.running ? "Backing up…" : "Back up now")
                         .foregroundStyle(busy || status.running ? HubWorkspacePalette.muted : HubWorkspacePalette.accent) }
                         .disabled(busy || status.running)

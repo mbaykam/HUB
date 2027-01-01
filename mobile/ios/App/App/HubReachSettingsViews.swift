@@ -58,6 +58,8 @@ struct HubNotificationPreferencesView: View {
                     HStack { Text("Send a test notification"); Spacer(); if testing { ProgressView() } }
                 }
                 .disabled(!isOn || testing)
+                NavigationLink(destination: HubNotificationHistoryView()) { Text("Latest notifications") }
+                    .accessibilityIdentifier("hub.notifications.history")
             }
             if let binding = Binding($preferences) {
                 Section {

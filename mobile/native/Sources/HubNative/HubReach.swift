@@ -47,6 +47,10 @@ public struct HubPushNote: Equatable, Sendable {
     public let itemID: String?
     /// The scheduled reminder that sent it, so a tap can open it in full.
     public let jobID: String?
+    /// What this iPhone tells HUB so that it knows the notification arrived.
+    public let receipt: String?
+    /// How many held or lost notifications this one stands for.
+    public let gathered: Int
 
     public init?(_ value: Any?) {
         guard let object = value as? [String: Any], let kind = object["kind"] as? String,
@@ -61,6 +65,8 @@ public struct HubPushNote: Equatable, Sendable {
         approvalID = id("approvalId")
         itemID = id("itemId")
         jobID = id("jobId")
+        receipt = id("receipt").flatMap { UUID(uuidString: $0) == nil ? nil : $0 }
+        gathered = (object["night"] as? NSNumber)?.intValue ?? 0
         revision = (object["revision"] as? NSNumber)?.intValue
     }
 }

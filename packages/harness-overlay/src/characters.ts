@@ -44,7 +44,7 @@ import {installCraftGuide} from "./host/craft-guide.ts";
 import {installChatQuestions} from "./host/chat-questions.ts";
 import {installClaudeCodeProvider,CLAUDE_CODE_PROVIDER,type ClaudeCodeAdapter} from "./host/claude-code-provider.ts";
 import {PinnedTexts,compactIdentity,compactPrompt,needsDetail,promptStyle} from "./host/compact-prompt.ts";
-import {installChatQuotaResume} from "./host/chat-quota-resume.ts";
+import {installChatQuotaResume} from "./host/chat-quota-resume.ts";import {installAfterRestart} from "./host/after-restart.ts";
 import {installOpenRouterSpeed} from "./host/openrouter-speed.ts";
 import {installNotes,NOTE_TOOLS} from "./host/notes-web.ts";
 import {installMarkets,MarketsService,MARKET_TOOLS} from "./host/markets.ts";import {installHomeTiles,HOME_TILES_TOOLS} from "./host/home-tiles.ts";import {installPCFiles} from "./host/pc-files.ts";import {installBackup} from "./host/hub-backup.ts";import {installCheckIn,CHECK_IN_TOOLS} from "./host/check-in.ts";
@@ -455,7 +455,7 @@ export class HubCharacters extends Service {
     ctx.effect(()=>installConversationUsage(ctx as unknown as Parameters<typeof installConversationUsage>[0]),"HUB conversation usage receipts");
     ctx.effect(()=>installDailyUseWeb(ctx),"HUB durable activity and generated applications");
     ctx.effect(()=>installNotes(ctx),"HUB Notes");
-    const markets=new MarketsService();ctx.effect(()=>installMarkets(ctx,markets),"HUB market prices");ctx.effect(()=>installHomeTiles(ctx),"HUB home tiles");ctx.effect(()=>installBackup(ctx),"HUB daily backup");ctx.effect(()=>installPCFiles(ctx),"HUB files and clipboard for the phone");
+    const markets=new MarketsService();ctx.effect(()=>installMarkets(ctx,markets),"HUB market prices");ctx.effect(()=>installHomeTiles(ctx),"HUB home tiles");ctx.effect(()=>installBackup(ctx,undefined,(text,at)=>{void (this as any).nativePush?.publish({id:"backup-test:"+at,sessionId:"hub-notification-backup",kind:"assistant",status:"attention",title:"Your backup needs a look",body:text.slice(0,600),category:"open",level:"active"});}),"HUB daily backup");ctx.effect(()=>installPCFiles(ctx),"HUB files and clipboard for the phone");
     ctx.effect(()=>installCheckIn(ctx,this,()=>markets,agendaContext),"HUB assistant check-ins");
     ctx.effect(()=>installMaps(ctx),"HUB maps");
     ctx.effect(()=>installSiri(ctx,this),"HUB Siri requests");
@@ -489,6 +489,7 @@ export class HubCharacters extends Service {
     ctx.effect(()=>installClaudeCodeProvider(ctx,undefined,adapter=>{this.claude=adapter;if(adapter)adapter.replyLimit=id=>(this.fallbacks.standingIn(id)?.to??this.effectiveCharacter(id)?.route)?.maxTokens;}),"Claude Code model provider");
     ctx.effect(()=>installHelperRetry(ctx),"HUB try a failed helper again");
     ctx.effect(()=>installChatQuotaResume(ctx,this),"HUB per-chat subscription quota continuation");
+    ctx.effect(()=>installAfterRestart(ctx,this),"HUB goes on after a power cut");
     ctx.effect(()=>installOpenRouterSpeed(),"OpenRouter fastest-host routing");
     ctx.effect(()=>installAutomations(ctx,this),"HUB durable automations");
     ctx.effect(()=>installGoals(ctx,this),"HUB durable Goals manager");

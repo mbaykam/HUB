@@ -32,6 +32,7 @@ enum HubSettingsFixture {
         }
         var value: [String: Any] = ["running": false, "last": items[0], "next": now + 60_000_000, "items": items,
                                     "away": ["found": true, "on": true, "running": false, "last": now - 25_000_000, "bytes": 304_000_000],
+                                    "test": ["at": now - 400_000_000, "ok": true, "files": 9_120],
                                     // The answer to asking for the code.
                                     "code": "0000-1111-2222-3333-4444-5555-6666-7777"]
         if opened { value["restored"] = "HUB backup sample" }

@@ -3,13 +3,13 @@ import XCTest
 
 @MainActor
 final class HubOutboxTests: XCTestCase {
-    private var name = "", defaults: UserDefaults!
+    private var suite = "", defaults: UserDefaults!
 
     override func setUp() async throws {
-        name = "outbox-" + UUID().uuidString
-        defaults = UserDefaults(suiteName: name)
+        suite = "outbox-" + UUID().uuidString
+        defaults = UserDefaults(suiteName: suite)
     }
-    override func tearDown() async throws { defaults.removePersistentDomain(forName: name) }
+    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
 
     private func item(_ text: String, origin: String = "https://hub.example") -> HubOutboxItem {
         HubOutboxItem(origin: origin, sessionID: "chat", text: text, delivery: "queue")

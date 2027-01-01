@@ -6,6 +6,7 @@ import {homedir} from "node:os";
 import {basename,dirname,join} from "node:path";
 import {pipeline} from "node:stream/promises";
 import {DatabaseSync} from "node:sqlite";
+import * as zlib from "node:zlib";
 import {AwayBackup,placeIn,type AwayView} from "./hub-backup-away.ts";
 
 /** A copy of everything that cannot be downloaded again: chats, notes, memory,
@@ -17,9 +18,11 @@ export interface BackupRoot {name:string;path:string;skip?:readonly string[]}
 interface BackupFile {root:string;path:string;sha:string;bytes:number;mtime:number}
 interface Snapshot {format:"hub-backup";version:1;id:string;at:number;bytes:number;added:number;skipped:string[];files:BackupFile[]}
 export interface BackupEntry {id:string;at:number;files:number;bytes:number;added:number;skipped:number}
-export interface BackupView {running:boolean;last:BackupEntry|null;next:number|null;error:string|null;items:BackupEntry[];restored:string|null;away:AwayView}
+export interface BackupView {running:boolean;last:BackupEntry|null;next:number|null;error:string|null;items:BackupEntry[];restored:string|null;away:AwayView;test:BackupTest|null}
+/** Once a month a whole copy is put back in a folder of its own, looked at, and removed again. */
+export interface BackupTest {at:number;copy:string;ok:boolean;files:number;databases:number;chats:number;problem:string|null}
 
-const DAY=86_400_000,SNAPSHOT=/^\d{8}-\d{6}-[0-9a-f]{8}\.json$/,SHA=/^[0-9a-f]{64}$/;
+const DAY=86_400_000,MONTH=30*DAY,SNAPSHOT=/^\d{8}-\d{6}-[0-9a-f]{8}\.json$/,SHA=/^[0-9a-f]{64}$/;
 /** Caches, programs and models that HUB makes or downloads again, and older
  * copies. A * at the end stands for any ending. */
 const CACHES=["private-rollback","hub-backups","runtimes","tools","hub-camofox","dsh-browser","hub-speech-models","hub-speech-streaming","hub-knowledge-runtime","hub-session-search","hub-chat-search","hub-ui-updates","hub-3d","hub-upgrade-backup-*","hub-memory-backup-*"];
@@ -54,8 +57,19 @@ async function hashOf(path:string){
   return {sha:hash.digest("hex"),bytes};
 }
 
+/** The first line of a chat file, packed or not. A file that is still written to may end in the middle. */
+async function firstRecord(path:string){
+  try{const unpack=(zlib as any).createZstdDecompress;if(path.endsWith(".zstd")&&!unpack)return true;
+    const file=createReadStream(path),source:AsyncIterable<Buffer>=path.endsWith(".zstd")?file.pipe(unpack()):file;let text="";
+    try{for await(const chunk of source){text+=(chunk as Buffer).toString("utf8");if(text.includes("\n")||text.length>20_000_000)break;}}finally{file.destroy();}
+    return typeof JSON.parse(text.split("\n",1)[0]!)==="object";
+  }catch{return false;}
+}
+
 export class BackupService {
-  #running?:Promise<BackupEntry>;#error:string|null=null;#restored:string|null=null;#timer?:NodeJS.Timeout;#closed=false;
+  #running?:Promise<BackupEntry>;#error:string|null=null;#restored:string|null=null;#timer?:NodeJS.Timeout;#closed=false;#testing?:Promise<BackupTest>;
+  /** Told when a monthly test finds a copy that cannot be put back. */
+  onProblem?:(text:string)=>void;
   readonly away:AwayBackup;
   constructor(readonly base=join(process.env.DSH_HOME??join(homedir(),".dsh"),"hub-backups"),readonly roots=backupRoots(),
     readonly restoreTo=join(homedir(),"Documents"),private readonly now=()=>Date.now(),private readonly spare=SPARE,cloud?:string){
@@ -77,7 +91,46 @@ export class BackupService {
 
   async view():Promise<BackupView>{
     const items=(await this.#snapshots()).map(s=>this.#entry(s)),last=items[0]??null;
-    return {running:!!this.#running,last,next:last?last.at+DAY:null,error:this.#error,items,restored:this.#restored,away:await this.away.view()};
+    return {running:!!this.#running,last,next:last?last.at+DAY:null,error:this.#error,items,restored:this.#restored,away:await this.away.view(),test:await this.#lastTest()};
+  }
+
+  async #lastTest():Promise<BackupTest|null>{
+    try{const value=JSON.parse(await readFile(join(this.base,"test.json"),"utf8"));return Number.isFinite(value?.at)&&typeof value.ok==="boolean"?value:null;}catch{return null;}
+  }
+  /** Puts the newest copy back as on the day it is needed: every file is
+   * compared, every database and a few chats are opened. It happens in HUB's
+   * own backup folder, so what HUB uses and the user's Documents stay as they are. */
+  testRestore():Promise<BackupTest>{return this.#testing??=this.#test().finally(()=>{this.#testing=undefined;});}
+  async #test():Promise<BackupTest>{
+    const snapshot=(await this.#snapshots())[0];if(!snapshot)throw fail("There is no backup to test yet.",404);
+    const free=await statfs(this.base);if(free.bavail*free.bsize<snapshot.bytes+this.spare)throw fail("There is not enough free space on the PC.",507);
+    const folder=join(this.base,"test-restore"),result:BackupTest={at:this.now(),copy:snapshot.id,ok:false,files:0,databases:0,chats:0,problem:null};
+    await rm(folder,{recursive:true,force:true});
+    try{
+      const chats:string[]=[];
+      for(const file of snapshot.files){
+        if(this.#closed)throw Error("HUB is closing");
+        const target=placeIn(folder,file);await mkdir(dirname(target),{recursive:true});await copyFile(this.#object(file.sha),target);
+        if((await hashOf(target)).sha!==file.sha)throw fail(`"${basename(file.path)}" is not the same as it was.`);
+        const head=Buffer.alloc(16),opened=await open(target,"r");try{await opened.read(head,0,16,0);}finally{await opened.close();}
+        if(head.toString("latin1")==="SQLite format 3\0"){
+          const database=new DatabaseSync(target,{readOnly:true});let good=false;
+          try{good=Object.values(database.prepare("PRAGMA quick_check(1)").get()??{})[0]==="ok";}catch{}finally{database.close();}
+          if(!good)throw fail(`The database "${basename(file.path)}" does not open.`);result.databases++;
+        }else if(/\.jsonl(\.zstd)?$/.test(file.path)&&file.path.startsWith("sessions/"))chats.push(target);
+        result.files++;await pause();
+      }
+      // A few chats from all ages: their first line can be read.
+      const some=[...new Set([0,.25,.5,.75,.999].map(part=>chats[Math.floor(chats.length*part)]))].filter((p):p is string=>!!p);
+      for(const path of some)if(await firstRecord(path))result.chats++;
+      if(some.length&&!result.chats)throw fail("The chats in it cannot be read.");
+      result.ok=true;
+    }catch(error:any){if(this.#closed)throw error;result.problem=error?.status?String(error.message):"It could not be put back completely.";}
+    // Windows holds a file it has just read for a moment; this folder has sign-ins and must go.
+    finally{await rm(folder,{recursive:true,force:true,maxRetries:10,retryDelay:200}).catch(()=>{});}
+    await writeFile(join(this.base,"test.json.new"),JSON.stringify(result),{mode:0o600});await rename(join(this.base,"test.json.new"),join(this.base,"test.json"));
+    if(!result.ok)this.onProblem?.(`The monthly test of your backup failed: ${result.problem} HUB makes a new copy every day and tests again tomorrow.`);
+    return result;
   }
 
   /** One at a time; asking again while it runs waits for the same one. */
@@ -208,7 +261,9 @@ export class BackupService {
   /** Looks every hour whether a day has passed, first ten minutes after HUB opens. */
   start(first=600_000,every=3_600_000){
     const turn=async()=>{
-      try{const last=(await this.view()).last;if(!last||this.now()-last.at>=DAY)await this.run();else this.#sendAway();}
+      try{const last=(await this.view()).last;if(!last||this.now()-last.at>=DAY)await this.run();else this.#sendAway();
+        // A failed one is tried again the next day, with that day's copy.
+        const test=await this.#lastTest();if(!this.#closed&&(!test||this.now()-test.at>=(test.ok?MONTH:DAY)))await this.testRestore();}
       catch(error:any){console.error("[hub-backup]",error?.code??error?.message);}
       if(!this.#closed){this.#timer=setTimeout(turn,every);this.#timer.unref();}
     };
@@ -217,7 +272,8 @@ export class BackupService {
   }
 }
 
-export function installBackup(ctx:any,service=new BackupService()){
+export function installBackup(ctx:any,service=new BackupService(),tell?:(text:string,at:number)=>void){
+  service.onProblem=text=>tell?.(text,Date.now());
   const send=(res:ServerResponse,code:number,value:unknown)=>{res.writeHead(code,{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(value));};
   const stop=service.start();
   const off=ctx.webServer.register({kind:"exact",path:"/api/hub/backup",async handler(req:IncomingMessage,res:ServerResponse){
@@ -232,6 +288,7 @@ export function installBackup(ctx:any,service=new BackupService()){
       // The phone does not wait for a copy to end; it asks how it is going.
       if(input?.action==="run"){void service.run().catch(()=>{});send(res,200,await service.view());return;}
       if(input?.action==="restore"){await service.restore(input.id);send(res,200,await service.view());return;}
+      if(input?.action==="test"){void service.testRestore().catch(()=>{});send(res,200,await service.view());return;}
       if(input?.action==="away"){await service.away.turn(input.on===true);if(input.on===true)void service.away.send().catch(()=>{});send(res,200,await service.view());return;}
       if(input?.action==="away-code"){// Two lines of four groups: the phone would break it inside a group.
         send(res,200,{code:(await service.away.code()).replace(/^((?:\w{4}-){3}\w{4})-/,"$1\n")});return;}

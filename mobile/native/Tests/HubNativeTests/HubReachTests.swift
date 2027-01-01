@@ -32,6 +32,14 @@ final class HubReachTests: XCTestCase {
         XCTAssertNil(HubPushNote(nil))
     }
 
+    func testNoteCarriesItsReceiptAndHowManyItGathers() throws {
+        let id = "36e93f12-abe4-4ae3-8c2c-e937f32423fa"
+        let note = try XCTUnwrap(HubPushNote(["kind": "assistant", "receipt": id, "night": 3]))
+        XCTAssertEqual(note.receipt, id)
+        XCTAssertEqual(note.gathered, 3)
+        XCTAssertNil(try XCTUnwrap(HubPushNote(["kind": "assistant", "receipt": "elsewhere"])).receipt)
+    }
+
     func testReminderNoteNamesItsJobSoATapOpensIt() throws {
         let note = try XCTUnwrap(HubPushNote(["kind": "reminder", "status": "attention", "jobId": "36e93f12-abe4-4ae3-8c2c-e937f32423fa"]))
         XCTAssertEqual(note.jobID, "36e93f12-abe4-4ae3-8c2c-e937f32423fa")

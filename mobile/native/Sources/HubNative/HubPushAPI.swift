@@ -9,6 +9,22 @@ public struct HubPushStatus: Decodable {
     public let preferences: HubPushPreferences?
 }
 
+/// One notification of the last days and what became of it. Only this iPhone
+/// can say that one arrived; "sent" means that Apple took it.
+public struct HubPushReceipt: Decodable, Identifiable, Equatable, Sendable {
+    public enum State: String, Decodable, Sendable { case arrived, sent, summary, waiting, trying, failed }
+    public let id: String
+    public let title: String
+    public let body: String
+    public let kind: String
+    public let sessionId: String
+    public let at: Double
+    public let state: State
+    /// The scheduled reminder behind it.
+    public let jobId: String?
+    public var date: Date { Date(timeIntervalSince1970: at / 1000) }
+}
+
 public enum HubPushError: Error { case signInRequired, updateHost, invalidResponse, unavailable }
 
 /// Fixed, authenticated native endpoint; no arbitrary URL or redirect capability.
@@ -41,7 +57,21 @@ public final class HubPushAPI {
     }
     /// Asks HUB to send this iPhone a sample notification.
     public func sendTest() async throws -> HubPushStatus { try await request(["action": "test"]) }
+    public func recent() async throws -> [HubPushReceipt] {
+        struct Answer: Decodable { let recent: [HubPushReceipt] }
+        return try JSONDecoder().decode(Answer.self, from: try await data(["action": "recent"], limit: 200_000)).recent
+    }
+    /// Tells HUB which notifications this iPhone has.
+    public func arrived(_ receipts: [String]) async throws {
+        guard !receipts.isEmpty, receipts.count <= 60 else { return }
+        _ = try await request(["action": "arrived", "receipts": receipts])
+    }
     private func request(_ body: [String: Any]?) async throws -> HubPushStatus {
+        let result = try JSONDecoder().decode(HubPushStatus.self, from: try await data(body, limit: 4096))
+        guard result.version == 1, result.devices >= 0, result.pending >= 0 else { throw HubPushError.invalidResponse }
+        return result
+    }
+    private func data(_ body: [String: Any]?, limit: Int) async throws -> Data {
         let url = server.origin.appendingPathComponent("api/hub/notifications")
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: server.cookies(await cookies(), for: url))
@@ -62,9 +92,7 @@ public final class HubPushAPI {
         case 400 where body?["action"] as? String == "preferences": throw HubPushError.invalidResponse
         default: throw HubPushError.unavailable
         }
-        guard response.mimeType == "application/json", data.count <= 4096 else { throw HubPushError.invalidResponse }
-        let result = try JSONDecoder().decode(HubPushStatus.self, from: data)
-        guard result.version == 1, result.devices >= 0, result.pending >= 0 else { throw HubPushError.invalidResponse }
-        return result
+        guard response.mimeType == "application/json", data.count <= limit else { throw HubPushError.invalidResponse }
+        return data
     }
 }

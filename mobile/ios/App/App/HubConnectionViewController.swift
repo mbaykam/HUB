@@ -92,7 +92,10 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         view.backgroundColor = HubHomeView.backgroundColor
         navigationController?.setNavigationBarHidden(true, animated: false)
         lifecycleObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.validateForegroundPage() }
+            Task { @MainActor [weak self] in
+                self?.validateForegroundPage()
+                await HubNotifications.shared.reportArrived()
+            }
         })
         lifecycleObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.cancelPageDeadline() }
@@ -243,6 +246,11 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
             guard let self else { return }
             if self.presentedViewController != nil { self.dismiss(animated: true) { self.home.openAgenda = true } }
             else { self.home.openAgenda = true }
+        }
+        HubNotifications.shared.historyHandler = { [weak self] in
+            guard let self else { return }
+            if self.presentedViewController != nil { self.dismiss(animated: true) { self.home.openNotifications = true } }
+            else { self.home.openNotifications = true }
         }
         HubNotifications.shared.reminderHandler = { [weak self] job in
             guard let self else { return }

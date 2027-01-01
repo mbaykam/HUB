@@ -947,6 +947,18 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["hub.backup.code"].firstMatch.waitForExistence(timeout: 8))
         capture("Backup in iCloud")
         app.navigationBars["Backup"].buttons["Settings"].tap()
+        let notifications = app.buttons["hub.settings.notifications"].firstMatch
+        for _ in 0..<3 where !waitUntilHittable(notifications, timeout: 2) { app.swipeUp() }
+        notifications.tap()
+        let history = app.buttons["hub.notifications.history"].firstMatch
+        for _ in 0..<3 where !waitUntilHittable(history, timeout: 2) { app.swipeUp() }
+        history.tap()
+        XCTAssertTrue(app.navigationBars["Latest notifications"].waitForExistence(timeout: 8))
+        capture("Latest notifications")
+        app.navigationBars["Latest notifications"].buttons.firstMatch.tap()
+        let back = app.navigationBars.buttons["Settings"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
         // One assistant with the user's own modes instead of characters and personalities.
         // Settings rows are buttons; querying every descendant has timed out on hosted runners.
         let models = app.buttons["hub.settings.models"].firstMatch

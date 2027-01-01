@@ -123,6 +123,7 @@ extension HubHomeView {
         knowledgeOpen = false
         tasksOpen = false
         usageOpen = false
+        model.openNotifications = false
         settingsOpen = false
         knowledgeActivityOpen = false
         closePlan()

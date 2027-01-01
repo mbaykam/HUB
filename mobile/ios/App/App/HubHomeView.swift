@@ -27,6 +27,8 @@ final class HubHomeModel: ObservableObject {
     @Published var openAgenda = false
     /// Set by a scheduled reminder's notification: show that reminder in full.
     @Published var openReminder: String?
+    /// Set by a summary of several notifications: show them all.
+    @Published var openNotifications = false
     /// Set by a widget, Lock Screen control or Siri: open Notes (or a new note).
     @Published var notesRequest: HubNotesRequest?
     /// Set by the New Chat shortcut: open a new chat.
@@ -212,7 +214,7 @@ struct HubHomeView: View {
 
     /// A page is open over Home or the chat.
     var pageOpen: Bool {
-        channels.info != nil || channels.ordering || channels.needsOpen || knowledgeOpen || tasksOpen || reminderOpen != nil || usageOpen || settingsOpen || knowledgeActivityOpen ||
+        channels.info != nil || channels.ordering || channels.needsOpen || knowledgeOpen || tasksOpen || reminderOpen != nil || model.openNotifications || usageOpen || settingsOpen || knowledgeActivityOpen ||
             planOpen || noteOpen != nil || libraryPlanOpen != nil || projectToEdit != nil
     }
 
@@ -271,6 +273,7 @@ struct HubHomeView: View {
         }
         .sheet(item: Binding(get: { planOpen ? nil : plannerEditor }, set: { plannerEditor = $0 }), content: plannerEditorView)
         .sheet(item: $homePanel, content: homePanelView)
+        .hubPage(isPresented: $model.openNotifications) { HubNotificationHistoryView(pushed: $0) }
         .hubPage(isPresented: $usageOpen) { pushed in
             if let api = chatAPI() { HubUsageView(api: api, embedded: pushed).navigationTitle("Usage limits").navigationBarTitleDisplayMode(.inline) }
         }

@@ -117,6 +117,7 @@ extension HubHomeView {
             closePlan()
             tasksOpen = false
             usageOpen = false
+            model.openNotifications = false
             settingsOpen = false
             plannerEditor = nil
             knowledgeActivityOpen = false

@@ -38,6 +38,23 @@ test("a copy has what matters, once, and can be put back", async t => {
   await assert.rejects(f.service.restore("nope"), error => error.status === 404);
 });
 
+test("once a month a copy is put back for a test, looked at and removed again", async t => {
+  const f = await fixture(t), database = new DatabaseSync(join(f.home, "memory.db"));
+  database.exec("CREATE TABLE facts(text); INSERT INTO facts VALUES ('likes tea')"); database.close();
+  await writeFile(join(f.home, "sessions/a/chat.jsonl"), "{\"type\":\"session\"}\n");
+  const told = []; f.service.onProblem = text => told.push(text);
+  await assert.rejects(f.service.testRestore(), error => error.status === 404);
+  const copy = await f.service.run(), result = await f.service.testRestore();
+  assert.deepEqual({...result, at: 0}, {at: 0, copy: copy.id, ok: true, files: 4, databases: 1, chats: 1, problem: null});
+  assert.deepEqual((await f.make().view()).test, result, "it is still known after a restart");
+  assert.ok(!(await readdir(f.base)).includes("test-restore"), "it holds sign-ins, so nothing of it stays");
+  await assert.rejects(readdir(join(f.root, "restored")), "Documents are not touched");
+  // A copy that is damaged on the disk is found before it is needed.
+  const [object] = await f.objects(); await writeFile(join(f.base, "objects", object.slice(0, 2), object), "broken");
+  assert.equal((await f.service.testRestore()).ok, false); assert.equal(told.length, 1);
+  assert.equal(await readFile(join(f.home, "sessions/a/chat.jsonl"), "utf8"), "{\"type\":\"session\"}\n");
+});
+
 test("an open database is copied whole", async t => {
   const f = await fixture(t), database = new DatabaseSync(join(f.home, "memory.db"));
   database.exec("PRAGMA journal_mode=WAL; CREATE TABLE facts(text); INSERT INTO facts VALUES ('likes tea')");
@@ -123,6 +140,10 @@ test("it runs by itself once a day", async t => {
   f.later(DAY);
   await until(2);
   stop();
+  // The first copy is also put back as a test; it ends before its folder goes.
+  for (let i = 0; i < 400 && !(await f.service.view()).test; i++) await new Promise(done => setTimeout(done, 5));
+  assert.equal((await f.service.view()).test.ok, true);
+  await f.service.testRestore();
 });
 
 test("the phone's route", async t => {
@@ -137,7 +158,7 @@ test("the phone's route", async t => {
     return {code: res.status, body: await res.json()};
   };
   assert.equal((await call("GET", undefined, {})).code, 403);
-  assert.deepEqual((await call("GET")).body, {running: false, last: null, next: null, error: null, items: [], restored: null, away: {found: false, on: false, running: false, last: null, bytes: 0, error: null}});
+  assert.deepEqual((await call("GET")).body, {running: false, last: null, next: null, error: null, items: [], restored: null, away: {found: false, on: false, running: false, last: null, bytes: 0, error: null}, test: null});
   assert.equal((await call("POST", {action: "run"})).code, 200);
   await f.service.run().catch(() => {});
   const {body} = await call("GET");

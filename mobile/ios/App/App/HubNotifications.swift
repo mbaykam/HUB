@@ -173,7 +173,53 @@ import HubNative
     }
     private var pendingReminder: String?
 
+    /// Opens the list of the latest notifications.
+    var historyHandler: (() -> Void)? {
+        didSet { if pendingHistory, let historyHandler { pendingHistory = false; historyHandler() } }
+    }
+    private var pendingHistory = false
+    private var told: Set<String> = []
+
+    func recent() async throws -> [HubPushReceipt] {
+        #if DEBUG && targetEnvironment(simulator)
+        if let sample = HubNotificationsFixture.recent { return sample }
+        #endif
+        guard let api else { throw HubPushError.unavailable }
+        await reportArrived()
+        return try await api.recent()
+    }
+
+    /// Tells HUB which notifications are here. iOS shows an app only those that
+    /// are still in Notification Center, and the one just tapped or shown.
+    func reportArrived(_ shown: String? = nil) async {
+        guard let api, isOn else { return }
+        let present = await UNUserNotificationCenter.current().deliveredNotifications()
+        var receipts = present.compactMap { HubPushNote($0.request.content.userInfo["hubNote"])?.receipt }
+        if let shown { receipts.append(shown) }
+        let fresh = Array(Set(receipts).subtracting(told).prefix(60))
+        guard !fresh.isEmpty else { return }
+        told.formUnion(fresh)
+        // Offline now: the next look tells it.
+        do { try await api.arrived(fresh) } catch { told.subtract(fresh) }
+    }
+
+    /// Opens what one of the listed notifications was about.
+    func open(_ row: HubPushReceipt) {
+        if let job = row.jobId { reminderHandler?(job); return }
+        guard let server, !row.sessionId.hasPrefix("hub-agenda"), !row.sessionId.hasPrefix("hub-notification-"),
+              let destination = try? HubNotificationDestination(server: server, sessionID: row.sessionId) else {
+            if row.sessionId == "hub-agenda" { agendaHandler?() }
+            return
+        }
+        destinationHandler?(destination)
+    }
+
     func receive(_ info: [AnyHashable: Any]) {
+        // One that stands for several shows them all, each with its own chat.
+        if let note = HubPushNote(info["hubNote"]), note.gathered > 0 {
+            if let historyHandler { historyHandler() } else { pendingHistory = true }
+            return
+        }
         // A scheduled reminder opens itself, not the calendar: it is not a
         // calendar entry, so the agenda had nothing to show for it.
         if let note = HubPushNote(info["hubNote"]), note.kind == "reminder", let job = note.jobID {
@@ -241,7 +287,9 @@ import HubNative
         let notification = response.notification
         let text = (response as? UNTextInputNotificationResponse)?.userText
         let action = response.actionIdentifier
+        let receipt = HubPushNote(notification.request.content.userInfo["hubNote"])?.receipt
         Task { @MainActor in
+            Task { await self.reportArrived(receipt) }
             switch action {
             case UNNotificationDefaultActionIdentifier, "hub.open": self.receive(notification.request.content.userInfo)
             case "hub.reply": await self.perform(.reply(text ?? ""), notification: notification)
@@ -256,7 +304,9 @@ import HubNative
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         let session = (notification.request.content.userInfo["hub"] as? [String: Any])?["sessionId"] as? String
+        let receipt = HubPushNote(notification.request.content.userInfo["hubNote"])?.receipt
         Task { @MainActor in
+            Task { await self.reportArrived(receipt) }
             // A reply to the chat being read is already on screen.
             let showing = session != nil && session == self.visibleSessionID && UIApplication.shared.applicationState == .active
             completionHandler(showing ? [.list] : [.banner, .list, .sound])

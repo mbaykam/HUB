@@ -28,6 +28,16 @@ public struct HubBackupStatus: Codable, Equatable, Sendable {
         public var date: Date? { last.map { Date(timeIntervalSince1970: $0 / 1_000) } }
     }
 
+    /// Once a month the PC puts a copy back in a folder of its own to see that it works.
+    public struct Test: Codable, Equatable, Sendable {
+        public let at: Double
+        public let ok: Bool
+        public let files: Int
+        public let problem: String?
+
+        public var date: Date { Date(timeIntervalSince1970: at / 1_000) }
+    }
+
     public enum Health: Equatable, Sendable { case running, none, fine, late, failed(String) }
 
     public let running: Bool
@@ -39,6 +49,7 @@ public struct HubBackupStatus: Codable, Equatable, Sendable {
     public let restored: String?
     /// Missing on a PC whose HUB cannot do this yet.
     public let away: Away?
+    public let test: Test?
 
     /// A copy is late when two days passed without one.
     public func health(now: Date = Date()) -> Health {

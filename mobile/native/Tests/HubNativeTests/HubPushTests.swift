@@ -61,6 +61,20 @@ final class HubPushTests: XCTestCase {
         do { _ = try await client.register(HubPushIdentity(enabled: false), token: Data(repeating: 0, count: 32), environment: "production"); XCTFail("Disabled identities must never register") } catch {}
         XCTAssertEqual(PushHTTPFixture.requests.count, 1)
     }
+    func testRecentNotificationsAndTheirArrivalHaveTheirOwnActions() async throws {
+        let client = try api(), status = PushHTTPFixture.body
+        defer { PushHTTPFixture.body = status }
+        PushHTTPFixture.body = #"{"version":1,"recent":[{"id":"r1","title":"Flight","body":"Gate changed","kind":"assistant","sessionId":"s1","at":1000000,"state":"arrived"},{"id":"r2","title":"Water","body":"","kind":"reminder","sessionId":"s2","at":2000000,"state":"summary","jobId":"j1"}]}"#
+        let recent = try await client.recent()
+        XCTAssertEqual(recent.map(\.state), [.arrived, .summary])
+        XCTAssertEqual(recent[1].jobId, "j1")
+        XCTAssertEqual(recent[0].date, Date(timeIntervalSince1970: 1_000))
+        PushHTTPFixture.body = status
+        try await client.arrived([])
+        XCTAssertEqual(PushHTTPFixture.requests.count, 1, "Nothing to say, nothing sent")
+        try await client.arrived(["r1"])
+        XCTAssertEqual(PushHTTPFixture.requests.count, 2)
+    }
     func testMissingHostAndHTMLLoginAreNotSuccessfulRegistration() async throws {
         let client = try api()
         PushHTTPFixture.code = 404

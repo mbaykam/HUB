@@ -81,6 +81,8 @@ test('native registration requires existing authentication and CSRF marker; toke
   assert.equal((await fetch(url,{headers:{...headers,'sec-fetch-site':'cross-site'}})).status,403);
   const response=await fetch(url,{method:'POST',headers,body:JSON.stringify({action:'register',device:registered})});
   assert.equal(response.status,200);const body=await response.text();assert.equal(body.includes(registered.token),false);const {preferences,...status}=JSON.parse(body);assert.deepEqual(status,{version:1,configured:false,devices:1,pending:0});assert.equal(preferences.kinds.reply,true);
+  assert.ok(body.length<4096,'Installed apps refuse a larger status');
+  assert.deepEqual(await (await fetch(url,{method:'POST',headers,body:JSON.stringify({action:'recent'})})).json(),{version:1,recent:[]});
   await fetch(url,{method:'POST',headers,body:JSON.stringify({action:'revoke',deviceId:registered.id,generation:2})});assert.equal(store.snapshot().devices,0);
  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});}
 });
@@ -137,11 +139,33 @@ test('the night is quiet for what can wait, not for reminders, urgent alerts or 
   assert.deepEqual(sent,['reminder','urgent','approve']);assert.equal(store.preferences().quiet.enabled,false,'the setting itself stays off');
   store.noteUser();await push('they are here',{kind:'reply'});assert.equal(sent.at(-1),'they are here');
   now=Date.parse('2026-06-02T07:29:00Z');await store.tick();assert.equal(sent.length,4);
-  now=Date.parse('2026-06-02T07:31:00Z');await store.tick();assert.deepEqual(sent.slice(4),['job','answer'],'nothing is lost, it arrives in the morning');
+  now=Date.parse('2026-06-02T07:31:00Z');await store.tick();assert.equal(sent.length,4,'it waits for the morning summary at 08:00');
+  now=Date.parse('2026-06-02T08:02:00Z');await store.tick();assert.equal(sent.length,5,'nothing is lost, and it comes as one');assert.match(sent.at(-1),/^night:/);
+  const states=Object.fromEntries(store.recent().map(r=>[r.id,r.state]));assert.equal(states.job,'summary');assert.equal(states.answer,'summary');
   // Quiet hours of the user's own replace the night, and are kept while they are up.
   await store.setPreferences({...store.preferences(),quiet:{enabled:true,start:'12:00',end:'14:00'}});
   now=Date.parse('2026-06-02T12:30:00Z');store.noteUser();await push('lunch');await push('lunch reminder',{kind:'reminder'});assert.equal(sent.at(-1),'lunch reminder');
   now=Date.parse('2026-06-02T23:30:00Z');await push('late');assert.equal(sent.at(-1),'late');
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('the morning summary carries the night and what was lost, and the phone says what arrived',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'hub-eval-native-push-'));let now=Date.parse('2026-06-01T10:00:00Z'),online=false;const sent=[];
+ try{
+  const store=new NativePushStore(root,async(_d,delivery)=>{if(!online)return 'retry';sent.push(structuredClone(delivery));return 'sent';},()=>now,'UTC');await store.initialize();await store.register(device());
+  const push=(id,extra)=>store.publish({id,sessionId:'session-'+id,kind:'automation',status:'completed',...extra});
+  await push('lost',{title:'Price dropped'});for(let i=0;i<50;i++){now+=600000;await store.tick();}
+  assert.equal(store.recent()[0].state,'failed');online=true;
+  now=Date.parse('2026-06-02T01:00:00Z');await push('night',{title:'Watch: tickets'});assert.equal(store.recent()[0].state,'waiting');
+  now=Date.parse('2026-06-02T08:00:30Z');await store.publish({id:'brief:2026-06-02',sessionId:'hub-agenda',kind:'brief',status:'info',title:'Your day',body:'No events today',category:'open',level:'active'});
+  assert.equal(sent.length,1);assert.equal(sent[0].event.body,'No events today\nWatch: tickets\nPrice dropped');assert.equal(sent[0].event.data.night,2);
+  now+=300000;await store.tick();assert.equal(sent.length,1,'each thing is told once');
+  assert.equal(store.recent().find(r=>r.id.startsWith('brief')).state,'sent','Apple took it, which is not yet the phone');
+  await store.arrived([sent[0].id,randomUUID()]);assert.equal(store.recent().find(r=>r.id.startsWith('brief')).state,'arrived');
+  await assert.rejects(store.arrived(['x']));
+  // One thing alone stays itself, with its own chat behind it.
+  await store.setPreferences({...store.preferences(),kinds:{brief:false}});now=Date.parse('2026-06-03T01:00:00Z');await push('alone');now=Date.parse('2026-06-03T07:31:00Z');await store.tick();
+  assert.equal(sent.at(-1).event.id,'alone');
  }finally{await rm(root,{recursive:true,force:true});}
 });
 

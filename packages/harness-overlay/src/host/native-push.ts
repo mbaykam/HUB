@@ -17,7 +17,11 @@ export interface NativePushEvent {id:string;sessionId:string;kind:PushKind;statu
 export interface PushPreferences {kinds:Record<PushKind,boolean>;quiet:{enabled:boolean;start:string;end:string};timeZone:string;briefTime:string;reminderMinutes:number}
 export const DEFAULT_PUSH_PREFERENCES:PushPreferences={kinds:{task:true,goal:true,automation:true,reply:true,approval:true,reminder:true,brief:true,assistant:true},quiet:{enabled:false,start:"22:30",end:"07:30"},timeZone:"UTC",briefTime:"08:00",reminderMinutes:15};
 interface Device {id:string;token:string;origin:string;generation:number;environment:"development"|"production";registeredAt:number;enabled:boolean}
-interface Delivery {id:string;event:NativePushEvent;deviceId:string;attempts:number;nextAt:number;createdAt:number;state:"pending"|"sent"|"failed"}
+interface Delivery {id:string;event:NativePushEvent;deviceId:string;attempts:number;nextAt:number;createdAt:number;state:"pending"|"sent"|"failed";
+  /** Waited for the morning; told as part of another notification; when the phone said that it has it. */
+  held?:true;summed?:true;arrivedAt?:number}
+/** One notification as the phone lists it. "sent" means that Apple took it: only the phone itself can say that it arrived. */
+export interface PushReceipt {id:string;title:string;body:string;kind:PushKind;sessionId:string;at:number;state:"arrived"|"sent"|"summary"|"waiting"|"trying"|"failed";jobId?:string}
 interface PushState {devices:Device[];deliveries:Delivery[];preferences?:PushPreferences;memory?:Record<string,number>}
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9-]{36}$/i.test(v)&&!!v.match(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i);
 const session=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(v);
@@ -51,6 +55,18 @@ export function quietRelease(at:number,prefs:PushPreferences,level:NativePushEve
   const inside=start===end?false:start<end?now>=start&&now<end:now>=start||now<end;
   if(!inside)return at;
   const wait=(end-now+1440)%1440;return at+wait*60000;
+}
+/** What can wait for the morning comes with the morning summary when that
+ * follows soon after the night, not as a burst right before it. */
+export function morningRelease(release:number,prefs:PushPreferences){
+  if(!prefs.kinds.brief)return release;
+  const wait=(toMinutes(prefs.briefTime)-localMinutes(release,prefs.timeZone)+1440)%1440;
+  return wait<=180?release+(wait+2)*60000:release;
+}
+/** Several notifications as one: what each was about, not how many kinds. */
+export function summaryOf(events:readonly NativePushEvent[]){
+  const line=(e:NativePushEvent)=>{const {title,body}=pushAlert(e),text=(e.kind==="reply"?body:title).replace(/\s+/g," ");return text.length>70?text.slice(0,69).replace(/\s+\S*$/,"")+"…":text;};
+  const lines=[...new Set(events.map(line))];return lines.slice(0,4).join("\n")+(lines.length>4?`\nand ${lines.length-4} more`:"");
 }
 /** The text and buttons an event shows on the phone. */
 export function pushAlert(event:NativePushEvent){
@@ -88,7 +104,7 @@ export function createApplePushSender(config:()=>Promise<ApplePushConfig|undefin
       let done=false;const client=open(host),timer=setTimeout(()=>finish("retry"),10000);
       function finish(outcome:PushOutcome){if(done)return;done=true;clearTimeout(timer);client.destroy();resolve(outcome);}
       client.on("error",()=>finish("retry"));
-      const req=client.request({":method":"POST",":path":"/3/device/"+device.token,"authorization":"bearer "+jwt,"apns-topic":settings.topic,"apns-push-type":"alert","apns-priority":passive?"5":"10","apns-id":delivery.id,"apns-collapse-id":createHash("sha256").update(delivery.event.id).digest("hex"),"apns-expiration":String(now+21600)});
+      const req=client.request({":method":"POST",":path":"/3/device/"+device.token,"authorization":"bearer "+jwt,"apns-topic":settings.topic,"apns-push-type":"alert","apns-priority":passive?"5":"10","apns-id":delivery.id,"apns-collapse-id":createHash("sha256").update(delivery.event.id).digest("hex"),"apns-expiration":String(now+(alert.level==="time-sensitive"||delivery.event.kind==="reminder"?21600:172800))});
       let status=0,body="";
       req.on("response",headers=>{status=Number(headers[":status"]);});req.on("data",data=>{if(body.length<4096)body+=String(data);});req.on("error",()=>finish("retry"));
       req.on("end",()=>{let reason="";try{reason=JSON.parse(body).reason;}catch{}
@@ -99,7 +115,7 @@ export function createApplePushSender(config:()=>Promise<ApplePushConfig|undefin
         // "hub" keeps its exact older shape so installed apps still open the chat;
         // newer apps read the kind and ids for their buttons from "hubNote".
         hub:{version:1,kind:"session",sessionId:delivery.event.sessionId,origin:device.origin},
-        hubNote:{kind:delivery.event.kind,status:delivery.event.status,...(delivery.event.data??{})}}));
+        hubNote:{receipt:delivery.id,kind:delivery.event.kind,status:delivery.event.status,...(delivery.event.data??{})}}));
     });
   };
 }
@@ -129,6 +145,18 @@ export class NativePushStore {
   async remember(key:string){await this.#change(state=>{const now=this.now(),memory=state.memory??{};for(const [k,at] of Object.entries(memory))if(now-at>259200000)delete memory[k];memory[key]=now;state.memory=memory;});}
   async #change<T>(mutate:(state:PushState)=>T){const work=this.#writes.then(async()=>{const next=structuredClone(this.#state),value=mutate(next),file=join(this.root,"native-push.json"),temp=file+"."+randomUUID()+".tmp";try{await writeFile(temp,JSON.stringify(next),{mode:0o600,flag:"wx"});await rename(temp,file);}finally{await rm(temp,{force:true});}this.#state=next;return value;});this.#writes=work.catch(()=>{});return work;}
   snapshot(){return {devices:this.#state.devices.filter(d=>d.enabled).length,pending:this.#state.deliveries.filter(d=>d.state==="pending").length,preferences:this.preferences()};}
+  /** The latest notifications, newest first, one for all phones. */
+  recent(limit=40):PushReceipt[]{
+    const seen=new Map<string,PushReceipt>(),order=["failed","trying","waiting","summary","sent","arrived"];
+    for(const d of this.#state.deliveries){const {title,body}=pushAlert(d.event),state:PushReceipt["state"]=d.arrivedAt?"arrived":d.summed?"summary":d.state==="sent"?"sent":d.state==="failed"?"failed":d.held&&!d.attempts?"waiting":"trying";
+      const before=seen.get(d.event.id);if(before&&order.indexOf(before.state)>=order.indexOf(state))continue;
+      const jobId=d.event.data?.jobId;seen.set(d.event.id,{id:d.event.id,title,body,kind:d.event.kind,sessionId:d.event.sessionId,at:d.createdAt,state,...(typeof jobId==="string"?{jobId}:{})});}
+    return [...seen.values()].sort((a,b)=>b.at-a.at).slice(0,limit);
+  }
+  /** The phone says which notifications it has. */
+  async arrived(receipts:unknown){if(!Array.isArray(receipts)||receipts.length>60||!receipts.every(id))throw Error("Invalid receipts");
+    const wanted=new Set(receipts),fresh=(d:Delivery)=>wanted.has(d.id)&&!d.arrivedAt;if(!this.#state.deliveries.some(fresh))return;
+    await this.#change(state=>{for(const d of state.deliveries)if(fresh(d)){d.arrivedAt=this.now();d.state="sent";}});}
   async register(input:unknown){const value=input as Device;if(!value||Object.keys(value).sort().join()!=="environment,generation,id,origin,token"||!validDevice({...value,registeredAt:0,enabled:true}))throw Error("Invalid device registration");
     await this.#change(state=>{const old=state.devices.find(d=>d.id===value.id);if(old&&(old.generation>value.generation||old.generation===value.generation&&(!old.enabled||old.token!==value.token.toLowerCase()||old.environment!==value.environment||old.origin!==value.origin)))return;
       for(const previous of state.devices)if(previous.id!==value.id&&previous.token===value.token.toLowerCase()&&previous.environment===value.environment){previous.enabled=false;previous.token="";}
@@ -149,11 +177,25 @@ export class NativePushStore {
     if(!this.#state.devices.some(d=>d.enabled))return "no-device";
     const awake=event.id.startsWith("test:")||this.now()-this.#userAt<AWAKE_MS;
     const queued=await this.#change(state=>{
-    const now=this.now(),release=quietRelease(now,prefs,pushAlert(event).level,event.kind,awake);state.deliveries=state.deliveries.filter(d=>now-d.createdAt<21600000);let added=false;
-    for(const device of state.devices.filter(d=>d.enabled)){if(state.deliveries.some(d=>d.deviceId===device.id&&d.event.id===event.id))continue;if(state.deliveries.length>=512)break;state.deliveries.push({id:randomUUID(),event:structuredClone(event),deviceId:device.id,attempts:0,nextAt:release,createdAt:release,state:"pending"});added=true;}
+    const now=this.now(),quiet=quietRelease(now,prefs,pushAlert(event).level,event.kind,awake),held=quiet>now&&event.kind!=="brief",release=held?morningRelease(quiet,prefs):quiet;let added=false;
+    // Kept for three days, so that the phone can show what became of each.
+    state.deliveries=state.deliveries.filter(d=>now-d.createdAt<(d.state==="pending"?21600000:259200000));
+    while(state.deliveries.length>=400){const old=state.deliveries.findIndex(d=>d.state!=="pending");if(old<0)break;state.deliveries.splice(old,1);}
+    for(const device of state.devices.filter(d=>d.enabled)){if(state.deliveries.some(d=>d.deviceId===device.id&&d.event.id===event.id&&now-d.createdAt<21600000))continue;if(state.deliveries.length>=512)break;state.deliveries.push({id:randomUUID(),event:structuredClone(event),deviceId:device.id,attempts:0,nextAt:release,createdAt:release,state:"pending",...(held?{held:true as const}:{})});added=true;}
     return added;
   });await this.tick();return queued?"queued":"already";}
-  async tick(){const ready=this.#state.deliveries.filter(d=>d.state==="pending"&&d.nextAt<=this.now()&&!this.#active.has(d.id));
+  /** What waited for the morning, and what could not be delivered since
+   * yesterday, goes out as one: in the morning summary, or together. */
+  #gather(state:PushState){const now=this.now(),due=(d:Delivery,ahead=0)=>d.state==="pending"&&!d.attempts&&d.nextAt<=now+ahead;let changed=false;
+    for(const device of state.devices.filter(d=>d.enabled)){const own=state.deliveries.filter(d=>d.deviceId===device.id),brief=own.find(d=>d.event.kind==="brief"&&!d.event.data?.night&&due(d));
+      const held=own.filter(d=>d.held&&!d.summed&&due(d,brief?180000:0)),lost=own.filter(d=>d.state==="failed"&&!d.summed&&now-d.createdAt<129600000);
+      if(!brief&&held.length<2||!held.length&&!lost.length)continue;
+      const told=[...held,...lost],text=summaryOf(told.map(d=>d.event));
+      if(brief){brief.event.body=((brief.event.body??"")+"\n"+text).trim().slice(0,600);brief.event.data={...brief.event.data,night:told.length};}
+      else state.deliveries.push({id:randomUUID(),event:{id:"night:"+held[0]!.id,sessionId:"hub-agenda",kind:"assistant",status:"info",title:`While you were away · ${told.length}`,body:text.slice(0,600),category:"open",level:"active",data:{night:told.length}},deviceId:device.id,attempts:0,nextAt:now,createdAt:now,state:"pending"});
+      for(const d of told){d.state="sent";d.summed=true;}changed=true;}
+    return changed;}
+  async tick(){if(this.#gather(structuredClone(this.#state)))await this.#change(state=>{this.#gather(state);});const ready=this.#state.deliveries.filter(d=>d.state==="pending"&&d.nextAt<=this.now()&&!this.#active.has(d.id));
     for(const delivery of ready){if(this.#active.has(delivery.id))continue;this.#active.add(delivery.id);try{
       const device=this.#state.devices.find(d=>d.id===delivery.deviceId&&d.enabled);if(!device)continue;
       const reserved=await this.#change(state=>{const current=state.deliveries.find(d=>d.id===delivery.id);if(!current||current.state!=="pending"||current.nextAt>this.now()||!state.devices.some(d=>d.id===device.id&&d.enabled))return false;current.attempts++;current.nextAt=this.now()+Math.min(600000,30000*2**Math.min(current.attempts,5));if(this.now()-current.createdAt>21600000)current.state="failed";return true;});
@@ -180,6 +222,9 @@ export function createNativePushHandler(ports:{store:NativePushStore;ready:Promi
       else if(value?.action==="preferences"&&Object.keys(value).sort().join()==="action,preferences"){
         try{await ports.store.setPreferences(value.preferences);}catch(e){json(400,{error:"invalid-preferences",detail:String((e as Error).message).slice(0,200)});return;}
       }
+      else if(value?.action==="arrived"&&Object.keys(value).sort().join()==="action,receipts"){try{await ports.store.arrived(value.receipts);}catch{json(400,{error:"invalid-receipts"});return;}}
+      // Apart from the status: phones with an older app accept only a small one.
+      else if(value?.action==="recent"&&Object.keys(value).join()==="action"){json(200,{version:1,recent:ports.store.recent()});return;}
       else if(value?.action==="test"&&Object.keys(value).join()==="action")await ports.store.publish({id:"test:"+randomUUID(),sessionId:"hub-notification-test",kind:"assistant",status:"info",title:"HUB",body:"Notifications work. This is how HUB will reach you.",category:"open",level:"active"});
       else{json(400,{error:"invalid-command"});return;}
       json(200,{version:1,configured:await ports.configured(),...ports.store.snapshot()});
