@@ -75,6 +75,7 @@ struct HubOutboxBubbles: View {
                 Spacer(minLength: 48)
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(verbatim: item.text)
+                        .foregroundStyle(HubChatPalette.userText)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(HubChatPalette.userBubble.opacity(0.6), in: HubBubbleShape())

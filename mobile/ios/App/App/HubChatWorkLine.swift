@@ -14,8 +14,7 @@ struct HubWorkLine<Details: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
-                // Opened, the step of the moment is in the list already.
-                HubWorkWords(words: running && open ? String(localized: "Working") : words, running: running, failed: failed, symbol: "chevron.right", turned: open)
+                HubWorkWords(words: words, running: running, failed: failed, symbol: "chevron.right", turned: open)
             }
             .buttonStyle(.hub)
             .accessibilityLabel(running ? "Working: " + words : words)
@@ -86,7 +85,8 @@ extension HubMarkdownBlocks {
 /// Plain words in a chat, with every address in them ready to tap.
 struct HubLinkedText: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    let links: Color
+    init(_ text: String, links: Color = HubWorkspacePalette.accent) { self.text = text; self.links = links }
 
-    var body: some View { Text(HubLinks.linked(text)).tint(HubWorkspacePalette.accent) }
+    var body: some View { Text(HubLinks.linked(text)).tint(links) }
 }

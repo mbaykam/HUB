@@ -65,11 +65,12 @@ extension HubLiveChatView {
                                     HStack {
                                         Spacer(minLength: 48)
                                         VStack(alignment: .trailing, spacing: 8) {
-                                            if !message.text.isEmpty { HubLinkedText(message.text).textSelection(.enabled) }
+                                            if !message.text.isEmpty { HubLinkedText(message.text, links: HubChatPalette.userLink).textSelection(.enabled) }
                                             chatPhotos(message)
                                         }
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 10)
+                                        .foregroundStyle(HubChatPalette.userText)
                                         .background(HubChatPalette.userBubble, in: HubBubbleShape())
                                         .contextMenu {
                                             if !message.text.isEmpty {
@@ -99,7 +100,7 @@ extension HubLiveChatView {
                                     }
                                     let ended = message.turn.map { layout.last[$0] == message.id && $0 != currentTurn } ?? false
                                     if !message.text.isEmpty {
-                                        HubMarkdownText(source: message.text)
+                                        HubReplyView(source: message.text)
                                             .equatable()
                                             .contextMenu {
                                                 Button { UIPasteboard.general.string = message.text } label: {
@@ -206,7 +207,7 @@ extension HubLiveChatView {
                                     skillMarks(snapshot.activity.filter { $0.turn == liveTurn }, running: true)
                                 }
                                 let thinking = snapshot.partial.isEmpty ? (snapshot.thinking ?? "") : ""
-                                if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking) { composerFocused = false; watchedResearch = $0 } }
+                                if !steps.isEmpty || !thinking.isEmpty { HubLiveStepsView(steps: steps, thinking: thinking, writing: !writing.isEmpty) { composerFocused = false; watchedResearch = $0 } }
                             }
                             // Messages HUB has not taken in yet stay in the chat,
                             // marked as waiting, instead of disappearing.

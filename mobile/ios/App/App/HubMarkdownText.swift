@@ -10,6 +10,8 @@ import HubNative
 /// while another reply streams in.
 struct HubMarkdownText: View, Equatable {
     let source: String
+    /// As wide as its words, for a bubble, and not as the chat.
+    var hugs = false
 
     enum Segment {
         case markdown(String)
@@ -22,13 +24,13 @@ struct HubMarkdownText: View, Equatable {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(segments.indices, id: \.self) { index in
                 switch segments[index] {
-                case .markdown(let text): HubMarkdownBlocks(source: text)
+                case .markdown(let text): HubMarkdownBlocks(source: text, hugs: hugs)
                 case .gallery(let images): HubImageStrip(images: images)
                 case .diagram(let svg): HubInlineDiagram(svg: svg)
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: hugs ? nil : .infinity, alignment: .leading)
     }
 
     private static let imageLine = try! NSRegularExpression(pattern: #"^\s*!\[([^\]]*)\]\((https://[^)\s]+)\)\s*$"#)
@@ -67,6 +69,7 @@ struct HubMarkdownText: View, Equatable {
 /// Uses Foundation's Markdown structure while keeping assistant content in native views.
 struct HubMarkdownBlocks: View {
     let source: String
+    var hugs = false
 
     private struct Block {
         let intent: PresentationIntent?
@@ -87,7 +90,7 @@ struct HubMarkdownBlocks: View {
             }
         }
         .lineSpacing(3.5)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: hugs ? nil : .infinity, alignment: .leading)
         .textSelection(.enabled)
     }
 

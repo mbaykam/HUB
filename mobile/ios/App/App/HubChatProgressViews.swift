@@ -30,6 +30,16 @@ enum HubLiveSteps {
 
     static let shown = 8
 
+    /// What goes on at this moment, in one line: the step with what it is
+    /// about, and between two steps what the assistant does itself.
+    static func now(_ steps: [Step], writing: Bool) -> String {
+        guard let step = steps.last(where: { $0.isRunning }) else {
+            return writing ? String(localized: "Writing the answer") : String(localized: "Thinking")
+        }
+        let about = step.detail?.components(separatedBy: "\n").first?.trimmingCharacters(in: .whitespaces) ?? ""
+        return about.isEmpty ? step.title : "\(step.title): \(about.prefix(80))"
+    }
+
     /// The first word of what a tool does, once it is done.
     static func past(_ title: String) -> String {
         let done = ["Looking": "Looked", "Using": "Used", "Taking": "Took", "Searching": "Searched", "Asking": "Asked", "Checking": "Checked",
@@ -190,14 +200,15 @@ struct HubLiveStepsView: View {
     let steps: [HubLiveSteps.Step]
     /// What the model is thinking right now, when it shares it.
     var thinking: String = ""
+    /// The words of the answer are coming in.
+    var writing = false
     var watch: (HubResearchWatch) -> Void = { _ in }
     @State private var showAll = false
     @State private var opened: Set<Int> = []
     @State private var thoughtOpen = false
 
     var body: some View {
-        let current = steps.last { $0.isRunning }
-        HubWorkLine(words: current?.title ?? steps.last?.words ?? String(localized: "Thoughts"), running: current != nil, name: "hub.chat.liveSteps") { list }
+        HubWorkLine(words: HubLiveSteps.now(steps, writing: writing), running: true, name: "hub.chat.liveSteps") { list }
     }
 
     private var list: some View {

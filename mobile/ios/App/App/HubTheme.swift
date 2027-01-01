@@ -122,7 +122,10 @@ struct HubThemeChoice: Codable, Hashable {
     /// Half is the designed brightness.
     var glowStrength = 0.5
     var glowMoves = true
-    var bubble: Bubble = .grey
+    var bubble: Bubble = .accent
+    /// Grey was only the usual colour before there were bubbles on both sides;
+    /// a theme kept since then does not say that it was chosen.
+    var bubbleChosen = true
     var font: FontStyle = .standard
 
     init() {}
@@ -136,7 +139,7 @@ struct HubThemeChoice: Codable, Hashable {
         glowColours = colours.isEmpty ? usual.glowColours : colours
         glowStrength = min(1, max(0.1, (try? v.decode(Double.self, forKey: .glowStrength)) ?? usual.glowStrength))
         glowMoves = (try? v.decode(Bool.self, forKey: .glowMoves)) ?? usual.glowMoves
-        bubble = (try? v.decode(Bubble.self, forKey: .bubble)) ?? usual.bubble
+        bubble = (try? v.decode(Bool.self, forKey: .bubbleChosen)) == true ? (try? v.decode(Bubble.self, forKey: .bubble)) ?? usual.bubble : usual.bubble
         font = (try? v.decode(FontStyle.self, forKey: .font)) ?? usual.font
     }
 

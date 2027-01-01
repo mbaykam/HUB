@@ -133,10 +133,10 @@ struct HubThemeSettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Spacer(minLength: 40)
-                Text("Can you plan my week?").padding(.horizontal, 14).padding(.vertical, 10)
+                Text("Can you plan my week?").foregroundStyle(HubChatPalette.userText).padding(.horizontal, 14).padding(.vertical, 10)
                     .background(HubChatPalette.userBubble, in: HubBubbleShape())
             }
-            Text("Sure. Monday is free in the morning.").foregroundStyle(HubChatPalette.text)
+            HubReplyBubble(source: "Sure. Monday is free in the morning.")
             HStack(spacing: 12) {
                 Image(systemName: "plus").foregroundStyle(.secondary)
                 Text("Message").foregroundStyle(HubWorkspacePalette.muted)

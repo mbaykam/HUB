@@ -1,13 +1,18 @@
 import SwiftUI
 import UIKit
+import HubNative
 
 // How a chat is drawn: its colours, the user's bubbles and the round button.
 
 enum HubChatPalette {
-    /// Your own messages: plain dark grey, or tinted with the accent.
-    static var userBubble: Color {
-        HubThemeSettings.current.bubble == .accent ? HubWorkspacePalette.accent.opacity(0.2) : Color(uiColor: HubThemeSettings.rgb(0x1D1D1F))
-    }
+    /// Your own messages: the colour of the app, or plain dark grey.
+    static var userBubble: Color { isTinted ? HubWorkspacePalette.accent : replyBubble }
+    /// What is written in them.
+    static var userText: Color { isTinted ? HubWorkspacePalette.onAccent : .white }
+    static var userLink: Color { isTinted ? HubWorkspacePalette.onAccent : HubWorkspacePalette.accent }
+    /// The assistant's messages.
+    static var replyBubble: Color { Color(uiColor: HubThemeSettings.rgb(0x1D1D1F)) }
+    private static var isTinted: Bool { HubThemeSettings.current.bubble == .accent }
     static let text = Color.white
 }
 
@@ -26,6 +31,39 @@ struct HubBubbleShape: Shape {
         path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: r)
         path.closeSubpath()
         return path
+    }
+}
+
+/// A reply: its words in bubbles on the left, and what needs room across the
+/// whole chat.
+struct HubReplyView: View, Equatable {
+    let source: String
+
+    var body: some View {
+        let parts = HubReplyBubbles.split(source)
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(parts.indices, id: \.self) { index in
+                switch parts[index] {
+                case .bubble(let text): HubReplyBubble(source: text)
+                case .wide(let text): HubMarkdownText(source: text).equatable().padding(.vertical, 4)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct HubReplyBubble: View {
+    let source: String
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HubMarkdownText(source: source, hugs: true).equatable()
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(HubChatPalette.replyBubble, in: HubBubbleShape().scale(x: -1, y: 1))
+            Spacer(minLength: 24)
+        }
     }
 }
 

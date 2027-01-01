@@ -235,13 +235,14 @@ extension HubLiveChatView {
             if message.role == "user" {
                 HStack {
                     Spacer(minLength: 48)
-                    HubLinkedText(message.text.isEmpty ? "Photo" : message.text)
+                    HubLinkedText(message.text.isEmpty ? "Photo" : message.text, links: HubChatPalette.userLink)
+                        .foregroundStyle(HubChatPalette.userText)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(HubChatPalette.userBubble, in: HubBubbleShape())
                 }
             } else if !message.text.isEmpty {
-                HubMarkdownText(source: message.text)
+                HubReplyView(source: message.text)
                     .equatable()
             }
         }
@@ -302,6 +303,7 @@ extension HubLiveChatView {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 4) {
                 Text(verbatim: text)
+                    .foregroundStyle(HubChatPalette.userText)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(HubChatPalette.userBubble.opacity(0.6), in: HubBubbleShape())

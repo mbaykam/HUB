@@ -13,7 +13,7 @@ struct HubTypingBubble: View {
             .frame(width: HubTypingDotsView.size.width, height: HubTypingDotsView.size.height)
             .padding(.horizontal, 15)
             .padding(.vertical, 13)
-            .background(Color(uiColor: HubThemeSettings.rgb(0x1D1D1F)), in: HubBubbleShape().scale(x: -1, y: 1))
+            .background(HubChatPalette.replyBubble, in: HubBubbleShape().scale(x: -1, y: 1))
             .scaleEffect(shown || still ? 1 : 0.7, anchor: .bottomLeading)
             .opacity(shown ? 1 : 0)
             .onAppear { withAnimation(still ? .easeOut(duration: 0.2) : .spring(response: 0.32, dampingFraction: 0.72)) { shown = true } }
@@ -114,11 +114,9 @@ struct HubStreamingReply: View {
     let text: HubStreamingMarkdown
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // A part keeps its place when the next one begins, so nothing moves.
-            ForEach(text.blocks.indices, id: \.self) { index in
-                HubMarkdownText(source: text.blocks[index]).equatable()
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            // A bubble keeps its place when the next one begins, so nothing moves.
+            HubReplyView(source: text.blocks.joined(separator: "\n\n"))
             if text.drawing { HubWorkWords(words: String(localized: "Drawing"), running: true) }
         }
         .accessibilityElement(children: .contain)
