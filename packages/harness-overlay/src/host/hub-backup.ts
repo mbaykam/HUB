@@ -22,7 +22,7 @@ export interface BackupView {running:boolean;last:BackupEntry|null;next:number|n
 const DAY=86_400_000,SNAPSHOT=/^\d{8}-\d{6}-[0-9a-f]{8}\.json$/,SHA=/^[0-9a-f]{64}$/;
 /** Caches, programs and models that HUB makes or downloads again, and older
  * copies. A * at the end stands for any ending. */
-const CACHES=["private-rollback","hub-backups","runtimes","tools","hub-camofox","dsh-browser","hub-speech-models","hub-speech-streaming","hub-knowledge-runtime","hub-session-search","hub-ui-updates","hub-3d","hub-upgrade-backup-*","hub-memory-backup-*"];
+const CACHES=["private-rollback","hub-backups","runtimes","tools","hub-camofox","dsh-browser","hub-speech-models","hub-speech-streaming","hub-knowledge-runtime","hub-session-search","hub-chat-search","hub-ui-updates","hub-3d","hub-upgrade-backup-*","hub-memory-backup-*"];
 /** Such folders are left out wherever they are. */
 const ANYWHERE=new Set(["node_modules","runtime","indexes",".git","__pycache__","Cache","Code Cache","GPUCache","GPUPersistentCache"]);
 const MAX_FILE=1_073_741_824,SPARE=5*1_073_741_824;

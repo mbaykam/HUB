@@ -264,13 +264,13 @@ export function installThreads(ctx: any, characters: any, store: ProjectsStore, 
     }).sort((a, b) => b.updatedAt - a.updatedAt);
   };
 
-  // The first text search builds the harness's index; it goes on in the
-  // background when the phone does not wait that long.
+  // HUB's own index (chat-search.ts) answers; without it, the harness's.
   const searches = new Map<string, Promise<Map<string, string>>>();
   const textSearch = (query: string) => {
     let running = searches.get(query);
     if (!running) {
-      running = Promise.resolve(controller()?.search?.({query}, AbortSignal.timeout(300_000))).then((r: any) => {
+      const own = characters.chatSearch;
+      running = Promise.resolve(own ? own.search(query) : controller()?.search?.({query}, AbortSignal.timeout(300_000))).then((r: any) => {
         if (!r) throw Error("No text search");
         return new Map<string, string>(r.items.map((i: any) => [i.sessionId, String(i.snippet).replace(/\s+/g, " ").trim()]));
       });
