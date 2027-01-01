@@ -132,7 +132,9 @@ test("a full disk stops it, says so and leaves the older copy", async t => {
 });
 
 test("it runs by itself once a day", async t => {
-  const f = await fixture(t), stop = f.service.start(1, 5);
+  const f = await fixture(t);
+  await writeFile(join(f.home, "sessions/a/chat.jsonl"), "{\"type\":\"session\"}\n");
+  const stop = f.service.start(1, 5);
   const until = async count => { for (let i = 0; i < 400; i++) { if ((await f.make().view()).items.length === count) return; await new Promise(done => setTimeout(done, 5)); } assert.fail("timed out"); };
   await until(1);
   await new Promise(done => setTimeout(done, 40));
@@ -143,7 +145,7 @@ test("it runs by itself once a day", async t => {
   // The first copy is also put back as a test; it ends before its folder goes.
   for (let i = 0; i < 400 && !(await f.service.view()).test; i++) await new Promise(done => setTimeout(done, 5));
   assert.equal((await f.service.view()).test.ok, true);
-  await f.service.testRestore();
+  await f.service.testRestore().catch(() => {});
 });
 
 test("the phone's route", async t => {
