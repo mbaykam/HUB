@@ -287,6 +287,28 @@ export class ProjectsStore {
 
 async function exists(path: string) { try { await stat(path); return true; } catch { return false; } }
 
+/** One place in the note changed; the rest stays as it is. */
+export function editedNote(note: string, find: unknown, content: unknown): string {
+  if (typeof find !== "string" || !find.trim() || typeof content !== "string") throw Error("Give find, the exact text in the note, and content, what it says now");
+  const text = note.replace(/\r\n/g, "\n"), at = text.indexOf(find);
+  if (at < 0) throw Error("That text is not in the note. Read the note and copy the line exactly.");
+  if (text.indexOf(find, at + 1) >= 0) throw Error("That text is in the note more than once. Give more of the line.");
+  // A whole line that goes away takes its line break with it.
+  const whole = !content.trim() && (at === 0 || text[at - 1] === "\n") && text[at + find.length] === "\n";
+  return text.slice(0, at) + (content.trim() ? content : "") + text.slice(at + find.length + (whole ? 1 : 0));
+}
+
+/** Lines of the note that share several rare words with a new entry. */
+export function relatedLines(note: string, entry: string): string[] {
+  const words = (text: string) => new Set(text.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 3));
+  const lines = note.split(/\r?\n/).map(line => line.trim()).filter(line => line.length > 12 && !line.startsWith("#")), fresh = words(entry), common = new Map<string, number>();
+  const sets = lines.map(words);
+  for (const set of sets) for (const word of set) common.set(word, (common.get(word) ?? 0) + 1);
+  const most = Math.max(2, lines.length / 4);
+  return lines.map((line, n) => ({line, score: [...sets[n]].filter(w => fresh.has(w) && common.get(w)! <= most).length}))
+    .filter(x => x.score >= 2).sort((a, b) => b.score - a.score).slice(0, 4).map(x => x.line.slice(0, 300));
+}
+
 /** What a chat in a project is told about it. */
 export function projectPrompt(project: HubProject, note: string): string {
   const shown = note.length > PROMPT_NOTE ? note.slice(0, PROMPT_NOTE) + "\n…(note continues; read it with hub_project_note)" : note;
@@ -295,7 +317,7 @@ export function projectPrompt(project: HubProject, note: string): string {
     `Project folder on the PC: ${project.folder}. Save files you make for this project there.`,
     project.instructions ? `Project instructions from the user:\n${project.instructions}` : "",
     `Project note (shared memory for this project):\n${shown.trim() || "(empty)"}`,
-    "Keep the project note current with hub_project_note when something durable changes: goals, decisions, status, open questions, next steps, key facts. Keep it organised and short; rewrite rather than pile up. Do not record chit-chat.",
+    "Keep the project note current with hub_project_note when something durable changes: goals, decisions, status, open questions, next steps, key facts. The note says how things are now: when something in it is no longer true, correct that line (action edit, find and replace) or take it out, in the same step; never add a newer line beside an outdated one. Keep it organised and short. Do not record chit-chat.",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -343,6 +365,7 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
       try { const live = ctx.agents?.get?.(sessionId); return {events: [...observation.events], running: !!live && live.status !== "idle"}; } finally { observation[Symbol.dispose](); }
     },
   });
+  const startThread = createThreadStarter(store, {controller, openThread, track: (id, thread, brief) => delivery.track(id, thread, brief), pending: id => delivery.pending(id)});
   const recovery = setTimeout(() => { void ready.then(() => delivery.recover()).catch(() => {}); }, 20_000); recovery.unref?.();
   // A thread answering a background result explains it; it starts no tools.
   const offGuard = ctx.tools.guard?.((exec: any) => exec.name !== RESULTS_TOOL && isBackgroundResultTurn(exec.agent) ? "This is a background result. Explain it to the user; do not start tools or new work." : undefined) ?? (() => {});
@@ -351,8 +374,8 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
   }, {global: true}) ?? (() => {});
   const offTool = ctx.tools.register({
     name: "hub_project_note",
-    description: "Read or update the shared note of the project this conversation belongs to. Use replace with the complete, reorganised note (Markdown, under 20000 characters), or append to add a short dated entry. Only works in a chat that is part of a project.",
-    parameters: {type: "object", properties: {action: {enum: ["read", "replace", "append"]}, content: {type: "string"}}, required: ["action"], additionalProperties: false},
+    description: "Read or update the shared note of the project this conversation belongs to. Use edit to correct a line that is no longer true: find is its exact text in the note, content what it says now (empty takes it out). Use append only for something the note does not mention yet, as a short dated entry; the answer names lines about the same thing, which you then correct. Use replace with the complete, reorganised note (Markdown, under 20000 characters). Only works in a chat that is part of a project.",
+    parameters: {type: "object", properties: {action: {enum: ["read", "edit", "append", "replace"]}, find: {type: "string"}, content: {type: "string"}}, required: ["action"], additionalProperties: false},
     output,
     async execute(args: any, exec: any) {
       if (!exec.agent) throw Error("This tool needs an active conversation");
@@ -361,11 +384,18 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
       if (!project) throw Error("This conversation is not part of a project. The user can add it to one from the chat list.");
       const note = await store.readNote(project);
       if (args.action === "read") return {project: project.name, folder: project.folder, note};
+      if (args.action === "edit") {
+        const next = editedNote(note, args.find, args.content);
+        if (next.length > MAX_NOTE) throw Error(`The note would be ${next.length} characters; rewrite it shorter (limit ${MAX_NOTE}) with replace`);
+        await store.change({action: "note", id: project.id, content: next});
+        return {saved: true, project: project.name, characters: next.length};
+      }
       if (typeof args.content !== "string" || !args.content.trim()) throw Error("Give the note content");
+      const related = args.action === "append" ? relatedLines(note, args.content) : [];
       const next = args.action === "replace" ? args.content : `${note.replace(/\s+$/, "")}\n\n- ${new Date().toISOString().slice(0, 10)}: ${args.content.trim()}\n`;
       if (next.length > MAX_NOTE) throw Error(`The note would be ${next.length} characters; rewrite it shorter (limit ${MAX_NOTE}) with replace`);
       await store.change({action: "note", id: project.id, content: next});
-      return {saved: true, project: project.name, characters: next.length};
+      return {saved: true, project: project.name, characters: next.length, ...(related.length ? {check: related, notice: "These lines are about the same thing. Correct or take out any that is no longer true, with edit."} : {})};
     },
   });
   const threads = installThreads(ctx, characters, store, ready);
@@ -385,6 +415,11 @@ export function installProjects(ctx: any, characters: any, root = join(homedir()
         const command = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         // Threads are opened by HUB itself; the phone only asks for one.
         if (command?.action === "thread" || command?.action === "forget") throw Error("Unknown project action");
+        if (command?.action === "startThread") {
+          const threadSessionId = await startThread(command), snapshot = store.snapshot();
+          send(200, {revision: snapshot.revision, main: snapshot.main ?? {}, threadSessionId, projects: await Promise.all(snapshot.projects.map(async p => ({...p, note: await store.readNote(p).catch(() => "")})))});
+          return;
+        }
         if (command?.action === "openThread") {
           const threadSessionId = await openThread(String(command.id ?? ""));
           const snapshot = store.snapshot();
@@ -412,6 +447,41 @@ export function userAskedNow(agent: any): boolean {
     if (event.type === "user/message" && event.data?.source?.kind === "user") return !event.data?.source?.rpcId?.startsWith("hub-quota-resume-");
   }
   return false;
+}
+
+const WORK_NOTE = "(Work handed out by the main chat of this project. Do it completely and end with a short report of the result: what you made or found and anything still open. The report is passed back to that chat.)";
+
+/** A thread the user starts on a project's page. It works like one the main
+ * chat hands out: it starts at once and its result comes back there. The phone
+ * names the session, so asking twice after a lost answer starts one thread. */
+export function createThreadStarter(store: ProjectsStore, ports: {controller(): any; openThread(id: string): Promise<string>; track(sessionId: string, thread: string, brief: string): void; pending?(sessionId: string): unknown}) {
+  const starting = new Map<string, Promise<void>>();
+  return async (command: any): Promise<string> => {
+    const sessionId = String(command?.sessionId ?? ""), projectId = String(command?.id ?? "");
+    if (!/^session-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sessionId)) throw Error("Invalid thread");
+    if (!store.snapshot().projects.some(p => p.id === projectId)) throw Error("That project no longer exists; refresh and try again");
+    const brief = cleanText(command.message, 12_000, "The task").trim();
+    if (!brief) throw Error("Say what the thread should do");
+    let work = starting.get(sessionId);
+    if (!work && store.projectFor(sessionId)) return sessionId;
+    if (!work) {
+      work = (async () => {
+        const sessions = ports.controller();
+        if (!sessions?.create || !sessions?.prompt) throw Error("This HUB cannot start threads");
+        const lead = await ports.openThread(projectId), created = await sessions.create({sessionId});
+        if (created?.sessionId !== sessionId) throw Error("HUB could not open the thread");
+        await store.change({action: "add", id: projectId, sessionId});
+        if (!ports.pending?.(sessionId)) ports.track(sessionId, lead, brief);
+        try { await sessions.prompt({requestId: sessionId.slice(8), sessionId, mode: "queue", content: [{type: "text", text: `${WORK_NOTE}\n\n${brief}`}]}, AbortSignal.timeout(30_000)); }
+        // Not started: asking again with the same id tries again.
+        catch (error) { await store.change({action: "detach", sessionId}).catch(() => {}); throw error; }
+      })();
+      starting.set(sessionId, work);
+      void work.finally(() => starting.delete(sessionId)).catch(() => {});
+    }
+    await work;
+    return sessionId;
+  };
 }
 
 /** Find a project by id or (case-insensitive) name. */
@@ -451,7 +521,7 @@ function installChatTools(ctx: any, characters: any, store: ProjectsStore, ready
       // Work that was handed out is done where it is, never handed on.
       if (delivery?.pending(header.id)) throw Error("This thread is the work itself. Do it here and end with your result.");
       const title = typeof args.title === "string" ? args.title.replace(/[\u0000-\u001f\s]+/g, " ").trim().slice(0, 80) : "";
-      const lead = store.threadOf(header.id) !== undefined, workNote = "(Work handed out by the main chat of this project. Do it completely and end with a short report of the result: what you made or found and anything still open. The report is passed back to that chat.)";
+      const lead = store.threadOf(header.id) !== undefined, workNote = WORK_NOTE;
       const earlier = typeof args.thread === "string" ? args.thread.trim() : "";
       if (earlier) {
         if (!lead) throw Error("Only a project's main chat can continue its threads.");

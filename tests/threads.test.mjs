@@ -187,6 +187,28 @@ test("a chat is unread from the end of a reply until it is opened, also after a 
   assert.deepEqual([again.since, again.isUnread("s", at(110)), again.isUnread("s", at(130))], [100, false, true]);
 });
 
+test("only the user closes work; new words open it again, and a restart keeps both", async t => {
+  const h = await harness(t, [{id: "session-a", title: "A", events: talk(), at: FUTURE}, {id: "session-old", title: "Old", events: [start, user("x", 5), reply("y", 6), end(undefined, 7)], at: 7}]);
+  const p = (await h.projects({action: "create", name: "Garden"})).projects[0];
+  for (const sessionId of ["session-a", "session-old"]) await h.projects({action: "add", id: p.id, sessionId});
+  assert.equal((await h.row("session-a")).resolved, false, "finished is not closed");
+  assert.equal((await h.row("session-old")).resolved, true, "what ended before this existed does not wait for a tap");
+  const act = async resolved => (await h.threads({action: "resolve", sessionId: "session-a", resolved})).threads.find(x => x.sessionId === "session-a");
+  assert.equal((await act(true)).resolved, true);
+  assert.equal((await act(false)).resolved, false);
+  await act(true);
+  h.open("session-a", talk()); h.push("session-a", user("One more thing")); h.push("session-a", start);
+  await until(async () => (await h.row("session-a")).resolved === false);
+  h.agents.get("session-a").status = "running";
+  h.push("session-a", {type: "tool/call", data: {callId: "c1", name: "hub_web_search"}});
+  assert.equal((await h.row("session-a")).doing, "hub_web_search");
+  assert.equal((await h.threads({action: "resolve", sessionId: "session-a", resolved: true})).status, 409, "not while it works");
+  const {ThreadMarks} = await import("../packages/harness-overlay/src/host/threads.ts"), file = join(h.dir, "closed.json");
+  const first = new ThreadMarks(file); await first.load(100); await first.resolve("s", true); await first.resolve("r", false);
+  const again = new ThreadMarks(file); await again.load(900);
+  assert.deepEqual([again.isResolved("s", 500), again.isResolved("r", 50), again.isResolved("new", 50), again.isResolved("new", 150)], [true, false, true, false]);
+});
+
 test("a project holds many threads; new ones know it from the first message", async t => {
   const h = await harness(t, [{id: "session-a", title: "A", events: talk()}]);
   const p = (await h.projects({action: "create", name: "Garden", instructions: "Metric units only."})).projects[0];

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtemp, readFile, stat} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {ProjectsStore, folderName, projectPrompt, installProjects, NOTE_FILE} from "../packages/harness-overlay/src/host/projects.ts";
+import {ProjectsStore, folderName, projectPrompt, installProjects, createThreadStarter, editedNote, relatedLines, NOTE_FILE} from "../packages/harness-overlay/src/host/projects.ts";
 
 const fresh = async () => {
   const dir = await mkdtemp(join(tmpdir(), "hub-projects-"));
@@ -84,6 +84,11 @@ test("chats in a project get the project prompt and can update the note through 
   const exec = {agent: {session: {header: {id: "session-trip"}}}};
   await tool.execute({action: "append", content: "Flights booked for 3 May"}, exec);
   assert.match(store.readNoteNow(p), /Flights booked for 3 May/);
+  const again = await tool.execute({action: "append", content: "Flights booked for 5 May instead"}, exec);
+  assert.match(again.check[0], /3 May/);
+  await tool.execute({action: "edit", find: again.check[0], content: ""}, exec);
+  assert.doesNotMatch(store.readNoteNow(p), /3 May/);
+  assert.match(store.readNoteNow(p), /5 May/);
   await assert.rejects(tool.execute({action: "read"}, {agent: {session: {header: {id: "session-other"}}}}), /not part of a project/);
   await dispose();
 });
@@ -123,6 +128,43 @@ test("a chat can open a new chat in its own project when the user asks", async (
   await assert.rejects(tools.hub_new_chat.execute({message: "x", project: "Missing"}, chat("session-a")), /No project called/);
   await assert.rejects(tools.hub_new_chat.execute({message: "x"}, chat("session-a", "plugin")), /only when the user asks/);
   await assert.rejects(tools.hub_new_chat.execute({message: "x"}, {agent: {session: {header: {id: "sub", origin: "subagent"}, snapshotEvents: () => []}}}), /Only a chat/);
+});
+
+test("a line of the note is corrected in place, and a new entry names the lines it may replace", () => {
+  const note = "# Trip\n\n- Hotel: Blue Harbour, two nights\n- Flights leave on 3 May\n- Budget 500 EUR\n";
+  assert.equal(editedNote(note, "- Flights leave on 3 May", "- Flights leave on 5 May"), note.replace("3 May", "5 May"));
+  assert.equal(editedNote(note, "- Flights leave on 3 May", ""), note.replace("- Flights leave on 3 May\n", ""), "the empty line goes too");
+  assert.equal(editedNote(note.replace(/\n/g, "\r\n"), "- Budget 500 EUR", "- Budget 600 EUR"), note.replace("500", "600"));
+  assert.throws(() => editedNote(note, "Train", "x"), /not in the note/);
+  assert.throws(() => editedNote(note, "- ", "x"), /more than once/);
+  assert.throws(() => editedNote(note, " ", "x"), /Give find/);
+  assert.deepEqual(relatedLines(note, "The hotel is now Green Harbour"), ["- Hotel: Blue Harbour, two nights"]);
+  assert.deepEqual(relatedLines(note, "Passport renewed"), []);
+});
+
+test("a thread the user starts on a project runs at once, once, and reports to its main chat", async () => {
+  const {created, prompts, store, sessionController} = await chatHarness(), tracked = [], pending = new Set();
+  const p = (await store.change({action: "create", name: "Noodle stand"})).projects[0];
+  const start = createThreadStarter(store, {controller: () => sessionController, openThread: async id => { assert.equal(id, p.id); return "session-lead"; },
+    track(...args) { tracked.push(args); pending.add(args[0]); }, pending: id => pending.has(id)});
+  const sessionId = "session-11111111-2222-4333-8444-555555555555", ask = {id: p.id, sessionId, message: " Compare three stoves "};
+  assert.deepEqual(await Promise.all([start(ask), start(ask)]), [sessionId, sessionId]);
+  await start(ask);
+  assert.deepEqual([created.length, prompts.length, tracked], [1, 1, [[sessionId, "session-lead", "Compare three stoves"]]]);
+  assert.match(prompts[0].content[0].text, /Work handed out[\s\S]*Compare three stoves$/);
+  assert.equal(store.projectFor(sessionId).id, p.id);
+  const other = sessionId.replace("session-1", "session-3");
+  await assert.rejects(start({...ask, sessionId: "fixture"}), /Invalid thread/);
+  await assert.rejects(start({...ask, sessionId: other, message: " "}), /Say what/);
+  await assert.rejects(start({...ask, sessionId: other, id: "gone"}), /no longer exists/);
+  // A task that did not get through can be sent again.
+  const prompt = sessionController.prompt;
+  sessionController.prompt = async () => { throw Error("busy"); };
+  await assert.rejects(start({...ask, sessionId: other}), /busy/);
+  assert.equal(store.projectFor(other), undefined);
+  sessionController.prompt = prompt;
+  await start({...ask, sessionId: other});
+  assert.deepEqual([prompts.length, tracked.length], [2, 2]);
 });
 
 test("a chat can find another chat by archived content after its title changed, without mutating it", async () => {

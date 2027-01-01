@@ -16,6 +16,7 @@ import {z} from "zod";
 import {unarchiveSession} from "./archive-web.ts";
 import {sharedBookmarks, type BookmarkStore} from "./bookmarks.ts";
 import {CHOICE_TOOL} from "./chat-choices.ts";
+import {openTool} from "./health.ts";
 import {isKnowledgeEvaluation} from "./knowledge-evidence.ts";
 import {MAIN_CHANNEL, type ProjectsStore} from "./projects.ts";
 
@@ -38,7 +39,7 @@ export const noThreadFacts = (): ThreadFacts => ({used: false, line: null, role:
 
 function plainLine(content: unknown): string {
   const text = Array.isArray(content) ? content.filter((b: any) => b?.type === "text" && typeof b.text === "string").map((b: any) => b.text).join(" ").slice(0, 4000) : "";
-  const plain = text.replace(/^\((?:Background work HUB started|Opened by HUB)[^)]*\)\s*/, "").replace(/```[\s\S]*?(```|$)/g, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+  const plain = text.replace(/^\((?:Background work HUB started|Opened by HUB|Work handed out by)[^)]*\)\s*/, "").replace(/```[\s\S]*?(```|$)/g, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[#*_`>|]+/g, " ").replace(/\s+/g, " ").trim();
   const points = [...plain];
   return points.length > LINE ? points.slice(0, LINE - 1).join("").trimEnd() + "…" : plain;
@@ -83,7 +84,7 @@ export function threadState(facts: ThreadFacts | undefined, running: boolean): T
 
 export interface ThreadRow {
   sessionId: string; title: string; updatedAt: number; projectId?: string; state: ThreadState;
-  unread: boolean; pinned: boolean; archived: boolean; line?: string; lineRole?: "user" | "assistant"; snippet?: string;
+  unread: boolean; pinned: boolean; archived: boolean; /** The user marked this work as done. */ resolved: boolean; /** The tool in use right now. */ doing?: string; line?: string; lineRole?: "user" | "assistant"; snippet?: string;
 }
 export interface ThreadList { revision: number; threads: ThreadRow[]; partial?: true; textSearch?: false; sessionId?: string }
 export type ThreadCommand =
@@ -91,6 +92,7 @@ export type ThreadCommand =
   | {action: "pin"; sessionId: string; pinned: boolean}
   | {action: "unread"; sessionId: string; unread: boolean}
   | {action: "archive"; sessionId: string; archived: boolean}
+  | {action: "resolve"; sessionId: string; resolved: boolean}
   | {action: "move"; sessionId: string; projectId: string | null}
   | {action: "copy"; sessionId: string; title?: string}
   | {action: "stop"; sessionId: string}
@@ -98,7 +100,7 @@ export type ThreadCommand =
 
 /** When each chat was last read, and which new chats were never used. */
 export class ThreadMarks {
-  private state = {version: 1, since: 0, read: {} as Record<string, number>, unread: [] as string[], unused: [] as string[]};
+  private state = {version: 1, since: 0, read: {} as Record<string, number>, unread: [] as string[], unused: [] as string[], /** 0: open again. */ resolved: {} as Record<string, number>, resolvedSince: 0};
   private writing: Promise<unknown> = Promise.resolve();
   readonly file: string;
   constructor(file: string) { this.file = file; }
@@ -107,16 +109,27 @@ export class ThreadMarks {
       const raw = JSON.parse(await readFile(this.file, "utf8"));
       const ids = (v: unknown) => Array.isArray(v) ? v.filter((id): id is string => typeof id === "string") : [];
       if (Number.isSafeInteger(raw?.since)) {
-        this.state = {version: 1, since: raw.since, read: Object.fromEntries(Object.entries(raw.read ?? {}).filter((e): e is [string, number] => typeof e[1] === "number")), unread: ids(raw.unread), unused: ids(raw.unused)};
+        this.state = {version: 1, since: raw.since, read: Object.fromEntries(Object.entries(raw.read ?? {}).filter((e): e is [string, number] => typeof e[1] === "number")), unread: ids(raw.unread), unused: ids(raw.unused),
+          resolved: Object.fromEntries(Object.entries(raw.resolved ?? {}).filter((e): e is [string, number] => typeof e[1] === "number")), resolvedSince: Number.isSafeInteger(raw.resolvedSince) ? raw.resolvedSince : now};
+        if (!Number.isSafeInteger(raw.resolvedSince)) await this.save();
         return;
       }
     } catch { /* first start, or an unreadable file: only read marks are lost */ }
     // Everything finished before now counts as read.
-    this.state.since = now;
+    this.state.since = now; this.state.resolvedSince = now;
     await this.save();
   }
   get since() { return this.state.since; }
   get unused(): readonly string[] { return this.state.unused; }
+  /** Only the user closes work. What had ended before there was a way to do
+   * so counts as closed, or every old thread would wait for a tap. */
+  isResolved(id: string, endedAt: number): boolean {
+    const at = this.state.resolved[id];
+    return at === undefined ? endedAt < this.state.resolvedSince : at > 0;
+  }
+  resolve(id: string, resolved: boolean, now = Date.now()) { this.state.resolved[id] = resolved ? now : 0; return this.save(); }
+  /** New words in closed work open it again. */
+  reopen(id: string) { return this.state.resolved[id] === 0 ? this.writing : this.resolve(id, false); }
   isUnread(id: string, facts: ThreadFacts | undefined): boolean {
     if (this.state.unread.includes(id)) return true;
     if (!facts?.endedAt || facts.end === "stopped" || facts.role === "user" && facts.at > facts.endedAt) return false;
@@ -243,9 +256,11 @@ export function installThreads(ctx: any, characters: any, store: ProjectsStore, 
     const pinned = new Set((await bookmarks.read().catch(() => ({sessionIds: [] as string[]}))).sessionIds), archived = new Set<string>(service("workspaceRegistry")?.archivedSessionIds ?? []);
     return items.map(i => {
       const now = threadState(i.facts, i.running), state = now === "failed" && !marks.isFresh(i.sessionId, i.facts) ? "idle" : now;
-      const projectId = store.placeOf({id: i.sessionId, parentSession: i.parentSession})?.id;
+      const projectId = store.placeOf({id: i.sessionId, parentSession: i.parentSession})?.id, lead = store.threadOf(i.sessionId) !== undefined;
+      const doing = state === "working" ? openTool(session(i.sessionId)?.snapshotEvents?.() ?? []) : undefined;
       return {sessionId: i.sessionId, title: (i.title ?? "Untitled conversation").slice(0, 240), updatedAt: i.updatedAt, ...(projectId ? {projectId} : {}), state,
-        unread: marks.isUnread(i.sessionId, i.facts), pinned: pinned.has(i.sessionId), archived: archived.has(i.sessionId), ...(i.facts?.line ? {line: i.facts.line, lineRole: i.facts.role ?? undefined} : {})};
+        unread: marks.isUnread(i.sessionId, i.facts), pinned: pinned.has(i.sessionId), archived: archived.has(i.sessionId),
+        resolved: !lead && state === "idle" && marks.isResolved(i.sessionId, i.facts?.endedAt || i.updatedAt), ...(doing ? {doing} : {}), ...(i.facts?.line ? {line: i.facts.line, lineRole: i.facts.role ?? undefined} : {})};
     }).sort((a, b) => b.updatedAt - a.updatedAt);
   };
 
@@ -318,6 +333,13 @@ export function installThreads(ctx: any, characters: any, store: ProjectsStore, 
         await registry.archiveSession(id);
         break;
       }
+      case "resolve": {
+        if (store.threadOf(id) !== undefined) throw Error("The main chat of a project stays open.");
+        if (flag(command.resolved) && item.running) throw Error("It is still working. Stop it first, or wait for the result.");
+        await marks.resolve(id, command.resolved);
+        if (command.resolved) await marks.mark(id, false);
+        break;
+      }
       case "move": {
         if (isMain) throw Error("The main chat stays outside the projects. Continue it in a copy to use it in one.");
         if (command.projectId === null) await store.change({action: "detach", sessionId: id});
@@ -359,6 +381,7 @@ export function installThreads(ctx: any, characters: any, store: ProjectsStore, 
     const id = opened?.header?.id;
     if (typeof id !== "string") return;
     if (store.isDraft(id)) void store.keepDraft(id).catch(() => {});
+    if (event.type === "user/message" && event.data?.source?.kind === "user" && store.projectFor(id)) void loaded.then(() => marks.reopen(id)).catch(() => {});
     if (marks.unused.includes(id)) void marks.setUnused(id, false).catch(() => {});
   }, {global: true});
   const offClosed = ctx.on?.("session/disposed", (gone: any) => {

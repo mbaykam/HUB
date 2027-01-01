@@ -60,20 +60,25 @@ export class Health {
 
 const FOLDER = () => join(process.env.DSH_HOME ?? join(homedir(), ".dsh"), "hub-health");
 
+/** The tool a running turn waits for, by name. */
+export function openTool(events: readonly any[]): string | undefined {
+  const done = new Set<string>();
+  for (let n = events.length - 1, seen = 0; n >= 0 && seen < 60; n--, seen++) {
+    const e = events[n];
+    if (e.type === "tool/result") { const c = e.data?.message?.source?.callId ?? e.data?.callId; if (c) done.add(c); }
+    if (e.type === "tool/call" && !done.has(e.data?.callId)) return String(e.data?.name ?? "").slice(0, 60) || undefined;
+    if (e.type === "turn/start") return undefined;
+  }
+  return undefined;
+}
+
 /** What every busy agent is doing right now: the kind of chat and its open tool. */
 export function runningWork(agents: readonly any[]): string[] {
   const names: string[] = [];
   for (const agent of agents) {
     if (agent?.status !== "running") continue;
     const id = String(agent.session?.header?.id ?? agent.id ?? ""), kind = id.startsWith("hub-") ? id.replace(/-[0-9a-f]{8}-[0-9a-f-]{27}.*$/i, "") : agent.session?.header?.origin === "subagent" ? "helper" : "chat";
-    let tool: string | undefined;
-    const events = agent.session?.snapshotEvents?.() ?? [], done = new Set<string>();
-    for (let n = events.length - 1, seen = 0; n >= 0 && seen < 60; n--, seen++) {
-      const e = events[n];
-      if (e.type === "tool/result") { const c = e.data?.message?.source?.callId ?? e.data?.callId; if (c) done.add(c); }
-      if (e.type === "tool/call" && !done.has(e.data?.callId)) { tool = String(e.data?.name ?? "").slice(0, 60); break; }
-      if (e.type === "turn/start") break;
-    }
+    const tool = openTool(agent.session?.snapshotEvents?.() ?? []);
     names.push(tool ? `${kind}: ${tool}` : kind);
   }
   return names.slice(0, 20);
