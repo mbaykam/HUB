@@ -255,7 +255,9 @@ export function installChatQuotaResume(ctx:any,characters:any):()=>void{
   const inspection=(agent:any):ResumeInspection|undefined=>{
     const id=agent?.id;if(typeof id!=="string")return;
     const events=agent.session.snapshotEvents(),c=characters.effectiveCharacter(id),selected=characters.store.selected(id,characters.store.snapshot());
-    const config=agent.session.requestHeader?.()?.config;
+    const used=agent.session.requestHeader?.()?.config;
+    // A reply of the mode's second model does not change which one the chat waits for.
+    const config=(used?.provider&&used.model?characters.ownRoute?.(id,used):undefined)??used;
     const route:ResumeRoute|undefined=typeof config?.provider==="string"&&typeof config?.model==="string"?{provider:config.provider,model:config.model,...(typeof config.reasoningEffort==="string"?{reasoningEffort:config.reasoningEffort}:{})}:selected?.route;
     if(!route)return;
     const header=agent.session.header;

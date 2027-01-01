@@ -22,8 +22,8 @@ extension HubHomeView {
             } label: { HubRoundIcon(systemName: "plus") }
                 .accessibilityLabel("Add to your brain")
         } status: {
-            connectionRow
-            if model.knowledge == nil, model.connection == .connected {
+            connectionRow(for: .graph)
+            if model.knowledge == nil, model.connection == .connected, !model.missing.contains(.graph) {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             }
         }

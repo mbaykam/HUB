@@ -107,6 +107,32 @@ export class MailExpectStore {
   }
 }
 
+/** What the Schedule page shows of a wait: never the search itself. */
+export interface MailWaitView {id: string; what: string; status: MailExpect["status"]; createdAt: number; until: number; checkedAt?: number; account?: string; sessionId: string; found?: {from: string; subject: string}}
+export interface MailWaits {list(): MailWaitView[]; cancel(id: string): Promise<unknown>; until(id: string, at: number): Promise<unknown>}
+/** Waits still open, and those that ended within the last three days. */
+export function waitView(waits: readonly MailExpect[], now = Date.now()): MailWaitView[] {
+  return waits.filter(w => w.status === "waiting" || w.status !== "cancelled" && now - Math.min(w.until, w.checkedAt ?? w.until) < 3 * 24 * HOUR)
+    .map(({id, what, status, createdAt, until, checkedAt, account, sessionId, found}) => ({id, what, status, createdAt, until, sessionId,
+      ...(checkedAt ? {checkedAt} : {}), ...(account ? {account} : {}), ...(found ? {found: {from: found.from, subject: found.subject}} : {})}));
+}
+export function mailWaits(store: MailExpectStore, ready: Promise<unknown>, clock: () => number = Date.now): MailWaits {
+  const open = async (id: string) => { await ready; const wait = store.waits.find(w => w.id === id && w.status === "waiting"); if (!wait) throw Error("HUB no longer waits for this email"); return wait; };
+  return {
+    list: () => waitView(store.waits, clock()),
+    cancel: async id => store.cancel(id, (await open(id)).sessionId),
+    until: async (id, at) => {
+      const wait = await open(id), now = clock();
+      if (!Number.isSafeInteger(at) || at < now + 5 * 60_000 || at > now + 336 * HOUR + 60_000) throw Error("HUB waits up to two weeks for an email");
+      wait.until = at; await store.save(); return wait;
+    },
+  };
+}
+export async function changeMailWait(waits: MailWaits | undefined, command: any) {
+  if (!waits) throw Error("Mail is not ready yet; try again in a moment");
+  return command.action === "mail-cancel" ? waits.cancel(String(command.id ?? "")) : waits.until(String(command.id ?? ""), Number(command.at));
+}
+
 export interface ExpectPorts {
   search(wait: MailExpect, signal: AbortSignal): Promise<MailHit[]>;
   notify(wait: MailExpect): Promise<void>;

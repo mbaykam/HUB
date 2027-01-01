@@ -1,7 +1,7 @@
 {
   "name": "@lencx/minke-remote-access",
   "description": "HUB optional private remote-access lifecycles",
-  "version": "1.10.80",
+  "version": "1.10.81",
   "private": true,
   "type": "module",
   "scripts": {

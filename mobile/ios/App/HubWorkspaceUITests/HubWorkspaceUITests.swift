@@ -523,6 +523,207 @@ final class HubWorkspaceUITests: XCTestCase {
         capture("New to-do")
     }
 
+    /// The Schedule page: what comes up, what repeats, what is watched, and
+    /// the birthdays in one row; each thing has its own settings.
+    @MainActor
+    func testScheduleAndItsSettings() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-schedule-tile"])
+        let tile = app.buttons["hub.tile.schedule"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 20))
+        if !waitUntilHittable(tile, timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(tile, timeout: 5))
+        XCTAssertTrue(tile.label.contains("1 failed"), tile.label)
+        sleep(1)
+        capture("Home with the schedule")
+        tile.tap()
+        XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Coming up"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Bora's birthday"].exists, "Birthdays stay folded away")
+        sleep(1)
+        capture("Schedule")
+        app.swipeUp()
+        let birthdays = app.descendants(matching: .any)["hub.schedule.birthdays"].firstMatch
+        for _ in 0..<3 where !waitUntilHittable(birthdays, timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(birthdays, timeout: 5))
+        sleep(1)
+        capture("Schedule further down")
+        birthdays.tap()
+        XCTAssertTrue(app.staticTexts["Bora's birthday"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        capture("Schedule birthdays")
+        app.staticTexts["Bora's birthday"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Bora's birthday"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["5 days before"].firstMatch.exists)
+        sleep(1)
+        capture("One birthday")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
+
+        let watch = app.descendants(matching: .any)["hub.schedule.job.job-watch"].firstMatch
+        for _ in 0..<5 where !waitUntilHittable(watch, timeout: 1) { app.swipeDown() }
+        XCTAssertTrue(waitUntilHittable(watch, timeout: 5))
+        watch.tap()
+        let runner = app.descendants(matching: .any)["hub.schedule.runner"].firstMatch
+        XCTAssertTrue(runner.waitForExistence(timeout: 5))
+        sleep(1)
+        capture("Settings of a watch")
+        runner.tap()
+        let smart = app.buttons["hub.schedule.runner.Smart"].firstMatch
+        XCTAssertTrue(waitUntilHittable(smart, timeout: 8))
+        sleep(1)
+        capture("What a task runs on")
+        smart.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND selected == true", "hub.schedule.runner.Smart")).firstMatch.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Smart"].firstMatch.waitForExistence(timeout: 5), "The new choice shows at once")
+        app.descendants(matching: .any)["hub.schedule.tellWhen"].firstMatch.tap()
+        XCTAssertTrue(app.textViews["hub.schedule.editor"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("When to tell me")
+        app.navigationBars.buttons.firstMatch.tap()
+        let stop = app.descendants(matching: .any)["hub.schedule.stop"].firstMatch
+        XCTAssertTrue(waitUntilHittable(stop, timeout: 5))
+        stop.tap()
+        XCTAssertTrue(app.switches["hub.schedule.stop.told"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("When a watch stops")
+    }
+
+    /// A task that ran on another model, one that failed, a reminder and an email.
+    @MainActor
+    func testScheduleResults() {
+        let app = readFixtureApp()
+        let tile = app.buttons["hub.tile.schedule"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 20))
+        if !waitUntilHittable(tile, timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(tile, timeout: 5))
+        tile.tap()
+        XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 8))
+        for (id, picture) in [("job.job-reminder", "Settings of a reminder"), ("job.job-task", "Settings of a task"), ("job.job-backup", "A task that failed"), ("mail.mail-1", "An awaited email"), ("job.job-page", "A watched page")] {
+            let row = app.descendants(matching: .any)["hub.schedule." + id].firstMatch
+            for _ in 0..<3 where !waitUntilHittable(row, timeout: 1) { app.swipeUp() }
+            XCTAssertTrue(waitUntilHittable(row, timeout: 5), id)
+            row.tap()
+            XCTAssertTrue(app.navigationBars["Schedule"].waitForNonExistence(timeout: 5))
+            sleep(1)
+            capture(picture)
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
+        }
+    }
+
+    /// The tile at half a row: the next thing alone.
+    @MainActor
+    func testSmallScheduleTile() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-small-schedule-tile"])
+        let tile = app.buttons["hub.tile.schedule"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 20))
+        if !waitUntilHittable(tile, timeout: 2) { app.swipeUp() }
+        sleep(1)
+        capture("Small schedule tile")
+    }
+
+    /// The same page with the large type of the accessibility settings.
+    @MainActor
+    func testScheduleWithLargeText() {
+        let app = readFixtureApp(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        XCTAssertTrue(app.buttons["Workspace tools"].waitForExistence(timeout: 20))
+        app.buttons["Workspace tools"].tap()
+        let entry = app.buttons["Schedule"].firstMatch
+        XCTAssertTrue(waitUntilHittable(entry, timeout: 5))
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 8))
+        sleep(1)
+        capture("Schedule with large text")
+        let watch = app.descendants(matching: .any)["hub.schedule.job.job-watch"].firstMatch
+        for _ in 0..<6 where !waitUntilHittable(watch, timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(watch, timeout: 5))
+        watch.tap()
+        XCTAssertTrue(app.navigationBars["Schedule"].waitForNonExistence(timeout: 5))
+        sleep(1)
+        capture("Settings of a watch with large text")
+    }
+
+    /// With HUB before 1.10.81 on the PC the page still works, without the
+    /// settings that HUB cannot keep yet.
+    @MainActor
+    func testScheduleWithAnOlderHUB() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-older-hub"])
+        XCTAssertTrue(app.buttons["hub.tile.stocks"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["hub.tile.schedule"].exists)
+        app.buttons["Workspace tools"].tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["Schedule"].firstMatch, timeout: 5))
+        app.buttons["Schedule"].firstMatch.tap()
+        let task = app.descendants(matching: .any)["hub.schedule.job.job-task"].firstMatch
+        XCTAssertTrue(waitUntilHittable(task, timeout: 8))
+        task.tap()
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["hub.schedule.runner"].firstMatch.exists)
+        sleep(1)
+        capture("A task with an older HUB")
+    }
+
+    /// A reply of the mode's second model says so, and why.
+    @MainActor
+    func testAnotherModelAnswersInAChat() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture", "--hub-native-second-model"])
+        openMain(app)
+        XCTAssertTrue(app.descendants(matching: .any)["hub.chat.modelSwitch"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Another Model took over"].exists, "The mark says it once")
+        sleep(1)
+        capture("Another model answered")
+    }
+
+    /// A mode's settings have the model that takes over.
+    @MainActor
+    func testAModeHasAFallbackModel() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
+        openMain(app)
+        let button = app.buttons["hub.chat.mode"].firstMatch
+        XCTAssertTrue(waitUntilHittable(button, timeout: 15))
+        button.tap()
+        XCTAssertTrue(waitUntilHittable(app.buttons["Edit modes"].firstMatch, timeout: 5))
+        app.buttons["Edit modes"].firstMatch.tap()
+        let row = app.descendants(matching: .any)["hub.modes.row.Study"].firstMatch
+        XCTAssertTrue(waitUntilHittable(row, timeout: 8))
+        sleep(1)
+        capture("Modes with a fallback model")
+        row.tap()
+        let fallback = app.descendants(matching: .any)["hub.mode.fallback"].firstMatch
+        XCTAssertTrue(fallback.waitForExistence(timeout: 8))
+        for _ in 0..<4 where !waitUntilHittable(fallback, timeout: 1) { app.swipeUp() }
+        sleep(1)
+        capture("The fallback model of a mode")
+        fallback.tap()
+        let same = app.buttons["hub.model.fixture/fixture-small"].firstMatch
+        XCTAssertTrue(app.navigationBars["Fallback model"].waitForExistence(timeout: 5))
+        for _ in 0..<3 where !waitUntilHittable(same, timeout: 1) {
+            let provider = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sample Provider")).firstMatch
+            if provider.exists { provider.tap() } else { app.swipeUp() }
+        }
+        same.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Both models are from")).firstMatch.waitForExistence(timeout: 5),
+                      "One used-up plan would stop both")
+        sleep(1)
+        capture("Two models from one provider")
+    }
+
+    /// What did not load after a few quiet tries is said on its own page only.
+    @MainActor
+    func testAPageSaysWhatItIsMissing() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-missing-data"])
+        XCTAssertTrue(app.descendants(matching: .any)["hub.home.missing"].firstMatch.waitForExistence(timeout: 20))
+        sleep(1)
+        capture("Home with an old calendar")
+        app.buttons["hub.tab.brain"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Your notes and their connections did not load."].firstMatch.waitForExistence(timeout: 8))
+        sleep(1)
+        capture("Brain that did not load")
+        app.buttons["hub.tab.data"].firstMatch.tap()
+        sleep(1)
+        XCTAssertFalse(waitUntilHittable(app.descendants(matching: .any)["hub.home.missing"].firstMatch, timeout: 1), "Data has all it needs")
+    }
+
     /// The Apps tab: apps open full screen, a long press has their options.
     @MainActor
     func testAppsTab() {
@@ -1018,6 +1219,51 @@ final class HubWorkspaceUITests: XCTestCase {
         openTab("assistant", app)
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "Is oat milk fine for", "What was typed is still there")
+    }
+
+    /// The first message of a new chat stays in sight while HUB takes it in.
+    /// Then the assistant types, and its answer has its form from the start.
+    @MainActor
+    func testFirstMessageStaysAndTheAnswerKeepsItsForm() {
+        let app = readFixtureApp(extraArguments: ["--hub-native-chat-fixture"])
+        openTab("assistant", app)
+        let draft = app.descendants(matching: .any)["hub.chat.draft"].firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        let words = "Is oat milk fine for pancakes"
+        draft.typeText(words)
+        let send = app.buttons["hub.chat.send"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: send)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        send.tap()
+        let message = app.staticTexts[words].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "Shown at once")
+        let typing = app.descendants(matching: .any)["hub.chat.typing"].firstMatch
+        XCTAssertTrue(typing.waitForExistence(timeout: 5), "The assistant is typing")
+        XCTAssertGreaterThan(typing.frame.minY, message.frame.minY, "Under the message")
+        XCTAssertFalse(app.staticTexts["Thinking"].exists)
+        capture("Typing bubble in a new chat")
+        let end = Date().addingTimeInterval(11)
+        while Date() < end { XCTAssertTrue(message.exists, "The message never leaves the chat") }
+
+        let writing = app.descendants(matching: .any)["hub.chat.writing"].firstMatch
+        XCTAssertTrue(writing.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Yes, it is"].waitForExistence(timeout: 5), "A heading without its marks")
+        XCTAssertTrue(app.staticTexts["120 ml"].waitForExistence(timeout: 8), "A table while it is written")
+        XCTAssertTrue(app.staticTexts["It browns a little"].waitForExistence(timeout: 5), "Half a link is only its words")
+        XCTAssertTrue(app.buttons["hub.chat.stop"].exists, "It is still being written")
+        XCTAssertFalse(typing.exists, "The words are there now")
+        let raw = NSPredicate(format: "label CONTAINS '**' OR label CONTAINS '##' OR label CONTAINS '|--' OR label CONTAINS ']('")
+        XCTAssertFalse(app.staticTexts.matching(raw).firstMatch.exists, "No marks in sight")
+        capture("Answer while it is written")
+        let title = app.staticTexts["Yes, it is"].frame
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: writing)
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed)
+        XCTAssertEqual(app.staticTexts["Yes, it is"].frame.height, title.height, accuracy: 1, "It looks the same when it is done")
+        XCTAssertFalse(typing.exists)
+        XCTAssertTrue(message.exists)
+        sleep(1)
+        capture("Answer when it is done")
     }
     /// The Notes tab: write a note, come back to it, find it again.
     @MainActor
@@ -1598,10 +1844,20 @@ final class HubWorkspaceUITests: XCTestCase {
         let when = app.textViews["hub.skill.when"]
         when.tap()
         when.typeText("When I bake bread")
-        content.tap()
-        content.typeText("Start the dough in the morning.")
+        // What is missing is said, instead of a button that does nothing.
         let save = app.buttons["hub.skill.save"]
         XCTAssertTrue(save.isEnabled)
+        XCTAssertTrue(app.buttons["Cancel"].exists, "Changes are not lost by going back")
+        save.tap()
+        let refusal = app.alerts["Not saved"]
+        XCTAssertTrue(refusal.waitForExistence(timeout: 5))
+        XCTAssertTrue(refusal.staticTexts["Write what to do. That is the skill itself."].exists)
+        sleep(1)
+        capture("Skill that cannot be saved yet")
+        refusal.buttons["OK"].tap()
+        sleep(1)
+        content.tap()
+        content.typeText("Start the dough in the morning.")
         save.tap()
         let bread = app.buttons["hub.skills.open.bread-day"]
         XCTAssertTrue(waitUntilHittable(bread, timeout: 8), "It stands with the user's own")

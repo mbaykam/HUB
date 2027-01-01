@@ -98,6 +98,8 @@ struct HubCharacterRequestView: View {
 struct HubCatalogModelPicker: View {
     let catalog: HubModelCatalog
     @Binding var selection: String
+    var title: LocalizedStringKey = "Model"
+    var emptyLabel: LocalizedStringKey = "No model"
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var filter = Filter.all
@@ -183,11 +185,11 @@ struct HubCatalogModelPicker: View {
                 }
             }
             Section {
-                Button("No model") { selection = ""; dismiss() }.foregroundStyle(.secondary)
+                Button(emptyLabel) { selection = ""; dismiss() }.foregroundStyle(.secondary)
             }
         }
         .hubSearchBar("Find a model", text: $query)
-        .navigationTitle("Model")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if let current = catalog.models.first(where: { $0.id == selection }) { open.insert(current.provider) }

@@ -317,6 +317,11 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                               HubConversationChoice(sessionId: "fixture-drill", title: "Which drill bit for birch plywood", updatedAt: now - 90_000_000),
                               HubConversationChoice(sessionId: "fixture-train", title: "Train times to the coast and a place to stay near the harbour", updatedAt: now - 400_000_000)]
         home.connection = .connected
+        if ProcessInfo.processInfo.arguments.contains("--hub-native-missing-data") {
+            // As after a few tries that did not work: no graph, and an old calendar.
+            home.missing = [.graph, .planner]
+            home.knowledge = nil
+        }
         if Self.voiceBarFixture {
             home.voiceCall = HubVoiceCallSummary(sessionID: "fixture-work", status: "Listening", muted: false,
                                                  hearing: "Can you show me where the reset button is", startedAt: Date().addingTimeInterval(-43))
@@ -598,7 +603,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         if !force, connected, server != nil, let conversationAPI, let last = lastHomeCheck,
            ProcessInfo.processInfo.systemUptime - last < 1_800, let attempt = homeState.renew() {
             home.refreshing = true
-            home.incomplete = false
+            home.missing = []
             probe?.cancel()
             probe = Task { [weak self] in
                 guard let self else { return }
@@ -609,7 +614,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 _ = await (knowledge, planner, chats, work)
                 guard !Task.isCancelled, self.showingHome, self.homeState.isCurrent(attempt) else { return }
                 self.home.refreshing = false
-                if !self.home.incomplete { self.lastHomeCheck = ProcessInfo.processInfo.systemUptime }
+                if self.home.missing.isEmpty { self.lastHomeCheck = ProcessInfo.processInfo.systemUptime }
             }
             return
         }
@@ -618,7 +623,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         connected = false
         home.connection = homeState.connection
         home.refreshing = false
-        home.incomplete = false
+        home.missing = []
         guard let server, let uiAPI, let conversationAPI else { return }
         probe?.cancel()
         probe = Task { [weak self] in
@@ -644,7 +649,7 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
                 guard !Task.isCancelled, self.showingHome, self.homeState.isCurrent(attempt) else { return }
                 self.home.refreshing = false
                 let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
-                if !self.home.incomplete {
+                if self.home.missing.isEmpty {
                     self.launchLog.info("Native Home live data ready in \(elapsed, privacy: .public) ms")
                 }
                 await self.saveWebSession(server)
@@ -754,20 +759,20 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     private func loadHomeKnowledge(_ api: HubConversationAPI, attempt: UInt64) async {
         do {
-            let value = try await api.knowledge()
+            let value = try await loading(.graph) { try await api.knowledge() }
             if showingHome, !Task.isCancelled, homeState.isCurrent(attempt), home.knowledge != value { home.knowledge = value }
-        } catch { homeDataFailed(error, attempt: attempt) }
+        } catch { homeDataFailed(error, .graph, attempt: attempt) }
     }
 
     private func loadHomePlanner(_ api: HubConversationAPI, attempt: UInt64) async {
         do {
-            let value = try await api.planner()
+            let value = try await loading(.planner) { try await api.planner() }
             if showingHome, !Task.isCancelled, homeState.isCurrent(attempt), !home.plannerSaving,
                plannerIsSaved || (value.revision ?? 0) >= (home.planner?.revision ?? 0) {
                 home.planner = value
                 plannerIsSaved = false
             }
-        } catch { homeDataFailed(error, attempt: attempt) }
+        } catch { homeDataFailed(error, .planner, attempt: attempt) }
     }
 
     private func changeHomePlanner(_ operation: (HubConversationAPI) async throws -> HubHomePlanner) async -> Bool {
@@ -803,12 +808,12 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
 
     private func loadHomeChats(_ api: HubConversationAPI, attempt: UInt64) async {
         do {
-            let value = try await api.list()
+            let value = try await loading(.chats) { try await api.list() }
             if showingHome, !Task.isCancelled, homeState.isCurrent(attempt) {
                 if home.conversations != value.conversations { home.conversations = value.conversations }
                 if let server { Self.saveChats(value.conversations, for: server) }
             }
-        } catch { homeDataFailed(error, attempt: attempt) }
+        } catch { homeDataFailed(error, .chats, attempt: attempt) }
     }
 
     private static func chatsKey(_ server: HubServer) -> String { "hub.home.chats." + server.origin.absoluteString }
@@ -832,17 +837,25 @@ final class HubConnectionViewController: UIViewController, WKNavigationDelegate,
         } catch {
             guard showingHome, !Task.isCancelled, homeState.isCurrent(attempt) else { return }
             home.workUnavailable = true
-            if error as? HubAttachmentError == .signInRequired { homeDataFailed(error, attempt: attempt) }
+            if error as? HubAttachmentError == .signInRequired { homeDataFailed(error, nil, attempt: attempt) }
         }
     }
 
-    private func homeDataFailed(_ error: Error, attempt: UInt64) {
+    /// Tries a few times before the page says that something is missing. HUB
+    /// keeps a note of each failure, so it can be found later which one it was.
+    private func loading<Value>(_ what: HubHomeData, _ load: () async throws -> Value) async throws -> Value {
+        try await HubQuietRetry.run(failed: { attempt, error in
+            HubDiagnostics.note("app", "load-\(what.rawValue)-failed", "try \(attempt): \(HubQuietRetry.reason(error))")
+        }, load)
+    }
+
+    private func homeDataFailed(_ error: Error, _ what: HubHomeData?, attempt: UInt64) {
         guard showingHome, !Task.isCancelled, homeState.isCurrent(attempt) else { return }
         if error as? HubAttachmentError == .signInRequired {
             let next = homeState.begin(hasServer: server != nil)
             homeConnectionFailed(error, attempt: next)
-        } else {
-            home.incomplete = true
+        } else if let what {
+            home.missing.insert(what)
         }
     }
 
@@ -1447,8 +1460,8 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
     // MARK: Home tiles
 
     private static let tilesLock = NSLock()
-    private static var tilesRevision = 1, tilesHidden = HubHomeTiles.hiddenAtFirst, tilesOrder = HubHomeTiles.builtIn
-    private static var tilesSizes: [String: String] = [:]
+    private static var tilesRevision = 1, tilesHidden = HubHomeTiles.hiddenAtFirst, tilesOrder = HubScheduleFixture.tiles
+    private static var tilesSizes: [String: String] = HubScheduleFixture.tileSizes
     /// With this argument Home has tiles the assistant made, and a few seconds
     /// later the assistant swaps Stocks for another one.
     private static let madeTiles = ProcessInfo.processInfo.arguments.contains("--hub-native-tiles-fixture")
@@ -1531,6 +1544,10 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
             respond(with: answer)
             return
         }
+        if let answer = HubScheduleFixture.shared.answer(for: request, body: requestJSON) {
+            respond(with: answer)
+            return
+        }
         if let answer = HubSkillsFixture.shared.answer(for: request, body: requestJSON) {
             respond(with: answer)
             return
@@ -1543,6 +1560,15 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
            let args = (envelope["payload"] as? [String: Any])?["args"] as? [String: Any],
            let session = (args["request"] as? [String: Any])?["sessionId"] as? String {
             respond(with: rpcResult(id, value: ["sessionId": session]))
+            return
+        }
+        if request.url?.path == "/api/session/prompt", ProcessInfo.processInfo.arguments.contains("--hub-native-chat-fixture"),
+           let envelope = rpcEnvelope("session/prompt"), let id = envelope["rpcId"] as? String,
+           let args = (envelope["payload"] as? [String: Any])?["args"] as? [String: Any], let prompt = args["request"] as? [String: Any],
+           let session = prompt["sessionId"] as? String, session.hasPrefix("session-"),
+           let words = (prompt["content"] as? [[String: Any]])?.first?["text"] as? String {
+            respond(with: rpcResult(id, value: ["accepted": true]))
+            Task { await HubWorkspaceChatFixture.shared.answer(words, in: session) }
             return
         }
         if request.url?.path == "/api/hub/artifacts", request.httpMethod == "GET",
@@ -1729,20 +1755,6 @@ private final class HubWorkspaceFixtureProtocol: URLProtocol {
                  "checkpoint":{"summary":"Changes from the last three weeks are collected.","nextAction":"Draft the release notes."}}]}
             """#.utf8)
         }
-        if request.httpMethod == "GET", url.path == "/api/hub/schedule",
-           request.value(forHTTPHeaderField: "x-hub-schedule") == "1" {
-            return Data(#"""
-            {"revision":4,"heartbeat":{"enabled":true,"everyMinutes":60,"start":"08:00","end":"23:00","timezone":"Europe/Istanbul",
-              "checklist":"Anything due today in my planner I have not done\nReplies I am waiting for in mail","nextAt":1763445600000,
-              "last":{"at":1763442000000,"status":"completed","text":"Nothing needed your attention."}},
-             "jobs":[
-              {"id":"job-reminder","name":"Test screen sharing","kind":"reminder","text":"Start a call and share your screen with HUB.",
-               "when":{"kind":"once","at":1763449200000},"enabled":true,"state":"active","status":"scheduled","nextAt":1763449200000},
-              {"id":"job-task","name":"Weekday news brief","kind":"task","text":"Find the three most important tech headlines and summarize them.",
-               "when":{"kind":"daily","hour":8,"minute":30,"days":[1,2,3,4,5],"timezone":"Europe/Istanbul"},"enabled":true,"state":"active",
-               "status":"scheduled","nextAt":1763530200000,"last":{"at":1763443800000,"status":"completed","text":"Sent three headlines."}}]}
-            """#.utf8)
-        }
         if request.httpMethod == "GET", url.path == "/api/hub/automations",
            request.value(forHTTPHeaderField: "x-hub-automations") == "1" {
             return Data(#"""
@@ -1884,6 +1896,11 @@ private actor HubWorkspaceChatFixture {
             return
         }
         let now = Int(Date().timeIntervalSince1970 * 1000), day = 86_400_000
+        if HubScheduleFixture.chatAsked {
+            if case .terminated = continuation.yield(HubScheduleFixture.chat(now: now)) { return }
+            observers[id] = continuation
+            return
+        }
         if HubSkillsFixture.chatAsked {
             if case .terminated = continuation.yield(HubSkillsFixture.chat(now: now)) { return }
             observers[id] = continuation
@@ -1941,6 +1958,43 @@ private actor HubWorkspaceChatFixture {
     }
 
     private func remove(_ id: UUID) { observers.removeValue(forKey: id) }
+
+    /// A first message in a new chat, the way HUB takes it in: it waits in the
+    /// queue, is taken out, and is written into the chat only seconds later.
+    /// Then the answer arrives in pieces that end in the middle of a mark.
+    func answer(_ words: String, in session: String) async {
+        func send(_ value: [String: Any]) {
+            guard let data = try? JSONSerialization.data(withJSONObject: value) else { return }
+            for observer in observers.values { observer.yield(data) }
+        }
+        func queue(_ items: [[String: Any]]) {
+            send(["type": "item", "value": ["type": "queue", "sessionId": session, "items": items] as [String: Any]])
+        }
+        func event(_ type: String, _ seq: Int, _ data: [String: Any]) {
+            send(["type": "event", "event": ["type": type, "seq": seq, "time": Int(Date().timeIntervalSince1970 * 1_000), "data": data] as [String: Any]])
+        }
+        func write(_ seq: Int, _ text: String) {
+            event("assistant/chunk", seq, ["turn": 1, "chunk": ["type": "text-delta", "index": 0, "text": text] as [String: Any]])
+        }
+        func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+        let content: [[String: Any]] = [["type": "text", "text": words]]
+        queue([["id": "queued-1", "placement": "queued", "message": ["content": content]]])
+        await pause(0.3)
+        event("turn/start", 1, ["turn": 1])
+        queue([])
+        await pause(8)
+        event("user/message", 2, ["source": ["kind": "user"], "content": content])
+        await pause(6)
+        let parts = ["## Yes, it is\n\nOat milk works in **both", "** of them:\n\n- pancakes\n- **bread", "**, with a little less sugar\n\n| Milk | Per cup |\n|---|---|\n| Oat | 120 ml |\n| Cow",
+                     "'s | 100 ml |\n\nIt browns [a little"]
+        for (index, part) in parts.enumerated() {
+            write(3 + index, part)
+            await pause(index == parts.count - 1 ? 12 : 0.6)
+        }
+        let whole = parts.joined() + " faster](https://example.com/oats), so look early."
+        event("assistant/message", 20, ["turn": 1, "message": ["content": [["type": "text", "text": whole]]]])
+        event("turn/end", 21, ["turn": 1, "reason": ["kind": "completed"]])
+    }
 
     func stop() {
         guard !stopped else { return }

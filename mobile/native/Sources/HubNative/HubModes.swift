@@ -12,13 +12,17 @@ public struct HubMode: Codable, Identifiable, Equatable, Sendable {
     public var unrestricted: Bool
     /// Made by the user; the ones HUB came with keep a few habits of their own.
     public let made: Bool
+    /// The model that takes over when the mode's own one does not answer (HUB 1.10.81+).
+    public var fallback: HubCharacterSettings.Character.Route?
 
-    public init(id: String, title: String, icon: String, unrestricted: Bool = false, made: Bool = true) {
+    public init(id: String, title: String, icon: String, unrestricted: Bool = false, made: Bool = true,
+                fallback: HubCharacterSettings.Character.Route? = nil) {
         self.id = id
         self.title = title
         self.icon = icon
         self.unrestricted = unrestricted
         self.made = made
+        self.fallback = fallback
     }
 
     /// The symbols to choose from.
@@ -97,6 +101,14 @@ public enum HubModeChange {
     }
 }
 
+/// What a save does with the second model of a mode.
+public enum HubModeFallback {
+    /// HUB on the PC does not have them yet, so nothing is said about it.
+    case unsaid
+    case none
+    case model(HubCharacterSettings.Character.Route)
+}
+
 extension HubConversationAPI {
     public func changeModes(_ change: HubModeChange) async throws -> HubCharacterSettings {
         try await modeCommand(change.command)
@@ -104,10 +116,16 @@ extension HubConversationAPI {
 
     /// Makes a mode (`id` nil) or changes one.
     public func saveMode(id: String?, title: String, icon: String, unrestricted: Bool,
-                         route: HubCharacterSettings.Character.Route, instructions: String) async throws -> HubCharacterSettings {
+                         route: HubCharacterSettings.Character.Route, fallback: HubModeFallback = .unsaid,
+                         instructions: String) async throws -> HubCharacterSettings {
         let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(route))
-        let mode: [String: Any] = ["title": title.trimmingCharacters(in: .whitespacesAndNewlines), "icon": icon,
+        var mode: [String: Any] = ["title": title.trimmingCharacters(in: .whitespacesAndNewlines), "icon": icon,
                                    "unrestricted": unrestricted, "route": encoded, "instructions": instructions]
+        switch fallback {
+        case .unsaid: break
+        case .none: mode["fallback"] = NSNull()
+        case .model(let second): mode["fallback"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(second))
+        }
         return try await modeCommand(["action": "mode-save", "id": id.map { $0 as Any } ?? (NSNull() as Any), "mode": mode])
     }
 

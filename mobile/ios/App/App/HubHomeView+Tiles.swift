@@ -6,10 +6,10 @@ import UniformTypeIdentifiers
 /// The tiles the app draws itself. Their order, and tiles the assistant made,
 /// come from `HubHomeTilesModel`.
 enum HomeTile: String, CaseIterable, Hashable {
-    case stocks, coming, todo, usage, work, pc, steps, notes
+    case stocks, coming, todo, schedule, usage, work, pc, steps, notes
 
     /// Until another size is chosen.
-    var size: HubHomeTiles.Size { self == .todo || self == .usage || self == .work || self == .notes ? .wide : .small }
+    var size: HubHomeTiles.Size { self == .todo || self == .schedule || self == .usage || self == .work || self == .notes ? .wide : .small }
     /// The sizes that show something different.
     var sizes: [HubHomeTiles.Size] {
         switch self {
@@ -26,6 +26,7 @@ enum HomeTile: String, CaseIterable, Hashable {
         case .work: return String(localized: "Work")
         case .coming: return String(localized: "Coming up")
         case .todo: return String(localized: "To do")
+        case .schedule: return String(localized: "Schedule")
         case .pc: return String(localized: "Mini PC")
         case .steps: return String(localized: "Steps")
         case .notes: return String(localized: "Notes")
@@ -55,7 +56,7 @@ extension HubHomeView {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 homeTitle
-                connectionRow
+                connectionRow(for: homeNeeds)
                 homeNotice
                 tileNotice
                 if let plan = model.knowledge?.library?.plan { libraryPlanCard(plan) }
@@ -75,8 +76,16 @@ extension HubHomeView {
         .task(id: HomeLoad(api: connectedAPI, visible: homeVisible)) {
             guard homeVisible, connectedAPI != nil, let api = chatAPI() else { return }
             homeTiles.api = api
+            schedule.use(api)
+            async let plans: Void = schedule.follow()
             await homeTiles.follow()
+            await plans
         }
+    }
+
+    /// Home shows the calendar only in two of its tiles.
+    private var homeNeeds: HubHomeData? {
+        shownTiles.contains(HomeTile.coming.rawValue) || shownTiles.contains(HomeTile.todo.rawValue) ? .planner : nil
     }
 
     var homeTitle: some View {
@@ -188,6 +197,8 @@ extension HubHomeView {
             Button { plannerEditor = PlannerEdit(item: nil, kind: .event) } label: { Label("Add an event", systemImage: "plus") }
         case .todo:
             Button { plannerEditor = PlannerEdit(item: nil, kind: .todo) } label: { Label("Add a to-do", systemImage: "plus") }
+        case .schedule:
+            Button { schedule.wantsNew = true; tasksOpen = true } label: { Label("Add a reminder or job", systemImage: "plus") }
         case .pc:
             Button { HubLiveScreen.watchPC() } label: { Label("Watch the screen", systemImage: "display") }
         case .steps:
@@ -217,6 +228,7 @@ extension HubHomeView {
         case .work: return AnyView(workTile)
         case .coming: return AnyView(comingTile)
         case .todo: return AnyView(todoTile)
+        case .schedule: return AnyView(scheduleTile)
         case .pc: return AnyView(pcTile)
         case .steps: return AnyView(stepsTile)
         case .notes: return AnyView(notesTile)

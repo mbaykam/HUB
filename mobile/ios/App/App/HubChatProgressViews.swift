@@ -45,8 +45,10 @@ enum HubLiveSteps {
     static func steps(_ entries: [HubChatActivity]) -> [Step] {
         var result: [Step] = []
         var controls: [String: String] = [:]
-        for entry in entries {
+        for entry in HubModelSwitch.tidy(entries) {
             if let seen = entry.controls { controls = seen }
+            // The line above the reply says it already.
+            if entry.switched != nil { continue }
             switch entry.title {
             case "System prompt", "Context updated", "Command finished", "This turn failed": continue
             case "Tool result":
@@ -64,7 +66,7 @@ enum HubLiveSteps {
                     let reason = entry.detail.map { "Failed: " + $0 }
                     result[index] = Step(id: last.id, title: last.title, detail: reason ?? last.detail, failed: true, callID: last.callID, web: last.web)
                 }
-            case "Waiting to retry model request", "Retrying model request":
+            case "Waiting to retry model request", "Retrying model request", "Neither model answered":
                 result.append(Step(id: entry.sequence, title: "Retrying the model", detail: short(entry.detail), failed: false))
             case "Command started":
                 result.append(Step(id: entry.sequence, title: "Running a command", detail: short(entry.detail), failed: false))
@@ -181,8 +183,9 @@ enum HubLiveSteps {
     }
 }
 
-/// The running turn: one grey line with the step of the moment, and all of
-/// them under it once it is tapped.
+/// The running turn: one grey line with the step of the moment, or the last
+/// one, and all of them under it once it is tapped. That the assistant is at it
+/// is what the typing bubble below says.
 struct HubLiveStepsView: View {
     let steps: [HubLiveSteps.Step]
     /// What the model is thinking right now, when it shares it.
@@ -192,11 +195,9 @@ struct HubLiveStepsView: View {
     @State private var opened: Set<Int> = []
     @State private var thoughtOpen = false
 
-    /// The step of the moment. Between two steps the model is thinking.
-    private var now: String { steps.last { $0.isRunning }?.title ?? "Thinking" }
-
     var body: some View {
-        HubWorkLine(words: now, running: true, name: "hub.chat.liveSteps") { list }
+        let current = steps.last { $0.isRunning }
+        HubWorkLine(words: current?.title ?? steps.last?.words ?? String(localized: "Thoughts"), running: current != nil, name: "hub.chat.liveSteps") { list }
     }
 
     private var list: some View {
@@ -286,14 +287,6 @@ struct HubLiveStepsView: View {
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { thoughtOpen.toggle() } }
         .accessibilityIdentifier("hub.chat.liveThinking")
-    }
-}
-
-struct HubThinkingIndicator: View {
-    var body: some View {
-        HubWorkWords(words: "Thinking", running: true)
-            .accessibilityElement()
-            .accessibilityLabel("Working")
     }
 }
 

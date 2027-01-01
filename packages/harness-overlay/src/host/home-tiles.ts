@@ -10,7 +10,7 @@ import {join} from "node:path";
 export const HOME_TILES_TOOLS=["hub_home_tiles"] as const;
 export const HOME_TILES_MAX=12,HOME_TILES_REMOVED_MAX=10,HOME_TILES_UNDO_MAX=20,HOME_TILES_WAIT_MS=20_000;
 /** In default order, with the names the phone shows. */
-const BUILT_IN:Record<string,string>={stocks:"Stocks",coming:"Coming up",todo:"To do",usage:"Usage",work:"Work",pc:"Mini PC",steps:"Steps",notes:"Notes"};
+const BUILT_IN:Record<string,string>={stocks:"Stocks",coming:"Coming up",todo:"To do",schedule:"Schedule",usage:"Usage",work:"Work",pc:"Mini PC",steps:"Steps",notes:"Notes"};
 /** The second list waits in the menu until it is asked for. */
 export const HOME_BUILT_IN=Object.keys(BUILT_IN),HOME_HIDDEN_AT_FIRST=["pc","steps","notes"];
 const KINDS=["number","countdown","list","progress","chart","shortcut"] as const,TINTS=["warm","lilac","blue","teal","green","red"] as const;
@@ -91,10 +91,13 @@ export function homeTileContent(input:any):HomeTileContent{
   return tile;
 }
 
-/** Every known tile once: unknown and repeated ids go, missing ones come last. */
+/** Every known tile once: unknown and repeated ids go, missing ones come last.
+ * The schedule is newer than most saved Homes: there it goes below the to-dos. */
 function arrange(order:unknown[],hidden:unknown[],tiles:HomeTile[]){
   const known=[...HOME_BUILT_IN,...tiles.map(t=>t.id)],only=(ids:unknown[])=>[...new Set(ids)].filter((id):id is string=>known.includes(id as string));
-  return {order:[...new Set([...only(order),...known])],hidden:only(hidden)};
+  const listed=only(order),after=listed.indexOf("todo");
+  if(after>=0&&!listed.includes("schedule"))listed.splice(after+1,0,"schedule");
+  return {order:[...new Set([...listed,...known])],hidden:only(hidden)};
 }
 const unique=(tiles:HomeTile[],except:HomeTile[]=[])=>tiles.filter((t,i)=>tiles.findIndex(o=>o.id===t.id)===i&&!except.some(o=>o.id===t.id));
 const layoutOf=(s:Layout):Layout=>({order:s.order,hidden:s.hidden,tiles:s.tiles,removed:s.removed,sizes:s.sizes});

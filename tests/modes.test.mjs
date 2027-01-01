@@ -57,6 +57,19 @@ test('renaming the first mode leaves the name of the assistant alone',()=>withSt
   const main=s.characters.find(c=>c.id===id);assert.deepEqual([main.name,main.instructions,main.route.model],['Study','Be calm.','opus']);
 }));
 
+test('a mode keeps a second model; an older app that does not know it leaves it alone',()=>withStore(async({store,change,reopened})=>{
+  const id=store.snapshot().mainId,spare=route('gpt','codex'),of=s=>modesOf(s).find(m=>m.id===id).fallback;
+  assert.equal(modeView(store.snapshot()).fallbacks,true);assert.equal(of(store.snapshot()),undefined);
+  assert.deepEqual(of(await change({action:'mode-save',id,mode:mode('Smart',{fallback:spare})})),spare);
+  assert.deepEqual(of(await change({action:'mode-save',id,mode:mode('Smart',{instructions:'New.'})})),spare,'not named: kept');
+  const copy=await reopened();assert.deepEqual(of(copy.snapshot()),spare);
+  assert.equal(of(await change({action:'mode-save',id,mode:mode('Smart',{route:spare})})),undefined,'the same model again would fail the same way');
+  await change({action:'mode-save',id,mode:mode('Smart',{fallback:spare})});
+  assert.equal(of(await change({action:'mode-save',id,mode:mode('Smart',{fallback:null})})),undefined);
+  const refuses=store.change({action:'mode-save',id,revision:store.snapshot().revision,mode:mode('Smart',{fallback:route('gone','codex')})},async c=>{if(c.route.model==='gone')throw Error('No such model');});
+  await assert.rejects(refuses,/No such model/);assert.equal(of(store.snapshot()),undefined);
+}));
+
 test('the mode of new chats counts where none was chosen, never for jobs',()=>withStore(async({store,change})=>{
   let s=await change({action:'mode-save',id:null,mode:mode('Quick')});const id=modesOf(s).at(-1).id;
   await change({action:'select',id:s.voiceId,sessionId:'picked'});

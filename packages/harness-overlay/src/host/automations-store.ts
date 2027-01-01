@@ -4,8 +4,9 @@ import {randomUUID} from "node:crypto";
 import {atomicJson,digest} from "./knowledge-store.ts";
 import {isQuotaFailure} from "./operation-failure.ts";
 import {AUTOMATION_MODELS,MAX_TASK_STEPS,TASK_STEPS} from "../automation-contract.ts";
-import type {AutomationInput,AutomationModel,AutomationTrigger,HubAutomation,AutomationRun} from "../automation-contract.ts";
+import type {AutomationInput,AutomationModel,AutomationRoute,AutomationTrigger,HubAutomation,AutomationRun} from "../automation-contract.ts";
 import {billingBasis} from "./helper-routing.ts";
+import {voiceRouteSchema} from "../voice-profile-contract.ts";
 import type {ProviderGate} from "./provider-gate.ts";
 interface State {revision:number;automations:HubAutomation[];blocked:Record<string,string>;
   /** When a blocked model may be tried again. */
@@ -22,7 +23,11 @@ const BIRTHDAY=/birth\s?day|anniversar|do[ğg]um\s?g[üu]n|y[ıi]l\s?d[öo]n[üu
 /** A date people mean to hear about again next year. */
 export const looksYearly=(text:string)=>BIRTHDAY.test(text)&&!/\b20\d\d\b/.test(text);
 const limited=(error:any)=>isQuotaFailure(error)||String(error?.code??"")==="subscription-limit"||/\bhit your .{0,24}limit\b/i.test(String(error?.message??""));
-export interface AutomationPorts {now():number;route(characterId:string,model?:AutomationModel):Promise<string>;read(url:string,signal:AbortSignal):Promise<string>;run(job:HubAutomation,run:AutomationRun,signal:AbortSignal):Promise<string>;
+/** `spare`: this run starts on the mode's second model. `maySwitch`: it may go on with that one. */
+export interface RunOptions {spare:boolean;maySwitch:boolean}
+export interface AutomationPorts {now():number;route(characterId:string,model?:AutomationModel,own?:AutomationRoute):Promise<string>;read(url:string,signal:AbortSignal):Promise<string>;run(job:HubAutomation,run:AutomationRun,signal:AbortSignal,options:RunOptions):Promise<string>;
+  /** The second model of the mode this task runs in, when it has one. */
+  spare?(characterId:string,model?:AutomationModel,own?:AutomationRoute):Promise<string|undefined>;
   /** Room for one background run; `asked` when the user wants it now. */
   admit?(asked?:boolean):undefined|(()=>void);
   /** A task stopped working and will not fix itself: tell the user once. False
@@ -60,21 +65,27 @@ export class AutomationsStore {
     if(!creating&&command.revision!==this.state.revision)throw Error(`Automations changed since you last read them; the current revision is ${this.state.revision}. Call list, review the task, and retry with revision ${this.state.revision}.`);
     const now=this.ports.now(),job=this.state.automations.find(j=>j.id===command.id);
     if(command.action==="save"){
-      const input=validateAutomation(command.automation);await this.ports.route(input.characterId,input.model);
+      const sent=command.automation;
+      // A page that does not know these leaves them as they are.
+      const input=validateAutomation(job&&sent&&typeof sent==="object"?{...Object.fromEntries(["route","tellWhen","stop","watching"].filter(key=>!(key in sent)).map(key=>[key,(job as any)[key]])),...sent}:sent);
+      await this.usable(input);
       if(job?.status==="running"||job?.status==="checking")throw Error("Pause this task before changing it");
       if(!job&&this.state.automations.filter(j=>j.state==="active"||j.state==="paused").length>=300)throw Error("Automation limit reached; cancel and reuse a task");
       // Saving configuration must not undo a user's pause or interruption review.
       const paused=job?.state==="paused";
-      const next:HubAutomation={...input,id:job?.id??randomUUID(),revision:(job?.revision??0)+1,state:paused?"paused":"active",status:paused?"paused":"scheduled",createdAt:job?.createdAt??now,updatedAt:now,nextAt:paused?undefined:nextOccurrence(input.trigger,now),runs:job?.runs??[],lastError:paused?job.lastError:undefined};
+      // The same time or page as before: the next look and what was seen last stay.
+      const going=job&&job.state!=="completed"&&job.state!=="cancelled"&&JSON.stringify(job.trigger)===JSON.stringify(input.trigger)?job:undefined;
+      const next:HubAutomation={...input,id:job?.id??randomUUID(),revision:(job?.revision??0)+1,state:paused?"paused":"active",status:paused?"paused":"scheduled",createdAt:job?.createdAt??now,updatedAt:now,nextAt:paused?undefined:nextOccurrence(input.trigger,now),runs:job?.runs??[],lastError:paused?job.lastError:undefined,
+        ...(going?{lastCheckAt:going.lastCheckAt,lastValue:going.lastValue,lastMatch:going.lastMatch,pendingEvent:going.pendingEvent,...(!paused&&going.nextAt!==undefined?{nextAt:going.nextAt}:{})}:{})};
       if(job)this.state.automations[this.state.automations.indexOf(job)]=next;else this.state.automations.push(next);
     }else if(command.action==="resume-credit"){
-      if(!job)throw Error("Task missing");const route=await this.ports.route(job.characterId,job.model);this.unblock(route);
+      if(!job)throw Error("Task missing");const route=await this.routeOf(job);this.unblock(route);
       await this.gate?.clear(route.split("/")[0]!);
-      for(const j of this.state.automations)if(j.state==="active"&&j.status==="waiting-credit"&&await this.ports.route(j.characterId,j.model)===route){j.status="scheduled";j.lastError=undefined;}
+      for(const j of this.state.automations)if(j.state==="active"&&j.status==="waiting-credit"&&await this.routeOf(j)===route){j.status="scheduled";j.lastError=undefined;}
     }else{
       if(!job)throw Error("Task missing");
       if(command.action==="pause"||command.action==="cancel"){if(this.active?.id===job.id)this.active.abort.abort();job.state=command.action==="pause"?"paused":"cancelled";job.status=job.state;}
-      else if(command.action==="resume"){if(job.state==="cancelled")throw Error("Edit a cancelled task to reactivate it");job.state="active";job.status="scheduled";job.failures=undefined;job.alertedAt=undefined;job.nextAt=nextOccurrence(job.trigger,now);}
+      else if(command.action==="resume"){if(job.state==="cancelled")throw Error("Edit a cancelled task to reactivate it");job.state="active";job.status="scheduled";job.failures=undefined;if(job.stop?.at&&job.stop.at<=now)job.stop=undefined;job.alertedAt=undefined;job.nextAt=nextOccurrence(job.trigger,now);}
       else if(command.action==="run-once"){if(job.status==="running"||job.status==="checking")throw Error("Already running");if(job.state==="cancelled")throw Error("Cancelled task");job.state="active";job.status="scheduled";job.pendingEvent=MANUAL;job.nextAt=now;}
       else if(command.action==="delete"){if(this.active?.id===job.id)this.active.abort.abort();this.state.automations.splice(this.state.automations.indexOf(job),1);await this.save();return this.snapshot();}
       else throw Error("Unknown automation command");job.revision++;job.updatedAt=now;
@@ -99,6 +110,18 @@ export class AutomationsStore {
     }
     return Promise.all([this.reminding,this.working]).then(()=>{});
   }
+  private routeOf(job:Pick<HubAutomation,"characterId"|"model"|"route">){return this.ports.route(job.characterId,job.model,job.route);}
+  private async spareOf(job:Pick<HubAutomation,"characterId"|"model"|"route">){return this.ports.spare?.(job.characterId,job.model,job.route).catch(()=>undefined);}
+  /** A task can be saved when one of its models can be used. */
+  private async usable(input:AutomationInput){try{await this.routeOf(input);}catch(e){if(!await this.spareOf(input))throw e;}}
+  /** What a run may cost. A plan the user already pays for has no cost per run;
+   * the daily number of runs still limits those. */
+  private estimate(job:HubAutomation,route:string){
+    return job.goalId||billingBasis({provider:route.split("/")[0]})==="subscription"?0:job.maxSteps*((Buffer.byteLength(job.prompt+(job.pendingEvent??""))+32000)*job.inputPrice+job.maxOutputTokens*job.outputPrice)/1e6;
+  }
+  /** What ran on the day of this PC's clock, which sits with the user. */
+  private today(job:HubAutomation,now:number){const midnight=new Date(now);midnight.setHours(0,0,0,0);const runs=job.runs.filter(r=>r.at>=midnight.getTime());return {midnight,count:runs.length,cost:runs.reduce((s,r)=>s+r.estimatedCost,0)};}
+  private affords(job:HubAutomation,route:string,now:number){return this.today(job,now).cost+this.estimate(job,route)<=job.dailyBudget;}
   private unblock(route:string){delete this.state.blocked[route];delete this.state.blockedUntil?.[route];}
   /** Why this model cannot run now. A rest that is over is forgotten. */
   private async blockedReason(route:string,now:number){
@@ -120,7 +143,7 @@ export class AutomationsStore {
       });
       if(!job||!run)continue;
       const reminder=job,receiptId=run.id;let result:string|undefined,error:any;
-      try{result=await this.ports.run(reminder,run,AbortSignal.any([this.lifetime.signal,AbortSignal.timeout(MINUTE)]));}catch(e){error=e;}
+      try{result=await this.ports.run(reminder,run,AbortSignal.any([this.lifetime.signal,AbortSignal.timeout(MINUTE)]),{spare:false,maySwitch:false});}catch(e){error=e;}
       await this.exclusive(async()=>{
         const current=this.state.automations.find(j=>j.id===id),receipt=current?.runs.find(r=>r.id===receiptId);if(!current||!receipt)return;
         const at=this.ports.now();receipt.finishedAt=at;
@@ -143,14 +166,14 @@ export class AutomationsStore {
   }
   /** After a run: the next time, or the end of a one-time job. Trying a job by
    * hand before its time does not use it up. */
-  private finish(job:HubAutomation,now:number){
+  private finish(job:HubAutomation,now:number,told=false){
     job.failures=undefined;job.alertedAt=undefined;
     if(job.runs.length>KEPT_RUNS)job.runs=job.runs.slice(-KEPT_RUNS);
     for(const old of job.runs.slice(0,-5))if(old.result&&old.result.length>1000)old.result=old.result.slice(0,1000)+" …";
     if(job.state!=="active")return;
     // Something new happened while it ran.
     if(job.pendingEvent){job.nextAt=now;job.status="scheduled";return;}
-    if(job.trigger.kind==="once"&&job.trigger.at<=now){job.nextAt=undefined;job.state="completed";job.status="completed";}
+    if(job.trigger.kind==="once"&&job.trigger.at<=now||told&&job.stop?.told){job.nextAt=undefined;job.state="completed";job.status="completed";}
     else{job.nextAt=nextOccurrence(job.trigger,now);job.status="scheduled";}
   }
   /** Birthdays saved as one-time reminders come back every year. Runs once; the
@@ -181,14 +204,23 @@ export class AutomationsStore {
     (this.state.migrations??=[]).push("task-steps");await this.save();return old.length;
   });}
   private async runDue(askedOnly=false){
-    let selected:HubAutomation|undefined,run:AutomationRun|undefined;
+    let selected:HubAutomation|undefined,run:AutomationRun|undefined,options:RunOptions={spare:false,maySwitch:false};
     const now=this.ports.now();
     await this.exclusive(async()=>{
+      let over=false;
+      for(const job of this.state.automations)if(job.stop?.at&&job.stop.at<=now&&job.state==="active"&&!["running","checking"].includes(job.status)){job.state="completed";job.status="completed";job.nextAt=undefined;over=true;}
+      if(over)await this.save();
       const candidates=this.state.automations.filter(j=>j.kind!=="reminder"&&j.state==="active"&&j.nextAt!==undefined&&j.nextAt<=now&&!['running','checking'].includes(j.status)&&(!askedOnly||isManual(j))).sort((a,b)=>a.nextAt!-b.nextAt!);
       let due:HubAutomation|undefined,changed=false;
       for(const candidate of candidates){
-        let route:string;try{route=await this.ports.route(candidate.characterId,candidate.model);}catch(e){candidate.status="failed";candidate.state="paused";candidate.lastError=String((e as Error).message);changed=true;continue;}
-        const blocked=await this.blockedReason(route,now);if(blocked){if(candidate.status!=="waiting-credit"){candidate.status="waiting-credit";candidate.lastError=blocked;changed=true;}continue;}
+        let route:string|undefined,broken:string|undefined;try{route=await this.routeOf(candidate);}catch(e){broken=String((e as Error).message);}
+        const blocked=route===undefined?broken!:await this.blockedReason(route,now);
+        if(blocked!==undefined){
+          const second=await this.spareOf(candidate);
+          if(second&&second!==route&&!await this.blockedReason(second,now)&&this.affords(candidate,second,now)){due=candidate;options={spare:true,maySwitch:false};break;}
+        }
+        if(route===undefined){candidate.status="failed";candidate.state="paused";candidate.lastError=broken;changed=true;continue;}
+        if(blocked){if(candidate.status!=="waiting-credit"){candidate.status="waiting-credit";candidate.lastError=blocked;changed=true;}continue;}
         due=candidate;break;
       }
       if(changed)await this.save();if(!due)return;
@@ -217,26 +249,28 @@ export class AutomationsStore {
           for(let guard=0;next!==undefined&&guard<2880&&!withinActiveHours(job.activeHours,next);guard++)next=job.trigger.kind==="once"?next+60000:nextOccurrence(job.trigger,next);
           current.nextAt=next;current.status="scheduled";await this.save();return;
         }
-        // A plan the user already pays for has no cost per run; the daily number
-        // of runs still limits those.
-        const route=await this.ports.route(current.characterId,current.model);
-        const estimate=job.goalId||billingBasis({provider:route.split("/")[0]})==="subscription"?0:job.maxSteps*((Buffer.byteLength(job.prompt+(job.pendingEvent??""))+32000)*job.inputPrice+job.maxOutputTokens*job.outputPrice)/1e6;
-        // The day is the one on this PC's clock, which sits with the user.
-        const midnight=new Date(now);midnight.setHours(0,0,0,0);const runs=current.runs.filter(r=>r.at>=midnight.getTime());
-        if(runs.length>=job.dailyMaxRuns||runs.reduce((s,r)=>s+r.estimatedCost,0)+estimate>job.dailyBudget){current.status="budget-paused";current.lastError="Daily task budget/run limit reached; original task retained.";midnight.setDate(midnight.getDate()+1);current.nextAt=midnight.getTime();await this.save();return;}
+        const second=await this.spareOf(current),route=options.spare&&second?second:await this.routeOf(current);
+        options={spare:options.spare&&!!second,maySwitch:!options.spare&&!!second&&second!==route&&this.affords(job,second,now)};
+        const estimate=this.estimate(job,route),{midnight,count,cost}=this.today(current,now);
+        if(count>=job.dailyMaxRuns||cost+estimate>job.dailyBudget){current.status="budget-paused";current.lastError="Daily task budget/run limit reached; original task retained.";midnight.setDate(midnight.getDate()+1);current.nextAt=midnight.getTime();await this.save();return;}
         const id=randomUUID();run={id,at:now,dueAt:current.nextAt??now,sessionId:`hub-automation-${current.id}-${id}`,route,status:"running",estimatedCost:estimate};current.runs.push(run);current.status="running";current.pendingEvent=undefined;await this.save();
       });
       if(!run)return;
-      let result:string|undefined,error:any;try{result=await this.ports.run(job,run,signal);}catch(e){error=late.aborted&&!abort.signal.aborted&&!this.lifetime.signal.aborted?Error(`Stopped: it was not finished after ${Math.round(limitMs/MINUTE)} minutes.`):e;}
+      let result:string|undefined,error:any;try{result=await this.ports.run(job,run,signal,options);}catch(e){error=late.aborted&&!abort.signal.aborted&&!this.lifetime.signal.aborted?Error(`Stopped: it was not finished after ${Math.round(limitMs/MINUTE)} minutes.`):e;}
       await this.exclusive(async()=>{
         const current=this.state.automations.find(j=>j.id===job.id)!,requestedState=current.state,receipt=current.runs.find(r=>r.id===run!.id)!;
         receipt.finishedAt=this.ports.now();
+        if(receipt.switched&&!options.spare){
+          // Its own model is used up: the next task does not try it first.
+          const own=receipt.route!,at=this.ports.now();receipt.route=receipt.switched.to;receipt.estimatedCost=this.estimate(job,receipt.route);
+          if(["limit","credit"].includes(receipt.switched.why)){const text="This model has reached its limit.";this.state.blocked[own]=text;(this.state.blockedUntil??={})[own]=receipt.switched.until??at+QUOTA_REST_MS;await this.gate?.block(own.split("/")[0]!,text);}
+        }
         // The reservation was for every step it may take; keep what it used.
         if(run!.steps){receipt.steps=run!.steps;receipt.estimatedCost*=Math.min(1,run!.steps/job.maxSteps);}
         if(error){receipt.code=String(error.code??"AUTOMATION_FAILED").slice(0,80);receipt.error=String(error.message??"Task failed").slice(0,1500);receipt.status=limited(error)?"waiting-credit":"failed";current.lastError=receipt.error;
           if(receipt.status==="waiting-credit"){this.state.blocked[receipt.route!]=receipt.error;(this.state.blockedUntil??={})[receipt.route!]=retryAt(error,this.ports.now());await this.gate?.block(receipt.route!.split("/")[0]!,receipt.error);current.status="waiting-credit";current.pendingEvent=job.pendingEvent;if(current.allowWrites){current.state="paused";current.lastError+=" Inspect prior external actions before manually resuming.";}}
           else{if(current.trigger.kind==="watch")current.pendingEvent??=job.pendingEvent;this.failRun(current,receipt.error);}
-        }else{receipt.status="completed";receipt.result=result?.slice(0,64000);current.lastError=undefined;this.finish(current,this.ports.now());}
+        }else{receipt.status="completed";receipt.result=result?.slice(0,64000);current.lastError=undefined;this.finish(current,this.ports.now(),!receipt.quiet&&!isManual(job));}
         if(requestedState==="paused"||requestedState==="cancelled")current.status=requestedState;
         await this.save();
       });
@@ -295,10 +329,15 @@ export function validateAutomation(value:any):AutomationInput {
   if(value.kind!==undefined&&!["task","reminder","heartbeat"].includes(value.kind))throw Error("kind is task, reminder or heartbeat");
   if(value.kind==="heartbeat"&&t.kind!=="interval")throw Error("A heartbeat repeats on an interval");
   if(value.model!==undefined&&!AUTOMATION_MODELS.includes(value.model))throw Error("model is light or main");
+  if(value.route!==undefined&&!voiceRouteSchema.safeParse(value.route).success)throw Error("Choose a model from the list");
+  if(value.tellWhen!==undefined&&(typeof value.tellWhen!=="string"||value.tellWhen.length>1000))throw Error("tellWhen is a short text");
+  if(value.watching!==undefined&&typeof value.watching!=="boolean")throw Error("watching is true or false");
+  const stop=value.stop;
+  if(stop!==undefined&&(!stop||typeof stop!=="object"||Object.keys(stop).some(k=>!["told","at"].includes(k))||stop.told!==undefined&&stop.told!==true||stop.at!==undefined&&(!Number.isSafeInteger(stop.at)||stop.at<=0)))throw Error("stop is told: true, or a time in at");
   const hours=value.activeHours;
   if(hours!==undefined){if(!hours||![hours.start,hours.end].every(m=>Number.isInteger(m)&&m>=0&&m<1440)||hours.start===hours.end||typeof hours.timezone!=="string")throw Error("Active hours need start and end minutes and a timezone");new Intl.DateTimeFormat("en",{timeZone:hours.timezone}).format(0);}
   return structuredClone({title:value.title.trim(),prompt:value.prompt,characterId:value.characterId,trigger:t,missed:value.missed,tools:[...new Set(value.tools)] as string[],allowWrites:value.allowWrites,maxOutputTokens:value.maxOutputTokens,maxSteps:value.maxSteps,dailyMaxRuns:value.dailyMaxRuns,dailyBudget:value.dailyBudget,inputPrice:value.inputPrice,outputPrice:value.outputPrice,notification:value.notification,sourceSessionId:value.sourceSessionId,goalId:value.goalId,
-    ...(value.kind&&value.kind!=="task"?{kind:value.kind}:{}),...(value.model?{model:value.model}:{}),...(hours?{activeHours:{start:hours.start,end:hours.end,timezone:hours.timezone}}:{})});
+    ...(value.kind&&value.kind!=="task"?{kind:value.kind}:{}),...(value.model?{model:value.model}:{}),...(value.route?{route:value.route}:{}),...(value.tellWhen?.trim()?{tellWhen:value.tellWhen.trim()}:{}),...(stop&&(stop.told||stop.at)?{stop}:{}),...(value.watching!==undefined?{watching:value.watching}:{}),...(hours?{activeHours:{start:hours.start,end:hours.end,timezone:hours.timezone}}:{})});
 }
 /** Whether `at` falls inside the active hours, in their own timezone. */
 export function withinActiveHours(hours:{start:number;end:number;timezone:string},at:number){

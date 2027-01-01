@@ -862,23 +862,14 @@ public struct HubKnowledgeSkillDraft: Encodable, Equatable {
         name.utf8.count <= 80 && name.range(of: #"\A[a-z0-9]+(?:-[a-z0-9]+)*\z"#, options: .regularExpression) != nil
     }
 
-    public var isValid: Bool {
-        Self.validName(name) && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && title.utf16.count <= 100 &&
-            !title.unicodeScalars.contains { $0.value < 32 } &&
-            !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && description.utf16.count <= 500 &&
-            [summary, example].allSatisfy { $0.utf16.count <= 200 && !$0.unicodeScalars.contains { $0.value < 32 } } &&
-            !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && content.utf8.count <= 30_000 &&
-            requiredTools.count <= 32 && requiredTools.allSatisfy {
-                $0.range(of: #"\A[-A-Za-z0-9_.]+\z"#, options: .regularExpression) != nil
-            }
-    }
-
     public func encode(to encoder: Encoder) throws {
         enum Key: String, CodingKey { case name, title, description, summary, example, content, requiredTools, expectedHash }
         var fields = encoder.container(keyedBy: Key.self)
         try fields.encode(name, forKey: .name)
         try fields.encode(title, forKey: .title)
-        try fields.encode(description, forKey: .description)
+        // Pasted text can carry invisible control characters, which HUB refuses.
+        let clean = description.unicodeScalars.filter { $0.value >= 32 || $0 == "\n" || $0 == "\r" || $0 == "\t" }
+        try fields.encode(String(String.UnicodeScalarView(clean)), forKey: .description)
         try fields.encode(summary, forKey: .summary)
         try fields.encode(example, forKey: .example)
         try fields.encode(content, forKey: .content)
@@ -1211,8 +1202,11 @@ public struct HubChatActivity: Identifiable, Codable {
     public var photo: HubChatMessage.Photo? = nil
     /// The names of the buttons and fields on that screen, by their id.
     public var controls: [String: String]? = nil
+    /// The reply went on with the second model of its mode here.
+    public var switched: HubModelSwitch? = nil
     public var id: Int { sequence }
 
+    static let retryingTitle = "Retrying model request"
     /// The title of the entry holding what the model thought in one step.
     public static let thinkingTitle = "Thinking"
     static let thinkingLimit = 20_000
@@ -1986,6 +1980,7 @@ struct HubChatStreamFrame: Decodable {
                 let maxRetries: Int?
                 let delayMs: Double?
                 let failure: RetryFailure?
+                let policyKey: String?
             }
             let type: String
             let seq: Int
@@ -2071,8 +2066,14 @@ struct HubChatStreamFrame: Decodable {
                 case "request/context":
                     activityTitle = "Context updated"
                     detail = nil
+                case "llm/retry" where HubModelSwitch(policyKey: payload?.policyKey) != nil:
+                    activityTitle = HubModelSwitch.title
+                    detail = payload?.failure?.message
+                case "llm/retry" where HubModelSwitch.isReturn(payload?.policyKey):
+                    activityTitle = HubModelSwitch.returned
+                    detail = payload?.failure?.message
                 case "llm/retry", "llm/retry-started":
-                    activityTitle = type == "llm/retry" ? "Waiting to retry model request" : "Retrying model request"
+                    activityTitle = type == "llm/retry" ? "Waiting to retry model request" : HubChatActivity.retryingTitle
                     let attempt = payload?.retry.map { retry in
                         payload?.maxRetries.map { "Attempt \(retry) of \($0)" } ?? "Attempt \(retry)"
                     }
@@ -2110,7 +2111,8 @@ struct HubChatStreamFrame: Decodable {
                                                skill: type == "tool/result" && payload?.error == nil ? payload?.meta?.skill : nil,
                                                callID: type == "tool/call" ? payload?.callId : type == "tool/result" ? payload?.message?.content?.first?.toolCallId : nil,
                                                photo: returned?.photo,
-                                               controls: payload?.meta?.kind == "hub-desktop" ? returned?.text.flatMap(HubComputerWords.controls) : nil)
+                                               controls: payload?.meta?.kind == "hub-desktop" ? returned?.text.flatMap(HubComputerWords.controls) : nil,
+                                               switched: type == "llm/retry" ? HubModelSwitch(policyKey: payload?.policyKey) : nil)
                 } else {
                     activity = nil
                 }
@@ -2426,6 +2428,8 @@ public final class HubConversationAPI {
             throw HubConversationFileError.versionUnavailable
         case 404 where path == "api/hub/threads": throw HubThreadsMissing()
         case 409 where path == "api/hub/threads": throw HubThreadFailure(answer: data)
+        case 409 where path == "api/hub/schedule" && body != nil: throw HubScheduleFailure(answer: data)
+        case 409 where path == "api/hub/skills" && body != nil: throw HubSkillFailure(answer: data)
         case 400...499 where path.hasPrefix("api/hub/pc"), 507 where path.hasPrefix("api/hub/pc"): throw HubPCFailure(answer: data)
         case 400...499 where path.hasPrefix("api/hub/files"), 507 where path.hasPrefix("api/hub/files"): throw HubPCFailure(answer: data)
         case let status where path == "api/hub/backup" && [400, 500, 507].contains(status): throw HubPCFailure(answer: data)
@@ -2879,7 +2883,8 @@ public final class HubConversationAPI {
         return try JSONDecoder().decode(Value.self, from: data)
     }
     public func knowledge() async throws -> HubHomeKnowledge {
-        let data = try await requestData("api/hub/memory", headers: ["x-hub-memory": "1"], query: [URLQueryItem(name: "view", value: "graph")])
+        let data = try await requestData("api/hub/memory", headers: ["x-hub-memory": "1"], query: [URLQueryItem(name: "view", value: "graph")],
+                                         maxBytes: 4 * 1_048_576)
         let value = try JSONDecoder().decode(HubHomeKnowledge.self, from: data)
         guard value.nodes.count <= 5_000, value.edges.count <= 15_000,
               Set(value.nodes.map(\.id)).count == value.nodes.count else { throw HubAttachmentError.invalidResponse }
@@ -3263,7 +3268,7 @@ public final class HubConversationAPI {
     public func saveKnowledgeSkill(_ draft: HubKnowledgeSkillDraft) async throws -> HubKnowledgeSkillCatalog {
         guard draft.isValid, draft.expectedHash.map(Self.isScreenshotID) ?? true else { throw HubAttachmentError.invalidFile }
         let body = try JSONEncoder().encode(draft)
-        guard body.count <= 45_000 else { throw HubAttachmentError.tooLarge }
+        guard body.count <= 80_000 else { throw HubAttachmentError.tooLarge }
         let catalog = try await knowledgeSkillCatalog(body: body)
         guard catalog.skills.contains(where: { $0.name == draft.name }) else { throw HubAttachmentError.invalidResponse }
         return catalog
@@ -4320,6 +4325,7 @@ public final class HubConversationAPI {
             await queue?([])
             for try await data in simulatorChatFrames(sessionID) {
                 try Task.checkCancellation()
+                if let change = try? Self.chatQueueUpdate(data, sessionID: sessionID) { await queue?(change.items); continue }
                 let value = try JSONDecoder().decode(HubChatStreamFrame.Value.self, from: data)
                 if value.type == "snapshot" { timeline.start(value) }
                 else if value.type == "event", let event = value.event { timeline.apply(event) }
@@ -4575,6 +4581,46 @@ public struct HubSchedule: Decodable, Equatable {
         public let at: Double
         public let status: String
         public let text: String?
+        /// It looked and had nothing to tell (HUB 1.10.81 and later).
+        public let quiet: Bool?
+        /// It went on with the second model of its mode.
+        public let switched: HubModelSwitch?
+    }
+    /// What a task runs on: "automatic", "mode" or "model" (HUB 1.10.81 and later).
+    public struct Runner: Decodable, Equatable {
+        public let kind: String
+        public let modeId: String?
+        public let title: String?
+        public let icon: String?
+        public let route: HubCharacterSettings.Character.Route?
+    }
+    /// A page HUB looks at without a model, until something there changes.
+    public struct Watch: Decodable, Equatable {
+        public let url: String
+        public let minutes: Int
+        public let rule: String
+        public let value: String?
+    }
+    /// When a task ends by itself.
+    public struct Stop: Decodable, Equatable {
+        public let told: Bool?
+        public let at: Double?
+        public init(told: Bool? = nil, at: Double? = nil) { self.told = told; self.at = at }
+    }
+    /// An email HUB waits for, checked without a model.
+    public struct Mail: Decodable, Equatable, Identifiable {
+        public struct Found: Decodable, Equatable { public let from: String; public let subject: String }
+        public let id: String
+        public let what: String
+        /// "waiting", "arrived" or "expired".
+        public let status: String
+        public let createdAt: Double
+        public let until: Double
+        public let checkedAt: Double?
+        public let account: String?
+        /// The chat that asked for it and is told when it comes.
+        public let sessionId: String
+        public let found: Found?
     }
     public struct Job: Decodable, Equatable, Identifiable {
         public let id: String
@@ -4593,6 +4639,14 @@ public struct HubSchedule: Decodable, Equatable {
         public let sourceSessionId: String?
         /// For a task: the model it runs on (HUB 1.10.79 and later).
         public let runsOn: String?
+        public let runner: Runner?
+        /// It looks out for something and is quiet until then.
+        public let watching: Bool?
+        public let watch: Watch?
+        public let checkedAt: Double?
+        /// What is worth a message, in the user's words.
+        public let tellWhen: String?
+        public let stop: Stop?
         public var isReminder: Bool { kind == "reminder" }
     }
     public struct Heartbeat: Decodable, Equatable {
@@ -4607,8 +4661,11 @@ public struct HubSchedule: Decodable, Equatable {
         public let error: String?
     }
     public let revision: Int
+    /// True when HUB can change one setting of a job at a time (HUB 1.10.81 and later).
+    public let settings: Bool?
     public let heartbeat: Heartbeat
     public let jobs: [Job]
+    public let mail: [Mail]?
 }
 
 /// One job as the phone edits it.
@@ -4663,8 +4720,8 @@ public struct HubScheduleDraft: Equatable {
             (repeats != .every || everyMinutes >= 5) && (repeats != .daily || !days.isEmpty)
     }
 
-    /// The save command for the host.
-    public func command(calendar: Calendar = .current) -> [String: Any] {
+    /// Only when it happens, as HUB takes it.
+    public func when(calendar: Calendar = .current) -> [String: Any] {
         var when: [String: Any]
         switch repeats {
         case .once:
@@ -4681,8 +4738,13 @@ public struct HubScheduleDraft: Equatable {
                     "timezone": calendar.timeZone.identifier]
             if repeats == .yearly { when["month"] = parts.month ?? 1 }
         }
+        return when
+    }
+
+    /// The save command for the host.
+    public func command(calendar: Calendar = .current) -> [String: Any] {
         var job: [String: Any] = ["name": name.trimmingCharacters(in: .whitespacesAndNewlines), "kind": kind.rawValue,
-                                  "text": text.trimmingCharacters(in: .whitespacesAndNewlines), "when": when]
+                                  "text": text.trimmingCharacters(in: .whitespacesAndNewlines), "when": when(calendar: calendar)]
         if let id { job["id"] = id }
         return ["action": "save", "job": job]
     }

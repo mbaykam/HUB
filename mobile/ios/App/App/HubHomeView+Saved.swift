@@ -23,12 +23,14 @@ extension HubHomeView {
         }
         HubThreadsModel.shared.restore(api)
         markets.restore(api)
+        schedule.use(api)
         returnToPlace()
     }
 
     func forgetSaved() {
         saved = HubHomeSaved()
         HubThreadsModel.shared.reset()
+        schedule.reset()
         HubPlaceStore.save(nil)
     }
 

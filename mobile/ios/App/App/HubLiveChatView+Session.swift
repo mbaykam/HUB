@@ -133,19 +133,18 @@ extension HubLiveChatView {
         }
         queuedMessages = nil
         queueAvailable = true
+        if let echo { forgetEcho(echo.id, after: 30) }
         do {
             // A chat that was just opened: HUB may still be making it.
             try await HubNewChats.shared.ready(conversation)
             try await api.followChat(sessionID: conversation, queue: { items in
                 guard !Task.isCancelled else { return }
+                let waited = echo?.waits(in: queuedMessages ?? []) == true
                 queuedMessages = items
                 queueAvailable = items != nil
-                // Once the message waits in HUB's queue, the queue shows it.
-                if let echo, items?.contains(where: {
-                    $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == echo.text
-                }) == true {
-                    self.echo = nil
-                }
+                // HUB has taken it out of the queue. Its place in the chat comes a
+                // moment later, or never, if another device removed it.
+                if waited, let echo, !echo.waits(in: items ?? []) { forgetEcho(echo.id, after: 30) }
             }) { value in
                 guard !Task.isCancelled else { return }
                 let completed = snapshot?.running == true && !value.running
@@ -163,6 +162,7 @@ extension HubLiveChatView {
                     stopRequest = nil
                     awaitingAfter = nil
                     error = nil
+                    if echo?.waits(in: queuedMessages ?? []) == false { echo = nil }
                 }
                 if selectedModel == value.model { selectedModel = nil }
                 if renamedTitle == value.title { renamedTitle = nil }
@@ -170,8 +170,9 @@ extension HubLiveChatView {
                     awaitingAfter = nil
                 }
                 // HUB's own copy of the sent message has arrived.
-                if let echo, (value.latestUserMessageID ?? "") != echo.after {
-                    self.echo = nil
+                if var sent = echo {
+                    let arrived = sent.arrived(latest: value.latestUserMessageID, queue: queuedMessages ?? [])
+                    if arrived { echo = nil } else if sent != echo { echo = sent }
                 }
             }
         } catch {
@@ -187,6 +188,14 @@ extension HubLiveChatView {
                 do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
                 if activity.isActive { attempt += 1 }
             }
+        }
+    }
+
+    /// A sent message whose copy never came does not stand there for good.
+    func forgetEcho(_ id: UUID, after seconds: UInt64) {
+        Task {
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            if let echo, echo.id == id, !echo.waits(in: queuedMessages ?? []) { self.echo = nil }
         }
     }
 
@@ -248,7 +257,7 @@ extension HubLiveChatView {
             speedModel = (selectedModel ?? snapshot?.model)?.model
         }
         if HubChatCommand.leadingName(in: text) == nil {
-            echo = SentEcho(text: text.trimmingCharacters(in: .whitespacesAndNewlines), attachments: files.count, after: previous)
+            echo = HubSentEcho(text: text, attachments: files.count, isNext: snapshot?.running != true, after: previous)
         }
         Task {
             var delivered = false
@@ -319,7 +328,8 @@ extension HubLiveChatView {
                     try? await Task.sleep(nanoseconds: 12_000_000_000)
                     if awaitingAfter == previous {
                         awaitingAfter = nil
-                        if echo?.after == previous { echo = nil }
+                        // Still in HUB's queue, it can be changed or taken out there.
+                        if echo?.waits(in: queuedMessages ?? []) == true { echo = nil }
                         error = "HUB accepted your message. Reconnecting to check its status."
                         connectionLost = true
                         reconnect()

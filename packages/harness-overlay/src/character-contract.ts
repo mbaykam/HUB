@@ -9,8 +9,9 @@ export const characterSchema = z.object({
   speech: localSpeechSchema.nullable(), delegateTo: z.string().uuid().nullable(),
 }).strict();
 const modeTitle=z.string().trim().min(1).max(40), modeIcon=z.string().regex(/^[a-z0-9.]{1,60}$/);
-/** One way a chat can answer; `id` is the configured model behind it. */
-export const modeSchema = z.object({id:z.string().uuid(),title:modeTitle,icon:modeIcon,unrestricted:z.boolean(),made:z.boolean()}).strict();
+/** One way a chat can answer; `id` is the configured model behind it. `fallback`
+ * answers when that one cannot (host/model-fallback.ts). */
+export const modeSchema = z.object({id:z.string().uuid(),title:modeTitle,icon:modeIcon,unrestricted:z.boolean(),made:z.boolean(),fallback:voiceRouteSchema.optional()}).strict();
 export const charactersStateSchema = z.object({
   revision: z.number().int().nonnegative(), mainId: z.string().uuid(), voiceId: z.string().uuid(),
   /** The model a chat switches to when the user unlocks it or retries a refusal. */
@@ -43,7 +44,9 @@ export const characterCommandSchema=z.discriminatedUnion("action",[
   z.object({action:z.literal("main"),revision,id}).strict(),
   z.object({action:z.literal("voice"),revision,id}).strict(),
   z.object({action:z.literal("unrestricted"),revision,id}).strict(),
-  z.object({action:z.literal("mode-save"),revision,id:id.nullable(),mode:z.object({title:modeTitle,icon:modeIcon,unrestricted:z.boolean(),route:voiceRouteSchema,instructions:z.string().max(12000)}).strict()}).strict(),
+  z.object({action:z.literal("mode-save"),revision,id:id.nullable(),mode:z.object({title:modeTitle,icon:modeIcon,unrestricted:z.boolean(),route:voiceRouteSchema,instructions:z.string().max(12000),
+    /** null: none. Missing: as it was, for an app that does not know it. */
+    fallback:voiceRouteSchema.nullable().optional()}).strict()}).strict(),
   z.object({action:z.literal("mode-delete"),revision,id}).strict(),
   z.object({action:z.literal("mode-order"),revision,ids:z.array(id).min(1).max(21)}).strict(),
   z.object({action:z.literal("mode-default"),revision,id}).strict(),

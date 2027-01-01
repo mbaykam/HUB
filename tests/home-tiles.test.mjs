@@ -72,9 +72,9 @@ test("what a tile opens is checked", () => {
 
 test("a new Home has the built-in tiles and saves nothing until a change", async t => {
   const f = await fixture(t);
-  assert.deepEqual(await f.service.view(), {revision: 0, order: ["stocks", "coming", "todo", "usage", "work", "pc", "steps", "notes"], hidden: [], tiles: [], removed: [], sizes: {}, canUndo: false});
+  assert.deepEqual(await f.service.view(), {revision: 0, order: ["stocks", "coming", "todo", "schedule", "usage", "work", "pc", "steps", "notes"], hidden: [], tiles: [], removed: [], sizes: {}, canUndo: false});
   const real = new HomeTilesService(f.root);
-  assert.deepEqual(shown(await real.view()), ["stocks", "coming", "todo", "usage", "work"], "the rest waits in the menu");
+  assert.deepEqual(shown(await real.view()), ["stocks", "coming", "todo", "schedule", "usage", "work"], "the rest waits in the menu");
   assert.deepEqual(await readdir(f.root), []);
   await f.service.show("usage"); await f.service.move("stocks", 0); await f.service.place("stocks", "top");
   assert.equal((await f.service.view()).revision, 0, "a change that changes nothing does not count");
@@ -86,7 +86,7 @@ test("hide, show, move, remove and restore, and they survive a restart", async t
   await f.service.move("notes", 0); await f.service.move("stocks", 99); await f.service.move("work", -5);
   let view = await f.make().view();
   assert.equal(view.revision, 4);
-  assert.deepEqual(view.order, ["work", "notes", "coming", "todo", "usage", "pc", "steps", "stocks"]);
+  assert.deepEqual(view.order, ["work", "notes", "coming", "todo", "schedule", "usage", "pc", "steps", "stocks"]);
   assert.deepEqual(view.hidden, ["usage"]);
   await f.service.show("usage");
   const {result: id} = await f.service.add(SAMPLES.list, "assistant");
@@ -119,6 +119,11 @@ test("a tile keeps the size it was given", async t => {
   assert.deepEqual((await f.service.undo()).view.sizes, {});
   await writeFile(f.file, JSON.stringify({revision: 3, order: [], hidden: [], tiles: [], removed: [], undo: [], sizes: {todo: "large", usage: "huge", "c-00000000": "wide"}}));
   assert.deepEqual((await f.make().view()).sizes, {todo: "large"}, "what is not known is left out");
+  // A Home saved before the schedule had a tile gets it below the to-dos.
+  await writeFile(f.file, JSON.stringify({revision: 4, order: ["work", "todo", "stocks"], hidden: [], tiles: [], removed: [], undo: []}));
+  assert.deepEqual((await f.make().view()).order.slice(0, 4), ["work", "todo", "schedule", "stocks"]);
+  await writeFile(f.file, JSON.stringify({revision: 5, order: ["schedule", "work", "todo"], hidden: ["schedule"], tiles: [], removed: [], undo: []}));
+  assert.deepEqual((await f.make().view()).order.slice(0, 3), ["schedule", "work", "todo"], "and stays where it was put");
 });
 
 test("at most twelve custom tiles, and the last ten removed are kept", async t => {
@@ -138,7 +143,7 @@ test("at most twelve custom tiles, and the last ten removed are kept", async t =
 test("replace takes the place of a tile and is one step to undo", async t => {
   const f = await fixture(t), before = await f.service.view();
   const {result: first, view: one} = await f.service.add(SAMPLES.number, "assistant", "coming");
-  assert.deepEqual(shown(one), ["stocks", first, "todo", "usage", "work", "pc", "steps", "notes"]);
+  assert.deepEqual(shown(one), ["stocks", first, "todo", "schedule", "usage", "work", "pc", "steps", "notes"]);
   assert.deepEqual(one.hidden, ["coming"]);
   const {result: second, view: two} = await f.service.add(SAMPLES.chart, "assistant", first);
   assert.equal(two.order.indexOf(second), 1);
@@ -189,7 +194,7 @@ test("a file from another version is repaired; a broken one is never overwritten
   await writeFile(f.file, JSON.stringify({revision: 7, order: ["notes", "weather", "c-0a1b2c3d", "notes", "stocks", "c-ffffffff"], hidden: ["weather", "stocks", "stocks"], tiles: [tile, tile], removed: [tile],
     undo: [{order: ["weather"], hidden: ["weather"], tiles: [], removed: []}]}));
   const view = await f.service.view();
-  assert.deepEqual(view, {revision: 7, order: ["notes", "c-0a1b2c3d", "stocks", "coming", "todo", "usage", "work", "pc", "steps"], hidden: ["stocks"], tiles: [tile], removed: [], sizes: {}, canUndo: true});
+  assert.deepEqual(view, {revision: 7, order: ["notes", "c-0a1b2c3d", "stocks", "coming", "todo", "schedule", "usage", "work", "pc", "steps"], hidden: ["stocks"], tiles: [tile], removed: [], sizes: {}, canUndo: true});
   assert.deepEqual((await f.service.undo()).view.order, HOME_BUILT_IN);
   for (const broken of ["{not json", "", "[]", "null", JSON.stringify({revision: 1}), JSON.stringify({revision: 1, order: [], hidden: [], tiles: [{id: "c-0a1b2c3d", kind: "?"}], removed: []})]) {
     await writeFile(f.file, broken);
@@ -227,7 +232,7 @@ test("the phone's old layout is taken over once", async t => {
   const f = await fixture(t), s = await served(t, f);
   assert.equal((await s.call("POST", {action: "import", order: "stocks"})).code, 400);
   const first = await s.call("POST", {action: "import", order: ["notes", "old", "stocks"], hidden: ["pc", "old"]});
-  assert.deepEqual(first, {code: 200, body: {revision: 1, order: ["notes", "stocks", "coming", "todo", "usage", "work", "pc", "steps"], hidden: ["pc"], tiles: [], removed: [], sizes: {}, canUndo: false}});
+  assert.deepEqual(first, {code: 200, body: {revision: 1, order: ["notes", "stocks", "coming", "todo", "schedule", "usage", "work", "pc", "steps"], hidden: ["pc"], tiles: [], removed: [], sizes: {}, canUndo: false}});
   assert.deepEqual((await s.call("POST", {action: "import", order: ["steps"], hidden: []})).body, first.body);
   const other = await fixture(t);
   const [, view] = await Promise.all([other.service.hide("usage"), other.service.import(["notes"], [])]);
@@ -294,12 +299,12 @@ test("the assistant's tool", async t => {
   assert.deepEqual([s.tool.name], [...HOME_TILES_TOOLS]);
   await s.use({action: "hide", id: "stocks"});
   const {id, shown: now} = await s.use({action: "add", ...SAMPLES.countdown, replace: "coming"});
-  assert.deepEqual(now, [id, "todo", "usage", "work", "pc", "steps", "notes"]);
+  assert.deepEqual(now, [id, "todo", "schedule", "usage", "work", "pc", "steps", "notes"]);
   assert.equal((await f.service.view()).tiles[0].by, "assistant");
   assert.deepEqual((await s.use({action: "move", id, to: "top"})).shown[0], id);
   assert.deepEqual((await s.use({action: "move", id, to: "bottom"})).shown.at(-1), id);
-  assert.deepEqual((await s.use({action: "move", id, to: "after:todo"})).shown.slice(0, 3), ["todo", id, "usage"]);
-  assert.deepEqual((await s.use({action: "move", id, to: "before:pc"})).shown.slice(2, 5), ["work", id, "pc"]);
+  assert.deepEqual((await s.use({action: "move", id, to: "after:todo"})).shown.slice(0, 3), ["todo", id, "schedule"]);
+  assert.deepEqual((await s.use({action: "move", id, to: "before:pc"})).shown.slice(3, 6), ["work", id, "pc"]);
   assert.equal((await s.use({action: "move", id, to: "after:work"})).unchanged, true);
   assert.equal((await s.use({action: "move", id: "stocks", to: "bottom"})).hidden, true);
   for (const to of ["before:stocks", "after:" + id, "left", undefined]) await assert.rejects(s.tool.execute({action: "move", id, to}), error => error.status === 400, String(to));

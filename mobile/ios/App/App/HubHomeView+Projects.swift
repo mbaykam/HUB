@@ -85,7 +85,7 @@ extension HubHomeView {
                 .disableAutocorrection(true)
                 .accessibilityIdentifier("hub.projects.search")
                 .hubSearchField(clearing: $channels.query)
-            connectionRow
+            connectionRow(for: .chats)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)

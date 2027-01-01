@@ -31,6 +31,8 @@ A task has 20 rounds of tool calls (up to 30) and 10 minutes. After the last rou
 
 Tasks and the heartbeat made in a chat or on the iPhone use the light model: the voice character's model, or another small one, when a subscription covers it. HUB never picks a model that is paid per use for this; without a light model the task uses the main one. Set `model` to `main` for work that needs judgement. Runs on a subscription are limited by the number of runs a day, not by the estimated cost.
 
+A task can also run on a mode or on one chosen model (`runner`). With a mode it uses that mode's model and instructions, and its fallback model when the first one is unavailable. A mode or model that is gone falls back to the automatic choice. A watch can stop on a day or after it has told the user something (`stop`); it then counts as finished and can be started again. Reminders use no model and have neither setting. The iPhone's Schedule page shows all of this, with the emails HUB waits for.
+
 A test the user asks for starts even while their chat is busy. After three failures in a row the iPhone is told, and again when six pause the task; a message that could not go out is tried after the next failure.
 
 Default tools are read-only search/knowledge tools intersected with character permissions. Additional tools require explicit permission in the saved task. Results are retained in the PWA.

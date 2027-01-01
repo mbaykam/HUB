@@ -60,7 +60,9 @@ import type {NativePushEvent} from "./host/native-push.ts";
 import {computerRouteOf,isUnrestricted,isMade,modeTitle,modeView,ModeError} from "./host/modes.ts";
 import {ACT_TOOL,LEARN_TOOL,PC_HELPER,PC_HELPER_PERSONA,PC_HELPER_TOOLS,QUICK_TOOL,USE_PC_DESCRIPTION,USE_PC_TOOL,isPCHelper,permitted} from "./host/pc-tools.ts";
 import {saysStop,spokenHands} from "./host/desktop-quick.ts";
-import {selectHelperRoute,helperDispatchBlockReason} from "./host/helper-routing.ts";
+import {billingBasis,selectHelperRoute,helperDispatchBlockReason} from "./host/helper-routing.ts";
+import {ModelFallbacks,fallbackOf,sameModel,type FallbackPlan,type ModelRoute} from "./host/model-fallback.ts";
+import {currentResumeId} from "./host/chat-quota-resume.ts";
 import {installHelperRetry} from "./host/helper-retry.ts";
 
 /**
@@ -176,9 +178,13 @@ export class HubCharacters extends Service {
   registerModel?:(route:{provider:string;model:string})=>Promise<void>;
   readonly quota:ProviderGate;
   readonly background:BackgroundAdmission;
+  /** Second models of the modes, for when the first one does not answer. */
+  readonly fallbacks=new ModelFallbacks();
   goals?:GoalsStore;
   nativePush?:{publish(event:NativePushEvent):void};
   claude?:ClaudeCodeAdapter;
+  /** Emails the user waits for, for the Schedule page; HUB mail sets it. */
+  mailWaits?:import("./host/mail-expect.ts").MailWaits;
   readonly voiceCalls=new Set<string>();
   readonly voiceAdmissions=new Map<string,HubCharactersState>();
   readonly mounts=new Map<string,Mount>();
@@ -190,6 +196,8 @@ export class HubCharacters extends Service {
   constructor(ctx:CharacterHost,root=join(process.env.DSH_HOME??join(homedir(),".dsh"),"hub-characters"),camoRuntime?:CamofoxRuntime){
     super(ctx,"hubCharacters");this.host=ctx;this.store=new CharacterStore(root);this.speechSettings=new SharedSpeechSettings(root);this.instructions=new InstructionFiles(join(root,"instructions"));this.quota=providerGate(join(root,"..","hub-provider-health"));
     ctx.effect(()=>installCharacterRequests(ctx,this),"HUB full request inspector");
+    this.fallbacks.nameOf=async route=>(await (ctx.llm as any).resolveModelInfo?.(route.provider,route.model))?.name||route.model;
+    ctx.effect(()=>this.fallbacks.install(ctx),"HUB second model of a mode");
     // Foreground chats keep priority over Goals, Automations and Knowledge,
     // but only while they are actually moving: a chat that has produced no
     // event for ten minutes (waiting on the user, or stuck) no longer holds
@@ -215,6 +223,7 @@ export class HubCharacters extends Service {
     }).then(()=>this.speechSettings.load(()=>{const s=this.store.snapshot();return s.characters.find(c=>c.id===s.voiceId)!.speech!;}));
     const phoneWorkers=new Set<string>();
     const attach=(agent:CharacterAgent)=>{
+      if(agent.session.header.origin==="subagent"&&!/^hub-(memory|goal)-/.test(agent.id))agent.ctx.effect(()=>this.fallbacks.attach(agent.id,agent.ctx,helper=>this.helperPlan(helper)),"HUB second model of a helper");
       // A delegated worker (for example HUB asked by the voice assistant) can
       // read the phone too; it carries no character allowlist of its own.
       if(agent.session.header.origin==="subagent"&&!phoneWorkers.has(agent.id)&&!agent.id.startsWith("hub-memory-")&&!agent.id.startsWith("hub-goal-")){
@@ -256,7 +265,16 @@ export class HubCharacters extends Service {
         // voice calls; in text it hid scheduling, note and web tools.
         if(!mount.voiceCharacter&&selected.id===s.voiceId){const main=s.characters.find(c=>c.id===s.mainId);if(main)selected={...selected,tools:main.tools};}
         if(!selected.route)throw new Error("This character needs a model. Open HUB → Characters.");
-        await this.validate(selected);await this.prepare(agent,s);
+        const plan=this.chatPlan(agent,selected,s);
+        try{await this.validate(selected);}
+        catch(error){
+          // A model that is gone counts as one that does not answer.
+          if(!plan.fallback||warming)throw error;
+          this.fallbacks.rest(selected.route,{code:"NO_ADAPTER",message:String((error as Error).message)});
+        }
+        // Its own route stays in `selected`; only what is said about the model and sent to it differs.
+        const answering=warming?selected.route:this.fallbacks.routeNow(agent.id,plan)??selected.route;
+        await this.prepare(agent,s);
         if(!warming){await this.syncNativeRoute(agent,selected);mount.assembled={character:selected,state:s};}
         const assembly=await next();
         const allowed=selected.tools.mode==="allow"?new Set(selected.tools.names):undefined;
@@ -270,15 +288,15 @@ export class HubCharacters extends Service {
         const hands=tools.some((tool:any)=>tool.name===ACT_TOOL)&&tools.some((tool:any)=>tool.name===USE_PC_TOOL);
         tools=tools.filter((tool:any)=>tool.name===ACT_TOOL?!hands:tool.name===USE_PC_TOOL?hands:true);
         const offered=new Set(tools.map((tool:any)=>tool.name)),hidden=new Set<string>(assembly.tools.map((tool:any)=>tool.name).filter((name:string)=>!offered.has(name)));
-        const filled={...assembly,tools,variables:{...assembly.variables,provider:selected.route!.provider,model:selected.route!.model},
-          sections:assembly.sections.map((section:any)=>section.name==="hub:character"?{...section,text:characterPrompt(s,selected!)}
+        const filled={...assembly,tools,variables:{...assembly.variables,provider:answering.provider,model:answering.model},
+          sections:assembly.sections.map((section:any)=>section.name==="hub:character"?{...section,text:characterPrompt(s,{...selected!,route:answering})}
             :typeof section.text==="string"&&!section.name.startsWith("hub:")?{...section,text:tidyPrompt(section.text,hidden)}:section)};
         if(!compact)return filled;
-        const short=compactPrompt({...filled,voice:!!mount.voiceCharacter,searchable:selected.route!.provider===CLAUDE_CODE_PROVIDER,
-          detailed:needsDetail(selected.route!,isUnrestricted(s,selected.id)),profile:this.shortProfile});
+        const short=compactPrompt({...filled,voice:!!mount.voiceCharacter,searchable:answering.provider===CLAUDE_CODE_PROVIDER,
+          detailed:needsDetail(answering,isUnrestricted(s,selected.id)),profile:this.shortProfile});
         // A call builds its own instructions around this; only a text chat runs for hours.
         if(mount.voiceCharacter)return {...filled,...short};
-        const held=(mount.pinned??=new PinnedTexts()).apply(short.sections,selected.route!.provider+"/"+selected.route!.model);
+        const held=(mount.pinned??=new PinnedTexts()).apply(short.sections,answering.provider+"/"+answering.model);
         return {...filled,...short,sections:held.sections,contexts:[...short.contexts,...held.changed]};
       },{prepend:true});
       agent.ctx.on("agent/request",async({agent:subject}:any,next:()=>Promise<any>)=>{
@@ -287,10 +305,14 @@ export class HubCharacters extends Service {
         await this.prepare(agent,s);
         const config=await next();
         if(!selected.route)throw new Error("This character needs a model. Open HUB → Characters.");
-        await this.validate(selected);
+        if(sameModel(this.fallbacks.routeNow(agent.id,this.chatPlan(agent,selected,s))??selected.route,selected.route))await this.validate(selected);
         const {reasoningEffort:_effort,temperature:_temperature,...base}=config;
         return {...base,...selected.route};
       },{prepend:true});
+      agent.ctx.effect(()=>this.fallbacks.attach(agent.id,agent.ctx,()=>{
+        const s=mount.assembled?.state??mount.turnSnapshot??this.store.snapshot(),c=mount.assembled?.character??mount.voiceCharacter??this.store.selected(agent.id,s);
+        return c.route?this.chatPlan(agent,c,s):undefined;
+      }),"HUB second model of a chat");
       agent.ctx.tools.guard((exec:any)=>{
         if(exec.agent===agent){const stop=repeatedToolFailure(agent,exec.name);if(stop)return stop;}
         if(exec.agent!==agent || this.voiceCalls.has(agent.id) || (this.dispatches.has(exec.callId) && this.dispatches.get(exec.callId)===exec.parent))return;
@@ -450,7 +472,7 @@ export class HubCharacters extends Service {
     ctx.effect(()=>installApps(ctx,this,effectiveKnowledgeCharacter),"HUB Apps page and app sharing");
     ctx.effect(()=>installCraftGuide(ctx),"HUB craft standards");
     ctx.effect(()=>installChatQuestions(ctx),"HUB questions in the conversation");
-    ctx.effect(()=>installClaudeCodeProvider(ctx,undefined,adapter=>{this.claude=adapter;if(adapter)adapter.replyLimit=id=>this.effectiveCharacter(id)?.route?.maxTokens;}),"Claude Code model provider");
+    ctx.effect(()=>installClaudeCodeProvider(ctx,undefined,adapter=>{this.claude=adapter;if(adapter)adapter.replyLimit=id=>(this.fallbacks.standingIn(id)?.to??this.effectiveCharacter(id)?.route)?.maxTokens;}),"Claude Code model provider");
     ctx.effect(()=>installHelperRetry(ctx),"HUB try a failed helper again");
     ctx.effect(()=>installChatQuotaResume(ctx,this),"HUB per-chat subscription quota continuation");
     ctx.effect(()=>installOpenRouterSpeed(),"OpenRouter fastest-host routing");
@@ -470,6 +492,26 @@ export class HubCharacters extends Service {
     if(agent.status!=="idle")return false;
     await claude.warm(sessionId,{model:route.model,reasoningEffort:route.reasoningEffort,system:renderPrompt(assembly),tools:assembly.tools} as Parameters<ClaudeCodeAdapter["warm"]>[1]);
     return true;
+  }
+  /** What a chat or call runs on, and what takes over when that does not answer. */
+  chatPlan(agent:CharacterAgent,c:HubCharacter,s:HubCharactersState):FallbackPlan{
+    // Work that goes on by itself after a limit was promised to the same model.
+    const waited=currentResumeId(agent.session.snapshotEvents() as any);
+    return {route:c.route as ModelRoute,fallback:waited?undefined:fallbackOf(s,c.id),title:modeTitle(s,c.id)};
+  }
+  /** A helper on a mode's model gets the mode's second one, unless that is paid per use. */
+  helperPlan(agent:any):FallbackPlan|undefined{
+    const options=agent.options;if(!options?.provider||!options.model)return;
+    let s:HubCharactersState;try{s=this.store.snapshot();}catch{return;}
+    const mode=s.modes?.find(m=>m.fallback&&sameModel(s.characters.find(c=>c.id===m.id)?.route,options)&&billingBasis(m.fallback)==="subscription");
+    if(!mode)return;
+    const {provider,model,reasoningEffort,temperature,maxTokens}=options;
+    return {route:{provider,model,...(reasoningEffort?{reasoningEffort}:{}),...(temperature!==undefined?{temperature}:{}),...(maxTokens?{maxTokens}:{})},fallback:fallbackOf(s,mode.id),title:mode.title};
+  }
+  /** The model a chat was asked for, also after a reply of its second one. */
+  ownRoute(sessionId:string,used:{provider:string;model:string}):ModelRoute|undefined{
+    const s=this.store.snapshot(),c=this.effectiveCharacter(sessionId)??this.store.selected(sessionId,s);
+    return c?.route&&sameModel(fallbackOf(s,c.id),used)?c.route:undefined;
   }
   async validate(c:HubCharacter){if(c.route)await this.host.llm.resolveCallConfig(c.route);}
   /** For a model the user just picked: one never used before is registered first. */
@@ -511,6 +553,7 @@ export class HubCharacters extends Service {
     if("error"in resolved||resolved.agent.session.header.origin==="subagent")throw Error("Choose a top-level conversation.");
     const agent=resolved.agent,mount=this.mounts.get(agent.id);if(!mount)throw Error("This conversation is not ready yet.");
     const state=await this.store.change(command,c=>this.validate(c)),c=state.characters.find(c=>c.id===command.id)!;
+    this.fallbacks?.wake(c.route);
     // Recheck after the atomic save: a turn may have started while it awaited IO.
     const pending=agent.status!==undefined&&agent.status!=="idle";
     if(pending){if(this.voiceCalls.has(agent.id))mount.pendingVoiceCharacter=structuredClone(c);}
@@ -620,6 +663,7 @@ export class HubCharacters extends Service {
         const command=characterCommandSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
         if(command.action==="select"){const {state,pending}=await this.selectFromUI(command);send(200,{...state,...modeView(state),pending});return;}
         const result=await this.store.change(command,c=>this.admit(c));
+        if(command.action==="mode-save"){this.fallbacks.wake(command.mode.route);this.fallbacks.wake(command.mode.fallback);}
         let warning:string|undefined;
         try{
           if(command.action==="main"||(command.action==="save"&&command.character.id===result.mainId)||(command.action==="mode-save"&&command.id===result.mainId)){

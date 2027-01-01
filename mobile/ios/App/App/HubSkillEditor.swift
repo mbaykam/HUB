@@ -15,7 +15,8 @@ struct HubSkillEditor: View {
     @State private var tools: String
     @State private var customName = false
     @State private var busy = false
-    @State private var notice: String?
+    /// Why the skill was not saved.
+    @State private var refusal: String?
     @State private var discards = false
 
     init(model: HubSkillsModel, skill: HubKnowledgeSkillCatalog.Skill?, write: ((String) -> Void)?, changed: @escaping () async -> Void) {
@@ -33,7 +34,6 @@ struct HubSkillEditor: View {
 
     var body: some View {
         HubForm {
-            if let notice { Text(notice).font(.footnote).foregroundStyle(HubTint.warm) }
             if skill == nil, let write {
                 Section {
                     Button { write("Make a new skill:") } label: {
@@ -57,12 +57,12 @@ struct HubSkillEditor: View {
                         .accessibilityIdentifier("hub.skill.summary")
                 }
             }
-            Section("When to use it") {
+            Section {
                 TextEditor(text: $draft.description).frame(minHeight: 72)
                     .hubWritingArea("When I plan a trip or ask what to do in a city", empty: draft.description.isEmpty, line: false)
                     .accessibilityLabel("When to use it")
                     .accessibilityIdentifier("hub.skill.when")
-            }
+            } header: { Text("When to use it") } footer: { room(draft.description.utf16.count, of: HubKnowledgeSkillDraft.whenLimit) }
             Section("What to do") {
                 TextEditor(text: $draft.content).frame(minHeight: 200)
                     .hubWritingArea("The steps, what matters to you, and what to avoid", empty: draft.content.isEmpty, line: false)
@@ -98,29 +98,46 @@ struct HubSkillEditor: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { if edited { Button("Cancel") { discards = true }.disabled(busy) } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { Task { await save() } }.disabled(busy || !edited || !draft.isValid).accessibilityIdentifier("hub.skill.save")
+                Button("Save") { Task { await save() } }.disabled(busy || !edited).accessibilityIdentifier("hub.skill.save")
             }
         }
         .confirmationDialog(skill == nil ? "Discard this skill?" : "Discard your changes?", isPresented: $discards, titleVisibility: .visible) {
             Button("Discard", role: .destructive) { dismiss() }
         }
+        .alert("Not saved", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(refusal ?? "") }
+    }
+
+    /// How full a field is, from the moment that it matters.
+    @ViewBuilder private func room(_ count: Int, of limit: Int) -> some View {
+        if count > limit * 9 / 10 {
+            Text("\(count.formatted()) of \(limit.formatted()) characters")
+                .foregroundStyle(count > limit ? HubTint.warm : Color.secondary)
+                .accessibilityIdentifier("hub.skill.when.count")
+        }
     }
 
     private func save() async {
         guard !busy else { return }
+        if let problem = draft.problem {
+            refusal = problem.words
+            return
+        }
         if skill == nil, model.skill(draft.name) != nil {
-            notice = String(localized: "There is already a skill with this name. Choose another one.")
+            refusal = String(localized: "There is already a skill with this name. Choose another one.")
             return
         }
         busy = true
-        notice = nil
         defer { busy = false }
         do {
             try await model.save(draft)
             await changed()
             dismiss()
+        } catch let failure as HubSkillFailure {
+            refusal = failure.reason
         } catch {
-            notice = String(localized: "That was not saved. Your text is still here. Check that HUB is online and try again.")
+            refusal = String(localized: "That was not saved. Your text is still here. Check that HUB is online and try again.")
         }
     }
 }

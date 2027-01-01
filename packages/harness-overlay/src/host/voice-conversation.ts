@@ -40,6 +40,8 @@ interface ActiveTurn {
   settled: () => void;
   text: string;
   input: string;
+  /** How much of `text` belongs to finished steps. */
+  kept?: number;
   tasks: Map<string, string>;
 }
 
@@ -115,6 +117,14 @@ export function createVoiceConversation(ports: VoiceConversationPorts) {
     if (event.type === "assistant/chunk" && data.chunk?.type === "text-delta" && typeof data.chunk.text === "string") {
       current.text = (current.text + data.chunk.text).slice(-12000);
       emit({ type: "text", text: data.chunk.text });
+    } else if (event.type === "llm/retry") {
+      // The model broke off and the answer starts over. What was said already
+      // cannot be taken back, so say that a new start follows.
+      if (publicSpeech(current.text.slice(current.kept ?? 0))) emit({ type: "text", text: inTurkish(current) ? " … Pardon, baştan alıyorum. " : " … Sorry, let me start again. " });
+      current.text = current.text.slice(0, current.kept ?? 0);
+    } else if (event.type === "assistant/message") {
+      // Words of a finished step stay said when a later one breaks off.
+      current.kept = current.text.length;
     } else if (event.type === "tool/call" && typeof data.callId === "string" && typeof data.name === "string") {
       current.tasks.set(data.callId, data.name);
       emit({ type: "tool-start", callId: data.callId, name: data.name });
