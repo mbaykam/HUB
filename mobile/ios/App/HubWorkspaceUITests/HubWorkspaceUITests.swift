@@ -1242,6 +1242,8 @@ final class HubWorkspaceUITests: XCTestCase {
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "hub.chat.started.", "Check the spelling")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 8), "It has a card in the main chat until its result is back")
         XCTAssertTrue(waitUntilHittable(new, timeout: 10), "The sheet is gone once the thread runs")
+        XCTAssertTrue(waitUntilHittable(card, timeout: 5), "The chat goes to its end, where the new card stands")
+        XCTAssertLessThan(card.frame.maxY, app.descendants(matching: .any)["hub.chat.draft"].firstMatch.frame.minY, "Above the message bar")
         sleep(1)
         capture("Started thread in the main chat")
 

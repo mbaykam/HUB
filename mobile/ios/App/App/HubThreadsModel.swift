@@ -25,6 +25,9 @@ final class HubThreadsModel: ObservableObject {
     private weak var api: HubConversationAPI?
     /// Grows with every change, so an answer from before it does not undo it.
     private var version = 0
+    /// Counts the questions to HUB: an answer never replaces that of a later question.
+    private var asked = 0
+    private var shown = 0
     private var partial = false
 
     /// What the lists showed last time, until HUB answers.
@@ -55,6 +58,8 @@ final class HubThreadsModel: ObservableObject {
     func load(_ api: HubConversationAPI, projects: HubProjectsSnapshot?) async {
         restore(api)
         let started = version
+        asked += 1
+        let question = asked
         do {
             let list: HubThreadList
             if let value = try await api.threads() {
@@ -65,7 +70,8 @@ final class HubThreadsModel: ObservableObject {
                 list = try await api.olderThreads(projects)
                 if complete { complete = false }
             }
-            guard self.api === api, version == started, !Task.isCancelled else { return }
+            guard self.api === api, version == started, question > shown, !Task.isCancelled else { return }
+            shown = question
             show(list)
         } catch {
             if self.api === api, !Task.isCancelled { failed = true }

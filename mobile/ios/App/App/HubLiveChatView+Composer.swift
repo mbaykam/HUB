@@ -183,6 +183,7 @@ extension HubLiveChatView {
         for delay in [0.15, 0.4] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 if readingLatest { scroll.scrollTo("latest", anchor: .bottom) }
+                holdAtLatest(scroll)
             }
         }
     }
@@ -203,12 +204,24 @@ extension HubLiveChatView {
         access.held.append(now)
         DispatchQueue.main.asyncAfter(deadline: .now() + (access.held.count > 20 ? 0.25 : 0)) {
             access.holding = false
-            guard readingLatest, !dragging else { return }
-            guard let view = access.view else { scroll.scrollTo("latest", anchor: .bottom); return }
-            if let place = HubChatEnd.offset(from: view.contentOffset.y, content: view.contentSize.height, viewport: view.bounds.height,
-                                             top: view.adjustedContentInset.top, bottom: view.adjustedContentInset.bottom) {
-                view.setContentOffset(CGPoint(x: view.contentOffset.x, y: place), animated: false)
+            goToLatest(scroll)
+            // The scroll view can learn of new rows a moment after they are
+            // measured, and still have its old height here. One more look once
+            // things are quiet; it asks for nothing further, so it cannot go round.
+            access.settle += 1
+            let turn = access.settle
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if access.settle == turn { goToLatest(scroll) }
             }
+        }
+    }
+
+    private func goToLatest(_ scroll: ScrollViewProxy) {
+        guard readingLatest, !dragging else { return }
+        guard let view = scrollAccess.view else { scroll.scrollTo("latest", anchor: .bottom); return }
+        if let place = HubChatEnd.offset(from: view.contentOffset.y, content: view.contentSize.height, viewport: view.bounds.height,
+                                         top: view.adjustedContentInset.top, bottom: view.adjustedContentInset.bottom) {
+            view.setContentOffset(CGPoint(x: view.contentOffset.x, y: place), animated: false)
         }
     }
 

@@ -284,8 +284,9 @@ extension HubLiveChatView {
                     // When content gets shorter (the "Sending…" bubble, the steps or
                     // the typing bubble go away), the view can stay scrolled past
                     // its end and show an empty screen. Settle back on the last line.
+                    // When the view gets shorter, the newest line can slip below it.
                     if let offset, readingLatest, !dragging, contentHeight > viewport.size.height,
-                       offset < viewport.size.height - 40 {
+                       offset < viewport.size.height - 40 || offset > viewport.size.height + 24 {
                         holdAtLatest(scroll)
                     }
                 }
@@ -410,6 +411,8 @@ extension HubLiveChatView {
         var dragging = false
         var holding = false
         var held: [TimeInterval] = []
+        /// Counts the looks at the end, so only the last one is checked again.
+        var settle = 0
     }
 
     struct ChatScrollProbe: UIViewRepresentable {
