@@ -833,7 +833,9 @@ final class HubWorkspaceUITests: XCTestCase {
         let flat = app.buttons["2D"]
         XCTAssertTrue(flat.waitForExistence(timeout: 5))
         flat.tap()
-        XCTAssertEqual(graph.value as? String, "2D")
+        // The menu takes a moment to close on a slow Mac, and the button keeps its old value until then.
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "2D"), object: graph)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 15), .completed)
         capture("Knowledge graph")
         // The graph's zoom buttons change the zoom.
         let zoomIn = app.buttons["Zoom in"].firstMatch
