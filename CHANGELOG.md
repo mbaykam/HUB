@@ -1,5 +1,32 @@
 # Changelog
 
+## iPhone build 64
+
+Needs HUB 1.10.83 on the PC for what is new in it.
+
+- Connection: the app keeps one connection for everything and checks it when you come back. Saved chats open at once. A message written without a connection waits in its chat and goes out once, by itself.
+- Chats: your messages and the replies stand in bubbles on their own sides. While HUB works, one line says the current step in plain words.
+- Projects: a project's page shows what needs a look, its open tasks and the done ones. You can start a thread for a piece of work, close it and open it again. Its card in the main chat says what it does now, then its result and how many files it made.
+- Home: one list of everything that waits for you, such as questions, approvals and failed tasks.
+- Visuals beside a reply: things to scale, a map with places and a route, a chart, the weather, steps with pictures, and dates.
+- Schedule: what a job did, the scripts it may run for you to allow or deny, and email watches that go on after the first message.
+- Notifications: a page with the latest ones and what became of each. The app tells HUB which ones arrived.
+- Backup: the page says when a backup was last put back as a test and whether it worked.
+
+## 1.10.83
+
+- Health: HUB checks itself every minute by loading a chat and notes what was running when that is slow. The keep-alive task brings a frozen HUB back after about a minute. Notes of HUB's own memory work are cleared after 30 days; your chats never are.
+- Power cut, crash or update: HUB notes which answers it is in the middle of. After the next start it goes on with them once, and says how long it was away and what it missed.
+- Notifications: what is held during the night, or could not be delivered, is gathered into the morning brief or one summary instead of being lost.
+- Backup: once a month the newest copy is put back in a folder of its own, every file is compared and every database opened, and the folder is removed. You are told when something is wrong.
+- Web search: a quick search answers first, usually in under a second; the browser search is the second way. Only the search words are sent.
+- PC control: named buttons and fields are pressed through Windows itself, small things can be zoomed in on, drawn text can be read, and HUB can wait for something to appear.
+- Videos: a refused download is tried again, the spoken words are kept when the pictures are refused, and any part of a long video can be looked at closely.
+- Schedule: jobs run only scripts you allowed, remember what they saw and tell you a thing once.
+- Projects: the project's note is corrected in place instead of only growing.
+- Chat search reads every chat and stays up to date.
+- Calls: your notes are looked up while HUB makes sure that you have finished, and an English answer starts a little sooner. The parts of the wait are noted in milliseconds, without any words.
+- Settings on the PC no longer offer Tailscale.
 ## 1.10.82
 
 - Schedule: a task or the heartbeat can use the PC's own tools again. Scheduled runs now join the same agent setup a chat uses, so the shell, file, web and Knowledge tools that the task lists are really offered; before, they were reported as not available and a task that runs a script could not do its work.

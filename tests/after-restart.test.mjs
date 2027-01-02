@@ -60,6 +60,8 @@ test("installed, it notes chats but not helpers, memory or tasks, and keeps what
   const say = (id, event, more = {}) => listener({header: {id, ...more}}, event);
   say("chat-a", open); say("chat-b", open); say("helper", open, {origin: "subagent"}); say("hub-memory-1", open); say("hub-automation-1", open);
   say("chat-b", end({kind: "completed"})); say("chat-a", end({kind: "aborted", reason: {kind: "disposed"}})); off();
-  await new Promise(done => setTimeout(done, 120));
-  assert.deepEqual(JSON.parse(await readFile(file, "utf8")).open.map(o => o.id), ["chat-a"]);
+  // Waits for the writing itself: a busy computer needs longer than a fixed moment.
+  const kept = async () => { try { return JSON.parse(await readFile(file, "utf8")).open.map(o => o.id); } catch { return; } };
+  for (let i = 0; i < 200 && JSON.stringify(await kept()) !== `["chat-a"]`; i++) await new Promise(done => setTimeout(done, 25));
+  assert.deepEqual(await kept(), ["chat-a"]);
 });
