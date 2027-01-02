@@ -38,7 +38,7 @@ Onunla konuş, ona bir şeyler göster, bilgisayarda işini yaptır; senin için
       <sub>Konuşurken asistanın bilgisayarda çalışmasını izle ya da kontrolü kendin al.</sub>
     </td>
     <td align="center" valign="top" width="33%">
-      <img src="docs/assets/iphone-projects.webp" alt="Alt başlıklarıyla projeler ve altında hızlı sohbetler" width="260"><br>
+      <img src="docs/assets/iphone-projects.webp" alt="Bir proje sohbeti: biten işin kartı, sonucu ve hazırladığı küçük uygulama" width="260"><br>
       <strong>Projeler</strong><br>
       <sub>Büyük işler kendi sohbetinde yürür, sonuçları ana sohbete döner.</sub>
     </td>
@@ -57,6 +57,7 @@ Onunla konuş, ona bir şeyler göster, bilgisayarda işini yaptır; senin için
 - **Konuşur.** Türkçe ve İngilizce sesli görüşme; söylediklerin konuşurken ekranda belirir. Asistan görüşmede de sohbetteki araçların aynısını kullanır.
 - **Hatırlar.** Notlar, sohbetler ve dosyalar bilgisayarındaki bir klasörde birbirine bağlı Markdown notlarına dönüşür. Bu klasörü Obsidian ile de açabilirsin. Özgün sohbetlerin asla değiştirilmez.
 - **Bilgisayarda çalışır.** Program açar, tıklar, yazar, dosyalarla uğraşır. Silmeden, paylaşmadan, göndermeden ya da satın almadan önce sorması istenir.
+- **Gösterir.** Rotalı bir harita, grafik, gerçek oranlı karşılaştırma ya da resimli adımlar, sözden daha iyi anlattığında cevabın yanında çıkar.
 - **Araştırır.** Arar, sayfaları okur ve söylediklerini okuduklarıyla karşılaştırır. Okuduğu sayfayı canlı açabilirsin.
 - **Planlar.** Takvim, doğum günleri, hatırlatmalar ve yapılacaklar. Zamanlanmış görevler kendiliğinden çalışır.
 - **Saklar.** Yazarak, konuşarak ya da çizerek not al. Dosyalar, kayıtlar ve belgeler içeriklerine göre aranabilir.

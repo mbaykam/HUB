@@ -44,7 +44,7 @@ Talk to it, show it things, let it work on the PC, and it remembers what matters
       <sub>Watch the assistant work on the PC while you talk to it, or take control yourself.</sub>
     </td>
     <td align="center" valign="top" width="33%">
-      <img src="docs/assets/iphone-projects.webp" alt="Projects with their threads above a list of quick chats" width="260"><br>
+      <img src="docs/assets/iphone-projects.webp" alt="A project chat with a finished thread: its card, its result and the small app it made" width="260"><br>
       <strong>Projects</strong><br>
       <sub>Bigger tasks get their own threads, and the results come back to the main chat.</sub>
     </td>
@@ -63,6 +63,7 @@ Talk to it, show it things, let it work on the PC, and it remembers what matters
 - **Talk.** Voice calls in English and Turkish, with your words on the screen as you speak. The assistant has the same tools in a call as in a chat.
 - **Remember.** Notes, chats and files become linked Markdown notes in a folder on your PC, which you can also open in Obsidian. Your original chats are never rewritten.
 - **Work on the PC.** It opens programs, clicks, types and handles files. It is told to ask before it deletes, shares, sends or buys.
+- **Show.** A map with a route, a chart, things to scale or steps with pictures appear beside the answer when they say it better than words.
 - **Research.** It searches and reads pages, and checks its claims against what it read. You can open the page it is reading, live.
 - **Plan.** Calendar, birthdays, reminders and to-dos. Scheduled tasks run by themselves.
 - **Keep things.** Notes you can type, speak or draw. Files, recordings and documents are searchable by what is inside them.
