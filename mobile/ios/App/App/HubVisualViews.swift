@@ -9,6 +9,8 @@ struct HubVisualsView: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(visuals.enumerated()), id: \.offset) { HubVisualCard(visual: $0.element) }
         }
+        // Without this the name of the group covers the names inside it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hub.chat.visuals")
     }
 }

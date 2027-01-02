@@ -1913,6 +1913,9 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["hub.chat.skill.deep-research"].exists && app.buttons["hub.chat.skill.weekly-review"].exists)
         sleep(1)
         capture("Skills used in a chat")
+        // The picture in the newest reply can leave it above the screen.
+        for _ in 0..<6 where !waitUntilHittable(mark, timeout: 1) { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(waitUntilHittable(mark, timeout: 5), "Scrolling back reaches the earlier reply")
         mark.tap()
         XCTAssertTrue(app.navigationBars["Learn"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["hub.skill.instructions"].waitForExistence(timeout: 8))

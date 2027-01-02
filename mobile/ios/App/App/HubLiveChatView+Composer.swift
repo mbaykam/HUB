@@ -186,6 +186,24 @@ extension HubLiveChatView {
             }
         }
     }
+
+    /// Keeps the newest line in view while rows are being measured. Going there
+    /// measures other rows, which can change the height again: done on the spot,
+    /// that can go round without end and freeze the app. So it is done once per
+    /// turn of the run loop, and more slowly when it keeps coming back.
+    func holdAtLatest(_ scroll: ScrollViewProxy) {
+        let access = scrollAccess
+        guard !access.holding else { return }
+        access.holding = true
+        let now = ProcessInfo.processInfo.systemUptime
+        access.held.removeAll { now - $0 > 1 }
+        access.held.append(now)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (access.held.count > 20 ? 0.25 : 0)) {
+            access.holding = false
+            if readingLatest, !dragging { scroll.scrollTo("latest", anchor: .bottom) }
+        }
+    }
+
     func sentFileCard(_ receipt: HubChatSentFile) -> some View {
         Button {
             composerFocused = false

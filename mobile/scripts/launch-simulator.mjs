@@ -66,16 +66,17 @@ function reportTests(resultBundle,label='UI TEST '){
 // page can be told from a slow Mac. It only reads; it never touches the app.
 function watchBusyApp(out){
   const script=`n=0; busy=0
-while [ $n -lt 8 ]; do
+while [ $n -lt 24 ]; do
   sleep 5
   pid=$(pgrep -f '/App.app/App( |$)' | head -1)
   if [ -z "$pid" ]; then busy=0; continue; fi
   cpu=$(ps -o %cpu= -p "$pid" | cut -d. -f1 | tr -d ' ')
   if [ "\${cpu:-0}" -ge 60 ]; then busy=$((busy+1)); else busy=0; fi
   if [ $busy -ge 4 ]; then
-    n=$((n+1)); busy=0
-    { date -u; ps -Ao %cpu,comm -r | head -8; } > "$1/busy-app-$n.txt"
-    sample "$pid" 3 >> "$1/busy-app-$n.txt" 2>&1
+    # The newest eight are kept: a page that hangs is often at the end.
+    f="$1/busy-app-$((n%8+1)).txt"; n=$((n+1)); busy=0
+    { date -u; ps -Ao %cpu,comm -r | head -8; } > "$f"
+    sample "$pid" 3 >> "$f" 2>&1
   fi
 done`;
   const child=spawn('/bin/sh',['-c',script,'watch',out],{stdio:'ignore'});

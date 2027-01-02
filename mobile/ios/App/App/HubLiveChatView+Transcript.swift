@@ -286,14 +286,14 @@ extension HubLiveChatView {
                     // its end and show an empty screen. Settle back on the last line.
                     if let offset, readingLatest, !dragging, contentHeight > viewport.size.height,
                        offset < viewport.size.height - 40 {
-                        scroll.scrollTo("latest", anchor: .bottom)
+                        holdAtLatest(scroll)
                     }
                 }
                 .onPreferenceChange(ChatContentHeight.self) { height in
                     let changed = abs(height - contentHeight) > 1
                     contentHeight = height
                     // Rows are measured as they appear; keep the newest line in view.
-                    if changed, readingLatest, !dragging { scroll.scrollTo("latest", anchor: .bottom) }
+                    if changed, readingLatest, !dragging { holdAtLatest(scroll) }
                 }
                 .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { value in
                     dragging = true
@@ -408,6 +408,8 @@ extension HubLiveChatView {
         var offset: CGFloat = 0
         var contentHeight: CGFloat = 0
         var dragging = false
+        var holding = false
+        var held: [TimeInterval] = []
     }
 
     struct ChatScrollProbe: UIViewRepresentable {
