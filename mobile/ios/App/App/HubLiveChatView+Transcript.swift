@@ -259,6 +259,8 @@ extension HubLiveChatView {
                     }
                 }
                 .coordinateSpace(name: "chatViewport")
+                .onAppear { scrollAccess.resized = { if readingLatest, !dragging { holdAtLatest(scroll) } } }
+                .onDisappear { scrollAccess.resized = nil }
                 .hubPage(item: $openedSkill) { skill, pushed in skillPage(skill, pushed: pushed) }
                 .sheet(item: $watchedResearch) { HubResearchWatchView(api: api, sessionID: chat.sessionId, start: $0) }
                 .onPreferenceChange(ChatReadingRows.self) { rows in
@@ -413,6 +415,20 @@ extension HubLiveChatView {
         var held: [TimeInterval] = []
         /// Counts the looks at the end, so only the last one is checked again.
         var settle = 0
+        /// Called when the scroll view itself has got a new height. Rows are
+        /// measured before it knows of them, on a busy iPhone well before.
+        var resized: (() -> Void)?
+        private var watch: NSKeyValueObservation?
+
+        func found(_ scroll: UIScrollView) {
+            guard view !== scroll else { return }
+            view = scroll
+            watch = scroll.observe(\.contentSize, options: [.old, .new]) { [weak self] _, change in
+                guard change.oldValue?.height != change.newValue?.height else { return }
+                DispatchQueue.main.async { self?.resized?() }
+            }
+            resized?()
+        }
     }
 
     struct ChatScrollProbe: UIViewRepresentable {
@@ -422,7 +438,7 @@ extension HubLiveChatView {
             DispatchQueue.main.async {
                 var ancestor = view.superview
                 while let candidate = ancestor {
-                    if let scroll = candidate as? UIScrollView { access.view = scroll; return }
+                    if let scroll = candidate as? UIScrollView { access.found(scroll); return }
                     ancestor = candidate.superview
                 }
             }
