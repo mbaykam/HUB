@@ -190,7 +190,10 @@ extension HubLiveChatView {
     /// Keeps the newest line in view while rows are being measured. Going there
     /// measures other rows, which can change the height again: done on the spot,
     /// that can go round without end and freeze the app. So it is done once per
-    /// turn of the run loop, and more slowly when it keeps coming back.
+    /// turn of the run loop, more slowly when it keeps coming back, and not at
+    /// all when the newest line is in view already. The position is set on the
+    /// scroll view itself: asked for through SwiftUI while the keyboard comes up,
+    /// the list and the request can push each other without end.
     func holdAtLatest(_ scroll: ScrollViewProxy) {
         let access = scrollAccess
         guard !access.holding else { return }
@@ -200,7 +203,12 @@ extension HubLiveChatView {
         access.held.append(now)
         DispatchQueue.main.asyncAfter(deadline: .now() + (access.held.count > 20 ? 0.25 : 0)) {
             access.holding = false
-            if readingLatest, !dragging { scroll.scrollTo("latest", anchor: .bottom) }
+            guard readingLatest, !dragging else { return }
+            guard let view = access.view else { scroll.scrollTo("latest", anchor: .bottom); return }
+            if let place = HubChatEnd.offset(from: view.contentOffset.y, content: view.contentSize.height, viewport: view.bounds.height,
+                                             top: view.adjustedContentInset.top, bottom: view.adjustedContentInset.bottom) {
+                view.setContentOffset(CGPoint(x: view.contentOffset.x, y: place), animated: false)
+            }
         }
     }
 
