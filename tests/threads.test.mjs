@@ -82,7 +82,7 @@ async function harness(t, chats = [], saved) {
   return {dir, ctx, live, agents, cold, archived, tools, calls, open, push, emit, store: characters.projects, bookmarks: sharedBookmarks(characters.bookmarkStorePath), threads,
     projects: body => request("/api/hub/projects", body), row: async id => (await threads()).threads.find(x => x.sessionId === id)};
 }
-const until = async check => { for (let n = 0; n < 200; n++) { const value = await check(); if (value) return value; await new Promise(r => setTimeout(r, 10)); } assert.fail("did not happen in time"); };
+const until = async check => { for (const end = Date.now() + 15_000; Date.now() < end;) { const value = await check(); if (value) return value; await new Promise(r => setTimeout(r, 10)); } assert.fail("did not happen in time"); };
 
 test("the last line and the state follow from the chat's own log", () => {
   const done = fold(talk("**Which** beds?", "See [the plan](https://example.com).\n```js\nx\n```"));

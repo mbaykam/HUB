@@ -822,6 +822,7 @@ test("every process.execPath production seam remains classified", async () => {
   assert.deepEqual(topLevelOwners.sort(), [
     "desktop/main/application.ts",
     "desktop/main/main-window.ts",
+    "packages/harness-overlay/src/host/chat-search.ts",
     "scripts/forge/run.mjs",
     "scripts/harness/node-pty-probe.cjs",
     "scripts/harness/pnpm-invocation.mjs",
@@ -829,6 +830,12 @@ test("every process.execPath production seam remains classified", async () => {
     "scripts/harness/smoke.mjs",
     "scripts/harness/stage.mjs",
   ]);
+  // The chat index starts HUB's own program as Node, without a window and
+  // without the host's environment.
+  const chatSearch = await readFile(resolve(projectRoot, "packages/harness-overlay/src/host/chat-search.ts"), "utf8");
+  assert.match(chatSearch, /ELECTRON_RUN_AS_NODE: "1"/);
+  assert.match(chatSearch, /windowsHide: true/);
+  assert.doesNotMatch(chatSearch, /\.\.\.process\.env/);
 
   const upstreamFiles = (
     await Promise.all(
