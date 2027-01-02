@@ -17,7 +17,6 @@ Needs HUB 1.10.84 on the PC for what is new in it.
 
 - No more standstill after a start: opening a long chat for the first time filed the whole conversation once for every message in it and kept everything else waiting, up to 48 seconds. It is filed once now, and HUB answers meanwhile.
 - The index for searching chats is made in a program of its own and leaves HUB's own notes out at once.
-- HUB clears the small sessions it makes for its own memory notes once they are a month old, a few hundred a day at most. What they taught stays in Knowledge, and your chats are never touched.
 - Health: HUB checks itself every minute by loading a chat and notes what was running when that is slow. The keep-alive task brings a frozen HUB back after about a minute. Notes of HUB's own memory work are cleared after 30 days; your chats never are.
 - Power cut, crash or update: HUB notes which answers it is in the middle of. After the next start it goes on with them once, and says how long it was away and what it missed.
 - Notifications: what is held during the night, or could not be delivered, is gathered into the morning brief or one summary instead of being lost.
@@ -30,6 +29,7 @@ Needs HUB 1.10.84 on the PC for what is new in it.
 - Chat search reads every chat and stays up to date.
 - Calls: your notes are looked up while HUB makes sure that you have finished, and an English answer starts a little sooner. The parts of the wait are noted in milliseconds, without any words.
 - Settings on the PC no longer offer Tailscale.
+
 ## 1.10.82
 
 - Schedule: a task or the heartbeat can use the PC's own tools again. Scheduled runs now join the same agent setup a chat uses, so the shell, file, web and Knowledge tools that the task lists are really offered; before, they were reported as not available and a task that runs a script could not do its work.
