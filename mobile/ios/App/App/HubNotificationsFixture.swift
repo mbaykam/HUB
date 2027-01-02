@@ -5,7 +5,7 @@ import HubNative
 /// Invented notifications in each state, for the screen pictures.
 enum HubNotificationsFixture {
     static var recent: [HubPushReceipt]? {
-        guard ProcessInfo.processInfo.arguments.contains("--hub-native-chat-fixture") else { return nil }
+        guard ProcessInfo.processInfo.arguments.contains("--hub-native-read-fixture") else { return nil }
         let now = Date().timeIntervalSince1970 * 1000, hour = 3_600_000.0
         let rows: [(String, String, String, Double, String)] = [
             ("Watch: concert tickets", "Waits for 07:30.", "automation", 1, "waiting"),

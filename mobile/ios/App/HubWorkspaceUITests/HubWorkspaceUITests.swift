@@ -954,6 +954,7 @@ final class HubWorkspaceUITests: XCTestCase {
         for _ in 0..<3 where !waitUntilHittable(history, timeout: 2) { app.swipeUp() }
         history.tap()
         XCTAssertTrue(app.navigationBars["Latest notifications"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["hub.notifications.row"].firstMatch.waitForExistence(timeout: 5), "What was sent is listed")
         capture("Latest notifications")
         app.navigationBars["Latest notifications"].buttons.firstMatch.tap()
         let back = app.navigationBars.buttons["Settings"].firstMatch
@@ -1240,6 +1241,7 @@ final class HubWorkspaceUITests: XCTestCase {
         start.tap()
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "hub.chat.started.", "Check the spelling")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 8), "It has a card in the main chat until its result is back")
+        XCTAssertTrue(waitUntilHittable(new, timeout: 10), "The sheet is gone once the thread runs")
         sleep(1)
         capture("Started thread in the main chat")
 
@@ -1252,6 +1254,8 @@ final class HubWorkspaceUITests: XCTestCase {
         search.tap()
         search.typeText("title")
         XCTAssertTrue(app.buttons["hub.chat.fixture-title"].waitForExistence(timeout: 5), "Search finds done work too")
+        XCTAssertTrue(waitUntilHittable(app.buttons["hub.chat.fixture-title"], timeout: 5), "The keyboard does not cover what was found")
+        sleep(1)
         capture("Search in a project")
         search.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "\n")
 

@@ -32,7 +32,8 @@ struct HubProjectPage: View {
         let shelf = self.shelf, tasks = project.map { shelf.work(in: $0) } ?? shelf.threads(in: channel.id)
         HubNavigation(pushed: pushed) {
             HubList {
-                header.listRowBackground(Color.clear).listRowSeparator(.hidden)
+                // While searching, the keyboard leaves room for the results only without it.
+                if !searching { header.listRowBackground(Color.clear).listRowSeparator(.hidden) }
                 top
                 HubProjectTaskList(api: api, projectID: channel.id, tasks: HubProjectTasks(tasks).matching(query), loaded: model.threads != nil,
                                    reachable: connected && !model.failed, searching: searching) { row($0, shelf) }
