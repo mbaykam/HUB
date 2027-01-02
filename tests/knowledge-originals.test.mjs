@@ -45,6 +45,20 @@ test('resuming historical quota errors never blocks the currently selected provi
  await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(blocks,[{provider:'openrouter',reason:'Current provider has no credits'}]);
  handlers.get('agent/session-start')({agent:{session}});for(const dispose of effects.reverse())if(typeof dispose==='function')await dispose();assert.equal(blocks.length,1);
 });
+test('a long chat that is opened again is filed once, and HUB answers meanwhile',async t=>{
+ const {store}=await fixture(t),handlers=new Map(),effects=[];
+ const ctx=new Context();Object.assign(ctx,{attachments:undefined,get:()=>undefined,on:(name,fn)=>{handlers.set(name,fn);return ()=>{};},emit:()=>{},agents:{},sessionQuery:{listSessions:async()=>[]},webServer:{register:()=>()=>{}},connection:{requestRejection:()=>undefined},effect:fn=>effects.push(fn())});
+ applyKnowledge(ctx,{vault:store.vault,knowledgeRoot:store.root,captureSince:0});
+ const events=[];for(let turn=0;turn<400;turn++){const from=events.length,when=at+from;events.push({seq:from,time:when,type:'turn/start',data:{turn}},{...message(from+1,'user','Question '+turn+'. '+'Some words about the garden. '.repeat(20)),time:when},{...message(from+2,'assistant','Answer '+turn+'. '+'Tulips and roses. '.repeat(40)),time:when},{seq:from+3,time:when,type:'turn/end',data:{turn,reason:{kind:'completed'}}});}
+ let asked=0,worst=0,last=performance.now();const session={header:{id:'long-chat'},snapshotEvents:()=>{asked++;return events.slice();}};
+ const beat=setInterval(()=>{const now=performance.now();worst=Math.max(worst,now-last);last=now;},5);
+ const began=performance.now();handlers.get('agent/session-start')({agent:{session}});assert.ok(performance.now()-began<500,'opening does not wait for the filing');
+ const id=nativeConversation(session.header,events,'pwa').id,until=Date.now()+20000;
+ while(true){try{await store.archive.read(id);break;}catch(e){if(e.code!=='ENOENT'||Date.now()>=until)throw e;await new Promise(r=>setTimeout(r,10));}}
+ clearInterval(beat);for(const dispose of effects.reverse())if(typeof dispose==='function')await dispose();
+ assert.ok(asked<=3,'the whole chat is read once or twice, not once per message: '+asked);assert.ok(worst<1500,'longest wait '+Math.round(worst)+' ms');
+ assert.equal((await store.archive.read(id)).messages.length,800);
+});
 test('original body and raw messages stay unchanged when real relations are projected for Obsidian',async t=>{
  const {store}=await fixture(t),a=original('first'),b=original('second');await store.archive.put(a);await store.archive.put(b);
  const before=await store.note(a.id),canonical=await readFile(join(store.root,'conversations',a.id+'.json'),'utf8'),source={...conversationSources(a)[0],authorRole:'user'};

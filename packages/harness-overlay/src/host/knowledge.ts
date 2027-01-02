@@ -256,16 +256,52 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
   const archiveIdAt=(sessionId:string,at:number)=>projectsStore()?.dayThreadOf?.(sessionId)?threadDayArchiveId(sessionId,dayKey(at)):"conversation-"+digest("hub:"+sessionId).slice(0,32);
   const track=(task:Promise<unknown>)=>{pending.add(task);void task.catch(()=>{curator.status="capture-needs-attention";}).finally(()=>pending.delete(task));};
   const timers=new Map<string,ReturnType<typeof setTimeout>>();
-  const capture=(session:any,event:any,replay=false)=>{
-    // Goal working context and generated drafts live in their own workspace.
-    // Only an explicitly requested, approved output note enters Knowledge.
-    if(session.header.id.startsWith("hub-goal-")||session.header.parentSession?.startsWith("hub-goal-"))return;
-    if(isKnowledgeEvaluation(session.header.id)||session.header.parentSession&&isKnowledgeEvaluation(session.header.parentSession))return;
-    // Reopening a chat replays its old ends against today's request header.
-    // Those are archive evidence, not fresh provider availability failures.
-    if(!replay&&event.time>=bootAt&&event.type==="turn/end"){const failure=operationFailure(event.data?.reason),provider=session.requestHeader?.()?.config?.provider;if(failure?.quota&&typeof provider==="string")track(gate.block(provider,redactKnowledgeSecrets(failure.message)));}
-    const characters=ctx.hubCharacters??ctx.get?.("hubCharacters"),activeAgent=ctx.agents.list?.().find((a:any)=>a.id===session.header.id),captureCharacter=activeAgent?effectiveKnowledgeCharacter(ctx,activeAgent):characters?.effectiveCharacter?.(session.header.id),channel=session.header.origin==="subagent"?"hub-worker-result":characters?.voiceCalls?.has(session.header.id)?"voice":"pwa";
-    if(["user/message","assistant/message","turn/end"].includes(event.type))track(ready.then(async()=>{const archived=await archiveConversation(session.header,session.snapshotEvents(),channel,session.inheritedEventCount??0),record=archived?.record,endKey=session.header.id+":"+event.seq;if(record&&event.type==="turn/end"&&event.time>=bootAt&&!publishedEnds.has(endKey)){publishedEnds.add(endKey);if(publishedEnds.size>2000)publishedEnds.delete(publishedEnds.values().next().value!);ctx.emit("hub/knowledge-archived",{id:record.id,channel:record.channel,sessionId:record.sessionId});}
+  // Goal working context and generated drafts live in their own workspace.
+  // Only an explicitly requested, approved output note enters Knowledge.
+  const notCaptured=(header:any)=>header.id.startsWith("hub-goal-")||header.parentSession?.startsWith("hub-goal-")||isKnowledgeEvaluation(header.id)||header.parentSession&&isKnowledgeEvaluation(header.parentSession);
+  const captureContext=(session:any)=>{
+    const characters=ctx.hubCharacters??ctx.get?.("hubCharacters"),activeAgent=ctx.agents.list?.().find((a:any)=>a.id===session.header.id);
+    return {captureCharacter:activeAgent?effectiveKnowledgeCharacter(ctx,activeAgent):characters?.effectiveCharacter?.(session.header.id),channel:session.header.origin==="subagent"?"hub-worker-result":characters?.voiceCalls?.has(session.header.id)?"voice":"pwa"};
+  };
+  const announce=(record:any,sessionId:string,event:any)=>{
+    const endKey=sessionId+":"+event.seq;if(event.type!=="turn/end"||event.time<bootAt||publishedEnds.has(endKey))return;
+    publishedEnds.add(endKey);if(publishedEnds.size>2000)publishedEnds.delete(publishedEnds.values().next().value!);ctx.emit("hub/knowledge-archived",{id:record.id,channel:record.channel,sessionId:record.sessionId});
+  };
+  const processWhenIdle=(sessionId:string)=>{
+    const previous=timers.get(sessionId);if(previous)clearTimeout(previous);
+    timers.set(sessionId,setTimeout(()=>{timers.delete(sessionId);void curator.tick();},curator.settings.idleSeconds*1000));
+  };
+  /** A chat that is opened again brings all its old messages. The conversation
+   * is filed once for all of them; filing it once per message stopped HUB for
+   * many seconds with a long chat. Its turns follow one by one, and whoever
+   * waits for HUB is answered in between. Its old quota failures are archive
+   * evidence, not fresh provider availability failures. */
+  const captureReopened=(session:any)=>{
+    const header=session.header;if(notCaptured(header))return;
+    const snapshot=session.snapshotEvents();if(!snapshot.some((e:any)=>["user/message","assistant/message","turn/end"].includes(e.type)))return;
+    const {captureCharacter,channel}=captureContext(session),inherited=session.inheritedEventCount??0,breathe=()=>new Promise<void>(done=>setImmediate(done));
+    track(ready.then(async()=>{
+      await breathe();
+      const record=(await archiveConversation(header,session.snapshotEvents(),channel,inherited))?.record,ends=snapshot.filter((e:any)=>e.type==="turn/end");
+      if(record){
+        for(const end of ends)announce(record,header.id,end);
+        if(ends.some((e:any)=>e.time>=config.captureSince&&e.data?.reason?.kind!=="completed"))for(const source of conversationSources({...record,messages:record.messages.filter(m=>m.role!=="status").slice(-4)}))await curator.enqueue({...source,characterId:captureCharacter?.id});
+      }
+      const cutoff=await store.cutoff();let found=false;
+      for(const end of ends){
+        if(curator.lifetime.signal.aborted)return;
+        if(!end.time||end.time<config.captureSince)continue;
+        for(const source of knowledgeTurnSources(header,snapshot,end,inherited,cutoff)){found=true;await curator.enqueue({...await enrich(source,snapshot,end,header.id),conversationId:archiveIdAt(header.id,end.time),characterId:captureCharacter?.id,channel});}
+        await breathe();
+      }
+      if(found&&!curator.lifetime.signal.aborted)processWhenIdle(header.id);
+    }));
+  };
+  const capture=(session:any,event:any)=>{
+    if(notCaptured(session.header))return;
+    if(event.time>=bootAt&&event.type==="turn/end"){const failure=operationFailure(event.data?.reason),provider=session.requestHeader?.()?.config?.provider;if(failure?.quota&&typeof provider==="string")track(gate.block(provider,redactKnowledgeSecrets(failure.message)));}
+    const {captureCharacter,channel}=captureContext(session);
+    if(["user/message","assistant/message","turn/end"].includes(event.type))track(ready.then(async()=>{const archived=await archiveConversation(session.header,session.snapshotEvents(),channel,session.inheritedEventCount??0),record=archived?.record;if(record)announce(record,session.header.id,event);
       if(record&&event.type==="turn/end"&&event.time>=config.captureSince&&event.data?.reason?.kind!=="completed")for(const source of conversationSources({...record,messages:record.messages.filter(m=>m.role!=="status").slice(-4)}))await curator.enqueue({...source,characterId:captureCharacter?.id});
     }));
     if(event.type!=="turn/end"||!event.time||event.time<config.captureSince)return;
@@ -276,8 +312,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
       track(ready.then(async()=>{
         const sources=knowledgeTurnSources(session.header,snapshot,event,session.inheritedEventCount??0,await store.cutoff());
         for(const source of sources)await curator.enqueue({...await enrich(source,snapshot,event,session.header.id),conversationId:archiveIdAt(session.header.id,event.time),characterId:captureCharacter?.id,channel});
-        const previous=timers.get(session.header.id);if(previous)clearTimeout(previous);
-        timers.set(session.header.id,setTimeout(()=>{timers.delete(session.header.id);void curator.tick();},curator.settings.idleSeconds*1000));
+        processWhenIdle(session.header.id);
       }));
     }catch{curator.status="capture-needs-attention";}
   };
@@ -296,7 +331,7 @@ export function applyKnowledge(ctx:any,config:{vault:string;knowledgeRoot?:strin
   };
   const offGoalImports=ctx.on("agent/created",({agent}:any)=>attachGoalImport(agent),{global:true}),offGoalImportDispose=ctx.on("agent/disposed",({agent}:any)=>{goalImportMounts.get(agent.id)?.();goalImportMounts.delete(agent.id);},{global:true});
   const offCapture=ctx.on("session/event",(session:any,event:any)=>capture(session,event));
-  const offResume=ctx.on("agent/session-start",({agent}:any)=>{for(const event of agent.session.snapshotEvents())capture(agent.session,event,true);});
+  const offResume=ctx.on("agent/session-start",({agent}:any)=>captureReopened(agent.session));
   const mounts=new Map<string,()=>void>();
   const offCreated=ctx.on("agent/created",({agent}:any)=>{
     if(agent.id.startsWith("hub-memory-"))return;

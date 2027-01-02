@@ -1,18 +1,19 @@
 /**
- * Finds words inside the user's chats. The work is done in a thread of its own,
- * so a search never holds up a reply or the phone. The index can always be made
- * again from the chats.
+ * Finds words inside the user's chats. The work is done in a process of its own:
+ * in a thread of this one, unpacking thousands of pieces held up everything that
+ * read a file meanwhile, so the first reading stopped HUB for 48 seconds. The
+ * index can always be made again from the chats.
  */
+import {type ChildProcess, spawn} from "node:child_process";
 import {homedir} from "node:os";
 import {join} from "node:path";
-import {Worker} from "node:worker_threads";
 import {CHAT_SEARCH_WORKER} from "./chat-search-worker.ts";
 
 export interface ChatHit {sessionId: string; snippet: string}
 export interface ChatSearchAnswer {items: ChatHit[]; /** False while older chats are still being read for the first time. */ complete: boolean}
 
 export class ChatSearch {
-  private worker?: Worker;
+  private worker?: ChildProcess;
   private next = 0;
   private closed = false;
   private readonly waiting = new Map<number, {done(value: ChatSearchAnswer): void; failed(error: Error): void}>();
@@ -25,12 +26,17 @@ export class ChatSearch {
   private ask(query?: string): Promise<ChatSearchAnswer> {
     if (this.closed) return Promise.reject(Error("The chat search is closed"));
     const worker = this.worker ??= this.start(), id = ++this.next;
-    return new Promise((done, failed) => { this.waiting.set(id, {done, failed}); worker.postMessage({id, query}); });
+    return new Promise((done, failed) => { this.waiting.set(id, {done, failed}); worker.send({id, query}, error => { if (error) { this.waiting.delete(id); failed(error); } }); });
   }
   private start() {
-    const worker = new Worker(CHAT_SEARCH_WORKER, {eval: true, execArgv: ["--no-warnings"], workerData: {chats: this.chats, file: this.file}, resourceLimits: {maxOldGenerationSizeMb: 512}});
-    worker.unref();
-    worker.on("message", ({id, error, ...answer}: {id: number; error?: string} & ChatSearchAnswer) => {
+    // Only what Windows needs to start a program; no keys, no settings of this process.
+    const env: NodeJS.ProcessEnv = {ELECTRON_RUN_AS_NODE: "1"};
+    for (const name of ["SystemRoot", "windir", "SystemDrive", "PATH", "TEMP", "TMP", "HOME", "TMPDIR"]) if (process.env[name]) env[name] = process.env[name];
+    const worker = spawn(process.execPath, ["--no-warnings", "--max-old-space-size=512", "-e", CHAT_SEARCH_WORKER, JSON.stringify({chats: this.chats, file: this.file})],
+      {env, stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true});
+    worker.unref(); worker.channel?.unref();
+    worker.on("message", (message: any) => {
+      const {id, error, ...answer} = message as {id: number; error?: string} & ChatSearchAnswer;
       const one = this.waiting.get(id); this.waiting.delete(id);
       if (error) one?.failed(Error(error)); else one?.done(answer);
     });
@@ -44,7 +50,12 @@ export class ChatSearch {
     worker.on("error", over); worker.on("exit", () => over());
     return worker;
   }
-  async dispose() { this.closed = true; await this.worker?.terminate(); }
+  async dispose() {
+    this.closed = true;
+    const worker = this.worker;
+    if (!worker || worker.exitCode !== null || worker.signalCode !== null) return;
+    await new Promise<void>(done => { worker.once("exit", () => done()); worker.once("error", () => done()); if (!worker.kill()) done(); });
+  }
 }
 
 export function installChatSearch(characters: {chatSearch?: ChatSearch}) {

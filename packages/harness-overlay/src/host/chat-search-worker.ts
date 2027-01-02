@@ -1,5 +1,5 @@
 /**
- * The program of the chat search's own thread, as text: the host is one bundled
+ * The program of the chat search's own process, as text: the host is one bundled
  * file, so there is no second file to start. Plain JavaScript, no imports from HUB.
  *
  * It keeps a small index of what the user and the assistant wrote. The chat
@@ -7,7 +7,10 @@
  * file it cannot read is skipped; the others are still found.
  */
 export const CHAT_SEARCH_WORKER = String.raw`
-const {parentPort, workerData} = require("node:worker_threads");
+const workerData = JSON.parse(process.argv[1]);
+// Whoever answers the phone goes first.
+try { require("node:os").setPriority(10); } catch {}
+process.on("disconnect", () => process.exit(0));
 const {readdirSync, statSync, openSync, readSync, closeSync, mkdirSync} = require("node:fs");
 const {join, dirname} = require("node:path");
 const {zstdDecompressSync} = require("node:zlib");
@@ -75,8 +78,25 @@ function message(line) {
   return text && {at: Number(e.time) || 0, text: text.slice(0, 60000)};
 }
 
+/** Whose chat it is, from its first part alone: most logs are work of helpers
+ * and notes of HUB, and unpacking all of them kept the whole program busy. */
+function notAChat(path, info) {
+  const start = Buffer.allocUnsafe(Math.min(info.size, 65536)), file = openSync(path, "r");
+  let got = 0;
+  try { got = readSync(file, start, 0, start.length, 0); } finally { closeSync(file); }
+  const bytes = start.subarray(0, got);
+  let text = bytes;
+  try {
+    if (path.endsWith(".zstd")) { const end = partEnd(bytes, 0); if (!end) return; text = zstdDecompressSync(bytes.subarray(0, end)); }
+    const line = text.indexOf(10); if (line < 0) return;
+    const head = JSON.parse(text.subarray(0, line).toString("utf8"));
+    if (head.type === "session" && typeof head.id === "string" && (head.origin === "subagent" || head.id.startsWith("hub-"))) return head.id;
+  } catch { /* read as a whole below */ }
+}
+
 function readChat(path, before, info) {
   const fresh = !before || before.skip || info.size < before.done;
+  if (fresh) { const own = notAChat(path, info); if (own) { q.save.run(path, own, info.size, info.mtimeMs, 0, 2); return; } }
   const from = fresh ? 0 : before.done, bytes = Buffer.allocUnsafe(Math.max(0, info.size - from)), file = openSync(path, "r");
   let got = 0;
   try { while (got < bytes.length) { const n = readSync(file, bytes, got, bytes.length - got, from + got); if (!n) break; got += n; } } finally { closeSync(file); }
@@ -160,11 +180,11 @@ function search(query) {
 let complete = false, more;
 /** The rest is read in short pieces, so that a question never waits long. */
 function goOn() { clearTimeout(more); more = setTimeout(() => { try { complete = refresh(Date.now() + 400); } catch {} if (!complete) goOn(); }, 50); }
-parentPort.on("message", ({id, query}) => {
+process.on("message", ({id, query}) => {
   try {
     complete = refresh(Date.now() + 2500);
     if (!complete) goOn();
-    parentPort.postMessage({id, items: query === undefined ? [] : search(query), complete});
-  } catch (error) { parentPort.postMessage({id, error: String(error && error.message || error)}); }
+    process.send({id, items: query === undefined ? [] : search(query), complete});
+  } catch (error) { process.send({id, error: String(error && error.message || error)}); }
 });
 `;
