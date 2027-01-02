@@ -17,6 +17,7 @@ struct HubChatImageView: View {
     @State private var exportFailed = false
     @State private var failed = false
     @State private var attempt = 0
+    @State private var near = false
     @State private var fullScreen = false
 
     private struct SavedFile {
@@ -65,7 +66,9 @@ struct HubChatImageView: View {
                       contentType: savedFile?.type ?? .image, defaultFilename: savedFile?.name) { result in
             if case .failure = result { exportFailed = true }
         }
-        .task(id: attempt) {
+        .hubNearScreen($near)
+        .task(id: near ? attempt : -1) {
+            guard near else { return }
             do {
                 let bytes = try await load()
                 guard let decoded = UIImage(data: bytes) else { throw HubAttachmentError.invalidResponse }

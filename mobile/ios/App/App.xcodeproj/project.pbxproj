@@ -122,6 +122,7 @@
 		A20000000000000006300003 /* HubModeFallbackSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300004 /* HubModeFallbackSection.swift */; };
 		A20000000000000006300001 /* HubModelMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000006300002 /* HubModelMark.swift */; };
 		A20000000000000005F10001 /* HubTypingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000005F10002 /* HubTypingViews.swift */; };
+		1A37A19B468488E01B68BC61 /* HubChatRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A37A19B468488E01B68BC62 /* HubChatRows.swift */; };
 		5653796C6AEEB463751DB071 /* HubNotificationsFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5653796C6AEEB463751DB072 /* HubNotificationsFixture.swift */; };
 		96EBCC68FA6F8983FAC50D01 /* HubNotificationHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96EBCC68FA6F8983FAC50D02 /* HubNotificationHistoryView.swift */; };
 		90E7A580DBFB36A2DB55CA41 /* HubVisualsFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90E7A580DBFB36A2DB55CA42 /* HubVisualsFixture.swift */; };
@@ -323,6 +324,7 @@ A17000000000000000000007 = {isa = PBXBuildFile; fileRef = A170000000000000000000
 		A20000000000000006300004 /* HubModeFallbackSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubModeFallbackSection.swift; sourceTree = "<group>"; };
 		A20000000000000006300002 /* HubModelMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubModelMark.swift; sourceTree = "<group>"; };
 		A20000000000000005F10002 /* HubTypingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubTypingViews.swift; sourceTree = "<group>"; };
+		1A37A19B468488E01B68BC62 /* HubChatRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubChatRows.swift"; sourceTree = "<group>"; };
 		5653796C6AEEB463751DB072 /* HubNotificationsFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubNotificationsFixture.swift"; sourceTree = "<group>"; };
 		96EBCC68FA6F8983FAC50D02 /* HubNotificationHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubNotificationHistoryView.swift"; sourceTree = "<group>"; };
 		90E7A580DBFB36A2DB55CA42 /* HubVisualsFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HubVisualsFixture.swift"; sourceTree = "<group>"; };
@@ -569,6 +571,7 @@ A17000000000000000000012 = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				A20000000000000006300004 /* HubModeFallbackSection.swift */,
 				A20000000000000006300002 /* HubModelMark.swift */,
 				A20000000000000005F10002 /* HubTypingViews.swift */,
+				1A37A19B468488E01B68BC62 /* HubChatRows.swift */,
 				5653796C6AEEB463751DB072 /* HubNotificationsFixture.swift */,
 				96EBCC68FA6F8983FAC50D02 /* HubNotificationHistoryView.swift */,
 				90E7A580DBFB36A2DB55CA42 /* HubVisualsFixture.swift */,
@@ -896,6 +899,7 @@ A17000000000000000000011 = {isa = PBXSourcesBuildPhase; buildActionMask = 214748
 				A20000000000000006300003 /* HubModeFallbackSection.swift in Sources */,
 				A20000000000000006300001 /* HubModelMark.swift in Sources */,
 				A20000000000000005F10001 /* HubTypingViews.swift in Sources */,
+				1A37A19B468488E01B68BC61 /* HubChatRows.swift in Sources */,
 				5653796C6AEEB463751DB071 /* HubNotificationsFixture.swift in Sources */,
 				96EBCC68FA6F8983FAC50D01 /* HubNotificationHistoryView.swift in Sources */,
 				90E7A580DBFB36A2DB55CA41 /* HubVisualsFixture.swift in Sources */,

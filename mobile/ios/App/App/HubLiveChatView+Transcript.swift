@@ -13,7 +13,7 @@ extension HubLiveChatView {
         return GeometryReader { viewport in
             ScrollViewReader { scroll in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
+                    HubChatRows(earlier: olderMessages.count) {
                         if let snapshot {
                             if history.hasMore {
                                 // Top-of-viewport loading also works when a sparse

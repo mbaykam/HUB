@@ -676,6 +676,7 @@ struct HubSentImagePreview: View {
     let file: HubConversationFile
     @State private var image: UIImage?
     @State private var failed = false
+    @State private var near = false
 
     static let maxBytes = 15_000_000
     private static let cache: NSCache<NSString, UIImage> = {
@@ -701,8 +702,9 @@ struct HubSentImagePreview: View {
                     .overlay(ProgressView())
             }
         }
-        .task(id: key) {
-            guard Self.cache.object(forKey: key) == nil else { return }
+        .hubNearScreen($near)
+        .task(id: near ? key as String : "") {
+            guard near, Self.cache.object(forKey: key) == nil else { return }
             do {
                 let data = try await api.conversationFileBytes(sessionID: sessionID, file: file)
                 guard !Task.isCancelled, let small = Self.thumbnail(data) else { failed = true; return }
