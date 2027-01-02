@@ -24,9 +24,9 @@ final class HubPlannerRepeatTests: XCTestCase {
     }
 
     func testPlacesOpenInGoogleMaps() {
-        let links = HubPlannerDraft.mapsLinks(for: " Adana Merkez Park ")
-        XCTAssertEqual(links.app?.absoluteString, "comgooglemaps://?daddr=Adana%20Merkez%20Park&directionsmode=driving")
-        XCTAssertEqual(links.web?.absoluteString, "https://www.google.com/maps/dir/?api=1&destination=Adana%20Merkez%20Park")
+        let links = HubPlannerDraft.mapsLinks(for: " Ankara Merkez Park ")
+        XCTAssertEqual(links.app?.absoluteString, "comgooglemaps://?daddr=Ankara%20Merkez%20Park&directionsmode=driving")
+        XCTAssertEqual(links.web?.absoluteString, "https://www.google.com/maps/dir/?api=1&destination=Ankara%20Merkez%20Park")
         XCTAssertNil(HubPlannerDraft.mapsLinks(for: "  ").web)
     }
 

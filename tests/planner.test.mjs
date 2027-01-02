@@ -38,8 +38,8 @@ test('birthdays repeat every year; removed and finished items can be deleted for
  assert.equal(plannerOccursOn({date:'2026-12-02',timeZone:'UTC',repeat:'weekly'},'2026-12-16'),true);
  assert.equal(plannerOccursOn({date:'2026-01-31',timeZone:'UTC',repeat:'monthly'},'2026-02-28'),true);
  await assert.rejects(store.change({action:'save',item:draft({repeat:'yearly'})}),/Only an event repeats/);
- const fest=await store.change({action:'save',item:draft({kind:'event',title:'DevFest',date:'2026-12-11',location:'Adana Bilim ve Teknoloji Üniversitesi'})});
- assert.equal(fest.location,'Adana Bilim ve Teknoloji Üniversitesi');await store.change({action:'remove',id:fest.id,version:fest.version});
+ const fest=await store.change({action:'save',item:draft({kind:'event',title:'DevFest',date:'2026-12-11',location:'Ankara Bilim ve Teknoloji Üniversitesi'})});
+ assert.equal(fest.location,'Ankara Bilim ve Teknoloji Üniversitesi');await store.change({action:'remove',id:fest.id,version:fest.version});
  await assert.rejects(store.change({action:'save',item:draft({location:'Ev'})}),/A place/);
  await assert.rejects(store.change({action:'save',item:draft({kind:'event',date:'2026-12-01',repeat:'daily'})}));
  const reloaded=new PlannerStore(root);await reloaded.load();assert.equal(reloaded.snapshot().items[0].repeat,'yearly','A repeat survives a restart');
@@ -54,7 +54,7 @@ test('the assistant sees the coming week: events by day, to-dos due and birthday
  const item=(extra)=>({id:randomUUID(),version:1,kind:'event',title:'x',details:'',horizon:'near',timeZone:'Europe/Istanbul',state:'open',deleted:false,createdAt:0,updatedAt:0,...extra});
  const now=Date.parse('2026-12-02T09:00:00Z');
  const text=agendaContext([
-  item({title:'DevFest Adana',start:'2026-12-11T06:00:00.000Z',location:'Adana'}),
+  item({title:'DevFest Ankara',start:'2026-12-11T06:00:00.000Z',location:'Ankara'}),
   item({title:'Dişçi',start:'2026-12-03T11:30:00.000Z'}),
   item({title:'Doğum günü: Annanne',date:'2025-12-31',repeat:'yearly'}),
   item({title:'Removed',date:'2026-12-04',deleted:true}),

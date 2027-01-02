@@ -72,7 +72,7 @@ export async function makeVisual(args: any, ports: VisualPorts, signal: AbortSig
   if (args.approximate === true) base.approximate = true;
   if (type === "weather") {
     const place = line(args.place, 120);
-    if (!place) throw new Error("Give place, for example Adana. Use hub_phone_context first when they mean here.");
+    if (!place) throw new Error("Give place, for example Ankara. Use hub_phone_context first when they mean here.");
     return {...base, source: "https://open-meteo.com/", items: await weather(place, Math.max(1, Math.min(7, Number(args.days) || 5)), ports, signal)};
   }
   const given: any[] = Array.isArray(args.items) ? args.items.slice(0, type === "chart" ? 60 : 14) : [];

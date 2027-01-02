@@ -41,8 +41,8 @@ enum HubVisualsFixture {
                 ["name": "Topkapı Palace", "lat": 41.01134, "lon": 28.98320, "address": "Cankurtaran, Fatih", "note": "Closed on Tuesdays.", "url": "https://palace.example/"],
                ] as [[String: Any]]])
         answer("What will the weather be like?", "Dry until the weekend, then rain. Take the long walk tomorrow.",
-               ["type": "weather", "title": "Weather in Adana", "source": "https://open-meteo.com/", "items": [
-                ["name": "Adana", "value": 9, "symbol": "cloud.sun.fill"],
+               ["type": "weather", "title": "Weather in Ankara", "source": "https://open-meteo.com/", "items": [
+                ["name": "Ankara", "value": 9, "symbol": "cloud.sun.fill"],
                 ["name": day(0), "start": day(0), "high": 15, "low": 3, "symbol": "sun.max.fill", "rain": 0],
                 ["name": day(1), "start": day(1), "high": 17, "low": 6, "symbol": "cloud.sun.fill", "rain": 5],
                 ["name": day(2), "start": day(2), "high": 13, "low": 8, "symbol": "cloud.rain.fill", "rain": 80],

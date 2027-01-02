@@ -357,7 +357,7 @@ final class HubWorkspaceUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(open("The next dates"), timeout: 15), "The newest visual is in sight")
         sleep(1)
         capture("Dates and steps in a chat")
-        for title in ["Spent per month", "Prices since January", "Weather in Adana", "From the tower to the palace", "Cartridges side by side"] {
+        for title in ["Spent per month", "Prices since January", "Weather in Ankara", "From the tower to the palace", "Cartridges side by side"] {
             for _ in 0..<8 where !open(title).isHittable { app.swipeDown(velocity: .slow) }
             XCTAssertTrue(waitUntilHittable(open(title), timeout: 5), title)
             // The way on the map is asked from Apple.

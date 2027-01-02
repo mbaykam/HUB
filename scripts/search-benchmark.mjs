@@ -14,7 +14,7 @@ const QUESTIONS = [
   ["RFC number for HTTP/3", /9114/], ["what is the capital of Kazakhstan", /Astana/i], ["Python 3.12 release date", /2023/],
   ["diameter of 9mm Parabellum bullet mm", /9[.,]0\d/], ["ISO 8601 week starts on which day", /Monday/i], ["half-life of carbon-14 years", /5[,.\s]?7[03]\d/],
   ["Türkiye'nin en uzun nehri hangisi kaç km", /Kızılırmak/i], ["İstanbul'un fethi hangi yıl", /1453/], ["Çay demleme sıcaklığı kaç derece", /\b(8\d|9\d|100)\b/],
-  ["Nutuk kim tarafından yazıldı", /Atatürk/i], ["Adana kebabı coğrafi işaret tescil yılı", /200[4-6]/], ["Seyhan Barajı hangi yıl açıldı", /1956/],
+  ["Nutuk kim tarafından yazıldı", /Atatürk/i], ["Antep baklavası AB coğrafi işaret tescil yılı", /2013/], ["Atatürk Barajı hangi yıl açıldı", /1992/],
   ["Kapıkule sınır kapısı hangi ilde", /Edirne/i], ["Van Gölü yüzölçümü kaç km2", /3[.,\s]?7\d\d/], ["Türk Lirasından altı sıfır ne zaman atıldı", /2005/],
   ["Osmaniye hangi yıl il oldu", /1996/], ["Göbeklitepe kaç yıl önce yapıldı", /1[0-2][.,\s]?\d00|MÖ 9|12 bin|11 bin/i], ["kira artış oranı nasıl hesaplanır TÜFE", /TÜFE/],
   ["Ayasofya ne zaman yapıldı", /53[27]/], ["Erciyes Dağı yüksekliği", /3[.,\s]?9[01]\d/], ["pasaport başvurusu için gerekli belgeler", /kimlik|fotoğraf/i],

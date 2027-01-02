@@ -22,19 +22,19 @@ test('search follows saved links one hop from the best hits, at half their score
 test('a newer memory marks the older one outdated without rewriting it; an undone replacement does not count',async t=>{
   const root=await mkdtemp(join(tmpdir(),'hub-supersede-'));t.after(()=>rm(root,{recursive:true,force:true}));
   const store=new KnowledgeStore(join(root,'vault'),join(root,'store'));await mkdir(join(root,'store'),{recursive:true});
-  const old={id:'memory-'+'a'.repeat(32),title:'Lives in Istanbul'},current={id:'memory-'+'b'.repeat(32),title:'Lives in Adana'};
+  const old={id:'memory-'+'a'.repeat(32),title:'Lives in Istanbul'},current={id:'memory-'+'b'.repeat(32),title:'Lives in Ankara'};
   await store.recordSupersessions([{oldId:old.id,newId:current.id,revision:'r1',at:Date.parse('2026-12-03T10:00:00Z')}]);
   const outdated=await store.outdated([old,current]);
-  assert.deepEqual(outdated.get(old.id),{by:current.id,title:'Lives in Adana',at:Date.parse('2026-12-03T10:00:00Z')});
+  assert.deepEqual(outdated.get(old.id),{by:current.id,title:'Lives in Ankara',at:Date.parse('2026-12-03T10:00:00Z')});
   assert.equal(outdated.has(current.id),false);
   assert.equal((await store.outdated([old])).size,0,'If the newer note was undone, the old one is current again');
   assert.equal(JSON.parse(await readFile(join(root,'store','supersessions.json'),'utf8')).length,1);
 });
 
 test('the librarian may name an earlier memory a new one replaces, and nothing else',()=>{
-  const source={id:'s',channel:'native',content:'',authorRole:'user',spans:[{role:'user',text:'Artık Adana’da yaşıyorum, taşındım.'}]};
-  validateMemories([{title:'Lives in Adana',category:'life',evidence:'Artık Adana’da yaşıyorum',supersedes:'memory-'+'a'.repeat(32)}],source);
-  assert.throws(()=>validateMemories([{title:'Lives in Adana',category:'life',evidence:'Artık Adana’da yaşıyorum',supersedes:'conversation-x'}],source),/earlier extracted memory/);
+  const source={id:'s',channel:'native',content:'',authorRole:'user',spans:[{role:'user',text:'Artık Ankara’da yaşıyorum, taşındım.'}]};
+  validateMemories([{title:'Lives in Ankara',category:'life',evidence:'Artık Ankara’da yaşıyorum',supersedes:'memory-'+'a'.repeat(32)}],source);
+  assert.throws(()=>validateMemories([{title:'Lives in Ankara',category:'life',evidence:'Artık Ankara’da yaşıyorum',supersedes:'conversation-x'}],source),/earlier extracted memory/);
 });
 
 test('image text is read once and kept by the file hash with the reader that made it',{skip:process.platform!=='win32'},async t=>{

@@ -5,7 +5,7 @@ import {compactEvent} from "../packages/harness-overlay/src/host/chat-history.ts
 import {CALL_TOOLS, CORE_TOOLS, compactPrompt} from "../packages/harness-overlay/src/host/compact-prompt.ts";
 
 const asked = [], ports = {
-  maps: {async search(query) { asked.push(query); return query === "Nowhere" ? [] : [{name: query, address: query + ", Adana", lat: 36.99123, lon: 35.32987, mapsUrl: ""}]; }},
+  maps: {async search(query) { asked.push(query); return query === "Nowhere" ? [] : [{name: query, address: query + ", Ankara", lat: 39.92123, lon: 32.85987, mapsUrl: ""}]; }},
   async fetcher(url) {
     asked.push(String(url));
     return new Response(JSON.stringify({current: {temperature_2m: 9.6, weather_code: 61}, daily: {time: ["2027-01-02", "2027-01-03"], weather_code: [0, 95], temperature_2m_max: [14.4, 11], temperature_2m_min: [3.2, 4], precipitation_probability_max: [5, 80]}}));
@@ -31,7 +31,7 @@ test("sizes are drawn from checked numbers only", async () => {
 test("places are looked up, unknown ones are named, and a route needs two ends", async () => {
   const value = await make({type: "map", title: "Two cafés", route: true, mode: "walking", items: [{name: "Café A", rating: 4.5, image: "http://plain.example/a.jpg", url: "https://cafe.example/"}, {name: "Nowhere"}, {name: "B", lat: 37, lon: 35.3, via: true}]});
   assert.deepEqual(value.items.map(i => i.name), ["Café A", "B"]);
-  assert.deepEqual([value.route, value.items[0].image, value.items[0].address, value.items[1].via], [true, undefined, "Café A, Adana", true]);
+  assert.deepEqual([value.route, value.items[0].image, value.items[0].address, value.items[1].via], [true, undefined, "Café A, Ankara", true]);
   assert.match(visualAnswer(value, false), /Left out: Nowhere.*Do not repeat/);
   const one = await make({type: "map", title: "One", route: true, items: [{name: "Café A"}]});
   assert.equal(one.route, undefined);
@@ -40,11 +40,11 @@ test("places are looked up, unknown ones are named, and a route needs two ends",
 
 test("the weather comes from the service, with the town and not the street", async () => {
   asked.length = 0;
-  const value = await make({type: "weather", title: "Adana", place: "Adana", days: 2});
-  assert.match(asked[1], /latitude=37\.0&longitude=35\.3&/);
-  assert.deepEqual(value.items[0], {name: "Adana", value: 10, symbol: "cloud.rain.fill"});
+  const value = await make({type: "weather", title: "Ankara", place: "Ankara", days: 2});
+  assert.match(asked[1], /latitude=39\.9&longitude=32\.9&/);
+  assert.deepEqual(value.items[0], {name: "Ankara", value: 10, symbol: "cloud.rain.fill"});
   assert.deepEqual(value.items[2], {name: "2027-01-03", start: "2027-01-03", high: 11, low: 4, symbol: "cloud.bolt.rain.fill", rain: 80});
-  assert.match(visualAnswer(value, true), /now 10 °C in Adana.*Say the one thing/);
+  assert.match(visualAnswer(value, true), /now 10 °C in Ankara.*Say the one thing/);
   assert.equal(weatherSymbol(0), "sun.max.fill");
 });
 
