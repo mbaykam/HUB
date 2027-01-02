@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.85
+
+- Schedule: a job that runs a script you allowed, such as the Heartbeat, starts again. Since 1.10.83 it stopped before it began.
+- Needs you, schedule and notifications: a fault in HUB itself is said in plain words instead of a list of internal names.
+
 ## iPhone build 64
 
 Needs HUB 1.10.84 on the PC for what is new in it.

@@ -1,5 +1,6 @@
 import {AUTOMATION_MODELS,TASK_STEPS,defaultAutomation,type AutomationModel,type AutomationRoute,type AutomationStop,type AutomationSwitch,type AutomationTrigger,type HubAutomation} from "../automation-contract.ts";
 import type {HubMode} from "../character-contract.ts";
+import {plainFailure} from "./job-failure.ts";
 
 /** The simple face of HUB's automation engine, modelled on OpenClaw: a few
  * scheduled jobs (a reminder sent at a time, or a task HUB runs) and one
@@ -98,14 +99,14 @@ function daysBefore(month:number,day:number,count:number){
 }
 function last(job:HubAutomation):ScheduleRun|undefined{
   const run=job.runs.at(-1);
-  return run?{at:run.finishedAt??run.at,status:run.status,text:(run.result??run.error)?.slice(0,600),...(run.quiet?{quiet:true}:{}),...(run.switched?{switched:run.switched}:{})}:undefined;
+  return run?{at:run.finishedAt??run.at,status:run.status,text:(run.result??plainFailure(run.error))?.slice(0,600),...(run.quiet?{quiet:true}:{}),...(run.switched?{switched:run.switched}:{})}:undefined;
 }
 /** The last runs of one job, newest first: what ran, what it did, why it failed. */
 export interface ScheduleHistoryRun {id:string;at:number;seconds?:number;status:string;text?:string;error?:string;quiet?:boolean;steps?:number;did?:string[];sessionId?:string}
 export function scheduleHistory(automations:readonly HubAutomation[],id:string):ScheduleHistoryRun[]{
   const job=automations.find(j=>j.id===id);if(!job)throw Error("That job no longer exists");
   return job.runs.slice(-30).reverse().map(r=>({id:r.id,at:r.at,status:r.status,...(r.finishedAt?{seconds:Math.max(0,Math.round((r.finishedAt-r.at)/1000))}:{}),
-    ...(r.result?{text:r.result.slice(0,600)}:{}),...(r.error?{error:r.error.slice(0,600)}:{}),...(r.quiet?{quiet:true}:{}),...(r.steps?{steps:r.steps}:{}),...(r.did?.length?{did:r.did}:{}),...(job.kind==="reminder"?{}:{sessionId:r.sessionId})}));
+    ...(r.result?{text:r.result.slice(0,600)}:{}),...(r.error?{error:plainFailure(r.error).slice(0,600)}:{}),...(r.quiet?{quiet:true}:{}),...(r.steps?{steps:r.steps}:{}),...(r.did?.length?{did:r.did}:{}),...(job.kind==="reminder"?{}:{sessionId:r.sessionId})}));
 }
 /** Something HUB looks at again and again, as opposed to work at set times. */
 export function isWatching(job:HubAutomation){
@@ -153,12 +154,12 @@ export function scheduleView(snapshot:{revision:number;automations:HubAutomation
   const beat=heartbeatOf(snapshot.automations);
   const heartbeat:ScheduleHeartbeat=beat
     ?{id:beat.id,...(beat.scripts?.length?{scripts:beat.scripts}:{}),enabled:beat.state==="active",everyMinutes:Math.round((beat.trigger as {seconds:number}).seconds/60),start:hhmm(beat.activeHours?.start??480),end:hhmm(beat.activeHours?.end??1380),
-      timezone:beat.activeHours?.timezone??timezone,checklist:beat.prompt,nextAt:beat.state==="active"?beat.nextAt:undefined,last:last(beat),error:beat.lastError,...model(beat)}
+      timezone:beat.activeHours?.timezone??timezone,checklist:beat.prompt,nextAt:beat.state==="active"?beat.nextAt:undefined,last:last(beat),error:plainFailure(beat.lastError),...model(beat)}
     :{enabled:false,everyMinutes:30,start:"08:00",end:"23:00",timezone,checklist:""};
   const jobs=snapshot.automations
     .filter(j=>j.kind!=="heartbeat"&&j.state!=="cancelled"&&!j.goalId&&!(j.state==="completed"&&now-j.updatedAt>3*86400000))
     .map(j=>({id:j.id,name:j.title,kind:j.kind==="reminder"?"reminder" as const:"task" as const,text:j.prompt,when:whenOf(j.trigger),
-      enabled:j.state==="active",state:j.state,status:j.status,nextAt:j.state==="active"?j.nextAt:undefined,last:last(j),error:j.lastError,
+      enabled:j.state==="active",state:j.state,status:j.status,nextAt:j.state==="active"?j.nextAt:undefined,last:last(j),error:plainFailure(j.lastError),
       sessionId:j.kind==="reminder"?undefined:j.runs.at(-1)?.sessionId,
       ...(j.kind==="reminder"?{}:{...model(j),...extra(j),...(j.sourceSessionId?{askedIn:j.sourceSessionId}:{})}),
       ...(j.kind==="reminder"&&j.sourceSessionId?{sourceSessionId:j.sourceSessionId}:{})}))

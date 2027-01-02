@@ -2,7 +2,7 @@
 // four steps on opening pages and was cut off before it could answer.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {native} from "../scripts/tests/native-harness-resolver.mjs";
@@ -10,6 +10,8 @@ import {AutomationsStore,validateAutomation} from "../packages/harness-overlay/s
 import {LAST_STEP_NOTE,finalAnswer,installAutomations,ranSince,stepLimit,waitForRun} from "../packages/harness-overlay/src/host/automations.ts";
 import {MAX_TASK_STEPS,TASK_STEPS,defaultAutomation} from "../packages/harness-overlay/src/automation-contract.ts";
 import {SCHEDULE_TOOL_DESCRIPTION,changeSchedule,scheduleView} from "../packages/harness-overlay/src/host/schedule.ts";
+import {INTERNAL_FAILURE,plainFailure} from "../packages/harness-overlay/src/host/job-failure.ts";
+import {needsYou} from "../packages/harness-overlay/src/host/needs-you.ts";
 import {lightRoute} from "../packages/harness-overlay/src/host/helper-routing.ts";
 import {BackgroundAdmission} from "../packages/harness-overlay/src/host/background-admission.ts";
 import {NativePushStore} from "../packages/harness-overlay/src/host/native-push.ts";
@@ -179,4 +181,48 @@ test("an automation joins the agent preset so its task tools are offered", {time
   assert.equal(mounted.length, 1, "the run joins the agent preset, whose layer holds the chat tools");
   assert.deepEqual((light.requests[0].tools ?? []).map(tool => tool.name).sort(), ["hub_home_tiles", "read"], "the task lists its own tools, including the preset's file tool");
   assert.doesNotMatch(JSON.stringify(light.requests[0].messages), /Not available now/, "read is not reported missing");
+});
+
+// On 2027-01-02 every Heartbeat failed before it began: the job's own script tool
+// was named in the list that limits the shared tools, and the tool service refuses that.
+test("a heartbeat with an approved script starts, runs it and can use nothing else", {timeout:25000}, async t => {
+  const {mountAgentLoopTestDependencies} = await import("../vendor/deepseek-harness/packages/test-support/agent-loop-testkit/src/index.ts");
+  const {MockAdapter, textResponse, toolCallResponse} = await import("../vendor/deepseek-harness/packages/core/agent-loop/tests/mock-adapter.ts");
+  const {Context} = await native("@deepseek-ai/cordis"), {default:AgentLoop} = await native("@deepseek-ai/dsh-agent-loop"), {default:Persistence} = await native("@deepseek-ai/dsh-session-persistence-jsonl"), {default:Projections} = await native("@deepseek-ai/dsh-session-projection");
+  const root = await mkdtemp(join(tmpdir(), "hub-beat-script-")), ctx = new Context(), script = join(root, "look.cmd");
+  await writeFile(script, "@echo The disk has room.\r\n");
+  t.after(async () => { await ctx.fiber.dispose(); await rm(root, {recursive: true, force: true}); });
+  await mountAgentLoopTestDependencies(ctx); await ctx.plugin(Projections); await ctx.plugin(Persistence, {root: join(root, "sessions")}); await ctx.plugin(AgentLoop, {agents: []});
+  const tool = name => ({name, description: name, parameters: {type: "object", properties: {}}, output: {schema: {type: "string"}, render: (_a, v) => [{type: "text", text: String(v)}]}, execute: async () => name});
+  ctx.tools.register(tool("web_fetch")); ctx.tools.register(tool("pwsh"));
+  const light = new MockAdapter([() => toolCallResponse("call-1", "hub_run_script", {script}), textResponse("NO_REPLY")]);
+  ctx.llm.registerAdapter(["claude-code"], light);
+  Object.defineProperty(ctx, "webServer", {value: {register: () => () => {}}, configurable: true});
+  Object.defineProperty(ctx, "connection", {value: {requestRejection: () => undefined}, configurable: true});
+  const state = {revision: 0, mainId: MAIN, voiceId: "voice", unrestrictedId: "free", bindings: {}, characters: [{id: MAIN, name: "Main", instructions: "", route: {provider: "claude-code", model: "haiku"}, tools: {mode: "inherit"}}]};
+  const characters = {ready: Promise.resolve(), validate: async () => {}, store: {root: join(root, "hub-characters"), snapshot: () => state}, nativePush: {publish: async () => true}};
+  const seeded = new AutomationsStore(join(root, "hub-automations"), {now: () => Date.now(), route: async () => "claude-code/haiku", read: async () => "", run: async () => ""});
+  await seeded.initialize(); await seeded.raiseTaskLimits();
+  await seeded.change({action: "save", revision: -1, automation: {...defaultAutomation, title: "Heartbeat", kind: "heartbeat", prompt: `Run ${script} and look at the answer.`, characterId: MAIN, model: "light", maxSteps: 3, tools: ["web_fetch"], trigger: {kind: "interval", seconds: DAY / 1000}}});
+  await seeded.change({action: "script", id: seeded.snapshot().automations[0].id, revision: seeded.snapshot().revision, path: script, approve: true}); await seeded.dispose();
+  const dispose = installAutomations(ctx, characters); t.after(dispose);
+  const until = Date.now() + 20000; let saved;
+  // Asked from HUB itself: reading the file again and again can hold up its saving.
+  do { assert.ok(Date.now() < until, "the heartbeat did not finish"); await new Promise(r => setTimeout(r, 50)); saved = characters.automationJobs()[0]?.runs[0]; } while (!saved || saved.status === "running");
+  assert.equal(saved.status, "completed", saved.error);
+  assert.deepEqual((light.requests[0].tools ?? []).map(t => t.name).sort(), ["hub_run_script", "web_fetch"], "the script tool is offered, a shell is not");
+  assert.match(JSON.stringify(light.requests[1].messages), /The disk has room/, "the script really ran");
+});
+
+test("the phone gets plain words for a fault in HUB, and the real reason for anything else", async t => {
+  const fault = 'tools.restrict() names unknown global tool "hub_run_script"; known global tools: ask_user_question, browser_click';
+  assert.equal(plainFailure(fault), INTERNAL_FAILURE); assert.equal(plainFailure("Cannot read properties of undefined (reading 'x')"), INTERNAL_FAILURE);
+  for (const said of ["Page is down", "CANNOT: the sign-in page is missing", "This script is no longer there: C:\\Tools\\look.ps1", undefined]) assert.equal(plainFailure(said), said);
+  const f = await fixture(t, {run: async () => { throw Error(fault); }});
+  await changeSchedule(f.store, MAIN, {action: "heartbeat", heartbeat: {enabled: true, checklist: "Mail"}}, zone);
+  for (let i = 0; i < 2; i++) await f.pass(1_800_000);
+  const jobs = f.store.snapshot().automations, beat = scheduleView(f.store.snapshot(), "UTC", start).heartbeat;
+  assert.equal(beat.error, INTERNAL_FAILURE); assert.equal(beat.last.text, INTERNAL_FAILURE);
+  assert.equal(jobs[0].runs[0].error, fault, "the record keeps the real reason");
+  assert.equal(needsYou({threads: [], projects: [], goals: [], drafts: [], jobs})[0].detail, INTERNAL_FAILURE);
 });

@@ -4,6 +4,7 @@
  * question is answered, the draft sent or put aside, or the job runs again.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { plainFailure } from "./job-failure.ts";
 import { undecided } from "./job-scripts.ts";
 import type { ThreadRow } from "./threads.ts";
 
@@ -52,7 +53,7 @@ export function needsYou(from: NeedsYouSources, now = Date.now()): NeedsYou[] {
     const ended = (j.runs ?? []).filter((r: any) => r.status !== "running"), last = ended.at(-1);
     // Once can be chance; a job that failed twice in a row, or only ran once and failed, needs a look.
     if (last?.status !== "failed" || !stopped && ended.length > 1 && ended.at(-2)?.status !== "failed") continue;
-    out.push({ id: `job:${j.id}`, kind: "job", title: line(j.title, 160), detail: line(j.lastError ?? last.error, 240), at: Number(last.at) || now, jobId: j.id, ...place(j.sourceSessionId) });
+    out.push({ id: `job:${j.id}`, kind: "job", title: line(j.title, 160), detail: line(plainFailure(j.lastError ?? last.error), 240), at: Number(last.at) || now, jobId: j.id, ...place(j.sourceSessionId) });
   }
   return out.sort((a, b) => b.at - a.at).slice(0, LIMIT);
 }
